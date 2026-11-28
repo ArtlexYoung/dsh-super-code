@@ -33,7 +33,7 @@ export function useTabLayout(groups, openWindow, canSplit) {
     return { type: 'window' };
   }
   function detach(pane, item) {
-    openWindow?.({ kind: 'file', file: item.path, editorKind: item.kind, markdownSplit: !!pane.previews?.has(item.path) });
+    openWindow?.({ kind: item.kind === 'browser' ? 'browser' : 'file', file: item.path, editorKind: item.kind, markdownSplit: !!pane.previews?.has(item.path) });
   }
   function split(origin, item, direction, destination = origin, moving = false) {
     const { file, editorKind, cursor, tabs } = origin.workbench.snapshot();

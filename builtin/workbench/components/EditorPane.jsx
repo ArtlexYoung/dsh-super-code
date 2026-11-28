@@ -1,5 +1,6 @@
 import React, { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
+import { BrowserPanel } from '../browser/Browser.jsx';
 import { Tabs } from './Tabs.jsx';
 import { Icon } from './Icon.jsx';
 import { FileIcon } from './FileIcon.jsx';
@@ -20,15 +21,16 @@ export async function openGroupTab(pane, item) {
   return true;
 }
 
-export function EditorPane({ pane, rect, groups, active, hidden, drop, drag, split, Button, t, fileOnly, closeOnly, secondary, focus, toggleFocus, viewportLayout, cwd, list, revealDirectory, initialPreview }) {
+export function EditorPane({ pane, rect, groups, active, hidden, drop, drag, split, Button, t, fileOnly, closeOnly, secondary, focus, toggleFocus, viewportLayout, cwd, list, revealDirectory, initialPreview, revealConversation }) {
   const workbench = pane.workbench;
   const snapshot = useSyncExternalStore(workbench.subscribe, workbench.snapshot);
   const editor = useRef(null), tooltips = useRef(null), opened = useRef(false);
   const [previews, setPreviews] = useState(() => pane.previews || new Set(initialPreview ? [initialPreview] : []));
   const [picker, setPicker] = useState(null), closePicker = useCallback(() => setPicker(null), []);
   useLayoutEffect(closePicker, [snapshot.file, hidden, closePicker]);
+  const browser = snapshot.editorKind === 'browser';
   const markdown = snapshot.editorKind === 'markdown';
-  const file = snapshot.file, parts = file?.split('/') || [], name = parts.pop();
+  const file = snapshot.file, parts = !browser && file?.split('/') || [], name = parts.pop();
   const isMarkdown = /\.(md|markdown|mdown)$/i.test(name || ''), showBoth = isMarkdown && !markdown && previews.has(file);
   const { fileMenu, panel, closingFile, assistant } = snapshot;
 
@@ -58,7 +60,7 @@ export function EditorPane({ pane, rect, groups, active, hidden, drop, drag, spl
   useLayoutEffect(() => { workbench.view()?.requestMeasure(); }, [workbench, rect.width, rect.height, focus, viewportLayout, showBoth]);
 
   const inlineScope = snapshot.preferences.palette === 'vscode';
-  const view = name && !markdown && workbench.view();
+  const view = name && !markdown && !browser && workbench.view();
   const scope = view && <ScopePath view={view} file={file} workbench={workbench} inline={inlineScope} pick={setPicker} Button={Button} t={t} />;
   const act = callback => () => { Promise.resolve().then(callback).catch(workbench.fail); };
   const preview = name && (markdown || showBoth) && <MarkdownPreview key={file} document={workbench.view()?.state.doc} file={file}
@@ -66,7 +68,7 @@ export function EditorPane({ pane, rect, groups, active, hidden, drop, drag, spl
   return <section className="sc-wb-editor-group" data-editor-group={pane.id} data-group-active={active} style={groupRect(rect)} hidden={hidden}
     onFocusCapture={() => groups.activate(pane)} onPointerDownCapture={() => groups.activate(pane)}>
     {!closeOnly && <Tabs snapshot={snapshot} workbench={workbench} Button={Button} t={t} onlyFile={fileOnly} secondary={secondary} drag={drag} />}
-    <div className="sc-wb-path">
+    {!browser && <div className="sc-wb-path">
       <div className="sc-wb-path-row">
         <div className="sc-wb-path-location">
           {parts.length > 0 && <span className="sc-wb-path-folders" title={parts.join('/')}>{parts.map((part, index) => <React.Fragment key={index}><Button aria-haspopup="listbox" aria-label={message(t, 'browseSiblings', { name: part })} onClick={event => setPicker({ file, anchor: event.currentTarget, directory: parts.slice(0, index).join('/') })}>{part}</Button><i className="sc-wb-path-separator" aria-hidden="true" /></React.Fragment>)}</span>}
@@ -92,9 +94,13 @@ export function EditorPane({ pane, rect, groups, active, hidden, drop, drag, spl
           onClick={toggleFocus}><Icon name={focus ? 'focusReturn' : 'focus'} /><span>{t('readingFocus')}</span></Button>}
       </div>
     </div>
+    }
     {picker?.file === file && picker && <BreadcrumbPicker target={picker} close={closePicker} list={list} workbench={workbench} Button={Button} t={t} />}
     <div className="sc-wb-editor-area" data-markdown-split={showBoth}>
-      <div ref={editor} className="sc-wb-editor" hidden={markdown} />
+      <div ref={editor} className="sc-wb-editor" hidden={markdown || browser} />
+      {snapshot.tabs.some(tab => tab.kind === 'browser') && <div className="sc-wb-browser-host" hidden={!browser || hidden}>
+        <BrowserPanel api={workbench.browser} active={browser && !hidden} resizing={active} Button={Button} t={t} revealConversation={revealConversation} />
+      </div>}
       {preview}
       {!file && <EmptyWorkspace workbench={workbench} snapshot={snapshot} Button={Button} t={t} />}
       {split && drag?.dragging && <div className="sc-wb-editor-drop-zones" aria-hidden="true">

@@ -75,6 +75,8 @@ Switching tabs keeps unsaved input.
 
 **Enable code workbench** and **Open files in workbench** are both on by default. You can change them independently under **Settings → Super Code → Code workbench**. [See the illustrated guide](CodeWorkbench.md).
 
+Choose **Browser** in the workbench toolbar to open a live page in the code-file tab bar, select elements and append notes to the conversation draft. This requires DSH `0.1.7-alpha.1` or later and an enabled Playwright MCP browser provider. Incompatible hosts cannot enable the controls. [See browser usage](CodeWorkbench.md#web-pages-and-code-share-the-tab-bar).
+
 ### When a feature is unavailable
 
 The MCP connection is off by default. File browsing and Git remain available when the model service is unavailable. Features that need a missing host interface are marked unavailable. If the working directory becomes invalid, follow the recovery prompt; in-flight requests are not replayed automatically. After updating the plugin, reload or restart when prompted, then check the preset version. Reinstall an older preset from **Preset configuration**.

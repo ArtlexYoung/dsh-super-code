@@ -1,15 +1,16 @@
 import { z } from 'zod/mini';
+import { BROWSER_TAB } from './tabs.js';
 
 // 工作台关闭时也会注册宿主入口，等到读写会话时再构建校验规则。
 const record = z.lazy(() => {
   const path = z.string().check(z.minLength(1), z.maxLength(4096), z.refine(value => !value.includes('\0')));
-  const coordinate = z.int().check(z.minimum(0), z.maximum(1e9)), kind = z.enum(['file', 'markdown']);
+  const coordinate = z.int().check(z.minimum(0), z.maximum(1e9)), kind = z.enum(['file', 'markdown', 'browser']);
   const location = z.object({ line: coordinate, character: coordinate, length: coordinate,
     viewport: z.optional(z.object({ line: coordinate, offset: z.number().check(z.minimum(0), z.maximum(1e6)), left: z.number().check(z.minimum(0), z.maximum(1e7)) })) });
   const tree = z.lazy(() => z.union([z.int().check(z.minimum(0), z.maximum(15)),
     z.object({ vertical: z.boolean(), ratio: z.number().check(z.minimum(.2), z.maximum(.8)), children: z.tuple([tree, tree]) })]));
   const tabs = z.array(z.object({ path, kind, pinned: z.boolean(), dirty: z.boolean(), location: z.optional(location) })).check(z.maxLength(50));
-  const pane = z.object({ tabs, current: z.nullable(z.object({ file: path, kind })), recent: z.array(path).check(z.maxLength(50)) });
+  const pane = z.object({ tabs, current: z.nullable(z.object({ file: path, kind })), recent: z.array(path).check(z.maxLength(50)) }).check(z.refine(validBrowserTabs));
   return z.object({ version: z.literal(1), updatedAt: z.int().check(z.minimum(0)), tree, active: z.int().check(z.minimum(0)),
     panes: z.array(pane).check(z.minLength(1), z.maxLength(16)) });
 });
@@ -22,6 +23,9 @@ function paneIndices(tree) {
     if (Array.isArray(queue[index]?.children)) queue.push(...queue[index].children);
   }
   return queue.filter(node => typeof node === 'number');
+}
+function validBrowserTabs(pane) {
+  return pane.tabs.every(tab => tab.kind !== 'browser' || tab.path === BROWSER_TAB) && (pane.current?.kind !== 'browser' || pane.current.file === BROWSER_TAB);
 }
 function parse(value, capacityError = 'WORKBENCH_SESSION_INVALID') {
   let leaves, parsed;

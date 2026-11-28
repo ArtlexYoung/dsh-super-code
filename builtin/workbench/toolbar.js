@@ -4,6 +4,7 @@ export const toolbarActions = [
   { id: 'navigateFiles', label: 'navigateFiles', icon: 'files', shortcut: 'navigateFiles' },
   { id: 'find', label: 'find', icon: 'find', shortcut: 'find' },
   { id: 'replace', label: 'replace', icon: 'replace', shortcut: 'replace', secondary: true },
+  { id: 'browser', label: 'browserTitle', icon: 'browser' },
   { id: 'project', label: 'search', icon: 'search', shortcut: 'project' },
   { id: 'projectReplace', label: 'projectReplace', icon: 'replace', shortcut: 'projectReplace', secondary: true },
   { id: 'definition', label: 'definition', icon: 'definition', shortcut: 'definition', secondary: true },

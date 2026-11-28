@@ -1,3 +1,4 @@
+import { createWindowBrowser } from './browser.js';
 import { EditorSelection, EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { createEditor } from '../editor/view.js';
@@ -47,7 +48,7 @@ export function createWindowProxy(send, t, { child, initial, canSplit = false } 
   }
   async function call(method, args = [], options) {
     const target = args[0];
-    if (['visit', 'move', 'closeFile', 'closeTabs', 'reopenTab'].includes(method)) {
+    if (['openBrowser', 'visit', 'move', 'closeFile', 'closeTabs', 'reopenTab'].includes(method)) {
       navigation++;
       rememberReadingPosition(method, target);
     }
@@ -105,7 +106,7 @@ export function createWindowProxy(send, t, { child, initial, canSplit = false } 
     stores.snapshot.publish({ ...stores.snapshot.snapshot() });
   }
   const proxy = {
-    ...stores.snapshot, documents, index, assistant, t, external: true,
+    ...stores.snapshot, documents, index, assistant, t, external: true, browser: createWindowBrowser(requests),
     ...Object.fromEntries(['visit', 'move', 'list', 'refresh', 'save', 'saveAll', 'recoverDraft', 'discardDraft', 'draftText', 'retryDrafts', 'fileOperation', 'submitFileAction', 'undo', 'closeFile', 'closeTabs', 'reopenTab', 'openConversation', 'pinFile'].map(method => [method, (...args) => call(method, args)])),
     definition,
     ...Object.fromEntries(['cancelCloseFile', 'moveTab', 'keepTab', 'menu', 'copyFile'].map(method => [method, (...args) => invoke(method, args)])),

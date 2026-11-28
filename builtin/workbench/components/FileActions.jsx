@@ -57,6 +57,7 @@ function FileActionInput({ dialog, update, t }) {
 
 export function FileActions({ snapshot, workbench, Button, t, splitTab, detachTab }) {
   const target = snapshot.fileMenu, palette = snapshot.preferences.palette;
+  if (!target) return null;
   const closeMenu = () => workbench.menu(null);
   const showDialog = (action, values) => workbench.panel({ kind: 'fileAction', id: uniqueId(), action, name: '', error: '', busy: false,
     title: t(({ createFile: 'fileNew', createDirectory: 'fileNewDirectory', copy: 'filePaste', rename: 'fileRename', move: 'fileMove', trash: 'fileTrash', copyPath: 'fileCopyPath' })[action]), ...values });
@@ -73,8 +74,9 @@ export function FileActions({ snapshot, workbench, Button, t, splitTab, detachTa
     catch { showDialog('copyPath', { path, error: t('fileClipboardManual') }); }
   }
   const act = callback => () => { Promise.resolve().then(callback).catch(workbench.fail); };
-  const pinned = target && snapshot.tabs.some(tab => tab.path === target.path && tab.pinned);
-  const entries = target ? [
+  const pinned = snapshot.tabs.some(tab => tab.path === target.path && tab.kind === (target.kind || 'file') && tab.pinned);
+  const pin = { id: pinned ? 'fileUnpin' : 'filePin', disabled: !['file', 'browser'].includes(target.type), run: act(async () => { closeMenu(); await workbench.pinFile(target.path, target.kind); }) };
+  const entries = [
     ...(target.source === 'tab' ? [
       { id: 'closeFile', run: act(async () => { closeMenu(); await workbench.closeFile(target.path, 'check', target.kind); }) },
       ...[['closeOtherTabs', 'others'], ['closeRightTabs', 'right'], ['closeSavedTabs', 'saved']].map(([id, mode]) => ({
@@ -88,15 +90,21 @@ export function FileActions({ snapshot, workbench, Button, t, splitTab, detachTa
       { id: 'splitDown', run: () => { closeMenu(); splitTab(target, 'down'); } },
     ] : []),
     ...(target.source === 'tab' && detachTab ? [{ id: 'tabWindow', run: () => { closeMenu(); detachTab(target); } }] : []),
+    pin,
+    ...(target.kind === 'browser' ? [] : fileEntries({ target, snapshot, workbench, closeMenu, show, copyPath, act })),
+  ];
+  return <Menu target={target} entries={entries} close={closeMenu} palette={palette} Button={Button} t={t} />;
+}
+
+function fileEntries({ target, snapshot, workbench, closeMenu, show, copyPath, act }) {
+  return [
     { id: 'fileNew', run: () => show('createFile') }, { id: 'fileNewDirectory', run: () => show('createDirectory') },
     { id: 'fileCopy', disabled: !target.path, run: () => { workbench.copyFile(target); closeMenu(); } },
     { id: 'filePaste', disabled: !snapshot.fileClipboard, run: () => show('copy') },
     { id: 'fileRename', disabled: target.type !== 'file', run: () => show('rename') },
     { id: 'fileMove', disabled: target.type !== 'file', run: () => show('move') },
-    { id: pinned ? 'fileUnpin' : 'filePin', disabled: target.type !== 'file', run: act(async () => { closeMenu(); await workbench.pinFile(target.path); }) },
     { id: 'fileCompare', disabled: target.type !== 'file', run: () => { workbench.panel({ kind: 'fileCompare', path: target.path, title: t('fileCompare') }); closeMenu(); } },
     { id: 'fileRelativePath', run: act(() => copyPath(false)) }, { id: 'fileAbsolutePath', run: act(() => copyPath(true)) },
-    { id: 'fileTrash', disabled: !target.path, run: () => show('trash') },
-  ] : [];
-  return target && <Menu target={target} entries={entries} close={closeMenu} palette={palette} Button={Button} t={t} />;
+    { id: 'fileTrash', disabled: !target.path, run: () => show('trash') }
+  ];
 }

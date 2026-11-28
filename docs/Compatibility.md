@@ -2,6 +2,12 @@
 
 中文 · [English](en/Compatibility.md)
 
+## 功能分支的浏览器标签（2026-11-28）
+
+`feat/workbench-vetta-ui` 增加实时浏览器标签。开启门槛为 DSH `0.1.7-alpha.1`，未知或更旧版本无法开启；版本符合后仍检查 Playwright MCP 提供方和当前会话工具。对应版本已加入可选 Harness peer 范围，其他工作台功能的最低版本不变。
+
+本轮验证使用 macOS ARM64、真实 Chromium 工作台夹具和固定 `@playwright/mcp@0.0.80`。原生／PTC 工具执行路径有契约检查；尚未完成 `0.1.7-alpha.1` 和 `0.2.3-alpha.2` 完整 DSH 宿主、Windows／Linux 桌面与远程环境验收。[查看验证范围和结果](testing/Browser-tabs-20261128.md)。
+
 ## `main` 的 Harness 0.2.3 alpha 适配（2026-11-27）
 
 从 `main` 构建的插件包声明支持 `0.2.3-alpha.1` 和 `0.2.3-alpha.2`。18 项 Harness peer 仍为可选，原有 15 个版本继续保留。`alpha.2` 使用的 Cordis `4.2.0-alpha.1` 和 Schemastery `3.20.0-alpha.1` 也加入了各自的版本范围。

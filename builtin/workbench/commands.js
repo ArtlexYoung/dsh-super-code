@@ -7,6 +7,7 @@ import { openCodeHistory } from './git/history.js';
 export function workbenchCommands(workbench, snapshot, t, toggleFocus, current = snapshot.tabs?.find(item => item.path === snapshot.file && item.kind === 'file')) {
   const withEditor = run => () => { const view = workbench.view(); if (view) { view.focus(); run(view); } };
   return {
+    browser: { run: () => workbench.openBrowser?.(), disabled: !workbench.browser },
     navigateFiles: { run: () => workbench.panel({ kind: 'navigate', query: '' }) },
     navigateSymbols: { run: () => workbench.panel({ kind: 'navigate', query: '@' }), disabled: !current },
     navigateProjectSymbols: { run: () => workbench.panel({ kind: 'navigate', query: '#' }) },

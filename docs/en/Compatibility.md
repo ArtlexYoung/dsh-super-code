@@ -2,6 +2,12 @@
 
 [中文](../Compatibility.md) · English
 
+## Browser tabs on the feature branch (2026-11-28)
+
+`feat/workbench-vetta-ui` adds a live browser tab. Controls require DSH `0.1.7-alpha.1` or later; unknown or older versions cannot enable them. The Playwright MCP provider and current session tools are checked separately. The corresponding version is included in the optional Harness peer range without raising the minimum version for other workbench features.
+
+Verification uses macOS ARM64, a real Chromium workbench fixture and pinned `@playwright/mcp@0.0.80`. Native and PTC tool dispatch have contract checks. Full DSH `0.1.7-alpha.1` and `0.2.3-alpha.2`, Windows/Linux desktop and remote-environment acceptance are still outstanding. See the [verification scope and results](../testing/Browser-tabs-20261128.md).
+
 ## Harness 0.2.3 alpha support on `main` (2026-11-27)
 
 Packages built from `main` declare `0.2.3-alpha.1` and `0.2.3-alpha.2`. All 18 Harness peers remain optional and retain the previous 15 versions. The component ranges also include Cordis `4.2.0-alpha.1` and Schemastery `3.20.0-alpha.1`, which `alpha.2` uses.

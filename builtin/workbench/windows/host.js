@@ -1,3 +1,4 @@
+import { exposeBrowser } from './browser.js';
 import { createMessageSender, decode } from './protocol.js';
 import { createEditHost } from './edits.js';
 
@@ -12,10 +13,10 @@ function createHost(workbench, transmit, close, metadata, onReady) {
   const requests = new Map(), seen = new Map(), cleanups = [];
   const panes = new Map();
   let stopped = false, scheduled = false, editorFile, ready = false, initialized = false;
-  const push = value => { if (!stopped && initialized) void transmit(value).catch(close); };
+  const push = value => !stopped && initialized ? transmit(value).catch(close) : Promise.resolve();
   const edits = createEditHost(workbench.view, push);
   const calls = Object.fromEntries(['visit', 'move', 'list', 'refresh', 'save', 'saveAll', 'recoverDraft', 'discardDraft', 'draftText', 'retryDrafts', 'settings', 'environmentPaths', 'definition', 'fileOperation', 'undo', 'closeFile', 'closeTabs', 'reopenTab', 'cancelCloseFile',
-    'moveTab', 'keepTab', 'setSearchQuery', 'openConversation', 'menu', 'copyFile', 'pinFile', 'panel', 'submitFileAction', 'applySaveConflict'].map(name => [name, args => workbench[name](...args)]));
+    'openBrowser', 'moveTab', 'keepTab', 'setSearchQuery', 'openConversation', 'menu', 'copyFile', 'pinFile', 'panel', 'submitFileAction', 'applySaveConflict'].map(name => [name, args => workbench[name](...args)]));
   for (const [name, target, methods] of [
     ['assistant', workbench.assistant, ['open', 'select', 'close', 'send', 'stop', 'remove', 'draft', 'mode', 'pin', 'review']],
     ['reading', workbench.reading, ['goal', 'plan', 'file', 'retry', 'step', 'stop', 'open', 'verify']],
@@ -45,11 +46,12 @@ function createHost(workbench, transmit, close, metadata, onReady) {
     replaceProject: ([matches, query, previewId], signal, progress) => workbench.replaceProject(matches, query, progress, signal, previewId),
     async searchProject(args, signal, progress) { for await (const value of workbench.searchProject(args[0], signal)) progress(value); },
     openFileWindow([file, editorKind, markdownSplit]) {
-      if (typeof file !== 'string' || !file || !['file', 'markdown'].includes(editorKind)) throw new Error('WORKBENCH_WINDOW_PROTOCOL');
-      void workbench.openFileWindow?.({ kind: 'file', file, editorKind, markdownSplit: markdownSplit === true }, true);
+      if (typeof file !== 'string' || !file || !['file', 'markdown', 'browser'].includes(editorKind)) throw new Error('WORKBENCH_WINDOW_PROTOCOL');
+      void workbench.openFileWindow?.({ kind: editorKind === 'browser' ? 'browser' : 'file', file, editorKind, markdownSplit: markdownSplit === true }, true);
     },
     return: () => { queueMicrotask(() => close()); },
   });
+  exposeBrowser(workbench, calls, cleanups);
   function disposePane(id) {
     const pane = panes.get(id);
     if (!pane) return;
@@ -75,7 +77,7 @@ function createHost(workbench, transmit, close, metadata, onReady) {
     const sources = { snapshot: workbench.snapshot(), changes: workbench.changes.snapshot(), files: workbench.files.snapshot(), reading: workbench.reading.snapshot(), layout: workbench.layout.snapshot() };
     const patch = {};
     for (const [name, value] of Object.entries(sources)) if (seen.get(name) !== value) { seen.set(name, value); patch[name] = value; }
-    const file = sources.snapshot.file;
+    const file = sources.snapshot.editorKind === 'browser' ? null : sources.snapshot.file;
     if (editorFile !== file) { editorFile = file; patch.editor = edits.initial(file); }
     if (patch.snapshot) {
       // 窗口状态属于原界面，外部视图不再递归创建窗口。

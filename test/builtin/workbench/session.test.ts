@@ -65,3 +65,13 @@ test('存储不可用时返回具体错误，已有记录保持原样', () => {
   storage.getItem = () => { throw new Error('blocked') }
   assert.throws(() => store.read('/project'), /WORKBENCH_SESSION_READ/)
 })
+
+
+test('浏览器标签只保存类型和固定状态，不保存网址、截图或启用状态', () => {
+  const storage = memory(), store = createWorkspaceSession(storage, 'browser')
+  const record = { ...workspace(), panes: [{ tabs: [{ path: 'dsh:browser', kind: 'browser', pinned: true, dirty: false }], current: { file: 'dsh:browser', kind: 'browser' }, recent: [] }] }
+  store.save('/project', record)
+  assert.deepEqual(store.read('/project'), record)
+  assert.throws(() => store.save('/project', { ...record, panes: [{ ...record.panes[0], tabs: [{ path: 'arbitrary', kind: 'browser', pinned: false, dirty: false }] }] }), /WORKBENCH_SESSION_INVALID/)
+  assert.deepEqual(store.read('/project'), record)
+})

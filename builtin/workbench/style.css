@@ -941,3 +941,41 @@ body[data-ds-dark-theme] .sc-workbench{--wb-chrome:#20212a;--wb-surface:#20212a;
   .sc-workbench[data-palette][data-tool-names] .sc-wb-side-rail button>span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
   .sc-wb-status{gap:8px}.sc-wb-status>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 }
+
+/* The browser shares the editor's grid area and stays within the workbench page. */
+
+.sc-wb-browser-host{position:absolute;inset:0;min-width:0;min-height:0;overflow:hidden}
+.sc-wb-browser{height:100%;min-height:0;min-width:0;display:flex;flex-direction:column;background:var(--wb-bg);color:var(--wb-text);font:13px var(--wb-font)}
+.sc-browser-heading,.sc-browser-navigation,.sc-wb-browser>footer{display:flex;align-items:center;gap:8px;padding:9px 12px;border-bottom:1px solid var(--wb-line);flex:none;min-width:0}
+.sc-browser-heading>span:first-child{display:flex;align-items:center;gap:7px;white-space:nowrap}
+.sc-browser-status{color:var(--wb-muted);font-size:12px;margin-left:auto}
+.sc-browser-status[data-live=true]{color:var(--wb-accent)}
+.sc-browser-status[data-live=true]::before{content:'';display:inline-block;width:6px;height:6px;border-radius:50%;background:currentColor;margin-right:5px}
+.sc-browser-enable{display:flex;align-items:center;gap:4px;white-space:nowrap}
+.sc-browser-navigation{gap:5px;background:var(--wb-panel,var(--wb-bg))}
+.sc-browser-navigation input{min-width:60px;flex:1;background:var(--wb-bg);border:1px solid var(--wb-line);border-radius:7px;padding:7px 9px;font-size:12px}
+.sc-browser-navigation button{flex:none}
+.sc-browser-unavailable{margin:auto;padding:32px 24px;max-width:540px;line-height:1.8;color:var(--wb-muted);text-align:center}
+.sc-browser-unavailable>.sc-wb-icon{display:block;width:32px;height:32px;margin:0 auto 16px;color:var(--wb-accent)}
+.sc-browser-unavailable strong{display:block;color:var(--wb-text);font-size:16px}
+.sc-browser-unavailable code{display:block;font-size:11px;overflow-wrap:anywhere;text-align:left;padding:10px;border:1px solid var(--wb-line);border-radius:8px}
+.sc-browser-error{margin:0;padding:8px 12px;color:var(--wb-error,#d44);font-size:12px;background:var(--wb-bg);flex:none}
+.sc-browser-viewport{flex:1;min-width:0;min-height:120px;overflow:hidden;display:flex;align-items:center;justify-content:center;background:color-mix(in srgb,var(--wb-bg) 94%,var(--wb-text));position:relative}
+.sc-browser-viewport>p{position:absolute;color:var(--wb-muted)}
+.sc-browser-screen{position:relative;flex:none;overflow:hidden;background:white;box-shadow:0 1px 10px #0001}
+.sc-browser-screen[hidden]{display:none}
+.sc-browser-screen canvas{display:block;width:100%;height:100%}
+.sc-browser-viewport[data-picking=true] canvas{cursor:crosshair}
+.sc-browser-highlight{position:absolute;border:2px solid #4d8eff;box-shadow:0 0 0 1px #fff9 inset;background:#4d8eff22;pointer-events:none}
+.sc-browser-keyboard{position:absolute;width:1px;height:1px;opacity:0;bottom:0;left:0;padding:0;border:0;resize:none}
+.sc-browser-note{padding:10px 12px;display:flex;flex-direction:column;gap:7px;border-top:1px solid var(--wb-line);flex:none;max-height:42%;overflow:auto}
+.sc-browser-note header{display:flex;align-items:center;gap:8px;min-width:0}
+.sc-browser-note header span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--wb-muted)}
+.sc-browser-note>code{font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--wb-muted)}
+.sc-browser-note textarea{min-height:56px;max-height:120px;resize:vertical;border:1px solid var(--wb-line);border-radius:7px;background:var(--wb-bg);padding:8px;color:var(--wb-text)}
+.sc-browser-note-actions{display:flex;align-items:center;gap:8px;justify-content:space-between}
+.sc-browser-note small,.sc-wb-browser>footer{font-size:11px;color:var(--wb-muted)}
+.sc-wb-browser>footer{justify-content:space-between;border-bottom:0;border-top:1px solid var(--wb-line);flex-wrap:wrap}
+@container(max-width:700px){.sc-browser-heading{flex-wrap:wrap}.sc-browser-navigation{flex-wrap:wrap}.sc-browser-navigation input{order:-1;flex-basis:100%}.sc-browser-note-actions{align-items:flex-start;flex-direction:column}}
+
+.sc-wb-browser-host[hidden]{display:none}

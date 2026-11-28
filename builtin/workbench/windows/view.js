@@ -9,7 +9,7 @@ export async function createWindowView(view, source, presentation) {
     const snapshot = source.snapshot();
     await view.attach(parent, tooltips);
     view.setSearchQuery(snapshot.searchQuery);
-    const target = presentation.kind === 'file' ? { file: presentation.file, kind: presentation.editorKind } : snapshot.cursor || (snapshot.file ? { file: snapshot.file, kind: snapshot.editorKind } : null);
+    const target = ['file', 'browser'].includes(presentation.kind) ? { file: presentation.file, kind: presentation.editorKind } : snapshot.cursor || (snapshot.file ? { file: snapshot.file, kind: snapshot.editorKind } : null);
     if (presentation.kind === 'workbench') for (const tab of snapshot.tabs) { await view.visit({ file: tab.path, kind: tab.kind }); view.keepTab(tab.path); }
     if (target) { await view.visit(target); view.keepTab(target.file); }
     if (snapshot.closingFile && presentation.kind === 'closeFile') await view.closeFile(snapshot.closingFile);

@@ -24,6 +24,20 @@ There are at most two page levels: the workspace and a file or tool window. Insi
 
 On phones, use the side buttons to switch between files, symbols, and conversation tools, then choose **Back to editor**. Returning to a wider layout restores the saved sidebar sizes and visibility.
 
+## Web pages and code share the tab bar
+
+Choose **Browser** in the toolbar to open a browser tab beside your code files. It supports the existing tab actions: pinning, drag reordering, closing, reopening, editor splits and separate windows. File operations such as rename and delete are omitted from its context menu.
+
+![Browser beside code-file tabs (Chinese interface)](../images/browser-tab-zh.png)
+
+Browser controls are off by default. They require DSH `0.1.7-alpha.1` or later, both `@deepseek-ai/dsh-browser-use` and `@deepseek-ai/dsh-experimental-browser-use-playwright-mcp`, and the Chromium installation used by that provider. The workbench checks the host version, provider and current session tools before allowing the controls to be enabled. It reuses DSH's page and login state without bundling another browser engine.
+
+Once enabled, the live view supports clicking, scrolling and text input. Use the address bar to navigate, go back or forward, and reload. Choose **Select element**, click a target, write a note, then choose **Add to conversation draft**. Existing draft text is retained for you to review before sending. Notes from a separate window go to the same conversation.
+
+Splits and separate windows show the same DSH page. The view you are using controls its viewport size. Switching to code, hiding the workbench or closing the last browser view pauses the picture stream while retaining the original page. Workspace recovery restores the tab and pin state, without saving screenshots, URLs or automatically enabling browser controls.
+
+A connection is bound to the page DSH selected when it was enabled. It does not automatically follow the AI switching website tabs or a website opening a new page; reconnect to use the newly selected page. Clicking, scrolling, keyboard input and element selection are supported. Uploads, downloads, dragging and native browser dialogs are not integrated yet.
+
 ## Reading and navigation
 
 After reloading the page or reopening the client, choose **Continue previous work** on the empty workspace to restore file tabs, pinned files, editor splits and their proportions, the active pane, cursor positions and source scroll positions. Recent files are also retained. Restoration starts when you choose it; opening another file does not jump back to an old location. Records are kept separately for each client, conversation and project directory. Navigation in a separate window does not overwrite the main workspace record.

@@ -1,6 +1,7 @@
 import React from 'react';
 
 const paths = {
+  browser: 'M2 3h16v14H2Zm0 4h16M5 5h.1M8 5h.1M7 11l-2 2 2 2m6-4 2 2-2 2',
   close: 'm5 5 10 10M15 5 5 15', minimize: 'M4 10h12', maximize: 'M4 4h12v12H4Z',
   restore: 'M7 7V3h10v10h-4M3 7h10v10H3Z',
   splitRight: 'M3 4h14v12H3Zm7 0v12', splitDown: 'M3 4h14v12H3Zm0 6h14',

@@ -5,7 +5,7 @@ const OPEN_TIMEOUT_MS = 16000;
 
 /** 每个连接独立清理；关掉或失败的窗口不能影响主页面和其他窗口。 */
 export function createWindowRoute(workbench, api, t, createView = async presentation => {
-  if (presentation.kind === 'file') {
+  if (['file', 'browser'].includes(presentation.kind)) {
     await workbench.visit({ file: presentation.file, ...(presentation.editorKind ? { kind: presentation.editorKind } : {}) });
     workbench.keepTab?.(presentation.file);
   }

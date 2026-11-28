@@ -1,0 +1,110 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Icon } from '../components/Icon.jsx';
+import { errorText, message } from '../locales.js';
+import { BrowserNote } from './Notes.jsx';
+import { BrowserScreen } from './Screen.jsx';
+
+export function BrowserPanel({ api, Button, t, revealConversation = () => {}, active = true, resizing = true }) {
+  const [availability, setAvailability] = useState(null), [enabled, setEnabled] = useState(() => api.enabled), [phase, setPhase] = useState('off');
+  const [error, setError] = useState(''), [frame, setFrame] = useState(null), [address, setAddress] = useState('');
+  const [picking, setPicking] = useState(false), [element, setElement] = useState(null), [note, setNote] = useState('');
+  const [visible, setVisible] = useState(!document.hidden), [notes, setNotes] = useState(0);
+  const commands = useRef(Promise.resolve());
+  const [focusEpoch, setFocusEpoch] = useState(0);
+  const activate = () => { void Promise.resolve(lifetime.current?.connection?.activate()).catch(() => {}); setFocusEpoch(value => value + 1); };
+  useEffect(() => { window.addEventListener('focus', activate); return () => window.removeEventListener('focus', activate); }, []);
+  useEffect(() => { if (phase === 'live' && active && resizing) activate(); }, [phase, active, resizing]);
+  const lastUrl = useRef(''), lifetime = useRef(null), host = useRef(null), intersecting = useRef(true);
+  useEffect(() => {
+    const abort = new AbortController();
+    void api.availability(abort.signal).then(value => { setAvailability(value); if (value.available && api.enabled) setEnabled(true); }).catch(error => { if (!abort.signal.aborted) setError(errorText(error, t)); });
+    return () => abort.abort();
+  }, [api, t]);
+  useEffect(() => {
+    const update = () => setVisible(!document.hidden && intersecting.current);
+    document.addEventListener('visibilitychange', update);
+    const observer = new IntersectionObserver(entries => { intersecting.current = entries[0].isIntersecting; update(); });
+    observer.observe(host.current);
+    return () => { observer.disconnect(); document.removeEventListener('visibilitychange', update); };
+  }, []);
+  useEffect(() => {
+    if (!enabled || !availability?.available || !visible || !active) return;
+    const abort = new AbortController(); let connection; lifetime.current = { abort, connection: null };
+    setPhase('connecting'); setError(''); setFrame(null);
+    void (async () => {
+      try {
+        connection = await api.connect(abort.signal);
+        if (abort.signal.aborted) { await connection.close(); return; }
+        lifetime.current.connection = connection;
+        setPhase('live');
+        for await (const event of connection.frames(abort.signal)) {
+          if (abort.signal.aborted) return;
+          if (event.kind === 'closed') throw new Error(event.error);
+          setFrame(event);
+          if (lastUrl.current !== event.url) { lastUrl.current = event.url; setAddress(event.url === 'about:blank' ? '' : event.url); setElement(null); }
+        }
+        if (!abort.signal.aborted) throw new Error('WORKBENCH_BROWSER_CLOSED');
+      } catch (error) { if (!abort.signal.aborted) { setError(errorText(error, t)); setEnabled(false); setPhase('off'); } }
+    })();
+    return () => { abort.abort(); lifetime.current = null; setPhase('off'); void connection?.close().catch(() => {}); };
+  }, [api, enabled, availability?.available, visible, active, t]);
+  async function command(action) {
+    if (!lifetime.current || phase !== 'live') return;
+    const owner = lifetime.current;
+    const work = commands.current.then(() => { owner.abort.signal.throwIfAborted(); return owner.connection?.command(action, owner.abort.signal); });
+    commands.current = work.catch(() => {});
+    try { setError(''); return await work; }
+    catch (error) { if (!owner.abort.signal.aborted) setError(errorText(error, t)); }
+  }
+  const select = async point => {
+    const selected = await command({ action: 'select', ...point });
+    if (selected?.element) { setElement(selected.element); setPicking(false); }
+  };
+  const addNote = () => {
+    setNotes(value => value + 1); setElement(null); setNote('');
+    revealConversation();
+  };
+  const live = phase === 'live';
+  return <section ref={host} className="sc-wb-browser" aria-label={t('browserTitle')}>
+    <BrowserHeading phase={phase} enabled={enabled} paused={!visible || !active} availability={availability} change={value => { api.enabled = value; setEnabled(value); }} t={t} />
+    <BrowserNavigation address={address} change={setAddress} live={live} frame={frame} picking={picking} pick={() => setPicking(value => !value)} command={command} Button={Button} t={t} />
+    {error && <p className="sc-browser-error" role="alert">{error}</p>}
+    <BrowserAvailability availability={availability} enabled={enabled} enable={() => { api.enabled = true; setEnabled(true); }} Button={Button} t={t} />
+    {enabled && <BrowserScreen frame={frame} live={live} resizing={resizing && active} focusEpoch={focusEpoch} picking={picking} element={element} command={command} select={select} t={t} />}
+    {element && <BrowserNote api={api} element={element} note={note} change={setNote} close={() => setElement(null)} added={addNote} Button={Button} t={t} />}
+    <BrowserFooter picking={picking} notes={notes} t={t} />
+  </section>;
+}
+
+
+function BrowserHeading({ phase, enabled, paused, availability, change, t }) {
+  return <header className="sc-browser-heading"><span><Icon name="browser" /><strong>{t('browserTitle')}</strong></span>
+    <span className="sc-browser-status" data-live={phase === 'live'} role="status">{t(paused && enabled ? 'browserPaused' : `browserPhase_${phase}`)}</span>
+    <label className="sc-browser-enable"><input type="checkbox" aria-label={t('browserEnable')} checked={enabled} disabled={!availability?.available}
+      onChange={event => change(event.target.checked)} />{t('browserEnable')}</label>
+  </header>;
+}
+
+function BrowserAvailability({ availability, enabled, enable, Button, t }) {
+  if (!availability?.available) return <div className="sc-browser-unavailable" role="status"><Icon name="browser" /><strong>{t('browserReadyTitle')}</strong>
+    <p>{availability ? message(t, `browserUnavailable_${availability.reason}`, { version: availability.minimumVersion, current: availability.version || t('browserUnknownVersion') }) : t('browserChecking')}</p>
+    {availability?.reason === 'provider' && <code>@deepseek-ai/dsh-browser-use<br />@deepseek-ai/dsh-experimental-browser-use-playwright-mcp</code>}</div>;
+  if (enabled) return null;
+  return <div className="sc-browser-unavailable"><Icon name="browser" /><strong>{t('browserReadyTitle')}</strong><p>{t('browserReadyHint')}</p>
+    <Button onClick={enable}>{t('browserEnable')}</Button></div>;
+}
+
+function BrowserNavigation({ address, change, live, frame, picking, pick, command, Button, t }) {
+  return <form className="sc-browser-navigation" onSubmit={event => { event.preventDefault(); const value = address.trim(); if (value) void command({ action: 'navigate', url: /^https?:\/\//i.test(value) ? value : `https://${value}` }); }}>
+      <Button type="button" aria-label={t('back')} title={t('back')} disabled={!live} onClick={() => void command({ action: 'back' })}><Icon name="back" /></Button>
+      <Button type="button" aria-label={t('forward')} title={t('forward')} disabled={!live} onClick={() => void command({ action: 'forward' })}><Icon name="forward" /></Button>
+      <Button type="button" aria-label={t('browserReload')} title={t('browserReload')} disabled={!live} onClick={() => void command({ action: 'reload' })}><Icon name="refresh" /></Button>
+      <input type="text" aria-label={t('browserAddress')} placeholder={t('browserAddressPlaceholder')} value={address} disabled={!live} onChange={event => change(event.target.value)} />
+      <Button type="submit" disabled={!live || !address.trim()}>{t('browserGo')}</Button>
+      <Button type="button" aria-pressed={picking} disabled={!live || !frame} onClick={pick}><Icon name="definition" />{t('browserPick')}</Button>
+    </form>;
+}
+
+function BrowserFooter({ picking, notes, t }) {
+  return <footer><span>{picking ? t('browserPickHint') : t('browserSharedHint')}</span>{notes > 0 && <span>{message(t, 'browserNotesAdded', { count: notes })}</span>}</footer>;
+}

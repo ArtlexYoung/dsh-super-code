@@ -14,6 +14,7 @@ export function EmptyWorkspace({ workbench, snapshot, Button, t }) {
     ...(workbench.browser ? [{ id: 'browser', label: 'browserTitle', icon: 'browser' }] : []),
   ];
   return <div className="sc-wb-empty sc-wb-start">
+    <div className="sc-wb-start-content">
     <div className="sc-wb-start-mark" aria-hidden="true"><Icon name="files" /></div>
     <strong>{t(candidate ? 'title' : 'startTitle')}</strong>
     <span>{t(candidate ? 'resumeHint' : 'startHint')}</span>
@@ -29,6 +30,7 @@ export function EmptyWorkspace({ workbench, snapshot, Button, t }) {
       })}
     </div>
     {candidate && <small>{t('resumeMetadata')}</small>}
+    </div>
   </div>;
 }
 

@@ -16,3 +16,6 @@ No upstream dependencies, icons, brand assets or execution code are bundled.
 
 Further adapted on 2026-11-29: derived elevation and motion tokens, settings
 section spacing, selected navigation and compact workspace controls.
+
+Further refined on 2026-11-29: neutral structural surfaces, graphite action
+contrast, separate panel elevation and anchored workspace entry presentation.

@@ -371,7 +371,7 @@ try {
         await page.setViewportSize({ width: 700, height: 760 });
         await controller(() => window.test.controller.panel({ kind: 'fileCompare', path: 'a.ts', title: '对比' }));
         const button = page.locator('.sc-wb-window-close'), bounds = await button.boundingBox();
-        assert.ok(bounds.width >= 32 && bounds.height >= 32 && bounds.x + bounds.width <= 700);
+        assert.ok(bounds.width >= 32 && bounds.height >= 32 && bounds.x + bounds.width <= 700, JSON.stringify(bounds));
         await button.click({ position: { x: bounds.width - 3, y: bounds.height - 3 } });
         assert.equal(await page.locator('.sc-wb-dialog').count(), 0);
         await page.setViewportSize({ width: 1440, height: 940 });
@@ -690,6 +690,7 @@ try {
         await leftRail.getByRole('button', { name: 'Files', exact: true }).click();
         await leftRail.getByRole('button', { name: 'Outline', exact: true }).click();
         await page.setViewportSize({ width: 700, height: 760 });
+        await page.locator('.sc-wb-body[data-compact-view]').waitFor();
         assert.equal(await leftRail.getByRole('button', { name: 'Files', exact: true }).isVisible(), true);
         for (const button of await rightRail.getByRole('button').all()) if (await button.getAttribute('aria-pressed') === 'true') await button.click();
         assert.ok((await page.locator('.sc-wb-code').boundingBox()).width > 600);

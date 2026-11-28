@@ -45,6 +45,17 @@ try {
         await page.waitForFunction(() => window.test.controller.snapshot().file === 'a.ts');
         assert.equal(await page.locator('[role=dialog]').count(), 0);
       });
+      await t.test('工具栏标出当前打开的窗口，关闭后恢复', async () => {
+        const settings = page.locator('[data-toolbar-action=settings]');
+        assert.equal(await settings.getAttribute('aria-expanded'), 'false');
+        await settings.click();
+        await page.locator('.sc-wb-settings').waitFor();
+        assert.equal(await settings.getAttribute('aria-expanded'), 'true');
+        assert.equal(await page.locator('[role=dialog]').count(), 1);
+        await page.keyboard.press('Escape');
+        await page.locator('.sc-wb-settings').waitFor({ state: 'detached' });
+        assert.equal(await settings.getAttribute('aria-expanded'), 'false');
+      });
       await t.test('保存强调只跟随真实的未保存状态，保存后撤去强调', async () => {
         const save = page.locator('[data-toolbar-action=save]');
         assert.equal(await save.getAttribute('data-emphasis'), 'false');
@@ -68,8 +79,29 @@ try {
         await page.waitForFunction(() => window.test.controller.snapshot().panel?.query === '');
         await page.keyboard.press('Escape');
       });
-      await t.test('深色、中英文、窄屏与减少动态效果保持入口可用', async () => {
+      await t.test('明暗主题的启动标题和主操作都有清楚的文字对比', async () => {
         await page.locator('[data-file-tab="a.ts"] .sc-wb-tab-close').click();
+        for (const dark of [false, true]) {
+          await page.evaluate(dark => window.test.theme('idea', dark), dark);
+          const contrast = await page.locator('.sc-wb-start-content').evaluate(node => {
+            const luminance = color => {
+              const channels = color.match(/[\d.]+/g).slice(0, 3).map(Number).map(value => value / 255).map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4);
+              return channels[0] * .2126 + channels[1] * .7152 + channels[2] * .0722;
+            };
+            return [node.querySelector('strong'), node.querySelector('.sc-wb-primary')].map(element => {
+              const style = getComputedStyle(element), background = element.tagName === 'STRONG' ? getComputedStyle(node).backgroundColor : style.backgroundColor;
+              const text = luminance(style.color), surface = luminance(background);
+              return { ratio: (Math.max(text, surface) + .05) / (Math.min(text, surface) + .05), opacity: style.opacity };
+            });
+          });
+          for (const value of contrast) {
+            assert.ok(value.ratio >= 4.5, JSON.stringify({ dark, ...value }));
+            assert.equal(value.opacity, '1');
+          }
+          await capture(page, dark ? 'start-dark' : 'start-light');
+        }
+      });
+      await t.test('深色、中英文、窄屏与减少动态效果保持入口可用', async () => {
         await page.evaluate(() => window.test.theme('idea', true));
         await page.locator('.sc-wb-start').waitFor();
         await capture(page, 'start-dark');
@@ -85,6 +117,18 @@ try {
         await open.click();
         assert.equal(await page.locator('.sc-wb-dialog').evaluate(node => getComputedStyle(node).animationDuration), '0s');
         await capture(page, 'navigation-narrow');
+      });
+      await t.test('输入命令后立刻回车可以直接执行，不用等列表刷新', async () => {
+        await page.keyboard.press('Escape');
+        await page.setViewportSize({ width: 1280, height: 900 });
+        await page.locator('.sc-wb-main').focus();
+        await page.keyboard.press('ControlOrMeta+Shift+p');
+        const search = page.getByRole('combobox', { name: 'Quick navigation', exact: true });
+        await search.fill('>settings');
+        await search.press('Enter');
+        await page.getByRole('dialog', { name: 'Editor settings', exact: true }).waitFor();
+        assert.equal(await page.locator('[role=dialog]').count(), 1);
+        await page.keyboard.press('Escape');
       });
       assert.deepEqual(errors, []);
     } finally { await page.evaluate(() => window.test?.dispose()); await page.close(); }

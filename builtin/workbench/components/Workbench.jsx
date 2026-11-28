@@ -36,7 +36,12 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
   const container = useRef(null), [compact, setCompact] = useState(false), [compactPane, setCompactPane] = useState('editor');
   useLayoutEffect(() => {
     const element = container.current;
-    const measure = () => setCompact(element.clientWidth <= 700);
+    const measure = () => {
+      const narrow = element.clientWidth <= 700;
+      setCompact(narrow);
+      // 宽屏下结束临时切页，再缩小时从当前编辑内容开始。
+      if (!narrow) setCompactPane('editor');
+    };
     measure();
     const observer = new ResizeObserver(measure); observer.observe(element);
     return () => observer.disconnect();

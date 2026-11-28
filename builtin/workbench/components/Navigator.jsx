@@ -66,7 +66,9 @@ export function Navigator({ panel, workbench, Button, t, toggleFocus }) {
   const snapshot = useSyncExternalStore(workbench.subscribe, workbench.snapshot), catalog = useSyncExternalStore(workbench.files.subscribe, workbench.files.snapshot);
   const [text, setText] = usePanelState(workbench, 'navigationQuery', panel.query || '');
   const [chosen, setChosen] = useState(null), [visible, setVisible] = useState([]), [error, setError] = useState(''), [busy, setBusy] = useState(false);
-  const query = useDeferredValue(text), mode = navigationMode(text), id = useId(), input = useRef(null);
+  const deferredQuery = useDeferredValue(text), mode = navigationMode(text), id = useId(), input = useRef(null);
+  // 命令表很小，立即匹配，避免快速回车被延迟结果吞掉。
+  const query = mode === 'commands' ? text : deferredQuery;
   const project = useProjectSymbols(query, workbench);
   const commands = workbenchCommands(workbench, snapshot, t, toggleFocus);
   const actions = toolbarActions.map(item => ({ ...commands[item.id], id: item.id, label: t(item.id === 'window' && workbench.external ? 'windowReturn' : item.label), shortcut: item.shortcut ? keyLabel(keyOf(snapshot.preferences, item.shortcut), t('space')) : '' }));

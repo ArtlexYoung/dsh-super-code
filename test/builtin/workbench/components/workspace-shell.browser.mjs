@@ -109,6 +109,13 @@ try {
       await page.getByRole('button', { name: 'Back to editor', exact: true }).click();
       assert.deepEqual(await page.evaluate(() => window.test.controller.layout.snapshot()), stored);
       await capture(page, 'workspace-en-mobile');
+      await page.locator('.sc-wb-side-rail').getByRole('button', { name: 'Files', exact: true }).click();
+      await page.locator('.sc-wb-body[data-compact-view=explorer]').waitFor();
+      await page.setViewportSize({ width: 1440, height: 960 });
+      await page.locator('.sc-wb-body:not([data-compact-view])').waitFor();
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.locator('.sc-wb-body[data-compact-view=editor]').waitFor();
+      assert.equal(await page.locator('.sc-wb-code').isVisible(), true);
       await page.setViewportSize({ width: 1440, height: 960 });
       await page.evaluate(() => { document.body.style.zoom = '2'; });
       assert.equal(await page.locator('.sc-workspace-frame').evaluate(node => node.scrollWidth <= node.clientWidth + 1), true);

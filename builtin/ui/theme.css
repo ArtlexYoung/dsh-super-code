@@ -1,30 +1,35 @@
 /* Adapted from Open Vetta b542bf7, Copyright 2026 Vetta (Apache-2.0).
- * See runtime/workbench/licenses/open-vetta-NOTICE.txt. Values follow the
- * upstream desktop theme; selectors, host dark-mode detection and derived elevation tokens are adapted. */
+ * See runtime/workbench/licenses/open-vetta-NOTICE.txt. The upstream desktop theme informs the
+ * palette; graphite surfaces, action contrast and elevation are adapted for the host. */
 :where(.dsh-super-code-workspace,.dsh-super-code-settings,.dsh-super-code-tree,.dsh-super-code-detail,.dsh-super-code-memory,.dsh-super-code-confirm,.dsh-super-code-select,.dsh-super-code-tooltip,.sc-workspace-frame,.sc-wb-settings-frame,.sc-workbench){
-  --sc-text:rgb(0,0,0);--sc-muted:rgb(82,82,82);--sc-faint:rgb(115,115,115);
-  --sc-bg:rgb(255,255,255);--sc-surface:rgb(250,250,250);--sc-line:rgb(230,230,230);
-  --sc-selected:rgb(226,232,248);--sc-accent:rgb(79,70,229);--sc-on-accent:#fff;
+  --sc-text:#252833;--sc-muted:#626775;--sc-faint:#717786;
+  --sc-bg:#fff;--sc-surface:#f7f8fa;--sc-line:#dfe2e8;
+  --sc-selected:#eeedf9;--sc-accent:#5148ce;--sc-on-accent:#fff;
+  --sc-action:#303442;--sc-on-action:#fff;
   --sc-accent-ink:var(--sc-accent);
-  --sc-hover:color-mix(in srgb,var(--sc-selected) 50%,transparent);
+  --sc-hover:color-mix(in srgb,var(--sc-text) 5%,transparent);
   --sc-line-strong:color-mix(in srgb,var(--sc-text) 18%,var(--sc-bg));
-  --sc-chrome:color-mix(in srgb,var(--sc-selected) 18%,var(--sc-surface));
+  --sc-chrome:#eef0f4;
   --sc-raised:var(--sc-bg);
-  --sc-shadow-rest:0 1px 2px color-mix(in srgb,var(--sc-text) 5%,transparent);
-  --sc-shadow-float:0 12px 36px color-mix(in srgb,var(--sc-text) 12%,transparent),0 2px 6px color-mix(in srgb,var(--sc-text) 6%,transparent);
+  --sc-shadow-rest:0 1px 2px #2026380a,0 0 0 1px #20263802;
+  --sc-shadow-panel:0 2px 5px #20263808,0 10px 28px #20263806;
+  --sc-highlight:inset 0 1px 0 #ffffffb3;
+  --sc-shadow-float:0 18px 56px #151a3026,0 4px 12px #151a3014;
   --sc-radius:8px;--sc-panel-radius:12px;
-  --sc-duration-fast:120ms;--sc-duration-enter:160ms;--sc-ease:cubic-bezier(.2,.8,.2,1);
+  --sc-duration-fast:120ms;--sc-duration-enter:180ms;--sc-ease:cubic-bezier(.2,.8,.2,1);
   --sc-font:-apple-system,"SF Pro Text","SF Pro Display","Helvetica Neue","Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif;
 }
 body[data-ds-dark-theme] :where(.dsh-super-code-workspace,.dsh-super-code-settings,.dsh-super-code-tree,.dsh-super-code-detail,.dsh-super-code-memory,.dsh-super-code-confirm,.dsh-super-code-select,.dsh-super-code-tooltip,.sc-workspace-frame,.sc-wb-settings-frame,.sc-workbench){
-  --sc-text:rgb(220,224,234);--sc-muted:rgb(138,144,160);--sc-faint:rgb(138,144,160);
-  --sc-bg:rgb(20,22,30);--sc-surface:rgb(26,28,36);--sc-line:rgb(42,45,56);
-  --sc-selected:rgb(40,44,62);--sc-accent:rgb(99,102,241);
+  --sc-text:#e5e8f0;--sc-muted:#a4acbd;--sc-faint:#969faf;
+  --sc-bg:#222630;--sc-surface:#1c2028;--sc-line:#363d4a;
+  --sc-selected:#34334e;--sc-accent:#8681f2;
+  --sc-action:#dfe4ef;--sc-on-action:#242834;--sc-chrome:#171a22;--sc-raised:#292e3a;
   --sc-accent-ink:color-mix(in srgb,var(--sc-accent) 75%,var(--sc-text));
-  --sc-shadow-rest:0 1px 2px #0003;--sc-shadow-float:0 16px 40px #0006,0 2px 8px #0004;
+  --sc-shadow-rest:0 1px 3px #0003;--sc-shadow-panel:0 2px 6px #0002,0 12px 32px #0002;
+  --sc-highlight:inset 0 1px 0 #ffffff0a;--sc-shadow-float:0 22px 64px #0008,0 4px 12px #0005;
 }
 
 @keyframes sc-surface-enter{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce){
-  :where(.dsh-super-code-workspace,.dsh-super-code-settings,.dsh-super-code-tree,.dsh-super-code-detail,.dsh-super-code-memory,.dsh-super-code-confirm,.dsh-super-code-select,.dsh-super-code-tooltip,.sc-workspace-frame,.sc-workbench){--sc-duration-fast:0ms;--sc-duration-enter:0ms}
+  :where(.dsh-super-code-workspace,.dsh-super-code-settings,.dsh-super-code-tree,.dsh-super-code-detail,.dsh-super-code-memory,.dsh-super-code-confirm,.dsh-super-code-select,.dsh-super-code-tooltip,.sc-workspace-frame,.sc-wb-settings-frame,.sc-workbench){--sc-duration-fast:0ms;--sc-duration-enter:0ms}
 }

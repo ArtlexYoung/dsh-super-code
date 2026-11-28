@@ -809,6 +809,7 @@ try {
     assert.equal(await page.locator('.sc-flow-command').textContent(),'/prototype');
     await page.evaluate(()=>{window.fixture.enabled(['oil-ui']);window.fixture.page('skills')});
     await page.getByRole('searchbox').fill('');
+    await page.locator('.sc-flow-skills strong').filter({hasText:'oil-ui'}).waitFor();
     assert.equal(await page.locator('.sc-flow-skills li').count(),1);
     assert.equal(await page.locator('.sc-flow-skills strong').textContent(),'oil-ui');
     assert.equal(await page.locator('.sc-flow-route').count(),0);

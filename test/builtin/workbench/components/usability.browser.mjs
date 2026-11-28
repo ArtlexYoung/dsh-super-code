@@ -103,7 +103,7 @@ try {
       await page.goto(`http://127.0.0.1:${server.address().port}`); await page.waitForFunction(() => window.test?.controller.snapshot().indexed === 3);
     };
     const visit = file => page.evaluate(file => window.test.controller.visit({ file }), file);
-    const rail = page.locator('.sc-wb-side-rail-right');
+    const rail = page.locator('.sc-wb-tool-tabs');
     const capture = async name => { if (evidence) { await mkdir(evidence, { recursive: true }); await page.screenshot({ path: join(evidence, name + '.png'), animations:'disabled' }); } };
     await t.test('四种主题的标签、列表、主按钮和错误文字保留各自状态', async () => {
       await reload();
@@ -140,7 +140,7 @@ try {
         assert.ok([original, hovered, errorColors, file, tab].every(item => item.text >= 4.5), JSON.stringify({ palette, dark, original, hovered, errorColors, file, tab }));
         const tool = await controlColors(rail.getByRole('button', { name: '学习', exact: true }));
         assert.ok(tool.text >= 4.5, JSON.stringify({ palette, dark, tool }));
-        if (palette === 'idea' && dark) assert.equal(tool.background, 'rgb(46, 67, 110)');
+        if (palette === 'idea' && dark) assert.equal(tool.background, 'rgb(57, 59, 64)');
         await capture(`control-states-${palette}-${dark ? 'dark' : 'light'}`);
         await page.evaluate(() => window.test.controller.panel({ kind: 'navigate' }));
         const option = page.locator('.sc-wb-navigator [role=option][aria-selected=true]');
@@ -158,11 +158,11 @@ try {
         try {
           await target.goto(`http://127.0.0.1:${server.address().port}`); await target.waitForFunction(() => window.test?.controller.snapshot().indexed === 3);
           for (const allOpen of [false, true]) {
-            if (allOpen) for (const button of await target.locator('.sc-wb-side-rail button').all()) if (await button.getAttribute('aria-pressed') !== 'true') await button.click();
+            if (allOpen) for (const button of await target.locator('.sc-wb-side-rail button,.sc-wb-tool-tabs button').all()) if (await button.getAttribute('aria-pressed') !== 'true') await button.click();
             for (const dark of [false, true]) {
               await target.evaluate(dark => window.test.theme('idea', dark), dark);
               const offsets = await toolInkOffsets(target);
-              assert.equal(offsets.length, 6);
+              assert.equal(offsets.length, 2);
               assert.ok(offsets.every(item => Number.isFinite(item.offset) && Math.abs(item.offset) <= .5 && Math.abs(item.iconOffset) <= .25 && Math.abs(item.relative) <= .5
                 && item.letters.every(offset => Number.isFinite(offset) && Math.abs(offset) <= .5)), JSON.stringify({ deviceScaleFactor, allOpen, dark, offsets }));
             }
@@ -172,7 +172,7 @@ try {
     });
     await t.test('只显示已开启的区域，左右都无关闭区域的标题占位', async () => {
       await reload();
-      await page.locator('.sc-wb-side-rail:not(.sc-wb-side-rail-right)').getByRole('button', {name:'文件结构',exact:true}).click();
+      await page.locator('.sc-wb-side-rail').getByRole('button', {name:'文件结构',exact:true}).click();
       assert.equal(await page.locator('.sc-wb-explorer-outline').isVisible(), false);
       assert.deepEqual(await page.locator('.sc-wb-right-pane:visible').evaluateAll(nodes => nodes.map(n => n.dataset.pane)), ['conversation']);
       await rail.getByRole('button', { name: '快速对话', exact: true }).click();
@@ -240,7 +240,7 @@ try {
               characters,
               icon: { width: icon.width, height: icon.height }, width: box.width, height: box.height };
           }));
-          assert.deepEqual(buttons.map(button => button.name), ['文件', '文件结构', '对话', '快速对话', '修改文件', '学习']);
+          assert.deepEqual(buttons.map(button => button.name), ['文件', '文件结构']);
           for (const button of buttons) {
             assert.equal(button.icon.width, button.icon.height);
             if (palette === 'idea' && shown) {
@@ -259,19 +259,19 @@ try {
       await reload(); await page.evaluate(async () => { await window.test.theme('idea', false); window.test.locale(); });
       await page.setViewportSize({ width: 720, height: 360 });
       const labels = page.locator('.sc-wb-side-rail button > span');
-      assert.deepEqual(await labels.allTextContents(), ['Files', 'Outline', 'Conversation', 'Quick conversations', 'Changed files', 'Learn']);
+      assert.deepEqual(await labels.allTextContents(), ['Files', 'Outline']);
       const centers = await labels.evaluateAll(nodes => nodes.map(node => {
         const icon = node.parentElement.querySelector('svg').getBoundingClientRect(), range = document.createRange(); range.selectNodeContents(node);
         const text = range.getBoundingClientRect(); return text.x + text.width / 2 - icon.x - icon.width / 2;
       }));
       assert.ok(centers.every(offset => Math.abs(offset) < 1), JSON.stringify(centers));
-      assert.ok(await rail.evaluate(node => node.scrollHeight > node.clientHeight));
+      assert.ok(await rail.evaluate(node => node.scrollWidth > node.clientWidth));
       for (const button of await page.locator('.sc-wb-side-rail button').all()) {
         const before = await button.getAttribute('aria-pressed'); await button.click();
         assert.equal(await button.getAttribute('aria-pressed'), String(before !== 'true'));
       }
       await rail.getByRole('button', { name: 'Learn', exact: true }).scrollIntoViewIfNeeded();
-      assert.ok(await rail.evaluate(node => node.scrollTop > 0));
+      assert.ok(await rail.evaluate(node => node.scrollLeft > 0));
       assert.equal(await page.locator('.sc-wb-body').evaluate(node => node.scrollWidth <= node.clientWidth + 1), true);
       await capture('tool-labels-english-short');
       await page.evaluate(() => window.test.controller.settings({ ...window.test.controller.snapshot().preferences, showToolNames: false }));
@@ -418,9 +418,9 @@ try {
         const focus = peer.getByRole('button', { name: '专注阅读', exact: true });
         await focus.click();
         assert.equal(await focus.getAttribute('aria-pressed'), 'true');
-        assert.equal(await peer.locator('.sc-wb-side-rail:visible').count(), 0);
+        assert.equal(await peer.locator('.sc-wb-side-rail:visible,.sc-wb-tool-tabs:visible').count(), 0);
         assert.equal(await page.getByRole('button', { name: '专注阅读', exact: true }).getAttribute('aria-pressed'), 'false');
-        assert.equal(await page.locator('.sc-wb-side-rail:visible').count(), 2);
+        assert.equal(await page.locator('.sc-wb-side-rail:visible,.sc-wb-tool-tabs:visible').count(), 2);
         const scroller = peer.locator('.cm-scroller');
         assert.ok((await scroller.boundingBox()).width >= 535);
         await scroller.evaluate(node => { node.scrollTop = 900; });
@@ -443,7 +443,7 @@ try {
         await peer.locator('.cm-activeLine').filter({ hasText: 'load() {' }).waitFor();
         assert.equal(await page.evaluate(() => window.test.controller.view().state.selection.main.head), 0);
         await focus.click();
-        assert.equal(await peer.locator('.sc-wb-side-rail:visible').count(), 2);
+        assert.equal(await peer.locator('.sc-wb-side-rail:visible,.sc-wb-tool-tabs:visible').count(), 2);
         await scroller.evaluate(node => { node.scrollTop = 900; });
         await sticky.waitFor();
         const heading = await sticky.boundingBox();
@@ -602,18 +602,18 @@ try {
     await t.test('完整独立窗口继承并实时同步六项侧栏，不使用临时来源的默认布局', async () => {
       await reload(); await visit('a.ts');
       const peers=[];
-      const left = target => target.locator('.sc-wb-side-rail:not(.sc-wb-side-rail-right)');
-      const right = target => target.locator('.sc-wb-side-rail-right');
+      const left = target => target.locator('.sc-wb-side-rail');
+      const right = target => target.locator('.sc-wb-tool-tabs');
       const select = async (target, labels) => {
         for(const bar of [left(target),right(target)])for(const button of await bar.getByRole('button').all()){
           const name=(await button.textContent()).trim(),pressed=String(labels.includes(name));
           if(await button.getAttribute('aria-pressed')!==pressed)await button.click();
-          await target.waitForFunction(({name,pressed})=>[...document.querySelectorAll('.sc-wb-side-rail button')].some(n=>n.textContent.trim()===name&&n.getAttribute('aria-pressed')===pressed),{name,pressed});
+          await target.waitForFunction(({name,pressed})=>[...document.querySelectorAll('.sc-wb-side-rail button,.sc-wb-tool-tabs button')].some(n=>n.textContent.trim()===name&&n.getAttribute('aria-pressed')===pressed),{name,pressed});
         }
       };
       const verify = async (target,labels) => {
         await target.waitForFunction(labels => {
-          const buttons=[...document.querySelectorAll('.sc-wb-side-rail button')];
+          const buttons=[...document.querySelectorAll('.sc-wb-side-rail button,.sc-wb-tool-tabs button')];
           return buttons.length===6&&buttons.every(n=>n.getAttribute('aria-pressed')===String(labels.includes(n.textContent.trim())));
         },labels);
         assert.equal(await target.locator('.sc-wb-explorer-files').isVisible(),labels.includes('文件'));
@@ -653,7 +653,7 @@ try {
         await first.getByRole('option', { name: /系统自动选择|System default/, exact: true }).click();
         for (const target of [page, first, second]) await target.waitForFunction(() => !getComputedStyle(document.querySelector('.cm-scroller')).fontFamily.includes('Songti SC'));
         await page.evaluate(() => window.test.controller.settings({ ...window.test.controller.snapshot().preferences, fontSize: 14, lineHeight: 1.5 }));
-        await first.locator('.sc-wb-dialog-heading button').last().click();
+        await first.getByRole('button',{name:/返回编辑器|Back to editor/,exact:true}).click();
         assert.equal(await first.evaluate(()=>localStorage.getItem('dsh-super-code-workbench-layout')),null);
         if(evidence)for(const [name,target]of [['host',page],['first',first],['second',second]])await target.screenshot({path:join(evidence,`shared-layout-${name}.png`),animations:'disabled'});
         for(const labels of [['文件结构','修改文件'],[],['文件','文件结构','学习'],['文件','快速对话','修改文件']]){

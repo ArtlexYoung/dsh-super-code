@@ -2,6 +2,15 @@
 import { zh as toolZh, en as toolEn } from './tool-locale.js'
 const LOCALE_NS = 'dshSuperCode'
 const zh = {
+  'settings.homeHint': '查看当前状态和常用开关',
+  'settings.presetHint': '安装预设，保留自定义配置',
+  'settings.toolsHint': '选择 AI 可以使用的工具',
+  'settings.skillsHint': '启用工作流和内置 Skill',
+  'settings.workbenchHint': '调整编辑、阅读和界面',
+  'settings.contextHint': '管理对话长度和任务记忆',
+  'settings.protectionHint': '设置文件删除保护',
+  'settings.connectionHint': '连接 MCP 与查看连接状态',
+
   'directory.title': '当前回答目录不可用', 'directory.switch': '切换回答目录',
   'directory.explain': '当前回答目录已被移除或不再是文件夹。选择其他目录后，将保留已完成的对话历史并创建续聊副本；原对话保留，不会自动重发问题。',
   'directory.choose': '选择其他目录…', 'directory.continue': '在此目录继续', 'directory.failed': '目录操作未能完成，请重试。',
@@ -165,7 +174,7 @@ const zh = {
   'memory.deleteTitle': '删除记忆', 'memory.deleteHint': '确定删除“{summary}”吗？删除后无法恢复。',
   'memory.writeError': '操作失败，内容已保留，请重试。', 'memory.conflict': '这条记忆已在别处更改，请取消后刷新再编辑。',
   'memory.missingEdit': '这条记忆已被删除，输入内容已保留。', 'memory.full': '该主题或记忆库已满，请删除不再需要的条目。',
-  'workspace.title': 'Super Code', 'workspace.description': '任务状态、Agent 执行树与记忆库', 'workspace.resize': '调整执行树与记忆库高度',
+  'workspace.title': 'Super Code', 'workspace.execution': '协作执行', 'workspace.description': '任务状态、Agent 执行树与记忆库', 'workspace.resize': '调整执行树与记忆库高度',
   'tree.collapsedLabel': '已收起', 'tree.organizeLabel': '自动整理',
   'detail.toolCall': '工具调用', 'detail.toolResult': '工具结果', 'detail.toolError': '工具失败',
   'detail.authError': '模型身份验证失败，请检查模型配置。',
@@ -232,6 +241,15 @@ const zh = {
   'detail.path': 'Agent 路径', 'detail.title': 'Agent 详情', 'detail.refresh': '刷新对话详情', 'detail.task': '任务', 'detail.agent': 'Agent', 'detail.interrupted': 'Agent · 已中断', 'detail.error': '执行错误', 'detail.incomplete': '执行未完成，请稍后重试。', 'detail.input': '输入', 'detail.output': '输出', 'detail.cacheRead': '缓存读取', 'detail.cacheWrite': '缓存写入', 'detail.total': 'Token 总量', 'detail.hitRate': '缓存命中率', 'detail.moreUsage': '用量详情', 'detail.unavailable': '未提供', 'detail.reading': '正在读取对话…', 'detail.read': '读取中…', 'detail.older': '加载更早记录', 'detail.latest': '回到最新', 'detail.empty': '暂无执行内容', 'detail.new': '有新内容 · 查看最新', 'detail.loadError': '对话详情读取失败', 'detail.connection': '连接中断，正在重连', 'detail.historyError': '历史记录读取失败', 'detail.open': '展开全文', 'detail.noAccess': '无法打开详情，请重试', 'tree.loadError': '部分执行记录读取失败，请刷新重试', 'detail.unknown': '用量未知', 'main.agent': '主 Agent', 'tree.open': '点击查看详情', 'tree.expand': '展开', 'tree.collapse': '收起', 'image': '[图片]'
 }
 const en = {
+  'settings.homeHint': 'Status and common controls',
+  'settings.presetHint': 'Install and configure the preset',
+  'settings.toolsHint': 'Choose tools available to AI',
+  'settings.skillsHint': 'Enable workflows and bundled Skills',
+  'settings.workbenchHint': 'Editing, reading and appearance',
+  'settings.contextHint': 'Conversation length and task memory',
+  'settings.protectionHint': 'Protect files from deletion',
+  'settings.connectionHint': 'MCP connections and activity',
+
   'directory.title': 'Working directory unavailable', 'directory.switch': 'Change working directory',
   'directory.explain': 'This conversation’s directory was removed or is no longer a folder. Choose another directory to continue in a new conversation with completed history. The original is kept; no question is resent automatically.',
   'directory.choose': 'Choose another directory…', 'directory.continue': 'Continue here', 'directory.failed': 'The directory operation failed. Please retry.',
@@ -395,7 +413,7 @@ const en = {
   'memory.deleteTitle': 'Delete memory', 'memory.deleteHint': 'Delete “{summary}”? This cannot be undone.',
   'memory.writeError': 'The operation failed. Your input is retained; try again.', 'memory.conflict': 'This memory changed elsewhere. Cancel and refresh before editing again.',
   'memory.missingEdit': 'This memory was deleted. Your input is retained.', 'memory.full': 'This topic or library is full. Remove entries you no longer need.',
-  'workspace.title': 'Super Code', 'workspace.description': 'Task status, Agent tree and memory library', 'workspace.resize': 'Resize agent tree and memory library',
+  'workspace.title': 'Super Code', 'workspace.execution': 'Agents', 'workspace.description': 'Task status, Agent tree and memory library', 'workspace.resize': 'Resize agent tree and memory library',
   'tree.collapsedLabel': 'Collapsed', 'tree.organizeLabel': 'Organize',
   'detail.toolCall': 'Tool call', 'detail.toolResult': 'Tool result', 'detail.toolError': 'Tool failed',
   'detail.authError': 'Model authentication failed. Check the model settings.',

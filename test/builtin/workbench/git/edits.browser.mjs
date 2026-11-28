@@ -206,7 +206,7 @@ try {
       });
       await t.test('侧栏冲突入口与普通差异共用能力，两种主题均可操作', async () => {
         await page.evaluate(() => { window.test.controller.panel(null); });
-        await page.locator('.sc-wb-side-rail-right').getByRole('button', { name: '修改文件', exact: true }).click();
+        await page.locator('.sc-wb-tool-tabs').getByRole('button', { name: '修改文件', exact: true }).click();
         await page.locator('.sc-wb-changes-list button').filter({ hasText: 'other.txt' }).click();
         await page.getByRole('textbox', { name: '最终结果', exact: true }).waitFor();
         for (const palette of ['idea', 'vscode']) for (const dark of [false, true]) {

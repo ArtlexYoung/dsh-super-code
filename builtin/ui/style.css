@@ -29,16 +29,16 @@
 .dsh-super-code-view-button{display:inline-flex;align-items:center;gap:6px;border:0;border-radius:8px;padding:6px 8px;background:transparent;color:var(--sc-muted);font-size:13px}
 
 /* Settings. */
-.dsh-super-code-settings{container:super-code-settings / inline-size;display:grid;grid-template-columns:minmax(0,1fr);border:0;border-radius:0;background:var(--sc-bg);overflow:hidden;min-height:540px}
+.dsh-super-code-settings{container:super-code-settings / inline-size;display:grid;grid-template-columns:minmax(0,1fr);border:0;border-radius:0;background:var(--sc-bg);overflow:hidden;height:min(780px,calc(100dvh - 160px));min-height:min(360px,calc(100dvh - 100px));grid-template-rows:minmax(0,1fr)}
 .dsh-super-code-settings-header{display:flex;align-items:center;gap:12px;padding-bottom:20px;margin-bottom:20px;border-bottom:1px solid var(--sc-line)}
 .dsh-super-code-settings-mark{display:none}
 .dsh-super-code-settings-mark svg{width:22px;height:22px;color:var(--sc-text)}
 .dsh-super-code-settings-head-text{display:grid;gap:4px;min-width:0}
 .dsh-super-code-settings-name{font-size:20px;font-weight:700;line-height:1.4;margin:0}
 .dsh-super-code-skill-version{margin-left:8px;font-size:12px;font-weight:400;color:var(--sc-muted);font-variant-numeric:tabular-nums}
-.dsh-super-code-settings-body{width:100%;max-width:680px;min-width:0;margin:0 auto;padding:8px 32px 16px}
+.dsh-super-code-settings-body{width:100%;max-width:680px;min-width:0;margin:0 auto;padding:8px 32px 16px;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
 .dsh-super-code-settings:has(>.dsh-super-code-settings-navigation){grid-template-columns:auto minmax(0,1fr)}
-.dsh-super-code-settings-navigation{width:200px;min-width:0;padding:8px 10px 16px;background:var(--sc-surface)}
+.dsh-super-code-settings-navigation{width:200px;min-width:0;min-height:0;overflow-y:auto;padding:8px 10px 16px;background:var(--sc-surface)}
 .dsh-super-code-settings-navigation>h2{margin:0;padding:0 10px 8px;font-size:20px;font-weight:700;line-height:28px}
 .dsh-super-code-settings-page-heading{margin-bottom:24px}
 .dsh-super-code-settings-page-heading>h2{margin:0;font-size:20px;line-height:28px;font-weight:700}
@@ -71,7 +71,9 @@
 .dsh-super-code-settings-tabs{display:flex;flex-direction:column;gap:2px;padding:0}
 .dsh-super-code-settings-tabs>[role=tab]{display:flex;align-items:center;gap:10px;min-width:0;flex:none;border:0;border-radius:8px;background:transparent;color:var(--sc-text);padding:7px 10px;font-size:13px;font-weight:500;line-height:20px;text-align:left;cursor:pointer}
 .dsh-super-code-settings-tabs>[role=tab]>.dsh-super-code-glyph{width:16px;height:16px;color:inherit}
-.dsh-super-code-settings-tabs>[role=tab]>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsh-super-code-settings-tab-copy{display:grid;gap:2px;min-width:0}
+.dsh-super-code-settings-tab-copy>strong{font-size:13px;font-weight:500}
+.dsh-super-code-settings-tabs .dsh-super-code-settings-tab-copy>small{font-size:11px;line-height:1.4;white-space:normal;font-weight:400}
 .dsh-super-code-settings-tabs>[role=tab]:hover{background:var(--sc-hover)}
 .dsh-super-code-settings-tabs>[role=tab][aria-selected=true]{background:var(--sc-selected);color:var(--sc-text)}
 .dsh-super-code-settings-tabs>[role=tab]:focus-visible{outline:2px solid var(--sc-active);outline-offset:3px;border-radius:2px}
@@ -302,14 +304,16 @@
 .dsh-super-code-confirm-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
 .dsh-super-code-confirm .dsh-super-code-confirm-empty{padding:20px 16px;background:var(--sc-surface);border-radius:12px}
 
-/* Vetta navigation selects one inline pane and keeps its state. */
-.dsh-super-code-workspace{height:100%;min-height:0;overflow:auto;background:var(--sc-surface)}
+/* Compact horizontal navigation retains the Vetta colors and inline pane state. */
+.dsh-super-code-workspace{container:super-code-workspace / inline-size;height:100%;min-height:0;overflow:auto;background:var(--sc-surface)}
 .dsh-super-code-workspace-layout{display:flex;flex-direction:column;height:100%;min-height:368px;min-width:0}
-.dsh-super-code-workspace-navigation{display:flex;flex-direction:column;flex:none;gap:2px;padding:10px;background:var(--sc-surface)}
-.dsh-super-code-workspace-navigation>button{display:flex;align-items:center;gap:10px;border:0;border-radius:8px;padding:7px 10px;background:transparent;color:var(--sc-text);text-align:left;font-size:13px;font-weight:500;line-height:20px}
+.dsh-super-code-workspace-navigation{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));flex:none;gap:4px;padding:6px 8px;background:var(--sc-surface)}
+.dsh-super-code-workspace-navigation>button{display:flex;align-items:center;justify-content:center;min-width:0;gap:6px;border:0;border-radius:8px;padding:7px 8px;background:transparent;color:var(--sc-text);font-size:13px;font-weight:500;line-height:20px;white-space:nowrap}
+.dsh-super-code-workspace-navigation>button>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .dsh-super-code-workspace-navigation>button[aria-pressed=true]{background:var(--sc-selected)}
 .dsh-super-code-workspace-navigation>button:hover{background:var(--sc-hover)}
-.dsh-super-code-workspace-navigation>button>.dsh-super-code-glyph{width:16px;height:16px;color:inherit}
+.dsh-super-code-workspace-navigation>button>.dsh-super-code-glyph{width:16px;height:16px;flex:none;color:inherit}
+@container super-code-workspace (max-width:280px){.dsh-super-code-workspace-navigation>button{gap:4px;padding-inline:4px}.dsh-super-code-workspace-navigation>button>.dsh-super-code-glyph{display:none}}
 .dsh-super-code-workspace-content{flex:1;min-height:280px;overflow:hidden;border-top:1px solid var(--sc-line);background:var(--sc-bg)}
 .dsh-super-code-workspace-content .dsh-super-code-section-toggle{background:none;cursor:default}
 .dsh-super-code-section-toggle{display:flex;align-items:center;gap:6px;flex:1;min-width:0;width:100%;min-height:34px;border:0;border-radius:8px;background:transparent;padding:7px 10px;text-align:left}
@@ -671,10 +675,22 @@
 .dsh-super-code-tooltip:after{content:"";position:absolute;left:var(--sc-tooltip-arrow-left);width:7px;height:7px;box-sizing:border-box;background:inherit;border-right:1px solid var(--sc-line);border-bottom:1px solid var(--sc-line);transform:translateX(-50%) rotate(45deg)}
 .dsh-super-code-tooltip[data-side=top]:after{bottom:-4px}
 
-/* Vetta uses a 200px settings rail; the narrow form keeps its 56px icon rail. */
+/* Keep readable navigation inside the narrower DSH settings window. */
 @container super-code-settings (max-width:760px){
-  .dsh-super-code-settings-navigation{width:56px;padding-inline:8px}
-  .dsh-super-code-settings-navigation>h2,.dsh-super-code-settings-tabs>[role=tab]>span{display:none}
-  .dsh-super-code-settings-tabs>[role=tab]{justify-content:center;padding:8px 0}
+  .dsh-super-code-settings-navigation{width:160px;padding-inline:8px}
+  .dsh-super-code-settings-navigation>h2{font-size:16px;line-height:24px}
+  .dsh-super-code-settings-tabs>[role=tab]{gap:8px;padding:8px}
+  .dsh-super-code-settings-tabs>[role=tab]>.dsh-super-code-glyph{display:none}
   .dsh-super-code-settings-body{padding:8px 16px 16px}
+}
+
+.dsh-super-code-select-detail{flex:none;margin-left:auto;color:var(--sc-muted);font-size:11px!important;font-weight:400;white-space:nowrap}
+.dsh-super-code-select-menu>.dsh-super-code-select-search{position:sticky;top:0;z-index:1;width:100%;min-width:0;box-sizing:border-box;height:34px;margin:0 0 4px;padding:6px 9px;border:1px solid var(--sc-line);border-radius:6px;background:var(--sc-bg);color:var(--sc-text);font:inherit}
+.dsh-super-code-select-empty{margin:0;padding:10px;color:var(--sc-muted);font-size:12px}
+
+@container super-code-settings (max-width:480px){
+  .dsh-super-code-settings-navigation{width:112px;padding-inline:6px}
+  .dsh-super-code-settings-navigation>h2{font-size:13px;padding-inline:6px}
+  .dsh-super-code-settings-tabs .dsh-super-code-settings-tab-copy>small{display:none}
+  .dsh-super-code-settings-tabs>[role=tab]{padding:8px 6px}
 }

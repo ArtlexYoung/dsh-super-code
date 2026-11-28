@@ -20,28 +20,32 @@ function selectControlPlacement(rect, count) {
     ...(upwards ? { bottom: window.innerHeight - rect.top + gap } : { top: rect.bottom + gap }),
   }
 }
-function SelectControl({ id, label, value, choices, onChange, disabled = false }) {
+function SelectControl({ id, label, value, choices, onChange, disabled = false, searchPlaceholder, emptyText }) {
   const identity = useRef('')
   if (!identity.current) identity.current = id || `super-code-select-${++selectControlSequence}`
   const controlId = identity.current, listId = `${controlId}-list`
-  const trigger = useRef(null), menu = useRef(null), search = useRef({ text: '', at: 0 })
+  const trigger = useRef(null), menu = useRef(null), filter = useRef(null), search = useRef({ text: '', at: 0 })
   const selected = Math.max(0, choices.findIndex(([choice]) => String(choice) === String(value)))
   const [open, setOpen] = useState(false), [active, setActive] = useState(selected), [placement, setPlacement] = useState({})
+  const [query, setQuery] = useState('')
+  const options = query ? choices.filter(([, text]) => String(text).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())) : choices
   const unavailable = disabled || choices.length === 0
   const show = (index = selected) => {
     if (unavailable) return
+    setQuery('')
     setActive(index)
     setPlacement(selectControlPlacement(trigger.current.getBoundingClientRect(), choices.length))
     search.current = { text: '', at: 0 }
     setOpen(true)
   }
   const choose = index => {
-    if (unavailable) return
-    onChange(choices[index][0])
+    if (unavailable || !options[index]) return
+    onChange(options[index][0])
     setOpen(false)
     trigger.current.focus({ preventScroll: true })
   }
   useLayoutEffect(() => { if (unavailable) setOpen(false) }, [unavailable])
+  useLayoutEffect(() => { if (open) filter.current?.focus({ preventScroll: true }) }, [open])
   useLayoutEffect(() => {
     if (!open) return
     const place = () => setPlacement(selectControlPlacement(trigger.current.getBoundingClientRect(), choices.length))
@@ -82,10 +86,12 @@ function SelectControl({ id, label, value, choices, onChange, disabled = false }
   }, [open])
   const keyDown = event => {
     if (unavailable || event.isComposing) return
+    const typing = event.target === filter.current
+    if (typing && ['Home', 'End', ' '].includes(event.key)) return
     if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
       event.preventDefault(); event.stopPropagation()
-      const next = event.key === 'Home' ? 0 : event.key === 'End' ? choices.length - 1
-        : Math.max(0, Math.min(choices.length - 1, active + (event.key === 'ArrowDown' ? 1 : -1)))
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? options.length - 1
+        : Math.max(0, Math.min(options.length - 1, active + (event.key === 'ArrowDown' ? 1 : -1)))
       if (open) setActive(next)
       else show(event.key === 'Home' || event.key === 'End' ? next : selected)
     } else if (event.key === 'Enter' || event.key === ' ') {
@@ -93,10 +99,10 @@ function SelectControl({ id, label, value, choices, onChange, disabled = false }
       if (open) choose(active)
       else show()
     } else if (event.key === 'Tab') setOpen(false)
-    else if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    else if (!typing && event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
       const now = Date.now(), previous = now - search.current.at < 700 ? search.current.text : ''
       const query = (previous + event.key).toLocaleLowerCase()
-      const next = choices.findIndex(([, text]) => String(text).toLocaleLowerCase().startsWith(query))
+      const next = options.findIndex(([, text]) => String(text).toLocaleLowerCase().startsWith(query))
       if (next >= 0) {
         event.preventDefault(); event.stopPropagation()
         if (open) setActive(next)
@@ -109,21 +115,27 @@ function SelectControl({ id, label, value, choices, onChange, disabled = false }
     React.createElement(ActionButton, {
       ref: trigger, id: controlId, type: 'button', role: 'combobox', disabled: unavailable,
       'aria-label': label, 'aria-haspopup': 'listbox', 'aria-expanded': open, 'aria-controls': open ? listId : undefined,
-      'aria-activedescendant': open ? `${listId}-${active}` : undefined, 'data-value': String(value),
+      'aria-activedescendant': open && options.length ? `${listId}-${active}` : undefined, 'data-value': String(value),
       className: 'dsh-super-code-select-trigger', onKeyDown: keyDown, onClick: () => { if (open) setOpen(false); else show() },
     }, React.createElement('span', null, choices[selected]?.[1] || ''),
+    choices[selected]?.[2] && React.createElement('small', { className: 'dsh-super-code-select-detail' }, choices[selected][2]),
     React.createElement('svg', { viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, 'aria-hidden': true },
       React.createElement('path', { d: 'm4 6 4 4 4-4', strokeLinecap: 'round', strokeLinejoin: 'round' }))),
-    open && React.createElement('div', { ref: menu, id: listId, role: 'listbox', 'aria-label': label,
+    open && React.createElement('div', { ref: menu,
       className: 'dsh-super-code-select-menu', style: placement,
-      onPointerDown: event => event.preventDefault(),
-    }, choices.map(([choice, text], index) => React.createElement('div', {
-      key: choice, id: `${listId}-${index}`, role: 'option', 'aria-selected': String(choice) === String(value),
+      onPointerDown: event => { if (event.target !== filter.current) event.preventDefault() },
+    }, searchPlaceholder && React.createElement('input', { ref: filter, type: 'search', className: 'dsh-super-code-select-search',
+      'aria-label': searchPlaceholder, placeholder: searchPlaceholder, 'aria-controls': listId, value: query,
+      onKeyDown: keyDown, onChange: event => { setQuery(event.target.value); setActive(0) } }),
+    React.createElement('div', { id: listId, role: 'listbox', 'aria-label': label }, options.map(([choice, text, detail], index) => React.createElement('div', {
+      key: choice, id: `${listId}-${index}`, role: 'option', 'aria-label': text, 'aria-description': detail, 'aria-selected': String(choice) === String(value),
       'data-value': String(choice), 'data-option-index': index, 'data-active': index === active,
       className: 'dsh-super-code-select-option', onPointerMove: () => setActive(index), onClick: () => choose(index),
     }, React.createElement('span', null, text),
+    detail && React.createElement('small', { className: 'dsh-super-code-select-detail' }, detail),
     React.createElement('svg', { viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, 'aria-hidden': true },
-      React.createElement('path', { d: 'm3.5 8 3 3 6-6', strokeLinecap: 'round', strokeLinejoin: 'round' }))))))
+      React.createElement('path', { d: 'm3.5 8 3 3 6-6', strokeLinecap: 'round', strokeLinejoin: 'round' }))))),
+    options.length === 0 && React.createElement('p', { role: 'status', className: 'dsh-super-code-select-empty' }, emptyText)))
 }
 
 

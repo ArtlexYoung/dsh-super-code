@@ -74,7 +74,7 @@ export function Settings({ workbench, preferences, Button, Select, t, general = 
 
 function ShortcutSettings({ preferences, apply, Button, t, setError }) {
   const [recording, record] = useState(null);
-  return <div onKeyDownCapture={event => {
+  return <div className="sc-wb-shortcut-settings" onKeyDownCapture={event => {
     if (!recording) return;
     event.preventDefault(); event.stopPropagation();
     if (event.key === 'Escape' && recording !== 'close') { record(null); return; }

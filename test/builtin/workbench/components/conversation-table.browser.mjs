@@ -35,6 +35,7 @@ const table = (headers, values, name, wide = true) => `<div class="tableScroll $
 const html = `<!doctype html><meta charset="utf-8"><style>html,body{margin:0}body{padding:24px;background:#eee}${hostCss}</style><main class="sc-workbench"><section class="sc-wb-conversation"><div class="dsh-super-code-detail"><div class="dsh-super-code-detail-log"><article class="dsh-super-code-detail-entry agent"><div class="dsh-super-code-detail-message"><div class="dsh-super-code-detail-content"><div class="markdown"><h2>三、你现在该做什么</h2><p>按这个顺序读，每阶段大约这个时间：</p>
 ${table(['阶段', '读哪几篇', '读完能回答', '时间'], rows, 'reading')}
 ${table(['说明', '文件'], [['<strong>支持长路径与混合内容</strong>', `<code><button type="button" class="fileMention" data-file="src/example/module_entry_point.py">${icon}src/example/module_entry_point.py</button></code><br><a href="#details">${icon}detailsWithLongUnbrokenWordsAndParameters</a><br><em>${file('带强调格式的文件说明', 'src/example/file.md')}</em>`]], 'links', false)}
+${table(['芯片','上下文','5 并发','10 并发','15 并发','20 并发'], [['910C','512K','2','4','5','7']], 'bare', false).replace(/<div[^>]*>/,'').replace(/<\/div>$/,'')}
 ${table(Array.from({length:12}, (_,i) => `指标 ${i+1}`), [Array.from({length:12}, (_,i) => `${i+1}.25`) ], 'wide')}
 <pre><code>${'long_code_'.repeat(45)}</code></pre><div class="md-code-block"><button type="button" class="host-copy" style="display:inline-flex;min-height:22px;padding:2px 6px">复制代码</button></div>
 </div></div></div></article></div></div></section><button type="button" class="workbench-action">普通工作台操作</button></main>`;
@@ -68,8 +69,9 @@ try {
           }
           const head = [...reading.tHead.rows[0].cells].map(n=>n.getBoundingClientRect());
           const body = [...reading.tBodies[0].rows].map(row=>[...row.cells].map(n=>n.getBoundingClientRect()));
-          const wide = document.querySelector('[data-table=wide]').parentElement;
-          return {overflows,color:getComputedStyle(reading.querySelector('td')).color,textColor:getComputedStyle(document.querySelector('.sc-workbench')).color,outerWidth:log.clientWidth,outerScroll:log.scrollWidth,readingWidth:reading.getBoundingClientRect().width,columns:head.map(n=>n.width),aligned:body.every(row=>row.every((n,i)=>Math.abs(n.x-head[i].x)<1&&Math.abs(n.width-head[i].width)<1)),wideScroll:wide.scrollWidth,wideWidth:wide.clientWidth};
+          const wide = document.querySelector('[data-table=wide]');
+          const bare=document.querySelector('[data-table=bare]');
+          return {overflows,color:getComputedStyle(reading.querySelector('td')).color,textColor:getComputedStyle(document.querySelector('.sc-workbench')).color,outerWidth:log.clientWidth,outerScroll:log.scrollWidth,readingWidth:reading.getBoundingClientRect().width,columns:head.map(n=>n.width),aligned:body.every(row=>row.every((n,i)=>Math.abs(n.x-head[i].x)<1&&Math.abs(n.width-head[i].width)<1)),wideScroll:Math.max(wide.scrollWidth,wide.parentElement.scrollWidth),wideWidth:Math.min(wide.clientWidth,wide.parentElement.clientWidth),bareWidth:bare.clientWidth,bareScroll:bare.scrollWidth};
         });
         results.push({palette,dark,width,scale,...layout});
         if(evidence&&scale===1&&[360,720].includes(width)){
@@ -79,6 +81,7 @@ try {
         assert.equal(layout.color,layout.textColor);
         assert.ok(layout.outerScroll<=layout.outerWidth+1,JSON.stringify(layout));
         assert.equal(layout.aligned,true);
+        assert.ok(layout.bareWidth<=layout.outerWidth+1,JSON.stringify(layout));
         assert.ok(layout.wideScroll>layout.wideWidth || width===720,JSON.stringify(layout));
         if(scale===1)assert.ok(layout.readingWidth<=layout.outerWidth+1,JSON.stringify(layout));
         if(scale===1&&width>=360)assert.ok(layout.columns[1]>layout.columns[0]*1.5,JSON.stringify(layout));

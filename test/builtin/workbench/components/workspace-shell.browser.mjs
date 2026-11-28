@@ -42,17 +42,48 @@ try {
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
     await page.evaluate(() => window.test.controller.visit({ file: 'a.ts' }));
     await t.test('只使用宿主顶部标签，内容占满宽度并保留文件与编辑器', async () => {
-      assert.equal(await page.locator('[data-workspace-page],.sc-workspace-navigation').count(), 0);
+      assert.equal(await page.locator('[data-workspace-page],.sc-workspace-navigation,.sc-wb-toolbar-title').count(), 0);
       assert.equal(await page.locator('.sc-workspace-surface').evaluate(node => Math.abs(node.getBoundingClientRect().width - node.closest('.sc-workspace-frame').getBoundingClientRect().width) < 1), true);
       assert.equal(await page.evaluate(() => window.test.controller.snapshot().file), 'a.ts');
       await page.locator('.cm-editor:visible').waitFor();
       await capture(page, 'workspace-light');
+    });
+    await t.test('右侧工具入口横向排列，收起内容后仍可打开且不遮挡编辑器', async () => {
+      const nav = page.locator('.sc-wb-tool-tabs');
+      const measure = () => nav.evaluate(node => ({ height: node.getBoundingClientRect().height,
+        rows: [...new Set([...node.querySelectorAll('button')].map(button => button.getBoundingClientRect().y))],
+        writing: [...node.querySelectorAll('span')].map(label => getComputedStyle(label).writingMode) }));
+      const layout = await measure();
+      assert.ok(layout.height <= 48, JSON.stringify(layout));
+      assert.equal(layout.rows.length, 1);
+      assert.ok(layout.writing.every(value => value === 'horizontal-tb'));
+      const panel = page.locator('.sc-wb-right');
+      assert.ok((await panel.boundingBox()).y >= (await nav.boundingBox()).y + layout.height - 1);
+      await nav.getByRole('button', { name: '对话', exact: true }).click();
+      assert.equal(await panel.isVisible(), false);
+      assert.equal(await nav.isVisible(), true);
+      const closed = await nav.boundingBox(), editor = await page.locator('.sc-wb-code').boundingBox();
+      assert.ok(editor.y >= closed.y + closed.height - 1);
+      await nav.getByRole('button', { name: '学习', exact: true }).click();
+      await page.getByRole('textbox', { name: '阅读目标', exact: true }).fill('保留横向切换前的阅读目标');
+      await nav.getByRole('button', { name: '学习', exact: true }).click();
+      await nav.getByRole('button', { name: '学习', exact: true }).click();
+      assert.equal(await page.getByRole('textbox', { name: '阅读目标', exact: true }).inputValue(), '保留横向切换前的阅读目标');
+      await capture(page, 'workspace-right-horizontal');
+      await nav.getByRole('button', { name: '学习', exact: true }).click();
+      await nav.getByRole('button', { name: '对话', exact: true }).click();
     });
     await t.test('设置修改可以保存，关闭后仍保留当前文件', async () => {
       await page.locator('[data-toolbar-action=settings]').click();
       await page.getByRole('searchbox', { name: '搜索设置', exact: true }).fill('代码字号');
       await page.getByRole('combobox', { name: '代码字号', exact: true }).selectOption('16');
       await page.waitForFunction(() => window.test.controller.snapshot().preferences.fontSize === 16);
+      const alignment=await page.locator('.sc-wb-settings-content').evaluate(node=>{
+        const title=node.querySelector('h1').getBoundingClientRect(),group=node.querySelector('.sc-wb-settings-group:not([hidden])').getBoundingClientRect(),label=node.querySelector('.sc-wb-setting:not([hidden]) .sc-wb-setting-label').getBoundingClientRect();
+        return {title:title.x,group:group.x,label:label.x};
+      });
+      assert.ok(Math.abs(alignment.title-alignment.group)<1,JSON.stringify(alignment));
+      assert.ok(Math.abs(alignment.label-alignment.group-17)<1,JSON.stringify(alignment));
       await capture(page, 'workspace-settings');
       await page.locator('.sc-wb-dialog-heading').getByRole('button', { name: '关闭', exact: true }).click();
       assert.equal(await page.evaluate(() => window.test.controller.snapshot().file), 'a.ts');
@@ -63,17 +94,17 @@ try {
       await page.evaluate(() => { document.getElementById('root').style.width = ''; return window.test.theme('idea', true); });
       await capture(page, 'workspace-dark');
       await page.evaluate(() => window.test.locale());
-      await page.locator('.sc-wb-toolbar-title').getByText('Code workbench', { exact: true }).waitFor();
+      await page.locator('.sc-wb-main[aria-label="Code workbench"]').waitFor();
       await page.setViewportSize({ width: 1024, height: 800 }); await capture(page, 'workspace-en-1024');
       await page.setViewportSize({ width: 390, height: 844 });
       assert.equal(await page.locator('.sc-workspace-frame').evaluate(node => node.scrollWidth <= node.clientWidth + 1), true);
       await page.locator('.sc-wb-body[data-compact-view=editor]').waitFor();
       assert.ok(await page.locator('.sc-wb-code').evaluate(node => node.getBoundingClientRect().width) > 300);
       const stored = await page.evaluate(() => window.test.controller.layout.snapshot());
-      await page.locator('.sc-wb-side-rail:not(.sc-wb-side-rail-right)').getByRole('button', { name: 'Files', exact: true }).click();
+      await page.locator('.sc-wb-side-rail').getByRole('button', { name: 'Files', exact: true }).click();
       await page.locator('.sc-wb-body[data-compact-view=explorer]').waitFor();
       await page.getByRole('button', { name: 'Back to editor', exact: true }).click();
-      await page.locator('.sc-wb-side-rail-right').getByRole('button', { name: 'Conversation', exact: true }).click();
+      await page.locator('.sc-wb-tool-tabs').getByRole('button', { name: 'Conversation', exact: true }).click();
       await page.locator('.sc-wb-body[data-compact-view=conversation]').waitFor();
       await page.getByRole('button', { name: 'Back to editor', exact: true }).click();
       assert.deepEqual(await page.evaluate(() => window.test.controller.layout.snapshot()), stored);

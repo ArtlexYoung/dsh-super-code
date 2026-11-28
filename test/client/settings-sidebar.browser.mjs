@@ -78,6 +78,37 @@ try {
       assert.equal(await page.locator('#super-code-workbench-open-files').isDisabled(),true);
       await toggle.check(); assert.equal(await page.locator('#super-code-workbench-open-files').isDisabled(),false);
     });
+    await t.test('设置左栏保留文字说明，右侧独立滚动，切换分组回到顶部',async()=>{
+      const navigation=page.locator('.dsh-super-code-settings-navigation'),body=page.locator('.dsh-super-code-settings-body');
+      assert.equal(await navigation.locator('.dsh-super-code-settings-tab-copy>small:visible').count(),8);
+      assert.match(await navigation.getByRole('tab',{name:'预设 Skill',exact:true}).getAttribute('title'),/工作流/);
+      await navigation.getByRole('tab',{name:'预设 Skill',exact:true}).click();
+      assert.ok(await body.evaluate(node=>node.scrollHeight>node.clientHeight),'预设 Skill 应提供实际可滚动的内容');
+      const before=await navigation.boundingBox();
+      await body.hover(); await page.mouse.wheel(0,700);
+      await page.waitForFunction(()=>document.querySelector('.dsh-super-code-settings-body').scrollTop>0);
+      const after=await navigation.boundingBox();assert.equal(after.y,before.y);assert.equal(after.height,before.height);
+      await navigation.getByRole('tab',{name:'首页',exact:true}).click();
+      assert.equal(await body.evaluate(node=>node.scrollTop),0);
+      await navigation.getByRole('tab',{name:'代码工作台',exact:true}).click();
+    });
+    await t.test('右侧三个入口始终横向排列，窄栏保留完整文字与内容空间',async()=>{
+      const sidebar=page.locator('main>aside'),nav=page.locator('.dsh-super-code-workspace-navigation');
+      for(const language of ['zh','en']){
+        await page.evaluate(language=>window.test.locale(language),language);
+        for(const width of [240,280,340]){
+          await sidebar.evaluate((node,width)=>{node.style.width=width+'px';node.style.minWidth='0'},width);
+          const layout=await nav.evaluate(node=>({height:node.getBoundingClientRect().height,width:node.clientWidth,scroll:node.scrollWidth,buttons:[...node.querySelectorAll('button')].map(button=>({y:button.getBoundingClientRect().y,clipped:button.querySelector('span').scrollWidth>button.querySelector('span').clientWidth}))}));
+          assert.ok(layout.height<=48,JSON.stringify(layout));
+          assert.ok(layout.scroll<=layout.width,JSON.stringify(layout));
+          assert.equal(new Set(layout.buttons.map(button=>button.y)).size,1);
+          assert.equal(layout.buttons.some(button=>button.clipped),false,language+' '+width+'px');
+          assert.equal(await nav.locator('button[aria-pressed=true]').count(),1);
+        }
+      }
+      await sidebar.evaluate(node=>{node.style.width='';node.style.minWidth=''});
+      await page.evaluate(()=>window.test.locale('zh'));
+    });
     await t.test('Vetta 设置尺寸、明暗主题和窄栏适配',async()=>{
       await page.getByRole('tab',{name:'预设 Skill',exact:true}).click();
       const metrics=await page.locator('.dsh-super-code-settings-body').evaluate(node=>({width:node.getBoundingClientRect().width,padding:getComputedStyle(node).paddingInlineStart,title:getComputedStyle(node.querySelector('h2')).fontSize,row:getComputedStyle(node.querySelector('.dsh-super-code-setting-row')).paddingBlockStart}));
@@ -86,7 +117,8 @@ try {
       await page.evaluate(()=>window.test.locale('en')); await capture(page,'03-设置与侧栏-英文深色');
       await page.setViewportSize({width:390,height:844});
       assert.equal(await page.locator('.dsh-super-code-settings').evaluate(node=>node.scrollWidth<=node.clientWidth+1),true);
-      assert.equal(await page.locator('.dsh-super-code-settings-navigation').evaluate(node=>node.getBoundingClientRect().width),56);
+      assert.equal(await page.locator('.dsh-super-code-settings-navigation').evaluate(node=>node.getBoundingClientRect().width),112);
+      assert.equal(await page.locator('.dsh-super-code-settings-tab-copy>strong:visible').count(),8);
       await capture(page,'04-设置与侧栏-英文窄屏');
       await page.evaluate(()=>window.test.theme(false)); await capture(page,'05-设置与侧栏-英文窄屏浅色');
       assert.deepEqual(errors,[]);

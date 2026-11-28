@@ -6,7 +6,7 @@ import { MemoryLibrary, memoryLibraryTarget } from './memory.js'
 import { TaskFeedback } from './feedback.js'
 import { AgentTree } from './agents.js'
 
-/** Vetta navigation rows switch one inline pane; tab state retains drafts. */
+/** Horizontal navigation switches one inline pane; tab state retains drafts. */
 function SuperCodeWorkspace(props) {
   const workbench = useSyncExternalStore(props.workbenchState.subscribe, props.workbenchState.snapshot, props.workbenchState.snapshot)
   const { tab } = props.useTabInfo()
@@ -45,7 +45,7 @@ function SuperCodeWorkspace(props) {
         ...['tasks', 'tree', 'memory'].map(section => React.createElement(ActionButton, { key: section, type: 'button',
           'data-workspace-section': section, 'aria-pressed': active === section, onClick: () => toggle(section) },
           React.createElement(Glyph, { type: section === 'tasks' ? 'context' : section === 'tree' ? 'branch' : 'memory' }),
-          React.createElement('span', null, text(props.t, section === 'tasks' ? 'feedback.title' : section === 'tree' ? 'tree.title' : 'memory.title'))))),
+          React.createElement('span', null, text(props.t, section === 'tasks' ? 'feedback.title' : section === 'tree' ? 'workspace.execution' : 'memory.title'))))),
       React.createElement('div', { className: 'dsh-super-code-workspace-content' }, featureView(active === 'tasks' ? TaskFeedback : active === 'tree' ? AgentTree : MemoryLibrary, { ...props, key: active }))), workbench && props.workbenchRemote && featureView(WorkspaceFileChanges, { ...props, workbenchUi: workbench.ui }))
 }
 

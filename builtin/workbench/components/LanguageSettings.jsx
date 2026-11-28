@@ -19,7 +19,7 @@ export function LanguageSettings({ workbench, Select, Button, t }) {
   }, [workbench, environmentPaths, revision, t]);
   const current = result?.environments.find(item => item.language === language);
   return <>
-    <div className="sc-wb-setting"><span>{t('language')}</span><Select label={t('language')} value={language} choices={choices} onChange={setLanguage} /></div>
+    <div className="sc-wb-setting"><span className="sc-wb-setting-label">{t('language')}</span><div className="sc-wb-setting-control"><Select label={t('language')} value={language} choices={choices} onChange={setLanguage} /></div></div>
     <Setting id={`environment.${language}`}><input aria-label={t('environmentPath')} placeholder={t('environmentAutomatic')} value={path} onChange={event => setPath(event.target.value)}
       onBlur={() => { if (path !== (environmentPaths[language] || '')) void workbench.environmentPaths({ ...workbench.snapshot().environmentPaths, [language]: path.trim() }).catch(failure => setError(errorText(failure, t))); }} /></Setting>
     <p className="sc-wb-setting-note">{t('environmentHint')}</p>

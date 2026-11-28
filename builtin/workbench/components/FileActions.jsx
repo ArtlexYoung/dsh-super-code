@@ -91,12 +91,12 @@ export function FileActions({ snapshot, workbench, Button, t, splitTab, detachTa
     ] : []),
     ...(target.source === 'tab' && detachTab ? [{ id: 'tabWindow', run: () => { closeMenu(); detachTab(target); } }] : []),
     pin,
-    ...(target.kind === 'browser' ? [] : fileEntries({ target, snapshot, workbench, closeMenu, show, copyPath, act })),
+    ...(target.kind === 'browser' ? [] : fileEntries({ target, snapshot, workbench, closeMenu, show, copyPath, act, t })),
   ];
   return <Menu target={target} entries={entries} close={closeMenu} palette={palette} Button={Button} t={t} />;
 }
 
-function fileEntries({ target, snapshot, workbench, closeMenu, show, copyPath, act }) {
+function fileEntries({ target, snapshot, workbench, closeMenu, show, copyPath, act, t }) {
   return [
     { id: 'fileNew', run: () => show('createFile') }, { id: 'fileNewDirectory', run: () => show('createDirectory') },
     { id: 'fileCopy', disabled: !target.path, run: () => { workbench.copyFile(target); closeMenu(); } },

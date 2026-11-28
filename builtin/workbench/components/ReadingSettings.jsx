@@ -18,9 +18,9 @@ export function ReadingSettings({ workbench, preferences, apply, Select, Button,
   };
   useEffect(() => { void load(false); return () => request.current?.abort(); }, [workbench.fonts]);
   return <>
-    <Setting id="fontFamily"><Select label={t('editorFont')} value={preferences.fontFamily}
+    <Setting id="fontFamily"><Select searchPlaceholder={t('fontSearch')} emptyText={t('fontSearchEmpty')} label={t('editorFont')} value={preferences.fontFamily}
       choices={fontChoices(catalog.families, preferences.fontFamily, false, t)} onChange={fontFamily => apply({ ...preferences, fontFamily })} /></Setting>
-    <Setting id="chineseFontFamily"><Select label={t('chineseFont')} value={preferences.chineseFontFamily}
+    <Setting id="chineseFontFamily"><Select searchPlaceholder={t('fontSearch')} emptyText={t('fontSearchEmpty')} label={t('chineseFont')} value={preferences.chineseFontFamily}
       choices={fontChoices(catalog.families, preferences.chineseFontFamily, true, t)} onChange={chineseFontFamily => apply({ ...preferences, chineseFontFamily })} /></Setting>
     <div className="sc-wb-font-status" role="status"><span>{catalog.busy ? t('fontLoading') : `${t('fontCount')} ${catalog.families.length}`}</span>
       <Button disabled={catalog.busy} onClick={() => { void load(false); }}>{t('fontRefresh')}</Button>

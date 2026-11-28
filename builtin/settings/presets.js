@@ -229,6 +229,8 @@ function PresetSettings({ workbenchState, workbenchRemote, api, budgetApi: budge
   const versionProblem = Boolean(status) && status.state !== 'missing' && versionState !== 'match'
   const [overviewRevision, setOverviewRevision] = useState(0)
   const onSaved = () => setOverviewRevision(value => value + 1)
+  const body = useRef(null)
+  useLayoutEffect(() => { if (body.current) body.current.scrollTop = 0 }, [tab])
   const tabs = ['home', 'preset', 'tools', 'skills', ...(workbenchPreference || tab === 'workbench' ? ['workbench'] : []), 'context', 'protection', 'connection']
   return React.createElement('section', { className: 'dsh-super-code-settings' },
     React.createElement('aside', { className: 'dsh-super-code-settings-navigation' },
@@ -241,10 +243,12 @@ function PresetSettings({ workbenchState, workbenchRemote, api, budgetApi: budge
       event.currentTarget.querySelector(`#super-code-tab-${selected}`)?.focus()
     } }, ...tabs.map(value => React.createElement('button', { key: value, type: 'button', role: 'tab',
       id: `super-code-tab-${value}`, 'aria-selected': tab === value, 'aria-controls': `super-code-panel-${value}`,
-      tabIndex: tab === value ? 0 : -1, 'aria-label': t(`settings.${value}Tab`), title: t(`settings.${value}Tab`), onClick: () => setTab(value) },
+      tabIndex: tab === value ? 0 : -1, 'aria-label': t(`settings.${value}Tab`), title: `${t(`settings.${value}Tab`)} · ${t(`settings.${value}Hint`)}`, onClick: () => setTab(value) },
       React.createElement(Glyph, { type: { home: 'context', preset: 'agent', tools: 'tool', skills: 'memory', workbench: 'code', context: 'organize', protection: 'shield', connection: 'plug' }[value] }),
-      React.createElement('span', null, t(`settings.${value}Tab`)))))),
-    React.createElement('div', { className: 'dsh-super-code-settings-body' },
+      React.createElement('span', { className: 'dsh-super-code-settings-tab-copy' },
+        React.createElement('strong', null, t(`settings.${value}Tab`)),
+        React.createElement('small', null, t(`settings.${value}Hint`))))))),
+    React.createElement('div', { className: 'dsh-super-code-settings-body', ref: body },
       tab !== 'home' && React.createElement('header', { className: 'dsh-super-code-settings-page-heading' }, React.createElement('h2', null, t(`settings.${tab}Tab`))),
       React.createElement('div', { role: 'tabpanel', id: 'super-code-panel-home', 'aria-labelledby': 'super-code-tab-home', hidden: tab !== 'home' },
         featureView(SettingsHome, { budgetApi: budgets, connectionApi, connectionSettings, t, active: tab === 'home', revision: overviewRevision, navigate: setTab },

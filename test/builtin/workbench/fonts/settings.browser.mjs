@@ -70,6 +70,29 @@ try {
       assert.equal(result.family.split(',')[0].trim().replace(/^"|"$/g, ''), 'Super Code JetBrains Mono');
       assert.ok(requests.every(url => url.startsWith(`http://127.0.0.1:${server.address().port}`)));
     });
+    await t.test('字体可搜索，右侧区分等宽和非等宽，空结果和键盘取消保留原设置',async()=>{
+      await page.evaluate(()=>window.test.c.panel({kind:'settings'}));
+      await page.locator('.sc-wb-settings-nav').getByRole('button',{name:'阅读与字体',exact:true}).click();await detected();
+      const original=await page.evaluate(()=>window.test.c.snapshot().preferences.fontFamily);
+      await page.getByRole('combobox',{name:'英文代码字体',exact:true}).click();
+      const search=page.getByRole('searchbox',{name:'搜索字体',exact:true});
+      await search.fill(latinFont.toLowerCase());
+      const mono=page.getByRole('option',{name:latinFont,exact:true});
+      assert.equal(await mono.locator('.dsh-super-code-select-detail').textContent(),'等宽');
+      await search.fill(chineseFont);
+      assert.equal(await page.getByRole('option',{name:chineseFont,exact:true}).locator('.dsh-super-code-select-detail').textContent(),'非等宽');
+      await search.fill('DefinitelyNoMatchingFont-012345');
+      await page.getByRole('status').filter({hasText:'没有找到匹配的字体'}).waitFor();
+      assert.equal(await page.getByRole('listbox',{name:'英文代码字体',exact:true}).getByRole('option').count(),0);
+      await search.press('Escape');await search.waitFor({state:'detached'});
+      assert.equal(await search.count(),0);
+      assert.equal(await page.evaluate(()=>window.test.c.snapshot().preferences.fontFamily),original);
+      await page.getByRole('combobox',{name:'英文代码字体',exact:true}).click();
+      await page.getByRole('searchbox',{name:'搜索字体',exact:true}).fill(latinFont);
+      await page.keyboard.press('Enter');
+      assert.equal(await page.getByRole('combobox',{name:'英文代码字体',exact:true}).getAttribute('data-value'),latinFont==='Menlo'?'menlo':latinFont==='Consolas'?'consolas':'local:'+latinFont);
+      await page.evaluate(()=>window.test.c.panel(null));
+    });
     await t.test('真实本机字体自动检测去重，远程不存在的候选不出现，中英文字体分别可选', async () => {
       await page.evaluate(() => window.test.c.panel({ kind: 'settings' }));
       await page.locator('.sc-wb-settings-nav').getByRole('button', { name: '阅读与字体', exact: true }).click();
@@ -91,8 +114,8 @@ try {
     await t.test('两个设置入口双向保存、刷新保留，改变字体不改源码', async () => {
       await page.evaluate(() => window.test.render(true));
       await detected();
-      assert.equal(await page.getByRole('combobox', { name: '英文代码字体', exact: true }).innerText(), latinFont);
-      assert.equal(await page.getByRole('combobox', { name: '中文回退字体', exact: true }).innerText(), chineseFont);
+      assert.equal(await page.getByRole('combobox', { name: '英文代码字体', exact: true }).locator(':scope > span').innerText(), latinFont);
+      assert.equal(await page.getByRole('combobox', { name: '中文回退字体', exact: true }).locator(':scope > span').innerText(), chineseFont);
       await select('英文代码字体', 'JetBrains Mono（内置）');
       await page.reload(); await page.waitForFunction(() => window.test?.c.snapshot().indexed > 0);
       await page.evaluate(() => window.test.c.visit({ file: 'tasks.ts' }));
@@ -115,7 +138,7 @@ try {
         await page.evaluate(() => window.test.render(true)); await page.setViewportSize({ width: 800, height: 800 });
         const name = query.includes('en') ? 'Chinese fallback font' : '中文回退字体';
         await page.getByRole('combobox', { name, exact: true }).waitFor();
-        assert.equal(await page.getByRole('combobox', { name, exact: true }).innerText(), chineseFont);
+        assert.equal(await page.getByRole('combobox', { name, exact: true }).locator(':scope > span').innerText(), chineseFont);
         assert.equal(await page.locator('.sc-wb-settings-content').evaluate(node => node.scrollWidth <= node.clientWidth + 1), true);
         if (process.env.SC_TEST_ARTIFACTS) await page.screenshot({ path: join(process.env.SC_TEST_ARTIFACTS, `fonts-settings-${query.replace(/\W/g, '')}.png`) });
       }

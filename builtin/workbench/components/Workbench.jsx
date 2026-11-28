@@ -176,7 +176,7 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
       learning={<ReadingPanel workbench={workbench} file={snapshot.file} Button={Button} MarkdownText={MarkdownText} t={t} />}
       conversation={<Conversation key={sessionId} sessionId={sessionId} visible={rightOpen.conversation && (!expandedPane || expandedPane === 'conversation')} useSessions={useSessions} useSessionStatus={useSessionStatus} useInput={useInput} inputActions={inputActions}
           remote={conversationRemote} detailT={conversationT} openView={openView} openFile={openFile} useChat={useChat} useConversation={useConversation} fileMentions={fileMentions} t={t} />} />}
-      {!focused && <nav className="sc-wb-tool-tabs" aria-label={t('conversationBar')}>{rightPanels.map(item =>
+      {!focused && <nav className="sc-wb-side-rail sc-wb-side-rail-right" aria-label={t('conversationBar')}>{rightPanels.map(item =>
         <Button key={item.key} aria-pressed={rightOpen[item.key]} aria-controls={`${sidebarId}-${item.key}`} title={t(item.label)} onClick={() => toggleRight(item.key)}><Icon name={item.icon} /><span>{t(item.label)}</span></Button>)}</nav>}
     </div>
     {inlinePanel && !focused && <header className="sc-wb-focused-toolbar"><strong>{panel?.title || panel?.path || t(panel?.kind || 'title')}</strong><Button disabled={panel?.busy} onClick={() => { workbench.panel(null); workbench.view()?.focus(); }}><Icon name="back" />{t('editorReturn')}</Button></header>}

@@ -78,9 +78,12 @@ try {
       assert.equal(await page.locator('#super-code-workbench-open-files').isDisabled(),true);
       await toggle.check(); assert.equal(await page.locator('#super-code-workbench-open-files').isDisabled(),false);
     });
-    await t.test('设置左栏保留文字说明，右侧独立滚动，切换分组回到顶部',async()=>{
+    await t.test('设置左栏仅显示图标和名称，提示说明用途，右侧独立滚动',async()=>{
       const navigation=page.locator('.dsh-super-code-settings-navigation'),body=page.locator('.dsh-super-code-settings-body');
-      assert.equal(await navigation.locator('.dsh-super-code-settings-tab-copy>small:visible').count(),8);
+      assert.equal(await navigation.locator('small:visible').count(),0);
+      assert.equal(await navigation.locator('.dsh-super-code-glyph:visible').count(),8);
+      assert.equal(await navigation.locator('.dsh-super-code-settings-tab-copy:visible').count(),8);
+      assert.ok((await navigation.boundingBox()).width<=176);
       assert.match(await navigation.getByRole('tab',{name:'预设 Skill',exact:true}).getAttribute('title'),/工作流/);
       await navigation.getByRole('tab',{name:'预设 Skill',exact:true}).click();
       assert.ok(await body.evaluate(node=>node.scrollHeight>node.clientHeight),'预设 Skill 应提供实际可滚动的内容');
@@ -117,8 +120,9 @@ try {
       await page.evaluate(()=>window.test.locale('en')); await capture(page,'03-设置与侧栏-英文深色');
       await page.setViewportSize({width:390,height:844});
       assert.equal(await page.locator('.dsh-super-code-settings').evaluate(node=>node.scrollWidth<=node.clientWidth+1),true);
-      assert.equal(await page.locator('.dsh-super-code-settings-navigation').evaluate(node=>node.getBoundingClientRect().width),112);
-      assert.equal(await page.locator('.dsh-super-code-settings-tab-copy>strong:visible').count(),8);
+      assert.ok(await page.locator('.dsh-super-code-settings-navigation').evaluate(node=>node.getBoundingClientRect().width<=144));
+      assert.equal(await page.locator('.dsh-super-code-settings-navigation .dsh-super-code-glyph:visible').count(),8);
+      assert.equal(await page.locator('.dsh-super-code-settings-tab-copy:visible').count(),8);
       await capture(page,'04-设置与侧栏-英文窄屏');
       await page.evaluate(()=>window.test.theme(false)); await capture(page,'05-设置与侧栏-英文窄屏浅色');
       assert.deepEqual(errors,[]);

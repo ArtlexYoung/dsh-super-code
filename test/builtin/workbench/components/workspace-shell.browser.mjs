@@ -48,28 +48,28 @@ try {
       await page.locator('.cm-editor:visible').waitFor();
       await capture(page, 'workspace-light');
     });
-    await t.test('右侧工具入口横向排列，收起内容后仍可打开且不遮挡编辑器', async () => {
-      const nav = page.locator('.sc-wb-tool-tabs');
-      const measure = () => nav.evaluate(node => ({ height: node.getBoundingClientRect().height,
-        rows: [...new Set([...node.querySelectorAll('button')].map(button => button.getBoundingClientRect().y))],
-        writing: [...node.querySelectorAll('span')].map(label => getComputedStyle(label).writingMode) }));
-      const layout = await measure();
-      assert.ok(layout.height <= 48, JSON.stringify(layout));
-      assert.equal(layout.rows.length, 1);
-      assert.ok(layout.writing.every(value => value === 'horizontal-tb'));
-      const panel = page.locator('.sc-wb-right');
-      assert.ok((await panel.boundingBox()).y >= (await nav.boundingBox()).y + layout.height - 1);
+    await t.test('右侧工具入口竖向排列，收起内容后仍可打开且不遮挡编辑器', async () => {
+      const nav = page.locator('.sc-wb-side-rail-right');
+      const bounds = await nav.boundingBox(), panel = page.locator('.sc-wb-right');
+      const layout = await nav.locator('button').evaluateAll(nodes => nodes.map(node => {
+        const {x,y,width,height}=node.getBoundingClientRect(); return {x,y,width,height};
+      }));
+      assert.ok(bounds.width<=48,JSON.stringify(bounds));
+      assert.equal(new Set(layout.map(button=>button.x)).size,1);
+      assert.equal(new Set(layout.map(button=>button.y)).size,4);
+      assert.ok((await panel.boundingBox()).x+(await panel.boundingBox()).width<=bounds.x+1);
       await nav.getByRole('button', { name: '对话', exact: true }).click();
       assert.equal(await panel.isVisible(), false);
       assert.equal(await nav.isVisible(), true);
       const closed = await nav.boundingBox(), editor = await page.locator('.sc-wb-code').boundingBox();
-      assert.ok(editor.y >= closed.y + closed.height - 1);
+      assert.ok(editor.x+editor.width<=closed.x+1);
+      assert.ok(Math.abs(editor.y-closed.y)<=1);
       await nav.getByRole('button', { name: '学习', exact: true }).click();
-      await page.getByRole('textbox', { name: '阅读目标', exact: true }).fill('保留横向切换前的阅读目标');
+      await page.getByRole('textbox', { name: '阅读目标', exact: true }).fill('保留收起前的阅读目标');
       await nav.getByRole('button', { name: '学习', exact: true }).click();
       await nav.getByRole('button', { name: '学习', exact: true }).click();
-      assert.equal(await page.getByRole('textbox', { name: '阅读目标', exact: true }).inputValue(), '保留横向切换前的阅读目标');
-      await capture(page, 'workspace-right-horizontal');
+      assert.equal(await page.getByRole('textbox', { name: '阅读目标', exact: true }).inputValue(), '保留收起前的阅读目标');
+      await capture(page, 'workspace-right-vertical');
       await nav.getByRole('button', { name: '学习', exact: true }).click();
       await nav.getByRole('button', { name: '对话', exact: true }).click();
     });
@@ -104,7 +104,7 @@ try {
       await page.locator('.sc-wb-side-rail').getByRole('button', { name: 'Files', exact: true }).click();
       await page.locator('.sc-wb-body[data-compact-view=explorer]').waitFor();
       await page.getByRole('button', { name: 'Back to editor', exact: true }).click();
-      await page.locator('.sc-wb-tool-tabs').getByRole('button', { name: 'Conversation', exact: true }).click();
+      await page.locator('.sc-wb-side-rail-right').getByRole('button', { name: 'Conversation', exact: true }).click();
       await page.locator('.sc-wb-body[data-compact-view=conversation]').waitFor();
       await page.getByRole('button', { name: 'Back to editor', exact: true }).click();
       assert.deepEqual(await page.evaluate(() => window.test.controller.layout.snapshot()), stored);

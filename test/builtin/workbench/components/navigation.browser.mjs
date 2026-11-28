@@ -84,7 +84,7 @@ try {
     const controller = expression => page.evaluate(expression);
     const visit = file => page.evaluate(file => window.test.controller.visit({ file }), file);
     const closePanel = () => controller(() => window.test.controller.panel(null));
-    const leftRail = page.locator('.sc-wb-side-rail'), rightRail = page.locator('.sc-wb-tool-tabs');
+    const leftRail = page.locator('.sc-wb-side-rail:not(.sc-wb-side-rail-right)'), rightRail = page.locator('.sc-wb-side-rail-right');
     const popup = async click => {
       const opened = page.waitForEvent('popup'); await click(); const peer = await opened;
       peer.on('pageerror', error => errors.push(error.message));
@@ -100,7 +100,7 @@ try {
     try {
       await page.goto(`http://127.0.0.1:${server.address().port}/`);
       await page.waitForFunction(() => window.test && !window.test.controller.snapshot().indexing);
-      await t.test('左侧导航与右侧横排提供六个入口，顶栏保留常用操作和所有操作入口', async () => {
+      await t.test('左右竖栏逐项提供六个入口，顶栏保留常用操作和所有操作入口', async () => {
         assert.deepEqual(await leftRail.getByRole('button').allTextContents(), ['文件', '文件结构']);
         assert.deepEqual(await rightRail.getByRole('button').allTextContents(), ['对话', '快速对话', '修改文件', '学习']);
         assert.deepEqual(await page.locator('.sc-wb-toolbar-fixed button').evaluateAll(nodes => nodes.map(node => node.dataset.toolbarAction)), ['save', 'git', 'refresh', 'window', 'settings', 'commandPalette']);
@@ -153,7 +153,7 @@ try {
         await rightRail.getByRole('button', { name: '对话', exact: true }).click();
         await capture('sidebars');
       });
-      await t.test('学习与三个右栏可同时展开，横排导航与标题同步，保留草稿且不调用模型', async () => {
+      await t.test('学习与三个右栏可同时展开，竖栏与标题同步，保留草稿且不调用模型', async () => {
         await page.getByRole('textbox', { name: '对话草稿', exact: true }).fill('保留当前对话草稿');
         const calls = await controller(() => window.test.modelCalls());
         await rightRail.getByRole('button', { name: '学习', exact: true }).focus();
@@ -174,7 +174,7 @@ try {
         await capture('all-panes');
         await rightRail.getByRole('button', { name: '学习', exact: true }).click();
       });
-      await t.test('左右内容区收起恢复，保留代码、宽度和高度记忆', async () => {
+      await t.test('左右竖栏收起恢复，保留代码、宽度和高度记忆', async () => {
         const width = (await page.locator('.sc-wb-code').boundingBox()).width;
         const layout = await controller(() => JSON.parse(localStorage.getItem('dsh-super-code-workbench-layout')));
         await leftRail.getByRole('button', { name: '文件', exact: true }).click();
@@ -210,11 +210,11 @@ try {
           await legacy.locator('.sc-wb-side-rail').getByRole('button', { name: '文件结构', exact: true }).click();
           assert.equal(await legacy.locator('.sc-wb-explorer-files').getAttribute('data-open'), 'false');
           assert.equal(await legacy.locator('.sc-wb-explorer-outline').getAttribute('data-open'), 'true');
-          await legacy.locator('.sc-wb-tool-tabs').getByRole('button', { name: '学习', exact: true }).click();
+          await legacy.locator('.sc-wb-side-rail-right').getByRole('button', { name: '学习', exact: true }).click();
           assert.equal(await legacy.locator('.sc-wb-right-pane[data-open=true]').count(), 1);
           assert.equal(await legacy.locator('.sc-wb-right-pane[data-pane=learning]').getAttribute('data-open'), 'true');
           assert.equal(await legacy.evaluate(() => window.test.modelCalls()), 0);
-          await legacy.locator('.sc-wb-tool-tabs').getByRole('button', { name: '学习', exact: true }).click();
+          await legacy.locator('.sc-wb-side-rail-right').getByRole('button', { name: '学习', exact: true }).click();
           await legacy.reload();
           await legacy.waitForFunction(() => window.test && !window.test.controller.snapshot().indexing);
           assert.equal(await legacy.locator('.sc-wb-right').isVisible(), false);
@@ -364,14 +364,14 @@ try {
           await page.evaluate(dark => document.body.toggleAttribute('data-ds-dark-theme', dark), dark);
           await controller(() => window.test.controller.panel({ kind: 'fileCompare', path: 'a.ts', title: '对比' }));
           const button = page.locator('.sc-wb-window-close'), bounds = await button.boundingBox();
-          assert.ok(bounds.width >= 31.9 && bounds.height >= 31.9,JSON.stringify(bounds));
+          assert.ok(bounds.width >= 32 && bounds.height >= 32);
           await button.click({ position: { x: 3, y: 3 } });
           assert.equal(await page.locator('.sc-wb-dialog').count(), 0);
         }
         await page.setViewportSize({ width: 700, height: 760 });
         await controller(() => window.test.controller.panel({ kind: 'fileCompare', path: 'a.ts', title: '对比' }));
         const button = page.locator('.sc-wb-window-close'), bounds = await button.boundingBox();
-        assert.ok(bounds.width >= 31.9 && bounds.height >= 31.9 && bounds.x + bounds.width <= 700.1,JSON.stringify(bounds));
+        assert.ok(bounds.width >= 32 && bounds.height >= 32 && bounds.x + bounds.width <= 700);
         await button.click({ position: { x: bounds.width - 3, y: bounds.height - 3 } });
         assert.equal(await page.locator('.sc-wb-dialog').count(), 0);
         await page.setViewportSize({ width: 1440, height: 940 });
@@ -1166,7 +1166,7 @@ try {
       await page.evaluate(async () => { await window.test.controller.visit({ file: 'b.ts' }); window.test.controller.view().dispatch({ changes: { from: 0, insert: '// unsaved\n' } }); });
       await page.locator('.cm-content').focus(); await page.keyboard.press('ControlOrMeta+Shift+p');
       await input.fill('>.ts');
-      await page.getByRole('option',{name:/b\.ts.*未保存/}).waitFor();
+
       assert.match(await page.getByRole('option').allTextContents().then(values => values.join(' ')), /b\.ts.*未保存/);
       await input.press('ArrowDown'); await input.press('ArrowUp'); await input.press('Enter');
       await page.waitForFunction(() => window.test.controller.snapshot().file === 'a.ts');
@@ -1174,7 +1174,7 @@ try {
       await page.evaluate(() => window.test.language('en'));
       await page.locator('.cm-content').focus(); await page.keyboard.press('ControlOrMeta+Shift+p');
       await page.getByRole('combobox', { name: 'Quick navigation', exact: true }).fill('>settings');
-      await page.getByRole('option', {name:/^Editor settings/}).waitFor();
+
       await page.keyboard.press('Enter');
       await page.getByRole('dialog', { name: 'Editor settings', exact: true }).waitFor();
     } finally { await page.close(); }

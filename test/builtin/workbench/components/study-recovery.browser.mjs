@@ -31,7 +31,7 @@ async function ready(page, url) {
 }
 
 async function panel(page, name) {
-  const button = page.locator('.sc-wb-tool-tabs').getByRole('button', { name, exact: true });
+  const button = page.locator('.sc-wb-side-rail-right').getByRole('button', { name, exact: true });
   if (await button.getAttribute('aria-pressed') === 'false') await button.click();
 }
 

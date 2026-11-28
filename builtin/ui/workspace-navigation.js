@@ -1,9 +1,9 @@
+import { workflows, skillPage } from '../workflows/definitions.js';
+
 const views = [
   { id: 'workbench', view: 'super-code-workbench', zh: '工作台', en: 'Workbench', icon: 'complete' },
-  { id: 'mattpocock', view: 'super-code-mattpocock', zh: 'Matt', en: 'Matt', icon: 'files' },
-  { id: 'pstack', view: 'super-code-pstack', zh: 'PStack', en: 'PStack', icon: 'outline' },
-  { id: 'openspec', view: 'super-code-openspec', zh: 'OpenSpec', en: 'OpenSpec', icon: 'changes' },
-  { id: 'skills', view: 'super-code-skills', zh: 'Skill 目录', en: 'Skills', icon: 'reading' },
+  ...workflows,
+  skillPage,
 ];
 
 export function workspacePages(enabled, workbench = true) {

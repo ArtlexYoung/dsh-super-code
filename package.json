@@ -115,6 +115,8 @@
     "locales",
     "docs/CodeWorkbench.md",
     "docs/Workflows.md",
+    "docs/WorkflowModules.md",
+    "docs/images/workflow-modules-overview-zh.png",
     "builtin/workbench/fonts",
     "builtin/workbench/native"
   ],

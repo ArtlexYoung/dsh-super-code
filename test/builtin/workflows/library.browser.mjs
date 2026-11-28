@@ -5,6 +5,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { recipes } from '../../../builtin/workflows/recipes.js';
+import { workflows } from '../../../builtin/workflows/definitions.js';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
 
@@ -931,18 +932,43 @@ try {
     assert.deepEqual(errors,[]);
     await page.close();
   });
-  await test('三个工作流保留自己的主体样式，共用已开启的导航入口', async () => {
-    const page = await browser.newPage({ viewport: { width: 1440, height: 960 } }), errors = [];
+  await test('三个工作流复用页面部件，主题独立且保留已开启的导航入口', async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 960 } }), errors = [], accents = new Set(), fonts = new Set();
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(`http://127.0.0.1:${server.address().port}`);
     await page.evaluate(() => window.fixture.inline(true));
-    for (const author of ['mattpocock','pstack','openspec']) {
+    for (const workflow of workflows) {
+      const author = workflow.id;
       await page.evaluate(value => window.fixture.page(value), author);
       await page.locator(`.sc-flows[data-page=${author}]`).waitFor();
       await page.locator(`[data-workspace-page=${author}][aria-current=page]`).waitFor();
+      assert.deepEqual(await page.locator('[data-workflow-theme]').evaluateAll(nodes => nodes.map(node => node.dataset.workflowTheme)), [author]);
+      assert.equal(await page.locator('.sc-flow-caption').innerText(), workflow.description[0]);
+      const theme = await page.locator('.sc-flows').evaluate(node => {
+        const css = getComputedStyle(node), heading = getComputedStyle(node.querySelector('.sc-flow-brand h1'));
+        return { accent: css.getPropertyValue('--flow-accent').trim(), font: heading.fontFamily };
+      });
+      accents.add(theme.accent); fonts.add(theme.font);
+      for (const dark of [false, true]) {
+        await page.evaluate(value => document.body.toggleAttribute('data-ds-dark-theme', value), dark);
+        await page.setViewportSize({ width: 1440, height: 960 });
+        assert.equal(await page.locator('.sc-workspace-frame').evaluate(node => node.scrollWidth <= node.clientWidth + 1), true);
+        assert.equal(await page.locator('.sc-flow-header-actions button').first().evaluate(node => Math.round(node.getBoundingClientRect().height)), 34);
+        if (artifacts) await page.screenshot({ path: join(artifacts, `workspace-${author}${dark ? '-dark' : ''}.png`), animations: 'disabled' });
+      }
+      await page.evaluate(() => { document.body.removeAttribute('data-ds-dark-theme'); document.body.style.zoom = '2'; });
       assert.equal(await page.locator('.sc-workspace-frame').evaluate(node => node.scrollWidth <= node.clientWidth + 1), true);
-      if (artifacts) await page.screenshot({ path: join(artifacts, `workspace-${author}.png`), animations: 'disabled' });
+      if (artifacts) await page.screenshot({ path: join(artifacts, `workspace-${author}-200-percent.png`), animations: 'disabled' });
+      await page.evaluate(() => { document.body.style.zoom = ''; });
+      await page.setViewportSize({ width: 390, height: 844 });
+      assert.equal(await page.locator('.sc-flows').evaluate(node => node.scrollWidth <= node.clientWidth + 1), true);
+      if (artifacts) await page.screenshot({ path: join(artifacts, `workspace-${author}-narrow.png`), animations: 'disabled' });
+      await page.setViewportSize({ width: 1440, height: 960 });
     }
+    assert.equal(accents.size, workflows.length, 'each workflow keeps its own palette');
+    assert.equal(fonts.size, workflows.length, 'heading typography belongs to the module theme');
+    await page.evaluate(() => { window.fixture.locale('en'); });
+    assert.equal(await page.locator('.sc-flow-caption').innerText(), workflows.at(-1).description[1]);
     assert.deepEqual(errors, []); await page.close();
   });
 } finally { await browser.close(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }

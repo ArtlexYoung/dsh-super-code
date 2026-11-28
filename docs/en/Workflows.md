@@ -1,5 +1,9 @@
 # Workflows
 
+Workflow pages share navigation, headers, goal editing and conversations. Each module provides its own palette, heading fonts and content layout. See [Extending workflow pages](WorkflowModules.md) to reuse these components for another bundled workflow.
+
+![Shared workflow structure with separate themes and working models (Chinese interface)](../images/workflow-modules-overview-zh.png)
+
 Enable a package in Settings → Super Code → Preset Skills to reveal its independent conversation page: Matt Workflows, PStack Workflows or OpenSpec. Narrow windows may place the entry under More conversation views. Disabling the package hides the entry and preserves saved tasks and outcomes. oil-ui appears only in the Skill Library. The library lists enabled packages; the conversation preset must also allow Skills.
 
 To get started, set a goal and choose what to work on. The page opens Current conversation beside the workflow and prepares a draft in the same session. Edit and send it, read recorded replies, and continue taking notes without switching pages. The pane sits below the workflow in narrow windows. Use Conversation in the header to open or close it. AI runs the instruction only after you send it. Each page follows its author’s working model:

@@ -1,0 +1,76 @@
+import { useLayoutEffect, useRef, useState } from '../ui/react.js'
+
+/** Keep one continuous settings document and activate only nearby sections. */
+export function useSettingsNavigation(sections) {
+  const [current, setCurrent] = useState(sections[0])
+  const [visible, setVisible] = useState([sections[0]])
+  const body = useRef(null), navigation = useRef(null)
+  const signature = sections.join(',')
+  // Fit the host's scrollport so its outer settings page never scrolls the navigation away.
+  useLayoutEffect(() => {
+    const container = body.current?.parentElement
+    if (!container) return
+    let viewport = container.parentElement
+    while (viewport && !/(auto|scroll)/.test(getComputedStyle(viewport).overflowY)) viewport = viewport.parentElement
+    if (!viewport) return
+    const fit = () => {
+      const top = container.getBoundingClientRect().top - viewport.getBoundingClientRect().top + viewport.scrollTop
+      const height = viewport.clientHeight - top - parseFloat(getComputedStyle(viewport).paddingBottom)
+      container.style.setProperty('--sc-settings-height', `${Math.max(0, height)}px`)
+    }
+    const resize = new ResizeObserver(fit)
+    resize.observe(viewport)
+    fit()
+    return () => { resize.disconnect(); container.style.removeProperty('--sc-settings-height') }
+  }, [])
+  useLayoutEffect(() => {
+    const root = body.current
+    if (!root) return
+    const panels = [...root.children]
+    let frame = 0
+    const update = () => {
+      frame = 0
+      let selected = panels[0]
+      for (const panel of panels) {
+        if (panel.offsetTop > root.scrollTop + 24) break
+        selected = panel
+      }
+      setCurrent(selected.dataset.section)
+    }
+    const schedule = () => { if (!frame) frame = requestAnimationFrame(update) }
+    const observer = new IntersectionObserver(entries => {
+      setVisible(previous => {
+        const next = new Set(previous)
+        for (const entry of entries) {
+          const key = entry.target.dataset.section
+          if (entry.isIntersecting) next.add(key)
+          else next.delete(key)
+        }
+        const values = sections.filter(key => next.has(key))
+        return values.join(',') === previous.join(',') ? previous : values
+      })
+      schedule()
+    }, { root, rootMargin: '200px 0px' })
+    const resize = new ResizeObserver(schedule)
+    for (const panel of panels) { observer.observe(panel); resize.observe(panel) }
+    root.addEventListener('scroll', schedule, { passive: true })
+    schedule()
+    return () => {
+      root.removeEventListener('scroll', schedule)
+      observer.disconnect(); resize.disconnect()
+      if (frame) cancelAnimationFrame(frame)
+    }
+  }, [signature])
+  useLayoutEffect(() => {
+    const root = navigation.current, button = root?.querySelector('[aria-current=location]')
+    if (!button) return
+    if (button.offsetLeft < root.scrollLeft) root.scrollLeft = button.offsetLeft
+    else if (button.offsetLeft + button.offsetWidth > root.scrollLeft + root.clientWidth) root.scrollLeft = button.offsetLeft + button.offsetWidth - root.clientWidth
+  }, [current])
+  const select = value => {
+    setCurrent(value)
+    const panel = body.current?.querySelector(`#super-code-panel-${value}`)
+    if (panel) body.current.scrollTo({ top: panel.offsetTop - 16 })
+  }
+  return { current, visible, body, navigation, select }
+}

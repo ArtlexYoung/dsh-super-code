@@ -29,17 +29,18 @@
 .dsh-super-code-view-button{display:inline-flex;align-items:center;gap:6px;border:0;border-radius:8px;padding:6px 8px;background:transparent;color:var(--sc-muted);font-size:13px}
 
 /* Settings. */
-.dsh-super-code-settings{container:super-code-settings / inline-size;display:grid;grid-template-columns:minmax(0,1fr);border:0;border-radius:0;background:var(--sc-bg);overflow:hidden;height:min(780px,calc(100dvh - 160px));min-height:min(360px,calc(100dvh - 100px));grid-template-rows:minmax(0,1fr)}
+.dsh-super-code-settings{container:super-code-settings / inline-size;display:grid;grid-template-columns:minmax(0,1fr);border:0;border-radius:0;background:var(--sc-bg);overflow:hidden;height:min(780px,calc(100dvh - 160px),var(--sc-settings-height,780px));min-height:0;grid-template-rows:auto minmax(0,1fr)}
 .dsh-super-code-settings-header{display:flex;align-items:center;gap:12px;padding-bottom:20px;margin-bottom:20px;border-bottom:1px solid var(--sc-line)}
 .dsh-super-code-settings-mark{display:none}
 .dsh-super-code-settings-mark svg{width:22px;height:22px;color:var(--sc-text)}
 .dsh-super-code-settings-head-text{display:grid;gap:4px;min-width:0}
 .dsh-super-code-settings-name{font-size:20px;font-weight:700;line-height:1.4;margin:0}
 .dsh-super-code-skill-version{margin-left:8px;font-size:12px;font-weight:400;color:var(--sc-muted);font-variant-numeric:tabular-nums}
-.dsh-super-code-settings-body{width:100%;max-width:680px;min-width:0;margin:0 auto;padding:8px 32px 16px;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
-.dsh-super-code-settings:has(>.dsh-super-code-settings-navigation){grid-template-columns:auto minmax(0,1fr)}
-.dsh-super-code-settings-navigation{width:max-content;max-width:176px;min-width:0;min-height:0;overflow-y:auto;padding:8px 8px 16px;background:var(--sc-surface)}
-.dsh-super-code-settings-navigation>h2{margin:0;padding:0 8px 8px;font-size:14px;font-weight:600;line-height:24px}
+.dsh-super-code-settings-body{position:relative;width:100%;max-width:680px;min-width:0;margin:0 auto;padding:16px 32px;scroll-padding-top:16px;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.dsh-super-code-settings-navigation{min-width:0;background:var(--sc-bg);border-bottom:1px solid var(--sc-line);padding:8px 12px}
+.dsh-super-code-settings-body>[role=region]{padding-block:8px 32px;scroll-margin-top:16px}
+.dsh-super-code-settings-body>[role=region]+[role=region]{border-top:1px solid var(--sc-line);padding-top:28px}
+.dsh-super-code-settings-body>[role=region]:last-child{min-height:calc(100% - 32px)}
 .dsh-super-code-settings-page-heading{margin-bottom:24px}
 .dsh-super-code-settings-page-heading>h2{margin:0;font-size:20px;line-height:28px;font-weight:700}
 .dsh-super-code-settings-status-row{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
@@ -68,14 +69,13 @@
 .dsh-super-code-settings-guidance:empty{display:none}
 .dsh-super-code-settings-guidance{margin-top:20px;padding-top:12px;border-top:1px solid var(--sc-line);color:var(--sc-muted);font-size:12px}
 .dsh-super-code-settings-guidance p{margin:0 0 4px}
-.dsh-super-code-settings-tabs{display:flex;flex-direction:column;gap:2px;padding:0}
-.dsh-super-code-settings-tabs>[role=tab]{display:flex;align-items:center;gap:8px;min-width:0;flex:none;border:0;border-radius:8px;background:transparent;color:var(--sc-text);padding:7px 8px;font-size:13px;font-weight:500;line-height:20px;text-align:left;cursor:pointer}
-.dsh-super-code-settings-tabs>[role=tab]>.dsh-super-code-glyph{width:16px;height:16px;color:inherit}
+.dsh-super-code-settings-tabs{position:relative;display:flex;align-items:center;gap:4px;padding:0;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin}
+.dsh-super-code-settings-tabs>button{display:flex;align-items:center;gap:8px;min-width:0;flex:none;border:0;border-radius:8px;background:transparent;color:var(--sc-text);padding:7px 8px;font-size:13px;font-weight:500;line-height:20px;text-align:left;cursor:pointer}
+.dsh-super-code-settings-tabs>button>.dsh-super-code-glyph{width:16px;height:16px;color:inherit}
 .dsh-super-code-settings-tab-copy{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.dsh-super-code-settings-tabs>[role=tab]:hover{background:var(--sc-hover)}
-.dsh-super-code-settings-tabs>[role=tab][aria-selected=true]{background:var(--sc-selected);color:var(--sc-text)}
-.dsh-super-code-settings-tabs>[role=tab]:focus-visible{outline:2px solid var(--sc-active);outline-offset:3px;border-radius:2px}
-.dsh-super-code-settings [role=tabpanel][hidden]{display:none}
+.dsh-super-code-settings-tabs>button:hover{background:var(--sc-hover)}
+.dsh-super-code-settings-tabs>button[aria-current=location]{background:var(--sc-selected);color:var(--sc-text)}
+.dsh-super-code-settings-tabs>button:focus-visible{outline:2px solid var(--sc-active);outline-offset:-2px}
 /* Settings primitives: stacked sections of label/control rows, callouts, autosave status. */
 .dsh-super-code-settings form.dsh-super-code-stack,.dsh-super-code-stack{display:grid;gap:24px;margin:0;min-width:0}
 .dsh-super-code-section{display:grid;gap:12px;padding:6px 0;min-width:0}
@@ -195,7 +195,6 @@
 .dsh-super-code-connection-activity p{margin:0;font-size:12px;color:var(--sc-muted)}
 .dsh-super-code-connection-activity button{min-height:28px;padding:3px 10px;font-size:12px}
 /* Settings overview and directory consent use the same host theme aliases. */
-.dsh-super-code-settings-tabs{overflow-y:auto}
 /* Home: one status header, then a settings list whose rows act in place and open details. */
 .dsh-super-code-home{display:grid;gap:16px}
 .dsh-super-code-home .dsh-super-code-settings-header{align-items:flex-start;padding-bottom:16px;margin-bottom:0}
@@ -675,7 +674,7 @@
 
 /* Keep readable navigation inside the narrower DSH settings window. */
 @container super-code-settings (max-width:760px){
-  .dsh-super-code-settings-tabs>[role=tab]{gap:8px;padding:8px}
+  .dsh-super-code-settings-tabs>button{gap:8px;padding:8px}
   .dsh-super-code-settings-body{padding:8px 16px 16px}
 }
 
@@ -684,7 +683,5 @@
 .dsh-super-code-select-empty{margin:0;padding:10px;color:var(--sc-muted);font-size:12px}
 
 @container super-code-settings (max-width:480px){
-  .dsh-super-code-settings-navigation{max-width:144px;padding-inline:6px}
-  .dsh-super-code-settings-navigation>h2{font-size:13px;padding-inline:6px}
-  .dsh-super-code-settings-tabs>[role=tab]{padding:8px 6px}
+  .dsh-super-code-settings-tabs>button{padding:8px 6px}
 }

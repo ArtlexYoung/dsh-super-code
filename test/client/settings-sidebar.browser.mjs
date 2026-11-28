@@ -38,7 +38,7 @@ const tab = {signal:new AbortController().signal,contentId:'',visible:true};
 const state = {current:'demo',byId:{demo:{id:'demo',title:'整理项目设置',projectionValues:{superCodeTasks:{current:{kind:'task',title:'统一侧栏与设置页面',goal:'采用同一套设置行、开关和导航样式',status:'active'}},superCodeFeedback:{todos:[{content:'核对设置与侧栏',status:'completed'},{content:'完成页面适配',status:'in_progress'},{content:'检查实际界面',status:'pending'}],files:[]}}}},subagentsByParent:{demo:{state:'ready',entries:[]}}};
 const memoryApi = {list:async()=>ok({items:[]})};
 function App(){const [language,setLanguage]=useState('zh');window.test={locale:setLanguage,theme:dark=>document.body.toggleAttribute('data-ds-dark-theme',dark),configuration:()=>configuration,preference:()=>preferenceState,active:()=>workspaceStates.get(tab.signal)?.active};const t=key=>(language==='zh'?zh:en)[key]||key;
-return <main style={{display:'grid',gridTemplateColumns:'minmax(0,1fr) 340px',gap:24,padding:24,minHeight:'100vh'}}><PresetSettings workbenchState={workbenchState} api={api} budgetApi={budgetApi} connectionApi={connectionApi} connectionSettings={connectionSettings} t={t}/><aside style={{height:760,border:'1px solid var(--sc-line)',minWidth:0}}><SuperCodeWorkspace t={t} useTabInfo={()=>({tab})} useSessions={selector=>selector(state)} sessionId='demo' workspaceStates={workspaceStates} treeStates={treeStates} memoryStates={memoryStates} api={memoryApi} openDetail={()=>{}} refresh={async()=>{}} watchCatalog={()=>{}} workbenchState={{subscribe:()=>()=>{},snapshot:()=>null}}/></aside></main>}
+return <main style={{display:'grid',gridTemplateColumns:'minmax(0,1fr) 340px',gap:24,padding:24,minHeight:'100vh'}}><div className='settings-host' style={{height:'calc(100vh - 220px)',overflowY:'auto',padding:12,minWidth:0}}><PresetSettings workbenchState={workbenchState} api={api} budgetApi={budgetApi} connectionApi={connectionApi} connectionSettings={connectionSettings} t={t}/></div><aside style={{height:760,border:'1px solid var(--sc-line)',minWidth:0}}><SuperCodeWorkspace t={t} useTabInfo={()=>({tab})} useSessions={selector=>selector(state)} sessionId='demo' workspaceStates={workspaceStates} treeStates={treeStates} memoryStates={memoryStates} api={memoryApi} openDetail={()=>{}} refresh={async()=>{}} watchCatalog={()=>{}} workbenchState={{subscribe:()=>()=>{},snapshot:()=>null}}/></aside></main>}
 createRoot(document.getElementById('root')).render(<App/>);
 `;
 const app = await build({ stdin: { contents: fixture, loader: 'jsx', resolveDir: repo }, bundle: true, write: false, format: 'esm', platform: 'browser', loader: { '.css': 'text' }, plugins: [{ name: 'host-icons', setup(b) { b.onResolve({ filter: /^@deepseek-ai\/dsh-client-ui-primitives$/ }, () => ({ path: 'icons', namespace: 'host-stub' })); b.onLoad({ filter: /.*/, namespace: 'host-stub' }, () => ({ contents: 'module.exports={}', loader: 'js' })); } }] });
@@ -51,11 +51,11 @@ try {
     const page = await browser.newPage({viewport:{width:1500,height:980}}), errors=[];
     page.on('pageerror',error=>errors.push(error.message)); page.setDefaultTimeout(5000);
     await page.goto('http://127.0.0.1:'+server.address().port);
-    await page.getByRole('tab',{name:'首页',exact:true}).waitFor();
+    await page.getByRole('button',{name:'首页',exact:true}).waitFor();
     await page.getByText('插件版本',{exact:true}).waitFor();
     await t.test('设置分组支持上下键，侧栏切换后返回原内容', async()=>{
-      await page.getByRole('tab',{name:'首页',exact:true}).focus(); await page.keyboard.press('ArrowDown');
-      await page.getByRole('tab',{name:'预设配置',exact:true,selected:true}).waitFor();
+      await page.getByRole('button',{name:'首页',exact:true}).focus(); await page.keyboard.press('ArrowDown');
+      await page.locator('#super-code-tab-preset[aria-current=location]').waitFor();
       const nav=page.locator('.dsh-super-code-workspace-navigation');
       await nav.getByRole('button',{name:'协作执行',exact:true}).click();
       await page.locator('.dsh-super-code-tree').waitFor();
@@ -67,33 +67,65 @@ try {
       assert.equal(await page.locator('.dsh-super-code-feedback>header h2').evaluate(node=>getComputedStyle(node).fontSize),'13px');
     });
     await t.test('工作流开关保存到原配置，工作台开关保持原行为',async()=>{
-      await page.getByRole('tab',{name:'预设 Skill',exact:true}).click();
+      await page.getByRole('button',{name:'预设 Skill',exact:true}).click();
       const input=page.locator('#super-code-skill-pstackSkills');
       if(await input.count()===0) throw new Error('缺少 PStack 工作流开关');
       await input.uncheck(); await page.waitForFunction(()=>window.test.configuration().pstackSkills===false);
       await input.check(); await page.waitForFunction(()=>window.test.configuration().pstackSkills===true);
       await capture(page,'01-插件设置-Skill-中文浅色');
-      await page.getByRole('tab',{name:'代码工作台',exact:true}).click();
+      await page.getByRole('button',{name:'代码工作台',exact:true}).click();
       const toggle=page.locator('#super-code-workbench-enabled'); await toggle.uncheck();
       assert.equal(await page.locator('#super-code-workbench-open-files').isDisabled(),true);
       await toggle.check(); assert.equal(await page.locator('#super-code-workbench-open-files').isDisabled(),false);
     });
-    await t.test('设置左栏仅显示图标和名称，提示说明用途，右侧独立滚动',async()=>{
+    await t.test('顶部分组固定，配置连续排列，正反滚动自动高亮且保留草稿',async()=>{
       const navigation=page.locator('.dsh-super-code-settings-navigation'),body=page.locator('.dsh-super-code-settings-body');
       assert.equal(await navigation.locator('small:visible').count(),0);
       assert.equal(await navigation.locator('.dsh-super-code-glyph:visible').count(),8);
-      assert.equal(await navigation.locator('.dsh-super-code-settings-tab-copy:visible').count(),8);
-      assert.ok((await navigation.boundingBox()).width<=176);
-      assert.match(await navigation.getByRole('tab',{name:'预设 Skill',exact:true}).getAttribute('title'),/工作流/);
-      await navigation.getByRole('tab',{name:'预设 Skill',exact:true}).click();
-      assert.ok(await body.evaluate(node=>node.scrollHeight>node.clientHeight),'预设 Skill 应提供实际可滚动的内容');
-      const before=await navigation.boundingBox();
-      await body.hover(); await page.mouse.wheel(0,700);
-      await page.waitForFunction(()=>document.querySelector('.dsh-super-code-settings-body').scrollTop>0);
+      assert.match(await navigation.getByRole('button',{name:'预设 Skill',exact:true}).getAttribute('title'),/工作流/);
+      const before=await navigation.boundingBox(),content=await body.boundingBox();
+      assert.ok(before.y+before.height<=content.y+1);
+      assert.ok(before.height<=64);
+      const order=['home','preset','tools','skills','workbench','context','protection','connection'];
+      assert.deepEqual(await body.locator(':scope>section').evaluateAll(nodes=>nodes.map(node=>node.dataset.section)),order);
+      assert.equal(await body.locator(':scope>section[hidden]').count(),0);
+      await navigation.getByRole('button',{name:'预设配置',exact:true}).click();
+      await page.locator('#super-code-display-name').fill('保留连续滚动前的预设草稿');
+      for(const key of [...order,...order.toReversed()]){
+        await body.evaluate((node,key)=>node.scrollTop=node.querySelector('[data-section='+key+']').offsetTop-16,key);
+        await page.locator('#super-code-tab-'+key+'[aria-current=location]').waitFor();
+      }
+      await navigation.getByRole('button',{name:'预设配置',exact:true}).click();
+      assert.equal(await page.locator('#super-code-display-name').inputValue(),'保留连续滚动前的预设草稿');
+      const position=await body.evaluate(node=>node.scrollTop);
+      await body.hover();await page.mouse.wheel(0,500);
+      await page.waitForFunction(previous=>document.querySelector('.dsh-super-code-settings-body').scrollTop>previous,position);
       const after=await navigation.boundingBox();assert.equal(after.y,before.y);assert.equal(after.height,before.height);
-      await navigation.getByRole('tab',{name:'首页',exact:true}).click();
+      await navigation.getByRole('button',{name:'首页',exact:true}).click();
       assert.equal(await body.evaluate(node=>node.scrollTop),0);
-      await navigation.getByRole('tab',{name:'代码工作台',exact:true}).click();
+      await capture(page,'06-连续配置-顶部导航');
+    });
+    await t.test('较矮的宿主设置区只滚正文，首尾标签保持相同选中和完整焦点样式',async()=>{
+      const host=page.locator('.settings-host'),nav=page.locator('.dsh-super-code-settings-navigation');
+      for(const height of [520,680]){
+        await host.evaluate((node,height)=>node.style.height=height+'px',height);
+        await page.waitForFunction(()=>{const host=document.querySelector('.settings-host');return host.scrollHeight<=host.clientHeight+1});
+        const before=await nav.boundingBox();
+        await page.locator('#super-code-tab-home').focus();
+        let appearance;
+        for(const key of ['End','ArrowLeft','Home']){
+          await page.keyboard.press(key);
+          const selected=page.locator('.dsh-super-code-settings-tabs>button[aria-current=location]');
+          await selected.evaluate(node=>Promise.all(node.getAnimations().map(animation=>animation.finished)));
+          assert.equal(await selected.evaluate(node=>node.matches(':focus-visible')),true);
+          const style=await selected.evaluate(node=>{const s=getComputedStyle(node);return {background:s.backgroundColor,radius:s.borderRadius,outline:s.outlineStyle,offset:s.outlineOffset}});
+          assert.equal(style.outline,'solid');assert.ok(parseFloat(style.offset)<0);
+          if(appearance)assert.deepEqual(style,appearance);else appearance=style;
+          assert.equal(await host.evaluate(node=>node.scrollTop),0);
+          assert.equal((await nav.boundingBox()).y,before.y);
+        }
+      }
+      await host.evaluate(node=>node.style.height='calc(100vh - 220px)');
     });
     await t.test('右侧三个入口始终横向排列，窄栏保留完整文字与内容空间',async()=>{
       const sidebar=page.locator('main>aside'),nav=page.locator('.dsh-super-code-workspace-navigation');
@@ -113,14 +145,17 @@ try {
       await page.evaluate(()=>window.test.locale('zh'));
     });
     await t.test('Vetta 设置尺寸、明暗主题和窄栏适配',async()=>{
-      await page.getByRole('tab',{name:'预设 Skill',exact:true}).click();
+      await page.getByRole('button',{name:'预设 Skill',exact:true}).click();
       const metrics=await page.locator('.dsh-super-code-settings-body').evaluate(node=>({width:node.getBoundingClientRect().width,padding:getComputedStyle(node).paddingInlineStart,title:getComputedStyle(node.querySelector('h2')).fontSize,row:getComputedStyle(node.querySelector('.dsh-super-code-setting-row')).paddingBlockStart}));
       assert.ok(metrics.width<=680); assert.equal(metrics.padding,'32px'); assert.equal(metrics.title,'20px'); assert.equal(metrics.row,'10px');
       await page.evaluate(()=>window.test.theme(true)); await capture(page,'02-插件设置-Skill-中文深色');
       await page.evaluate(()=>window.test.locale('en')); await capture(page,'03-设置与侧栏-英文深色');
       await page.setViewportSize({width:390,height:844});
       assert.equal(await page.locator('.dsh-super-code-settings').evaluate(node=>node.scrollWidth<=node.clientWidth+1),true);
-      assert.ok(await page.locator('.dsh-super-code-settings-navigation').evaluate(node=>node.getBoundingClientRect().width<=144));
+      assert.ok(await page.locator('.dsh-super-code-settings-navigation').evaluate(node=>node.getBoundingClientRect().height<=64));
+      await page.locator('#super-code-tab-connection').click();
+      await page.locator('#super-code-tab-connection[aria-current=location]').waitFor();
+      assert.ok(await page.locator('#super-code-tab-connection').evaluate(node=>{const box=node.getBoundingClientRect(),parent=node.parentElement.getBoundingClientRect();return box.x>=parent.x-1&&box.right<=parent.right+1}));
       assert.equal(await page.locator('.dsh-super-code-settings-navigation .dsh-super-code-glyph:visible').count(),8);
       assert.equal(await page.locator('.dsh-super-code-settings-tab-copy:visible').count(),8);
       await capture(page,'04-设置与侧栏-英文窄屏');

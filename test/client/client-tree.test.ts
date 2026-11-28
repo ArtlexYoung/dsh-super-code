@@ -222,7 +222,7 @@ test('plugin settings open on home, separate protection and retain version and r
   const reinstalls: string[][] = []
   const api = { reinstallPreset: async (...args: string[]) => { reinstalls.push(args); return { ok: false } }, installPreset: async (...args: string[]) => {
     submissions.push(args)
-    return { ok: true, value: { ok: false, error: 'name-taken', status: state[1] } }
+    return { ok: true, value: { ok: false, error: 'name-taken', status: state[2] } }
   } }
   const render = (translate = t) => { cursor = 0; refCursor = 0; effects.length = 0; return Settings!({ api, t: translate, workbenchState: { subscribe: () => () => {}, snapshot: () => null } }) }
   const find = (node: unknown, predicate: (element: Element) => boolean): Element[] => {
@@ -232,16 +232,17 @@ test('plugin settings open on home, separate protection and retain version and r
   }
   let card = render()
   assert.equal(card.type, 'section')
-  const tabs = find(card, element => element.props.role === 'tab')
+  const tabs = find(card, element => element.type === 'button' && String(element.props.id).startsWith('super-code-tab-'))
   assert.equal(tabs.length, 7)
   assert.deepEqual(tabs.map(tab => tab.props.id), ['super-code-tab-home', 'super-code-tab-preset', 'super-code-tab-tools', 'super-code-tab-skills', 'super-code-tab-context', 'super-code-tab-protection', 'super-code-tab-connection'])
-  assert.equal(tabs[0]!.props['aria-selected'], true)
-  const tablist = find(card, element => element.props.role === 'tablist')[0]!
+  assert.equal(tabs[0]!.props['aria-current'], 'location')
+  const tablist = find(card, element => element.props.className === 'dsh-super-code-settings-tabs')[0]!
   let focused = ''
   tablist.props.onKeyDown({ key: 'End', preventDefault() {}, currentTarget: { querySelector: (selector: string) => ({ focus: () => { focused = selector } }) } })
   card = render()
   assert.equal(focused, '#super-code-tab-connection')
-  assert.equal(find(card, element => element.props.id === 'super-code-panel-connection')[0]?.props.hidden, false)
+  assert.equal(find(card, element => element.props.id === 'super-code-tab-connection')[0]?.props['aria-current'], 'location')
+  assert.equal(find(card, element => element.props.role === 'region' && element.props.hidden).length, 0)
   find(card, element => element.props.id === 'super-code-tab-preset')[0]!.props.onClick()
   card = render()
 
@@ -249,10 +250,10 @@ test('plugin settings open on home, separate protection and retain version and r
   assert.equal(find(card, element => element.type === 'form').length, 0)
   assert.equal(find(card, element => element.props.className === 'dsh-super-code-settings-body').length, 1)
   assert.equal(find(card, element => element.props.className === 'dsh-super-code-settings-header').length, 1)
-  assert.equal(find(card, element => element.props.className === 'dsh-super-code-settings-page-heading').length, 1)
+  assert.equal(find(card, element => element.props.className === 'dsh-super-code-settings-page-heading').length, 6)
   assert.equal(find(card, element => element.type === 'details' || element.type === 'summary').length, 0, 'Preset settings remain directly visible')
   assert.equal(find(card, element => element.type === 'h3' && element.children.includes('preset.configuration')).length, 0, 'Preset configuration title is not repeated')
-  state[4] = false
+  state[5] = false
   const strings = (node: unknown): string => {
     if (typeof node === 'string') return node
     if (!node || typeof node !== 'object' || !('children' in node)) return ''
@@ -261,7 +262,7 @@ test('plugin settings open on home, separate protection and retain version and r
   for (const currentLanguage of ['zh', 'en']) {
     const translate = (key: string) => dictionaries[currentLanguage][key]!
     for (const [presetVersion, expected] of [['0.3.1', 'match'], ['0.3.0', 'mismatch'], [undefined, 'unknown']]) {
-      state[1] = { authorable: false, delivery: 'declaration', state: 'available', id: 'super-code', pluginVersion: '0.3.1', presetVersion }
+      state[2] = { authorable: false, delivery: 'declaration', state: 'available', id: 'super-code', pluginVersion: '0.3.1', presetVersion }
       card = render(translate)
       const versions = find(card, element => element.type === 'dd')
       assert.equal(versions[0]?.children[0], '0.3.1')
@@ -273,18 +274,18 @@ test('plugin settings open on home, separate protection and retain version and r
       if (expected === 'mismatch') assert.ok(strings(card).includes(translate('preset.versionReloadHint')))
     }
     for (const unavailable of ['missing', 'broken']) {
-      state[1] = { authorable: false, delivery: 'declaration', state: unavailable, id: 'super-code', pluginVersion: '0.3.1' }
+      state[2] = { authorable: false, delivery: 'declaration', state: unavailable, id: 'super-code', pluginVersion: '0.3.1' }
       card = render(translate)
       assert.ok(strings(card).includes(translate('preset.unavailableHint')))
       assert.ok(!strings(card).includes(translate('preset.installHint')))
       assert.ok(!strings(card).includes(translate('preset.availableHint')))
       if (unavailable === 'missing') assert.equal(find(card, element => element.type === 'dd')[1]?.children[0], translate('preset.versionMissing'))
     }
-    state[1] = { authorable: true, delivery: 'directory', state: 'installed', id: 'super-code', pluginVersion: '0.3.1', presetVersion: '0.3.0' }
+    state[2] = { authorable: true, delivery: 'directory', state: 'installed', id: 'super-code', pluginVersion: '0.3.1', presetVersion: '0.3.0' }
     card = render(translate)
     assert.ok(strings(card).includes(translate('preset.versionReinstallHint')))
     for (const installed of ['missing', 'installed', 'broken']) {
-      state[1] = { authorable: true, delivery: 'declaration', state: installed, reinstallable: installed !== 'missing',
+      state[2] = { authorable: true, delivery: 'declaration', state: installed, reinstallable: installed !== 'missing',
         id: 'super-code', name: translate('preset.title'), pluginVersion: '0.3.1', presetVersion: '0.3.0' }
       card = render(translate)
       assert.equal(find(card, element => element.type === 'form').length, 1)
@@ -295,7 +296,7 @@ test('plugin settings open on home, separate protection and retain version and r
       assert.ok(strings(card).includes(translate('preset.declaredNameHint')))
     }
   }
-  state[1] = { authorable: true, state: 'missing' }
+  state[2] = { authorable: true, state: 'missing' }
   card = render()
   const display = () => find(card, element => element.props.id === 'super-code-display-name')[0]!
   assert.equal(display().props.value, 'Super Code 模式')
@@ -306,7 +307,7 @@ test('plugin settings open on home, separate protection and retain version and r
   language = 'zh'; card = render()
   assert.equal(display().props.value, 'My team')
   display().props.onChange({ target: { value: 'Super Code 模式' } })
-  state[4] = false // Status loading has completed.
+  state[5] = false // Status loading has completed.
   card = render()
   assert.equal(display().props.pattern, undefined)
   assert.equal(find(card, element => element.props.type === 'submit')[0]?.props.disabled, false)
@@ -315,12 +316,12 @@ test('plugin settings open on home, separate protection and retain version and r
   assert.deepEqual(submissions, [['super-code', 'Super Code 模式']])
   await new Promise(resolve => setImmediate(resolve))
   display().props.onChange({ target: { value: '   ' } })
-  state[4] = false
+  state[5] = false
   card = render()
   assert.equal(find(card, element => element.props.type === 'submit')[0]?.props.disabled, true)
-  state[1] = { authorable: true, state: 'installed', id: 'old-code', name: '旧名称' }
-  state[2] = null; state[3] = null
-  state[4] = false
+  state[2] = { authorable: true, state: 'installed', id: 'old-code', name: '旧名称' }
+  state[3] = null; state[4] = null
+  state[5] = false
   card = render()
   assert.equal(display().props.value, '旧名称')
   assert.equal(find(card, element => element.props.id === 'super-code-preset-name')[0]?.props.value, 'old-code')
@@ -363,7 +364,7 @@ test('plugin settings open on home, separate protection and retain version and r
     addEventListener(type: string, callback: (event: any) => void, capture: boolean) { assert.equal(capture, true); listeners.set(type, callback) },
     removeEventListener(type: string, callback: (event: any) => void, capture: boolean) { assert.equal(capture, true); assert.equal(listeners.get(type), callback); listeners.delete(type) },
   } }, showModal() { this.open = true }, close() { this.open = false }, querySelector: () => ({ focus() {} }) }
-  refs[0]!.current = nativeDialog
+  modal().props.ref.current = nativeDialog
   const dispose = effects[0]!()
   let prevented = false, captured = false
   const escape = { key: 'Escape', target: nativeDialog.ownerDocument,

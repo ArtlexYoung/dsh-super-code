@@ -1,6 +1,7 @@
 import { featureView } from '../ui/boundary.js'
 import React, { useState, useRef, useEffect, useLayoutEffect, useSyncExternalStore } from '../ui/react.js'
 import { settingsRevision } from './editors.js'
+import { useSettingsNavigation } from './navigation.js'
 import { BudgetSettings, budgetDraft } from './budgets.js'
 import { ActionButton, Glyph, IconRefreshOutline16 } from '../ui/controls.js'
 import { ConnectionSwitch, SegmentedControl, SettingRow, SettingsSection } from './controls.js'
@@ -160,7 +161,8 @@ function WorkbenchSettings({ preference, workbenchUi, workbenchRemote, t }) {
 function PresetSettings({ workbenchState, workbenchRemote, api, budgetApi: budgets, connectionApi, connectionSettings, toolApi, toolEditor, openSession = () => {}, t }) {
   const workbench = useSyncExternalStore(workbenchState.subscribe, workbenchState.snapshot, workbenchState.snapshot)
   const workbenchPreference = workbench?.preference, workbenchUi = workbench?.ui
-  const [tab, setTab] = useState('home')
+  const tabs = ['home', 'preset', 'tools', 'skills', ...(workbenchPreference ? ['workbench'] : []), 'context', 'protection', 'connection']
+  const { current: tab, visible, body, navigation, select: setTab } = useSettingsNavigation(tabs)
   const [status, setStatus] = useState(null), [customId, setCustomId] = useState(null)
   const reinstall = status?.reinstallable ?? status?.state === 'installed'
   const name = customId ?? (reinstall ? status.id : 'super-code')
@@ -229,27 +231,24 @@ function PresetSettings({ workbenchState, workbenchRemote, api, budgetApi: budge
   const versionProblem = Boolean(status) && status.state !== 'missing' && versionState !== 'match'
   const [overviewRevision, setOverviewRevision] = useState(0)
   const onSaved = () => setOverviewRevision(value => value + 1)
-  const body = useRef(null)
-  useLayoutEffect(() => { if (body.current) body.current.scrollTop = 0 }, [tab])
-  const tabs = ['home', 'preset', 'tools', 'skills', ...(workbenchPreference || tab === 'workbench' ? ['workbench'] : []), 'context', 'protection', 'connection']
+  const panel = (key, ...children) => React.createElement('section', { role: 'region', id: `super-code-panel-${key}`, 'aria-labelledby': `super-code-tab-${key}`, 'data-section': key },
+    key !== 'home' && React.createElement('header', { className: 'dsh-super-code-settings-page-heading' }, React.createElement('h2', null, t(`settings.${key}Tab`))), ...children)
   return React.createElement('section', { className: 'dsh-super-code-settings' },
-    React.createElement('aside', { className: 'dsh-super-code-settings-navigation' },
-      React.createElement('h2', null, t('preset.title')),
-    React.createElement('div', { className: 'dsh-super-code-settings-tabs', role: 'tablist', 'aria-orientation': 'vertical', 'aria-label': t('settings.tabs'), onKeyDown: event => {
+    React.createElement('nav', { className: 'dsh-super-code-settings-navigation', 'aria-label': t('settings.tabs') },
+    React.createElement('div', { className: 'dsh-super-code-settings-tabs', ref: navigation, onKeyDown: event => {
       if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return
       event.preventDefault()
       const selected = event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs[tabs.length - 1] : tabs[(tabs.indexOf(tab) + (['ArrowRight', 'ArrowDown'].includes(event.key) ? 1 : tabs.length - 1)) % tabs.length]
       setTab(selected)
       event.currentTarget.querySelector(`#super-code-tab-${selected}`)?.focus()
-    } }, ...tabs.map(value => React.createElement('button', { key: value, type: 'button', role: 'tab',
-      id: `super-code-tab-${value}`, 'aria-selected': tab === value, 'aria-controls': `super-code-panel-${value}`,
+    } }, ...tabs.map(value => React.createElement('button', { key: value, type: 'button',
+      id: `super-code-tab-${value}`, 'aria-current': tab === value ? 'location' : undefined, 'aria-controls': `super-code-panel-${value}`,
       tabIndex: tab === value ? 0 : -1, 'aria-label': t(`settings.${value}Tab`), title: `${t(`settings.${value}Tab`)} · ${t(`settings.${value}Hint`)}`, onClick: () => setTab(value) },
       React.createElement(Glyph, { type: { home: 'context', preset: 'agent', tools: 'tool', skills: 'memory', workbench: 'code', context: 'organize', protection: 'shield', connection: 'plug' }[value] }),
       React.createElement('span', { className: 'dsh-super-code-settings-tab-copy' }, t(`settings.${value}Tab`)))))),
     React.createElement('div', { className: 'dsh-super-code-settings-body', ref: body },
-      tab !== 'home' && React.createElement('header', { className: 'dsh-super-code-settings-page-heading' }, React.createElement('h2', null, t(`settings.${tab}Tab`))),
-      React.createElement('div', { role: 'tabpanel', id: 'super-code-panel-home', 'aria-labelledby': 'super-code-tab-home', hidden: tab !== 'home' },
-        featureView(SettingsHome, { budgetApi: budgets, connectionApi, connectionSettings, t, active: tab === 'home', revision: overviewRevision, navigate: setTab },
+      panel('home',
+        featureView(SettingsHome, { budgetApi: budgets, connectionApi, connectionSettings, t, active: visible.includes('home'), revision: overviewRevision, navigate: setTab },
       // Healthy state collapses to one status line; problems expand into a notice with its fix.
       React.createElement('header', { className: 'dsh-super-code-settings-header' },
         React.createElement('span', { className: 'dsh-super-code-settings-mark', 'aria-hidden': true }, React.createElement(Glyph, { type: 'code' })),
@@ -279,7 +278,7 @@ function PresetSettings({ workbenchState, workbenchRemote, api, budgetApi: budge
             t(reinstall && status.authorable ? 'preset.versionReinstallHint' : 'preset.versionReloadHint'))),
         status.authorable && React.createElement(ActionButton, { type: 'button', className: 'dsh-super-code-primary-button', onClick: () => setTab('preset') },
           t(status.state === 'missing' ? status.delivery === 'declaration' ? 'preset.installDeclared' : 'preset.install' : 'home.managePreset'))))),
-      React.createElement('div', { role: 'tabpanel', id: 'super-code-panel-preset', 'aria-labelledby': 'super-code-tab-preset', hidden: tab !== 'preset' },
+      panel('preset',
       status?.authorable && React.createElement('form', { onSubmit: event => { event.preventDefault(); submit() } },
         React.createElement('div', { className: 'dsh-super-code-settings-field' },
           React.createElement('label', { htmlFor: 'super-code-display-name' }, t('preset.displayName')),
@@ -299,19 +298,19 @@ function PresetSettings({ workbenchState, workbenchRemote, api, budgetApi: budge
         status?.delivery === 'declaration' && !status.authorable && React.createElement('p', { role: 'note' }, t('preset.declaredReadonly')),
         status?.delivery === 'directory' && !status.authorable && React.createElement('p', { role: 'note' }, t('preset.readonly'))),
       error && React.createElement('p', { role: 'alert' }, t(error)),
-      featureView(BudgetSettings, { api: budgets, t, section: 'shell', active: tab === 'preset', onSaved })),
-      React.createElement('div', { role: 'tabpanel', id: 'super-code-panel-skills', 'aria-labelledby': 'super-code-tab-skills', hidden: tab !== 'skills' },
-        featureView(BudgetSettings, { api: budgets, t, section: 'skills', presetStatus: status, active: tab === 'skills', onSaved })),
-      React.createElement('div', { role: 'tabpanel', id: 'super-code-panel-tools', 'aria-labelledby': 'super-code-tab-tools', hidden: tab !== 'tools' },
-        toolEditor && featureView(ToolSettings, { api: toolApi, editor: toolEditor, t, active: tab === 'tools' })),
-      (workbenchPreference || tab === 'workbench') && React.createElement('div', { role: 'tabpanel', id: 'super-code-panel-workbench', 'aria-labelledby': 'super-code-tab-workbench', hidden: tab !== 'workbench' },
+      featureView(BudgetSettings, { api: budgets, t, section: 'shell', active: visible.includes('preset'), onSaved })),
+      panel('tools',
+        toolEditor && featureView(ToolSettings, { api: toolApi, editor: toolEditor, t, active: visible.includes('tools') })),
+      panel('skills',
+        featureView(BudgetSettings, { api: budgets, t, section: 'skills', presetStatus: status, active: visible.includes('skills'), onSaved })),
+      workbenchPreference && panel('workbench',
         workbenchPreference ? featureView(WorkbenchSettings, { preference: workbenchPreference, workbenchUi, workbenchRemote, t }) : React.createElement('p', { role: 'alert' }, t('module.unavailable'))),
-      React.createElement('div', { role: 'tabpanel', id: 'super-code-panel-context', 'aria-labelledby': 'super-code-tab-context', hidden: tab !== 'context' },
-        featureView(BudgetSettings, { api: budgets, t, active: tab === 'context', onSaved })),
-      React.createElement('div', { role: 'tabpanel', id: 'super-code-panel-protection', 'aria-labelledby': 'super-code-tab-protection', hidden: tab !== 'protection' },
-        featureView(BudgetSettings, { api: budgets, t, section: 'protection', active: tab === 'protection', onSaved })),
-      React.createElement('div', { role: 'tabpanel', id: 'super-code-panel-connection', 'aria-labelledby': 'super-code-tab-connection', hidden: tab !== 'connection' },
-        featureView(ConnectionSettings, { api: connectionApi, settings: connectionSettings, t, active: tab === 'connection', openSession, onSaved }))),
+      panel('context',
+        featureView(BudgetSettings, { api: budgets, t, active: visible.includes('context'), onSaved })),
+      panel('protection',
+        featureView(BudgetSettings, { api: budgets, t, section: 'protection', active: visible.includes('protection'), onSaved })),
+      panel('connection',
+        featureView(ConnectionSettings, { api: connectionApi, settings: connectionSettings, t, active: visible.includes('connection'), openSession, onSaved }))),
     confirmation && React.createElement('dialog', { ref: dialog, className: 'dsh-super-code-confirm',
       'aria-labelledby': 'super-code-confirm-title', 'aria-describedby': 'super-code-confirm-hint',
       onKeyDown: event => { if (event.key === 'Escape') event.stopPropagation() },

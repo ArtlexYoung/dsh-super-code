@@ -19,3 +19,6 @@ section spacing, selected navigation and compact workspace controls.
 
 Further refined on 2026-11-29: neutral structural surfaces, graphite action
 contrast, separate panel elevation and anchored workspace entry presentation.
+
+Further adapted on 2026-11-29: independent workspace panels, input focus
+material, compact composer surfaces and resize feedback.

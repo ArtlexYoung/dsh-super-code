@@ -66,7 +66,7 @@ export function Selection({ value, workbench, Button, t, palette, preferences, i
       <textarea ref={input} aria-label={placeholder} placeholder={placeholder} value={thread.draft} disabled={busy} onChange={event => assistant.draft(event.target.value)}
         onKeyDown={event => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); void assistant.send(); } }} />
       <footer><span role="status">{thread.stale && !translation ? t('stale') : thread.note || (busy ? t('working') : '')}</span>
-        {busy ? <Button type="button" onClick={() => assistant.stop()}>{t('stop')}</Button> : <Button type="submit" disabled={!translation && thread.stale || !thread.draft.trim()} className="sc-wb-primary">{t('send')}</Button>}
+        {busy ? <Button type="button" onClick={() => assistant.stop()}>{t('stop')}</Button> : <Button type="submit" aria-label={t('send')} title={`${t('send')} · Ctrl/⌘ + Enter`} disabled={!translation && thread.stale || !thread.draft.trim()} className="sc-wb-primary">{t('send')}<kbd aria-hidden="true">Ctrl/⌘ ↵</kbd></Button>}
       </footer>
     </form>}
   </section>;

@@ -48,6 +48,8 @@ export function Floating({ title, children, close, t, Button, anchor, className 
   useEffect(() => {
     const resize = () => setRect(value => fitRect(value, viewport()));
     const outside = event => {
+      // 工具栏负责自身入口的开关，避免 pointerdown 先关闭、click 又重新打开。
+      if (container.closest('.sc-wb-main')?.contains(event.target.closest('[data-panel-toggle]'))) return;
       if (topDialog() === entry && !entry.pinned && !entry.docked && !panel.current?.contains(event.target) && !event.target.closest('[data-workbench-dialog],[role=listbox],.selection-action,.selection-mark')) entry.close();
     };
     const previous = document.activeElement;

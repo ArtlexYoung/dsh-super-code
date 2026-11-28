@@ -38,7 +38,9 @@ await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const browser = await (process.env.SC_TEST_BROWSER === 'webkit' ? webkit : chromium).launch({ headless: true, ...(process.env.SC_TEST_EXECUTABLE ? { executablePath: process.env.SC_TEST_EXECUTABLE } : {}) });
 const evidence = process.env.SC_TEST_ARTIFACTS;
 async function controlColors(control) {
-  return control.evaluate(node => {
+  return control.evaluate(async node => {
+    getComputedStyle(node).color;
+    await Promise.all(node.getAnimations().map(animation => animation.finished.catch(() => {})));
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = 1;
     const context = canvas.getContext('2d');
@@ -61,6 +63,13 @@ async function controlColors(control) {
   });
 }
 async function toolInkOffsets(page) {
+  // 截图会把短过渡推进到终态，颜色采样也必须使用同一终态。
+  const screenshot = (await page.screenshot({ animations: 'disabled' })).toString('base64');
+
+  await page.locator('.sc-wb-side-rail button').evaluateAll(async nodes => {
+    nodes.forEach(node => getComputedStyle(node).color);
+    await Promise.all(nodes.flatMap(node => node.getAnimations().map(animation => animation.finished.catch(() => {}))));
+  });
   const buttons = await page.locator('.sc-wb-side-rail button').evaluateAll(nodes => nodes.map(node => {
     const rect = value => ({ x: value.x, y: value.y, width: value.width, height: value.height });
     const label = node.querySelector('span'), box = node.getBoundingClientRect(), range = document.createRange();
@@ -68,13 +77,15 @@ async function toolInkOffsets(page) {
     return { name: node.textContent.trim(), label: rect(label.getBoundingClientRect()), icon: rect(node.querySelector('svg').getBoundingClientRect()), letters, center: box.x + box.width / 2,
       foreground: getComputedStyle(node).color, background: node.getAttribute('aria-pressed') === 'true' ? getComputedStyle(node).backgroundColor : getComputedStyle(node.closest('nav')).backgroundColor };
   }));
-  const screenshot = (await page.screenshot({ animations: 'disabled' })).toString('base64');
   return page.evaluate(async ({ buttons, screenshot }) => {
     const image = new Image(); image.src = `data:image/png;base64,${screenshot}`; await image.decode();
     const canvas = document.createElement('canvas'); canvas.width = image.width; canvas.height = image.height;
     const context = canvas.getContext('2d'); context.drawImage(image, 0, 0);
     const pixels = context.getImageData(0, 0, image.width, image.height).data, scale = image.width / innerWidth;
-    const rgb = value => value.match(/[\d.]+/g).slice(0, 3).map(Number);
+    const colorCanvas = document.createElement('canvas'); colorCanvas.width = colorCanvas.height = 1;
+    const colorContext = colorCanvas.getContext('2d');
+    // color-mix 的计算结果可能是 color(srgb …)，交给浏览器转换，保留真实像素尺度。
+    const rgb = value => { colorContext.clearRect(0, 0, 1, 1); colorContext.fillStyle = value; colorContext.fillRect(0, 0, 1, 1); return [...colorContext.getImageData(0, 0, 1, 1).data].slice(0, 3); };
     const distance = (pixel, color) => color.reduce((total, value, index) => total + (pixel[index] - value) ** 2, 0);
     return buttons.map(button => {
       const foreground = rgb(button.foreground), background = rgb(button.background);
@@ -140,7 +151,7 @@ try {
         assert.ok([original, hovered, errorColors, file, tab].every(item => item.text >= 4.5), JSON.stringify({ palette, dark, original, hovered, errorColors, file, tab }));
         const tool = await controlColors(rail.getByRole('button', { name: '学习', exact: true }));
         assert.ok(tool.text >= 4.5, JSON.stringify({ palette, dark, tool }));
-        if (palette === 'idea' && dark) assert.equal(tool.background, 'rgb(57, 59, 64)');
+        if (palette === 'idea' && dark) assert.equal(tool.background, 'rgb(41, 46, 58)');
         await capture(`control-states-${palette}-${dark ? 'dark' : 'light'}`);
         await page.evaluate(() => window.test.controller.panel({ kind: 'navigate' }));
         const option = page.locator('.sc-wb-navigator [role=option][aria-selected=true]');
@@ -229,6 +240,10 @@ try {
           await page.evaluate(() => window.test.controller.panel({ kind: 'settings' }));
           await page.getByRole('checkbox', { name: '显示工具文字', exact: true }).setChecked(shown);
           await page.locator('.sc-wb-dialog-heading').getByRole('button', { name: '关闭', exact: true }).click();
+          await page.locator('.sc-wb-side-rail button').evaluateAll(async nodes => {
+            nodes.forEach(node => getComputedStyle(node).color);
+            await Promise.all(nodes.flatMap(node => node.getAnimations().map(animation => animation.finished.catch(() => {}))));
+          });
           const buttons = await page.locator('.sc-wb-side-rail button').evaluateAll(nodes => nodes.map(node => {
             const icon = node.querySelector('svg').getBoundingClientRect(), label = node.querySelector('span'), text = label.getBoundingClientRect(), box = node.getBoundingClientRect();
             const range = document.createRange(); range.selectNodeContents(label);

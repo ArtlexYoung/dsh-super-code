@@ -56,6 +56,48 @@ try {
         await page.locator('.sc-wb-settings').waitFor({ state: 'detached' });
         assert.equal(await settings.getAttribute('aria-expanded'), 'false');
       });
+      await t.test('再次点击当前工具直接收起，键盘和切换工具同样可用', async () => {
+        const settings = page.locator('[data-toolbar-action=settings]');
+        await settings.click();
+        await page.locator('.sc-wb-settings').waitFor();
+        await settings.click();
+        await page.locator('.sc-wb-settings').waitFor({ state: 'detached' });
+        assert.equal(await settings.getAttribute('aria-expanded'), 'false');
+        await settings.focus(); await settings.press('Enter');
+        await page.locator('.sc-wb-settings').waitFor();
+        const project = page.locator('[data-toolbar-action=project]');
+        await project.click();
+        await page.waitForFunction(() => window.test.controller.snapshot().panel?.kind === 'search');
+        assert.equal(await page.locator('[role=dialog]').count(), 1);
+        assert.equal(await settings.getAttribute('aria-expanded'), 'false');
+        await project.click();
+        await page.waitForFunction(() => !window.test.controller.snapshot().panel);
+        await settings.click();
+        await page.locator('.sc-wb-settings').waitFor();
+        await page.locator('.sc-wb-status').click();
+        await page.locator('.sc-wb-settings').waitFor({ state: 'detached' });
+      });
+      await t.test('快速对话输入保留快捷发送、运行状态与停止入口', async () => {
+        await page.evaluate(() => {
+          const controller = window.test.controller, view = controller.view();
+          view.dispatch({ selection: { anchor: 0, head: 6 } });
+          controller.assistant.select();
+        });
+        const dialog = page.getByRole('dialog', { name: '所选代码', exact: true });
+        const input = dialog.getByRole('textbox');
+        await input.fill('解释这段代码');
+        assert.match(await dialog.getByRole('button', { name: '发送', exact: true }).getAttribute('title'), /Enter/);
+        await capture(page, 'composer-light');
+        await input.press('ControlOrMeta+Enter');
+        await dialog.getByText('正在回答', { exact: true }).waitFor();
+        await dialog.getByRole('button', { name: '停止', exact: true }).waitFor();
+        await page.evaluate(() => window.test.answer());
+        await dialog.getByText('已完成', { exact: true }).waitFor();
+        await page.evaluate(() => window.test.theme('idea', true));
+        await capture(page, 'composer-dark');
+        await page.keyboard.press('Escape');
+        await page.evaluate(() => window.test.theme('idea', false));
+      });
       await t.test('保存强调只跟随真实的未保存状态，保存后撤去强调', async () => {
         const save = page.locator('[data-toolbar-action=save]');
         assert.equal(await save.getAttribute('data-emphasis'), 'false');

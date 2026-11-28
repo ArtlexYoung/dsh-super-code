@@ -29,14 +29,20 @@ export function Toolbar({ workbench, snapshot, current, Button, t, toggleFocus }
   const commands = workbenchCommands(workbench, snapshot, t, toggleFocus, current);
   const shift = direction => scroll.current.scrollBy({ left: direction * Math.max(160, scroll.current.clientWidth * .7), behavior: 'smooth' });
   const panelControls = Object.fromEntries(Object.entries(PANEL_ACTIONS).map(([id, kind]) => [id, {
-    'aria-expanded': snapshot.panel?.kind === kind, 'aria-haspopup': 'dialog',
+    'aria-expanded': snapshot.panel?.kind === kind, 'aria-haspopup': 'dialog', 'data-panel-toggle': kind,
   }]));
   const renderAction = item => {
     const command = commands[item.id], label = item.id === 'window' && workbench.external ? 'windowReturn' : item.label;
     const shortcut = item.shortcut && keyOf(snapshot.preferences, item.shortcut);
     const hint = [t(item.title || label), shortcut && keyLabel(shortcut, t('space'))].filter(Boolean).join(' · ');
     return <Button key={item.id} data-toolbar-action={item.id} data-emphasis={item.id === 'save' && Boolean(current?.dirty)} {...panelControls[item.id]} aria-label={hint} title={hint} disabled={command.disabled}
-      onClick={() => { void Promise.resolve().then(command.run).catch(workbench.fail); }}>
+      onClick={() => {
+        if (PANEL_ACTIONS[item.id] && snapshot.panel?.kind === PANEL_ACTIONS[item.id]) {
+          if (!snapshot.panel.busy) workbench.panel(null);
+          return;
+        }
+        void Promise.resolve().then(command.run).catch(workbench.fail);
+      }}>
       {item.icon && <Icon name={item.icon} />}<span className="sc-wb-toolbar-label">{t(label)}</span>{snapshot.preferences.showToolbarShortcuts && item.shortcut && <kbd>{keyLabel(keyOf(snapshot.preferences, item.shortcut), t('space'))}</kbd>}
     </Button>;
   };

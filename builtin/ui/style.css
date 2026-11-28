@@ -95,7 +95,9 @@
 .dsh-super-code-tools-feedback{display:grid;gap:12px;padding:12px 16px;border-top:1px solid var(--sc-line)}
 .dsh-super-code-tool-summary,.dsh-super-code-tool-availability{display:block}
 .dsh-super-code-tool-availability{margin-top:4px}
-.dsh-super-code-setting-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px 24px;padding:10px 16px}
+.dsh-super-code-setting-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px 24px;padding:10px 16px;transition:background-color var(--sc-duration-fast)}
+.dsh-super-code-setting-row:hover{background:var(--sc-hover)}
+.dsh-super-code-setting-row:focus-within{background:color-mix(in srgb,var(--sc-selected) 45%,transparent);box-shadow:inset 2px 0 var(--sc-accent)}
 .dsh-super-code-section-body>*+.dsh-super-code-setting-row,.dsh-super-code-section-body>*+.dsh-super-code-section-more,.dsh-super-code-section-more>.dsh-super-code-setting-row{border-top:1px solid var(--sc-line)}
 .dsh-super-code-setting-row-text{display:grid;gap:2px;min-width:0}
 .dsh-super-code-settings .dsh-super-code-setting-row-text>label{font-size:13px;font-weight:500;line-height:1.5}

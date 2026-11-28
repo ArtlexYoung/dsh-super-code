@@ -7,6 +7,7 @@ import { hostModule } from './windows-shell.js'
 import { toolAllowed, toolRuntime, installToolPresentation } from './tool-access.js'
 import { projectToolSchemas } from './tool-providers.js'
 import { toolGroups } from './tool-profiles.js'
+import { toolUsageExamples } from './tool-usage.js'
 
 export const name = 'super-code-tool-presentation'
 export const inject: readonly string[] = ['tools', 'systemPrompt', 'agents']
@@ -72,8 +73,13 @@ async function applyExecutors(ctx: Context, tools: ExecutorTools): Promise<void>
   } catch (error) { ctx.logger.warn('PTC is unavailable; using the native tool executor.', error) }
   const visible = (definitions: readonly ToolDefinition[], agent?: Agent): readonly ToolDefinition[] => projectToolSchemas(ctx, definitions.filter(tool => toolAllowed(ctx, agent, tool.name)), agent)
   const executor = (nativeOnly: boolean, agent?: Agent): HostExecutor => ({
-    sections: nativeOnly ? [] : ptc.sections?.map(section => ({ ...section, text: definitions => remoteTools(definitions) ? ''
-      : typeof section.text === 'function' ? section.text(visible(definitions, agent)) : section.text })),
+    sections: nativeOnly ? [] : ptc.sections?.map(section => ({ ...section, text: definitions => {
+        if (remoteTools(definitions)) return ''
+        const selected = visible(definitions, agent)
+        const text = typeof section.text === 'function' ? section.text(selected) : section.text
+        const language = (ctx.get('codeRuntime') as { language?: string } | undefined)?.language ?? 'typescript'
+        return text + (section.name === 'tools:sdk' ? toolUsageExamples(selected.map(tool => ({ ...tool, output: tool.output.schema })), language) : '')
+      } })),
     describe: definitions => {
       const filtered = visible(definitions, agent)
       return remoteTools(definitions)
@@ -152,7 +158,7 @@ async function applyLegacy(ctx: Context): Promise<void> {
     const render = hostTools[runtime?.language === 'python' ? 'renderToolsSdkPy' : 'renderToolsSdk']
     if (typeof render !== 'function') throw new Error('The host SDK renderer is unavailable')
     return { ...assembled, tools: projectToolSchemas(ctx, assembled.tools, agent), sections: assembled.sections.map(section => section.name === 'tools:sdk'
-      ? { ...section, text: String(render(schemas)) } : section) }
+      ? { ...section, text: String(render(schemas)) + toolUsageExamples(schemas, runtime?.language ?? 'typescript') } : section) }
   })
   ctx.on('agent/created', ({ agent }) => { refresh(agent); return undefined })
   ctx.on('agent/pre-step', ({ agent }, next) => { refresh(agent); return next() })

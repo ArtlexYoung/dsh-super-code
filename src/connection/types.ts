@@ -38,7 +38,7 @@ export type CallerApprovalDecision = 'approve' | 'reject';
 export interface ObservationDetails { lastEventSeq: number; lastEventType: string; outputTruncated: boolean; errorCode?: string }
 export interface HostObservation { status: 'running' | 'waiting_confirmation' | 'finished' | 'failed' | 'interrupted' | 'unavailable'; output: string; detail: string; observation?: ObservationDetails; latestRequestId?: string }
 export interface HistoryCursor { seq: number; offset: number }
-export interface HistoryEntry { seq: number; type: string; offset: number; totalChars: number; text: string; isError?: boolean }
+export interface HistoryEntry { seq: number; type: string; offset: number; totalChars: number; text: string; isError?: boolean; callId?: string; rootCallId?: string; parentCallId?: string; subCallId?: string }
 export interface HistoryPage { entries: HistoryEntry[]; nextCursor: HistoryCursor; hasMore: boolean; scope: 'own-public-events'; sessionId?: string; descendants?: { sessionId: string; kind: string }[]; descendantsTruncated?: boolean }
 export interface DelegationHost {
   preset(): Promise<string>;

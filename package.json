@@ -57,6 +57,10 @@
     "./tool-runtime": {
       "types": "./lib/dsh/tool-runtime.d.ts",
       "default": "./lib/dsh/tool-runtime.js"
+    },
+    "./headless": {
+      "types": "./lib/dsh/headless-readiness.d.ts",
+      "default": "./lib/dsh/headless-readiness.js"
     }
   },
   "files": [
@@ -70,6 +74,7 @@
     "README.md",
     "README.en.md",
     "docs/Changelog.md",
+    "docs/Headless.md",
     "docs/Compatibility.md",
     "docs/UsageGuide.md",
     "docs/EvaluationResults.md",

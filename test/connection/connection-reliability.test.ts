@@ -202,6 +202,8 @@ test('public history includes PTC dispatches with decoded arguments and complete
     assert.ok(page.entries.reduce((total, entry) => total + entry.text.length, 0) <= 16000)
     assert.notDeepEqual(page.nextCursor, cursor)
     for (const entry of page.entries) {
+      assert.equal(entry.parentCallId, 'outer')
+      assert.equal(entry.subCallId, `sub-${Math.floor(entry.seq / 2)}`)
       text.set(entry.seq, (text.get(entry.seq) ?? '') + entry.text)
       if (entry.isError) failed.add(entry.seq)
       assert.doesNotMatch(entry.text, /PRIVATE/)
@@ -511,4 +513,21 @@ test('CLI stdin calls use private environment credentials and release the connec
   const invalid = await run('dsh_status', {}, 'invalid-secret')
   assert.equal(invalid.code, 2); assert.doesNotMatch(invalid.output + invalid.error, /invalid-secret/)
   assert.equal(f.service.overview().connections.length, 0)
+})
+
+
+test('public history retains native and PTC call lineage across paged output', () => {
+  const events = log([
+    ['tool/call', { callId: 'native', name: 'bash', arguments: '{}' }],
+    ['tool/ptc-dispatch-start', { rootCallId: 'native', parentCallId: 'native', subCallId: 'child', name: 'read', arguments: {} }],
+    ['tool/ptc-dispatch', { rootCallId: 'native', parentCallId: 'native', subCallId: 'child', name: 'read', isError: false, content: [{ type: 'text', text: '正文'.repeat(3000) }] }],
+  ])
+  const first = connectionHistoryPage(events, { seq: 0, offset: 0 }, 20)
+  assert.equal(first.entries[0]?.callId, 'native')
+  assert.equal(first.entries[1]?.rootCallId, 'native')
+  const next = connectionHistoryPage(events, first.nextCursor, 20)
+  assert.equal(next.entries[0]?.rootCallId, 'native')
+  assert.equal(next.entries[0]?.parentCallId, 'native')
+  assert.equal(next.entries[0]?.subCallId, 'child')
+  assert.equal(next.entries[0]?.isError, false)
 })

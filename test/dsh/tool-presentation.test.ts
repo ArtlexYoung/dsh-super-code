@@ -243,7 +243,8 @@ test('modern per-agent native schemas and PTC SDK omit excluded external tools w
   let profile = { ...structuredClone(builtinToolProfiles.find(profile => profile.id === 'builtin:standard')!), disabledExternalTools: ['external_tool'] }
   const runtime = new ToolSelections(() => profile, (current, selected) => selectToolPresentation(f.preset.ctx, current, selected.execution))
   installToolRuntime(f.preset.ctx, runtime); runtime.add(agent)
-  const definitions = [{ name: 'external_tool' }, { name: 'allowed_external' }, { name: 'read' }]
+  const definitions = ['external_tool', 'allowed_external', 'read'].map(name => ({ name, description: name, parameters: {},
+    output: { schema: { type: 'string' } } }))
   assert.deepEqual(f.executor(agent).describe(definitions).schemas.map(tool => tool.name), ['allowed_external', 'read'])
   assert.equal(runtime.allows(other, 'external_tool'), true)
   profile = { ...profile, execution: 'ptc' }

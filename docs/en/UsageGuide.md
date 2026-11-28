@@ -5,6 +5,7 @@
 New here? Read the Install and Use sections of the [README](../../README.en.md) first. This page covers the details.
 
 - [Installation and first use](#installation-and-first-use)
+- [Using Super Code from the SDK](Headless.md)
 - [Model](#model)
 - [Can't find the preset](#cant-find-the-preset)
 - [Settings](#settings)

@@ -4,7 +4,7 @@ import { useLayoutEffect, useRef, useState } from '../ui/react.js'
 export function useSettingsNavigation(sections) {
   const [current, setCurrent] = useState(sections[0])
   const [visible, setVisible] = useState([sections[0]])
-  const body = useRef(null), navigation = useRef(null)
+  const body = useRef(null), navigation = useRef(null), destination = useRef(null)
   const signature = sections.join(',')
   // Fit the host's scrollport so its outer settings page never scrolls the navigation away.
   useLayoutEffect(() => {
@@ -30,6 +30,20 @@ export function useSettingsNavigation(sections) {
     let frame = 0
     const update = () => {
       frame = 0
+      const target = destination.current
+      if (target) {
+        const panel = panels.find(panel => panel.dataset.section === target.section)
+        const top = Math.max(0, panel.offsetTop - 16)
+        if (top !== target.top) {
+          destination.current = { ...target, top }
+          root.scrollTo({ top })
+        }
+        if (Math.abs(root.scrollTop - top) <= 1) {
+          setCurrent(target.section)
+          return
+        }
+        destination.current = null
+      }
       let selected = panels[0]
       for (const panel of panels) {
         if (panel.offsetTop > root.scrollTop + 24) break
@@ -53,10 +67,20 @@ export function useSettingsNavigation(sections) {
     }, { root, rootMargin: '200px 0px' })
     const resize = new ResizeObserver(schedule)
     for (const panel of panels) { observer.observe(panel); resize.observe(panel) }
+    const release = () => { destination.current = null }
+    const keydown = event => { if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key)) release() }
     root.addEventListener('scroll', schedule, { passive: true })
+    root.addEventListener('wheel', release, { passive: true })
+    root.addEventListener('pointerdown', release)
+    root.addEventListener('touchstart', release, { passive: true })
+    root.addEventListener('keydown', keydown)
     schedule()
     return () => {
       root.removeEventListener('scroll', schedule)
+      root.removeEventListener('wheel', release)
+      root.removeEventListener('pointerdown', release)
+      root.removeEventListener('touchstart', release)
+      root.removeEventListener('keydown', keydown)
       observer.disconnect(); resize.disconnect()
       if (frame) cancelAnimationFrame(frame)
     }
@@ -70,7 +94,10 @@ export function useSettingsNavigation(sections) {
   const select = value => {
     setCurrent(value)
     const panel = body.current?.querySelector(`#super-code-panel-${value}`)
-    if (panel) body.current.scrollTo({ top: panel.offsetTop - 16 })
+    if (!panel) return
+    const top = Math.max(0, panel.offsetTop - 16)
+    destination.current = { section: value, top }
+    body.current.scrollTo({ top })
   }
   return { current, visible, body, navigation, select }
 }

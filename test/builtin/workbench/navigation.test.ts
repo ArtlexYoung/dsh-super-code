@@ -48,3 +48,15 @@ test('文件行列输入从1转换为0，支持当前文件及含冒号的真实
   assert.deepEqual(navigationItems('notes:12', state, files, [])[0].target, { file: 'notes:12' })
   for (const query of ['src/main.ts:0', 'src/main.ts:2:0', 'src/main.ts:9007199254740993']) assert.equal(navigationItems(query, state, files, []).length, 0)
 })
+
+test('所有操作优先展示可执行项，保留不可用项和相同状态下的原顺序', () => {
+  const commands = [
+    { id: 'save', label: '保存', disabled: true },
+    { id: 'files', label: '打开文件' },
+    { id: 'find', label: '搜索文件', disabled: false },
+    { id: 'undo', label: '撤销', disabled: true },
+  ]
+  assert.deepEqual(navigationItems('>', {}, [], commands).map(item => item.id), ['files', 'find', 'save', 'undo'])
+  assert.deepEqual(navigationItems('>保存', {}, [], commands).map(item => [item.id, item.disabled]), [['save', true]])
+  assert.deepEqual(commands.map(item => item.id), ['save', 'files', 'find', 'undo'])
+})

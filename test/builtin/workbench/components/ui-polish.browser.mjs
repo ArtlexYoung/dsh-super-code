@@ -1,0 +1,92 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { mkdir } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
+import { build } from 'esbuild';
+import { chromium } from 'playwright';
+import { fixture } from './fixture.mjs';
+
+const repo = fileURLToPath(new URL('../../../../', import.meta.url));
+const app = await build({ stdin: { contents: fixture, loader: 'jsx', resolveDir: repo }, bundle: true, write: false, format: 'esm', platform: 'browser', loader: { '.css': 'text', '.woff2': 'dataurl' } });
+const server = createServer((request, response) => {
+  response.setHeader('content-type', request.url === '/app.js' ? 'text/javascript' : 'text/html');
+  response.end(request.url === '/app.js' ? app.outputFiles[0].contents : '<!doctype html><meta charset="utf-8"><style>html,body,#root{height:100%;margin:0}</style><div id="root"></div><script type="module" src="/app.js"></script>');
+});
+await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+const browser = await chromium.launch({ headless: true, ...(process.env.SC_TEST_EXECUTABLE ? { executablePath: process.env.SC_TEST_EXECUTABLE } : {}) });
+const capture = async (page, name) => {
+  if (!process.env.SC_TEST_ARTIFACTS) return;
+  await mkdir(process.env.SC_TEST_ARTIFACTS, { recursive: true });
+  await page.screenshot({ path: join(process.env.SC_TEST_ARTIFACTS, `${name}.png`), animations: 'disabled' });
+};
+try {
+  await test('直接开始工作、保存强调和操作面板', { timeout: 30000 }, async t => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } }), errors = [];
+    page.setDefaultTimeout(5000);
+    page.on('pageerror', error => errors.push(error.message));
+    try {
+      await page.goto(`http://127.0.0.1:${server.address().port}`);
+      await page.locator('.sc-wb-start-actions').waitFor();
+      await t.test('空白页直接搜索文件或项目，不增加中间页', async () => {
+        const start = page.locator('.sc-wb-start');
+        assert.equal(await start.getByRole('button', { name: '浏览器', exact: true }).count(), 0);
+        await capture(page, 'start-light');
+        await start.getByRole('button', { name: '全局搜索', exact: true }).click();
+        await page.waitForFunction(() => window.test.controller.snapshot().panel?.kind === 'search');
+        assert.equal(await page.locator('[role=dialog]').count(), 1);
+        await page.keyboard.press('Escape');
+        await start.getByRole('button', { name: '快速打开文件', exact: true }).click();
+        const search = page.getByRole('combobox', { name: '快速导航', exact: true });
+        await search.fill('a.ts');
+        await page.getByRole('option', { name: /a\.ts/ }).waitFor();
+        await search.press('Enter');
+        await page.waitForFunction(() => window.test.controller.snapshot().file === 'a.ts');
+        assert.equal(await page.locator('[role=dialog]').count(), 0);
+      });
+      await t.test('保存强调只跟随真实的未保存状态，保存后撤去强调', async () => {
+        const save = page.locator('[data-toolbar-action=save]');
+        assert.equal(await save.getAttribute('data-emphasis'), 'false');
+        await page.locator('.cm-content:visible').click();
+        await page.keyboard.press('End');
+        await page.keyboard.type(' // edited');
+        await page.locator('[data-toolbar-action=save][data-emphasis=true]').waitFor();
+        await capture(page, 'save-edited');
+        await save.click();
+        await page.waitForFunction(() => !window.test.controller.snapshot().tabs.find(tab => tab.path === 'a.ts').dirty);
+        assert.match(await page.evaluate(() => window.test.texts['a.ts']), /edited/);
+        assert.equal(await save.getAttribute('data-emphasis'), 'false');
+      });
+      await t.test('所有操作默认选中可执行项，回车直接打开文件搜索', async () => {
+        await page.evaluate(() => window.test.controller.panel({ kind: 'navigate', query: '>' }));
+        const search = page.getByRole('combobox', { name: '快速导航', exact: true });
+        await page.locator('[role=option][aria-selected=true][aria-disabled=false]').waitFor();
+        await search.fill('>快速打开文件');
+        await page.getByRole('option', { name: /快速打开文件/ }).waitFor();
+        await search.press('Enter');
+        await page.waitForFunction(() => window.test.controller.snapshot().panel?.query === '');
+        await page.keyboard.press('Escape');
+      });
+      await t.test('深色、中英文、窄屏与减少动态效果保持入口可用', async () => {
+        await page.locator('[data-file-tab="a.ts"] .sc-wb-tab-close').click();
+        await page.evaluate(() => window.test.theme('idea', true));
+        await page.locator('.sc-wb-start').waitFor();
+        await capture(page, 'start-dark');
+        await page.evaluate(() => window.test.locale());
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.evaluate(() => { document.body.style.zoom = '2'; });
+        assert.equal(await page.locator('.sc-workspace-frame').evaluate(node => node.scrollWidth <= node.clientWidth + 1), true);
+        const open = page.locator('.sc-wb-start').getByRole('button', { name: 'Open file', exact: true });
+        await open.scrollIntoViewIfNeeded();
+        assert.equal(await open.isVisible(), true);
+        await page.evaluate(() => { document.body.style.zoom = ''; });
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        await open.click();
+        assert.equal(await page.locator('.sc-wb-dialog').evaluate(node => getComputedStyle(node).animationDuration), '0s');
+        await capture(page, 'navigation-narrow');
+      });
+      assert.deepEqual(errors, []);
+    } finally { await page.evaluate(() => window.test?.dispose()); await page.close(); }
+  });
+} finally { await browser.close(); await new Promise(resolve => server.close(resolve)); }

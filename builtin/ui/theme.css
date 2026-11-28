@@ -1,15 +1,30 @@
 /* Adapted from Open Vetta b542bf7, Copyright 2026 Vetta (Apache-2.0).
  * See runtime/workbench/licenses/open-vetta-NOTICE.txt. Values follow the
- * upstream desktop theme; only selectors and host dark-mode detection differ. */
-:where(.dsh-super-code-workspace,.dsh-super-code-settings,.dsh-super-code-tree,.dsh-super-code-detail,.dsh-super-code-memory,.dsh-super-code-confirm,.dsh-super-code-select,.dsh-super-code-tooltip,.sc-workspace-frame,.sc-wb-settings-frame){
+ * upstream desktop theme; selectors, host dark-mode detection and derived elevation tokens are adapted. */
+:where(.dsh-super-code-workspace,.dsh-super-code-settings,.dsh-super-code-tree,.dsh-super-code-detail,.dsh-super-code-memory,.dsh-super-code-confirm,.dsh-super-code-select,.dsh-super-code-tooltip,.sc-workspace-frame,.sc-wb-settings-frame,.sc-workbench){
   --sc-text:rgb(0,0,0);--sc-muted:rgb(82,82,82);--sc-faint:rgb(115,115,115);
   --sc-bg:rgb(255,255,255);--sc-surface:rgb(250,250,250);--sc-line:rgb(230,230,230);
   --sc-selected:rgb(226,232,248);--sc-accent:rgb(79,70,229);--sc-on-accent:#fff;
+  --sc-accent-ink:var(--sc-accent);
   --sc-hover:color-mix(in srgb,var(--sc-selected) 50%,transparent);
+  --sc-line-strong:color-mix(in srgb,var(--sc-text) 18%,var(--sc-bg));
+  --sc-chrome:color-mix(in srgb,var(--sc-selected) 18%,var(--sc-surface));
+  --sc-raised:var(--sc-bg);
+  --sc-shadow-rest:0 1px 2px color-mix(in srgb,var(--sc-text) 5%,transparent);
+  --sc-shadow-float:0 12px 36px color-mix(in srgb,var(--sc-text) 12%,transparent),0 2px 6px color-mix(in srgb,var(--sc-text) 6%,transparent);
+  --sc-radius:8px;--sc-panel-radius:12px;
+  --sc-duration-fast:120ms;--sc-duration-enter:160ms;--sc-ease:cubic-bezier(.2,.8,.2,1);
   --sc-font:-apple-system,"SF Pro Text","SF Pro Display","Helvetica Neue","Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif;
 }
-body[data-ds-dark-theme] :where(.dsh-super-code-workspace,.dsh-super-code-settings,.dsh-super-code-tree,.dsh-super-code-detail,.dsh-super-code-memory,.dsh-super-code-confirm,.dsh-super-code-select,.dsh-super-code-tooltip,.sc-workspace-frame,.sc-wb-settings-frame){
+body[data-ds-dark-theme] :where(.dsh-super-code-workspace,.dsh-super-code-settings,.dsh-super-code-tree,.dsh-super-code-detail,.dsh-super-code-memory,.dsh-super-code-confirm,.dsh-super-code-select,.dsh-super-code-tooltip,.sc-workspace-frame,.sc-wb-settings-frame,.sc-workbench){
   --sc-text:rgb(220,224,234);--sc-muted:rgb(138,144,160);--sc-faint:rgb(138,144,160);
   --sc-bg:rgb(20,22,30);--sc-surface:rgb(26,28,36);--sc-line:rgb(42,45,56);
   --sc-selected:rgb(40,44,62);--sc-accent:rgb(99,102,241);
+  --sc-accent-ink:color-mix(in srgb,var(--sc-accent) 75%,var(--sc-text));
+  --sc-shadow-rest:0 1px 2px #0003;--sc-shadow-float:0 16px 40px #0006,0 2px 8px #0004;
+}
+
+@keyframes sc-surface-enter{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){
+  :where(.dsh-super-code-workspace,.dsh-super-code-settings,.dsh-super-code-tree,.dsh-super-code-detail,.dsh-super-code-memory,.dsh-super-code-confirm,.dsh-super-code-select,.dsh-super-code-tooltip,.sc-workspace-frame,.sc-workbench){--sc-duration-fast:0ms;--sc-duration-enter:0ms}
 }

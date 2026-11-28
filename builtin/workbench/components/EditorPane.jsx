@@ -68,7 +68,7 @@ export function EditorPane({ pane, rect, groups, active, hidden, drop, drag, spl
   return <section className="sc-wb-editor-group" data-editor-group={pane.id} data-group-active={active} style={groupRect(rect)} hidden={hidden}
     onFocusCapture={() => groups.activate(pane)} onPointerDownCapture={() => groups.activate(pane)}>
     {!closeOnly && <Tabs snapshot={snapshot} workbench={workbench} Button={Button} t={t} onlyFile={fileOnly} secondary={secondary} drag={drag} />}
-    {!browser && <div className="sc-wb-path">
+    {!browser && Boolean(name) && <div className="sc-wb-path">
       <div className="sc-wb-path-row">
         <div className="sc-wb-path-location">
           {parts.length > 0 && <span className="sc-wb-path-folders" title={parts.join('/')}>{parts.map((part, index) => <React.Fragment key={index}><Button aria-haspopup="listbox" aria-label={message(t, 'browseSiblings', { name: part })} onClick={event => setPicker({ file, anchor: event.currentTarget, directory: parts.slice(0, index).join('/') })}>{part}</Button><i className="sc-wb-path-separator" aria-hidden="true" /></React.Fragment>)}</span>}

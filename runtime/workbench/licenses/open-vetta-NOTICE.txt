@@ -13,3 +13,6 @@ SettingChrome, SettingsSidebarView, SidebarNavigation and Switch presentation.
 Modified for DeepSeek Harness on 2026-11-28: selectors, native dark-mode
 attribute, existing React controls, responsive layout and inline pane state.
 No upstream dependencies, icons, brand assets or execution code are bundled.
+
+Further adapted on 2026-11-29: derived elevation and motion tokens, settings
+section spacing, selected navigation and compact workspace controls.

@@ -113,6 +113,26 @@ try {
       assert.equal(await body.evaluate(node=>node.scrollTop),0);
       await capture(page,'06-连续配置-顶部导航');
     });
+    await t.test('点击分组后，上方异步内容出现仍停在目标；手动滚动可以离开',async()=>{
+      const body=page.locator('.dsh-super-code-settings-body'),navigation=page.locator('.dsh-super-code-settings-navigation');
+      await navigation.getByRole('button',{name:'预设 Skill',exact:true}).click();
+      await body.evaluate(node=>{
+        node.style.overflowAnchor='none';
+        const content=document.createElement('div');content.dataset.lateSettings='';content.style.height='640px';
+        node.querySelector('[data-section=tools]').append(content);
+      });
+      await page.waitForFunction(()=>{
+        const body=document.querySelector('.dsh-super-code-settings-body'),target=body.querySelector('[data-section=skills]');
+        return Math.abs(target.offsetTop-body.scrollTop-16)<2;
+      });
+      assert.equal(await navigation.getByRole('button',{name:'预设 Skill',exact:true}).getAttribute('aria-current'),'location');
+      const position=await body.evaluate(node=>node.scrollTop);
+      await body.hover();await page.mouse.wheel(0,300);
+      await page.waitForFunction(previous=>document.querySelector('.dsh-super-code-settings-body').scrollTop>previous+100,position);
+      await body.evaluate(node=>{node.querySelector('[data-late-settings]').remove();node.style.overflowAnchor='';});
+      await navigation.getByRole('button',{name:'首页',exact:true}).click();
+      assert.equal(await body.evaluate(node=>node.scrollTop),0);
+    });
     await t.test('较矮的宿主设置区只滚正文，首尾标签保持相同选中和完整焦点样式',async()=>{
       const host=page.locator('.settings-host'),nav=page.locator('.dsh-super-code-settings-navigation');
       for(const height of [520,680]){

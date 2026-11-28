@@ -31,7 +31,7 @@ export function Toolbar({ workbench, snapshot, current, Button, t, toggleFocus }
     const command = commands[item.id], label = item.id === 'window' && workbench.external ? 'windowReturn' : item.label;
     const shortcut = item.shortcut && keyOf(snapshot.preferences, item.shortcut);
     const hint = [t(item.title || label), shortcut && keyLabel(shortcut, t('space'))].filter(Boolean).join(' · ');
-    return <Button key={item.id} data-toolbar-action={item.id} aria-label={hint} title={hint} disabled={command.disabled}
+    return <Button key={item.id} data-toolbar-action={item.id} data-emphasis={item.id === 'save' && Boolean(current?.dirty)} aria-label={hint} title={hint} disabled={command.disabled}
       onClick={() => { void Promise.resolve().then(command.run).catch(workbench.fail); }}>
       {item.icon && <Icon name={item.icon} />}<span className="sc-wb-toolbar-label">{t(label)}</span>{snapshot.preferences.showToolbarShortcuts && item.shortcut && <kbd>{keyLabel(keyOf(snapshot.preferences, item.shortcut), t('space'))}</kbd>}
     </Button>;

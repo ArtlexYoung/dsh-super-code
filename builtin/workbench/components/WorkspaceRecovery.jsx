@@ -1,16 +1,33 @@
 import React from 'react';
 import { Icon } from './Icon.jsx';
 import { message } from '../locales.js';
+import { workbenchCommands } from '../commands.js';
+import { keyLabel, keyOf } from '../editor/preferences.js';
 
 export function EmptyWorkspace({ workbench, snapshot, Button, t }) {
   const candidate = workbench.recovery && snapshot.recovery?.candidate;
   const count = candidate?.panes.reduce((total, pane) => total + pane.tabs.length, 0);
+  const commands = workbenchCommands(workbench, snapshot, t);
+  const actions = [
+    { id: 'navigateFiles', label: 'navigateFiles', icon: 'files' },
+    { id: 'project', label: 'search', icon: 'search' },
+    ...(workbench.browser ? [{ id: 'browser', label: 'browserTitle', icon: 'browser' }] : []),
+  ];
   return <div className="sc-wb-empty sc-wb-start">
-    <Icon name="files" /><strong>{t('title')}</strong>
-    <span>{t(candidate ? 'resumeHint' : 'empty')}</span>
-    {candidate && <Button className="sc-wb-primary" disabled={snapshot.recovery.busy} onClick={() => { void workbench.recovery.restore().catch(workbench.fail); }}>
-      <Icon name="back" />{message(t, 'resumeWorkspace', { count })}</Button>}
-    <Button onClick={() => workbench.panel({ kind: 'navigate', query: '' })}><Icon name="search" />{t('navigateFiles')}</Button>
+    <div className="sc-wb-start-mark" aria-hidden="true"><Icon name="files" /></div>
+    <strong>{t(candidate ? 'title' : 'startTitle')}</strong>
+    <span>{t(candidate ? 'resumeHint' : 'startHint')}</span>
+    <div className="sc-wb-start-actions">
+      {candidate && <Button className="sc-wb-primary" disabled={snapshot.recovery.busy} onClick={() => { void workbench.recovery.restore().catch(workbench.fail); }}>
+        <Icon name="back" />{message(t, 'resumeWorkspace', { count })}</Button>}
+      {actions.map(({ id, label, icon }) => {
+        const shortcut = id !== 'browser' && keyOf(snapshot.preferences, id);
+        return <Button key={id} className={!candidate && id === 'navigateFiles' ? 'sc-wb-primary' : undefined} aria-label={t(label)} disabled={commands[id].disabled}
+          onClick={() => { void Promise.resolve().then(commands[id].run).catch(workbench.fail); }}>
+          <Icon name={icon} /><span>{t(label)}</span>{shortcut && <kbd aria-hidden="true">{keyLabel(shortcut, t('space'))}</kbd>}
+        </Button>;
+      })}
+    </div>
     {candidate && <small>{t('resumeMetadata')}</small>}
   </div>;
 }

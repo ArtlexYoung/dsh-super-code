@@ -9,7 +9,7 @@
 .sc-flow-brand>div{min-width:0}
 .sc-flow-brand h1{font:650 24px/1.3 var(--flow-heading-font);letter-spacing:-.5px;overflow-wrap:anywhere}
 .sc-flows .sc-flow-caption{margin-top:4px;font:12px/1.6 var(--flow-font);color:var(--flow-muted);text-wrap:pretty}
-.sc-flow-logomark{display:grid;place-items:center;flex:none;width:40px;height:40px;border:1px solid color-mix(in srgb,var(--flow-accent) 20%,var(--flow-line));border-radius:10px;color:var(--flow-accent);background:var(--flow-soft);font:650 23px/1 var(--flow-heading-font);box-shadow:none}
+.sc-flow-logomark{display:grid;place-items:center;flex:none;width:40px;height:40px;border:1px solid color-mix(in srgb,var(--flow-accent) 20%,var(--flow-line));border-radius:10px;color:var(--flow-accent);background:var(--flow-soft);font:650 23px/1 var(--flow-heading-font);box-shadow:var(--sc-shadow-rest)}
 .sc-flow-header-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
 .sc-flow-header-actions button{display:inline-flex;align-items:center;justify-content:center;gap:7px;height:34px;padding-block:5px;white-space:nowrap;background:var(--flow-surface)}
 .sc-flow-header-actions .sc-wb-icon{width:16px;height:16px;flex:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
@@ -17,7 +17,7 @@
 .sc-flow-header-actions .sc-flow-refresh{width:34px;padding:7px}
 .sc-flow-routes{display:flex;align-items:center;gap:4px;width:fit-content;max-width:100%;overflow:auto;border:1px solid var(--flow-line);border-radius:10px;padding:4px;margin:0 0 20px;background:color-mix(in srgb,var(--flow-surface) 75%,transparent);scrollbar-width:thin}
 .sc-flow-routes button{flex:none;border:1px solid transparent;border-radius:7px;min-height:32px;padding:6px 12px;color:var(--flow-muted);white-space:nowrap}
-.sc-flow-routes button[aria-current]{background:var(--flow-soft);border-color:color-mix(in srgb,var(--flow-accent) 18%,transparent);color:var(--flow-accent);font-weight:600;box-shadow:none}
+.sc-flow-routes button[aria-current]{background:var(--flow-soft);border-color:color-mix(in srgb,var(--flow-accent) 18%,transparent);color:var(--flow-accent);font-weight:600;box-shadow:var(--sc-shadow-rest)}
 .sc-flow-goal{display:flex;align-items:flex-start;justify-content:space-between;gap:20px;padding:16px 18px;margin:0 0 var(--flow-space);background:color-mix(in srgb,var(--flow-surface) 80%,transparent);border:1px solid var(--flow-line);border-radius:var(--flow-panel-radius);border-left:3px solid color-mix(in srgb,var(--flow-accent) 60%,var(--flow-line))}
 .sc-flow-goal>div{min-width:0}
 .sc-flow-goal .sc-flow-eyebrow{font:500 11px/1.5 var(--flow-font);letter-spacing:0;color:var(--flow-muted)}
@@ -30,9 +30,14 @@
 .sc-flow-detail{border-top-width:2px}
 .sc-flow-workspace{gap:var(--flow-space)}
 .sc-flow-inspector{gap:16px}
-.sc-flows .sc-flow-primary{padding:7px 14px;box-shadow:none}
+.sc-flows .sc-flow-primary{padding:7px 14px;box-shadow:var(--sc-shadow-rest)}
 .sc-flow-goal:has(details[open]){background:var(--flow-surface)}
 @container(max-width:700px){.sc-flow-header{gap:12px}.sc-flow-caption{max-width:44ch}.sc-flow-header-actions{margin-left:52px}.sc-flow-goal{gap:12px}.sc-flow-routes{margin-bottom:16px}.sc-flow-workspace{gap:16px}}
 @container(max-width:550px){.sc-flow-brand h1{font-size:22px}.sc-flow-logomark{width:36px;height:36px;font-size:21px}.sc-flow-header-actions{margin-left:0;gap:6px}.sc-flow-header-actions .sc-flow-open-library{font-size:12px!important;padding:6px 10px!important}.sc-flow-goal{flex-direction:column;padding:12px 14px}.sc-flow-goal h2{font-size:16px}.sc-flow-goal>details{max-width:100%;width:100%}.sc-flow-goal form{width:100%}.sc-flow-routes button{padding-inline:10px}}
 @media(max-width:600px){.sc-flows{padding:16px}}
 @media(prefers-reduced-motion:reduce){.sc-flows *{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+
+.sc-flow-header-actions button:hover:not(:disabled){border-color:color-mix(in srgb,var(--flow-accent) 35%,var(--flow-line));background:var(--flow-soft)}
+.sc-flow-header-actions button:active:not(:disabled){transform:translateY(1px)}
+.sc-flows :is(input,textarea):focus-visible{outline:2px solid color-mix(in srgb,var(--flow-accent) 25%,transparent);outline-offset:1px;border-color:var(--flow-accent)}
+@media(prefers-reduced-motion:reduce){.sc-flows :is(button,input,textarea){transition:none}.sc-flow-header-actions button:active{transform:none}}

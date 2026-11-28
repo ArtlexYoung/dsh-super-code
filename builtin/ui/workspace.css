@@ -1,6 +1,5 @@
 .sc-workspace-host{height:var(--dsh-conversation-viewport-height,100%);min-height:220px;min-width:0}
-.sc-workspace-frame{--shell-bg:#f5f6f8;--shell-panel:#fff;--shell-text:#303540;--shell-line:#e4e7ed;--shell-font:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;--shell-radius:8px;display:flex;height:100%;min-height:220px;min-width:0;background:var(--shell-bg);color:var(--shell-text);font:13px/1.5 var(--shell-font);overflow:hidden;box-sizing:border-box}
-body[data-ds-dark-theme] .sc-workspace-frame{--shell-bg:#191b22;--shell-panel:#22252e;--shell-text:#e5e7ed;--shell-line:#303540;}
+.sc-workspace-frame{--shell-bg:var(--sc-surface);--shell-panel:var(--sc-bg);--shell-text:var(--sc-text);--shell-line:var(--sc-line);--shell-font:var(--sc-font);--shell-radius:8px;display:flex;height:100%;min-height:220px;min-width:0;background:var(--shell-bg);color:var(--shell-text);font:13px/1.5 var(--shell-font);overflow:hidden;box-sizing:border-box}
 .sc-workspace-surface{flex:1;min-width:0;min-height:0;overflow:hidden;position:relative;isolation:isolate;background:var(--shell-panel)}
 .sc-workspace-surface>.sc-wb-main{height:100%;border-top:0}.sc-workspace-surface>.sc-flow-shell{height:100%}
 .sc-workspace-frame .sc-workbench{--wb-chrome:var(--shell-bg);--wb-panel:var(--shell-bg);--wb-line:var(--shell-line);--wb-font:var(--shell-font);--wb-radius:var(--shell-radius)}

@@ -17,6 +17,14 @@ The host the plugin runs on.
 
 Implementation: [preset composition](../../presets/super-code/agent.cordis.yml), [declarative preset](../../cordis.patch.yml), [host integration](https://github.com/ArtlexYoung/dsh-super-code/blob/main/src/dsh/index.ts), [client](../../client/index.js)
 
+## Open Vetta
+
+[Source](https://github.com/openvetta/open-vetta) · [Apache-2.0](https://github.com/openvetta/open-vetta/blob/b542bf76cf947d4a4598a6a774b78069401a5128/LICENSE)
+
+Shared surfaces adapt the theme, sidebar navigation, settings pages and switches from commit `b542bf76cf947d4a4598a6a774b78069401a5128`. The original light/dark colors, font sizes, spacing and grouped settings are preserved, with adjustments for DSH containers, native conversation tabs and narrow layouts. The three workflows keep their individual themes.
+
+No upstream runtime dependencies, icons or branding are included. Attribution and modification details are retained in the [Open Vetta NOTICE](../../runtime/workbench/licenses/open-vetta-NOTICE.txt) and distributed in `dist/THIRD_PARTY_NOTICES.txt`.
+
 ## ZCode
 
 [Source](https://github.com/zai-org/ZCode) · [Apache-2.0](https://github.com/zai-org/ZCode/blob/main/LICENSE)

@@ -1,0 +1,96 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { mkdir } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
+import { build } from 'esbuild';
+import { chromium } from 'playwright';
+
+const repo = fileURLToPath(new URL('../../', import.meta.url));
+const fixture = `
+import React, { useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { PresetSettings } from './builtin/settings/presets.js';
+import { createBudgetEditors } from './builtin/settings/budgets.js';
+import { createConnectionAutosave } from './builtin/settings/connection.js';
+import { createSettingsEditors } from './builtin/settings/editors.js';
+import { SuperCodeWorkspace } from './builtin/sidebar/workspace.js';
+import { zh, en } from './builtin/ui/locale.js';
+import style from './builtin/ui/style.css';
+import theme from './builtin/ui/theme.css';
+const sheet = document.createElement('style'); sheet.textContent = theme + style; document.head.append(sheet);
+const ok = value => ({ ok: true, value });
+let configuration = { deletionProtection: 'relaxed', oilUiSkill: true, mattpocockSkills: true, pstackSkills: true, openspecSkills: true, budgets: {} };
+let revision = 1;
+const budgetSnapshot = () => ({ configuration, revision, defaults: {}, writable: true, skills: { canOpen: false, state: 'ready' }, skillPackages: {} });
+const budgetApi = createBudgetEditors({ readConfig: async () => ok(budgetSnapshot()), saveConfig: async value => { configuration = JSON.parse(value); revision++; return ok({ ok: true, snapshot: budgetSnapshot() }); }, openSkillsDirectory: async () => ok({opened:false}), syncSkills:async()=>ok({}) });
+const connectionSnapshot = { revision:1, writable:true, state:'disabled', configuration:{enabled:false,port:23457,maxConnections:5,allowedDirectories:[],directoriesConfigured:true} };
+const connectionApi = { readConfig:async()=>ok(connectionSnapshot), overview:async()=>ok({connections:[],sessions:[]}), directories:async()=>ok({items:[],picker:'unavailable'}), revealToken:async()=>ok({token:''}) };
+const connectionSettings = createSettingsEditors(connectionApi, {connection:createConnectionAutosave});
+const preferenceListeners = new Set(); let preferenceState = {enabled:true,openFiles:true};
+const preference = { subscribe:fn=>{preferenceListeners.add(fn);return()=>preferenceListeners.delete(fn)}, snapshot:()=>preferenceState, save:patch=>{preferenceState={...preferenceState,...patch};for(const fn of preferenceListeners)fn()} };
+const workbenchValue = {preference};
+const workbenchState = { subscribe:()=>()=>{}, snapshot:()=>workbenchValue };
+const api = { status:async()=>ok({state:'installed',id:'super-code',name:'Super Code',pluginVersion:'0.4.4',presetVersion:'0.4.4',authorable:true,delivery:'directory',reinstallable:true,skillPacks:true}) };
+const workspaceStates = new Map(), treeStates = new Map(), memoryStates = new Map();
+const tab = {signal:new AbortController().signal,contentId:'',visible:true};
+const state = {current:'demo',byId:{demo:{id:'demo',title:'整理项目设置',projectionValues:{superCodeTasks:{current:{kind:'task',title:'统一侧栏与设置页面',goal:'采用同一套设置行、开关和导航样式',status:'active'}},superCodeFeedback:{todos:[{content:'核对设置与侧栏',status:'completed'},{content:'完成页面适配',status:'in_progress'},{content:'检查实际界面',status:'pending'}],files:[]}}}},subagentsByParent:{demo:{state:'ready',entries:[]}}};
+const memoryApi = {list:async()=>ok({items:[]})};
+function App(){const [language,setLanguage]=useState('zh');window.test={locale:setLanguage,theme:dark=>document.body.toggleAttribute('data-ds-dark-theme',dark),configuration:()=>configuration,preference:()=>preferenceState,active:()=>workspaceStates.get(tab.signal)?.active};const t=key=>(language==='zh'?zh:en)[key]||key;
+return <main style={{display:'grid',gridTemplateColumns:'minmax(0,1fr) 340px',gap:24,padding:24,minHeight:'100vh'}}><PresetSettings workbenchState={workbenchState} api={api} budgetApi={budgetApi} connectionApi={connectionApi} connectionSettings={connectionSettings} t={t}/><aside style={{height:760,border:'1px solid var(--sc-line)',minWidth:0}}><SuperCodeWorkspace t={t} useTabInfo={()=>({tab})} useSessions={selector=>selector(state)} sessionId='demo' workspaceStates={workspaceStates} treeStates={treeStates} memoryStates={memoryStates} api={memoryApi} openDetail={()=>{}} refresh={async()=>{}} watchCatalog={()=>{}} workbenchState={{subscribe:()=>()=>{},snapshot:()=>null}}/></aside></main>}
+createRoot(document.getElementById('root')).render(<App/>);
+`;
+const app = await build({ stdin: { contents: fixture, loader: 'jsx', resolveDir: repo }, bundle: true, write: false, format: 'esm', platform: 'browser', loader: { '.css': 'text' }, plugins: [{ name: 'host-icons', setup(b) { b.onResolve({ filter: /^@deepseek-ai\/dsh-client-ui-primitives$/ }, () => ({ path: 'icons', namespace: 'host-stub' })); b.onLoad({ filter: /.*/, namespace: 'host-stub' }, () => ({ contents: 'module.exports={}', loader: 'js' })); } }] });
+const server = createServer((req, res) => { res.setHeader('content-type', req.url === '/app.js' ? 'text/javascript' : 'text/html'); res.end(req.url === '/app.js' ? app.outputFiles[0].contents : '<!doctype html><meta charset="utf-8"><style>html,body{margin:0}body{background:#fff}body[data-ds-dark-theme]{background:rgb(20,22,30)}*{box-sizing:border-box}@media(max-width:760px){main{display:block!important;padding:12px!important}main>aside{margin-top:24px}}</style><div id="root"></div><script type="module" src="/app.js"></script>'); });
+await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+const browser = await chromium.launch({ headless: true, ...(process.env.SC_TEST_EXECUTABLE ? { executablePath: process.env.SC_TEST_EXECUTABLE } : {}) });
+const capture = async (page, name) => { if (process.env.SC_TEST_ARTIFACTS) { await mkdir(process.env.SC_TEST_ARTIFACTS, {recursive:true}); await page.screenshot({path:join(process.env.SC_TEST_ARTIFACTS,name+'.png'),animations:'disabled'}); } };
+try {
+  await test('插件设置与侧栏使用真实组件，并保留设置和页内切换', {timeout:45000}, async t => {
+    const page = await browser.newPage({viewport:{width:1500,height:980}}), errors=[];
+    page.on('pageerror',error=>errors.push(error.message)); page.setDefaultTimeout(5000);
+    await page.goto('http://127.0.0.1:'+server.address().port);
+    await page.getByRole('tab',{name:'首页',exact:true}).waitFor();
+    await page.getByText('插件版本',{exact:true}).waitFor();
+    await t.test('设置分组支持上下键，侧栏切换后返回原内容', async()=>{
+      await page.getByRole('tab',{name:'首页',exact:true}).focus(); await page.keyboard.press('ArrowDown');
+      await page.getByRole('tab',{name:'预设配置',exact:true,selected:true}).waitFor();
+      const nav=page.locator('.dsh-super-code-workspace-navigation');
+      await nav.getByRole('button',{name:'协作执行',exact:true}).click();
+      await page.locator('.dsh-super-code-tree').waitFor();
+      await nav.getByRole('button',{name:'记忆',exact:true}).click();
+      await page.locator('.dsh-super-code-memory').waitFor();
+      await nav.getByRole('button',{name:'任务',exact:true}).click();
+      await page.getByRole('heading',{name:'统一侧栏与设置页面',exact:true}).waitFor();
+      assert.equal(await page.evaluate(()=>window.test.active()),'tasks');
+      assert.equal(await page.locator('.dsh-super-code-feedback>header h2').evaluate(node=>getComputedStyle(node).fontSize),'13px');
+    });
+    await t.test('工作流开关保存到原配置，工作台开关保持原行为',async()=>{
+      await page.getByRole('tab',{name:'预设 Skill',exact:true}).click();
+      const input=page.locator('#super-code-skill-pstackSkills');
+      if(await input.count()===0) throw new Error('缺少 PStack 工作流开关');
+      await input.uncheck(); await page.waitForFunction(()=>window.test.configuration().pstackSkills===false);
+      await input.check(); await page.waitForFunction(()=>window.test.configuration().pstackSkills===true);
+      await capture(page,'01-插件设置-Skill-中文浅色');
+      await page.getByRole('tab',{name:'代码工作台',exact:true}).click();
+      const toggle=page.locator('#super-code-workbench-enabled'); await toggle.uncheck();
+      assert.equal(await page.locator('#super-code-workbench-open-files').isDisabled(),true);
+      await toggle.check(); assert.equal(await page.locator('#super-code-workbench-open-files').isDisabled(),false);
+    });
+    await t.test('Vetta 设置尺寸、明暗主题和窄栏适配',async()=>{
+      await page.getByRole('tab',{name:'预设 Skill',exact:true}).click();
+      const metrics=await page.locator('.dsh-super-code-settings-body').evaluate(node=>({width:node.getBoundingClientRect().width,padding:getComputedStyle(node).paddingInlineStart,title:getComputedStyle(node.querySelector('h2')).fontSize,row:getComputedStyle(node.querySelector('.dsh-super-code-setting-row')).paddingBlockStart}));
+      assert.ok(metrics.width<=680); assert.equal(metrics.padding,'32px'); assert.equal(metrics.title,'20px'); assert.equal(metrics.row,'10px');
+      await page.evaluate(()=>window.test.theme(true)); await capture(page,'02-插件设置-Skill-中文深色');
+      await page.evaluate(()=>window.test.locale('en')); await capture(page,'03-设置与侧栏-英文深色');
+      await page.setViewportSize({width:390,height:844});
+      assert.equal(await page.locator('.dsh-super-code-settings').evaluate(node=>node.scrollWidth<=node.clientWidth+1),true);
+      assert.equal(await page.locator('.dsh-super-code-settings-navigation').evaluate(node=>node.getBoundingClientRect().width),56);
+      await capture(page,'04-设置与侧栏-英文窄屏');
+      await page.evaluate(()=>window.test.theme(false)); await capture(page,'05-设置与侧栏-英文窄屏浅色');
+      assert.deepEqual(errors,[]);
+    });
+    await page.close();
+  });
+} finally { await browser.close(); await new Promise(resolve=>server.close(resolve)); }

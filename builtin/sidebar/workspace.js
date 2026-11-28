@@ -1,4 +1,4 @@
-import { WorkspaceSectionToggle } from './controls.js'
+import { ActionButton, Glyph } from '../ui/controls.js'
 import { featureView } from '../ui/boundary.js'
 import { text } from '../ui/locale.js'
 import React, { useMemo, useState, useRef, useLayoutEffect, useSyncExternalStore } from '../ui/react.js'
@@ -6,7 +6,7 @@ import { MemoryLibrary, memoryLibraryTarget } from './memory.js'
 import { TaskFeedback } from './feedback.js'
 import { AgentTree } from './agents.js'
 
-/** Accordion: exactly one open view. Tab state retains drafts across section switches. */
+/** Vetta navigation rows switch one inline pane; tab state retains drafts. */
 function SuperCodeWorkspace(props) {
   const workbench = useSyncExternalStore(props.workbenchState.subscribe, props.workbenchState.snapshot, props.workbenchState.snapshot)
   const { tab } = props.useTabInfo()
@@ -40,14 +40,13 @@ function SuperCodeWorkspace(props) {
     focusSection.current = ''
   }, [active])
   return React.createElement('section', { className: 'dsh-super-code-workspace', 'aria-label': text(props.t, 'workspace.title') },
-    React.createElement('div', { ref: layout, className: 'dsh-super-code-workspace-layout', 'data-active-section': active, style: {
-      gridTemplateRows: ['tasks', 'tree', 'memory'].map(section => active === section ? 'minmax(280px, 1fr)' : '44px').join(' '),
-    } }, ['tasks', 'tree', 'memory'].map(section => {
-      const onToggle = () => toggle(section)
-      return active === section ? featureView(section === 'tasks' ? TaskFeedback : section === 'tree' ? AgentTree : MemoryLibrary, { ...props, key: section, onToggle })
-        : React.createElement('header', { key: section + '-collapsed', className: 'dsh-super-code-workspace-collapsed' },
-          React.createElement(WorkspaceSectionToggle, { section, expanded: false, onToggle, t: props.t }))
-    })), workbench && props.workbenchRemote && featureView(WorkspaceFileChanges, { ...props, workbenchUi: workbench.ui }))
+    React.createElement('div', { ref: layout, className: 'dsh-super-code-workspace-layout', 'data-active-section': active },
+      React.createElement('nav', { className: 'dsh-super-code-workspace-navigation', 'aria-label': text(props.t, 'workspace.title') },
+        ...['tasks', 'tree', 'memory'].map(section => React.createElement(ActionButton, { key: section, type: 'button',
+          'data-workspace-section': section, 'aria-pressed': active === section, onClick: () => toggle(section) },
+          React.createElement(Glyph, { type: section === 'tasks' ? 'context' : section === 'tree' ? 'branch' : 'memory' }),
+          React.createElement('span', null, text(props.t, section === 'tasks' ? 'feedback.title' : section === 'tree' ? 'tree.title' : 'memory.title'))))),
+      React.createElement('div', { className: 'dsh-super-code-workspace-content' }, featureView(active === 'tasks' ? TaskFeedback : active === 'tree' ? AgentTree : MemoryLibrary, { ...props, key: active }))), workbench && props.workbenchRemote && featureView(WorkspaceFileChanges, { ...props, workbenchUi: workbench.ui }))
 }
 
 function WorkspaceFileChanges({ useSessions, sessionId, workbenchUi, workbenchRemote }) {

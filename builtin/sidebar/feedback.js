@@ -320,7 +320,8 @@ function TaskFeedbackBody({ view, catalogs, saved, openDetail, refresh, watchCat
   }
   return React.createElement('section', { className: 'dsh-super-code-feedback', 'data-task-feedback': true },
     React.createElement('header', null,
-      React.createElement(WorkspaceSectionToggle, { section: 'tasks', expanded: true, onToggle, t }),
+      onToggle ? React.createElement(WorkspaceSectionToggle, { section: 'tasks', expanded: true, onToggle, t })
+        : React.createElement('div', { className: 'dsh-super-code-title-line' }, React.createElement(Glyph, { type: 'context' }), React.createElement('h2', null, text(t, 'feedback.title'))),
       React.createElement(ActionButton, { type: 'button', className: 'dsh-super-code-icon-button', title: text(t, 'feedback.refresh'), 'aria-label': text(t, 'feedback.refresh'), disabled: busy || !view.root, onClick: () => void reload() }, React.createElement(IconRefreshOutline16))),
     React.createElement(FeedbackVirtualList, { items, root: view.root, saved, openDetail, t, watchCatalog }))
 }

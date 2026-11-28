@@ -1,0 +1,15 @@
+Open Vetta
+Copyright 2026 Vetta
+
+This product includes software developed at Vetta (https://www.openvetta.com).
+Licensed under the Apache License, Version 2.0. See the LICENSE distributed
+with dsh-super-code.
+
+Source: https://github.com/openvetta/open-vetta
+Revision: b542bf76cf947d4a4598a6a774b78069401a5128
+
+Adapted portions: desktop light/dark theme values, SettingsPageShellView,
+SettingChrome, SettingsSidebarView, SidebarNavigation and Switch presentation.
+Modified for DeepSeek Harness on 2026-11-28: selectors, native dark-mode
+attribute, existing React controls, responsive layout and inline pane state.
+No upstream dependencies, icons, brand assets or execution code are bundled.

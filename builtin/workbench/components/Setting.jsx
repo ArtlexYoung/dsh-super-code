@@ -22,6 +22,6 @@ export function Setting({ id, children, as: Element = 'div', className = '', ...
 export function SettingGroup({ id, children, heading = true }) {
   const { entries, sections, t } = useSettings(), visible = [...entries.values()].some(entry => entry.group === id && entry.visible);
   return <section className="sc-wb-settings-group" hidden={!visible} ref={node => { sections.current[id] = node; }}>
-    {heading && <h2><SettingText>{t(id)}</SettingText></h2>}{children}
+    {heading && <h2><SettingText>{t(id)}</SettingText></h2>}<div className="sc-wb-settings-group-body">{children}</div>
   </section>;
 }

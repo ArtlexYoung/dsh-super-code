@@ -145,13 +145,15 @@ function WorkbenchSettings({ preference, workbenchUi, workbenchRemote, t }) {
   const state = useSyncExternalStore(preference.subscribe, preference.snapshot)
   const [error, setError] = useState(false)
   const save = patch => { try { preference.save(patch); setError(false) } catch { setError(true) } }
-  return React.createElement(SettingsSection, { id: 'super-code-workbench-settings', title: t('settings.workbenchTab') },
-    React.createElement(SettingRow, { id: 'super-code-workbench-enabled', label: t('workbench.enable'), hint: t('workbench.hint'), error: error ? t('workbench.error') : '' },
-      described => React.createElement(ConnectionSwitch, { id: 'super-code-workbench-enabled', checked: state.enabled, 'aria-label': t('workbench.enable'), 'aria-describedby': described,
-        onChange: value => save({ enabled: value }) })),
-    React.createElement(SettingRow, { id: 'super-code-workbench-open-files', label: t('workbench.openFiles'), hint: t('workbench.openFilesHint') },
-      described => React.createElement(ConnectionSwitch, { id: 'super-code-workbench-open-files', checked: state.openFiles, disabled: !state.enabled, 'aria-label': t('workbench.openFiles'), 'aria-describedby': described,
-        onChange: value => save({ openFiles: value }) })),
+  return React.createElement(React.Fragment, null,
+    React.createElement('section', { id: 'super-code-workbench-settings', className: 'dsh-super-code-section', 'aria-label': t('settings.workbenchTab') },
+      React.createElement('div', { className: 'dsh-super-code-section-body' },
+        React.createElement(SettingRow, { id: 'super-code-workbench-enabled', label: t('workbench.enable'), hint: t('workbench.hint'), error: error ? t('workbench.error') : '' },
+          described => React.createElement(ConnectionSwitch, { id: 'super-code-workbench-enabled', checked: state.enabled, 'aria-label': t('workbench.enable'), 'aria-describedby': described,
+            onChange: value => save({ enabled: value }) })),
+        React.createElement(SettingRow, { id: 'super-code-workbench-open-files', label: t('workbench.openFiles'), hint: t('workbench.openFilesHint') },
+          described => React.createElement(ConnectionSwitch, { id: 'super-code-workbench-open-files', checked: state.openFiles, disabled: !state.enabled, 'aria-label': t('workbench.openFiles'), 'aria-describedby': described,
+            onChange: value => save({ openFiles: value }) })))),
     workbenchUi && workbenchRemote && featureView(workbenchUi.Settings, { remote: workbenchRemote, t }))
 }
 
@@ -229,16 +231,21 @@ function PresetSettings({ workbenchState, workbenchRemote, api, budgetApi: budge
   const onSaved = () => setOverviewRevision(value => value + 1)
   const tabs = ['home', 'preset', 'tools', 'skills', ...(workbenchPreference || tab === 'workbench' ? ['workbench'] : []), 'context', 'protection', 'connection']
   return React.createElement('section', { className: 'dsh-super-code-settings' },
-    React.createElement('div', { className: 'dsh-super-code-settings-tabs', role: 'tablist', 'aria-label': t('settings.tabs'), onKeyDown: event => {
-      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+    React.createElement('aside', { className: 'dsh-super-code-settings-navigation' },
+      React.createElement('h2', null, t('preset.title')),
+    React.createElement('div', { className: 'dsh-super-code-settings-tabs', role: 'tablist', 'aria-orientation': 'vertical', 'aria-label': t('settings.tabs'), onKeyDown: event => {
+      if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return
       event.preventDefault()
-      const selected = event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs[tabs.length - 1] : tabs[(tabs.indexOf(tab) + (event.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length]
+      const selected = event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs[tabs.length - 1] : tabs[(tabs.indexOf(tab) + (['ArrowRight', 'ArrowDown'].includes(event.key) ? 1 : tabs.length - 1)) % tabs.length]
       setTab(selected)
       event.currentTarget.querySelector(`#super-code-tab-${selected}`)?.focus()
     } }, ...tabs.map(value => React.createElement('button', { key: value, type: 'button', role: 'tab',
       id: `super-code-tab-${value}`, 'aria-selected': tab === value, 'aria-controls': `super-code-panel-${value}`,
-      tabIndex: tab === value ? 0 : -1, onClick: () => setTab(value) }, t(`settings.${value}Tab`)))),
+      tabIndex: tab === value ? 0 : -1, 'aria-label': t(`settings.${value}Tab`), title: t(`settings.${value}Tab`), onClick: () => setTab(value) },
+      React.createElement(Glyph, { type: { home: 'context', preset: 'agent', tools: 'tool', skills: 'memory', workbench: 'code', context: 'organize', protection: 'shield', connection: 'plug' }[value] }),
+      React.createElement('span', null, t(`settings.${value}Tab`)))))),
     React.createElement('div', { className: 'dsh-super-code-settings-body' },
+      tab !== 'home' && React.createElement('header', { className: 'dsh-super-code-settings-page-heading' }, React.createElement('h2', null, t(`settings.${tab}Tab`))),
       React.createElement('div', { role: 'tabpanel', id: 'super-code-panel-home', 'aria-labelledby': 'super-code-tab-home', hidden: tab !== 'home' },
         featureView(SettingsHome, { budgetApi: budgets, connectionApi, connectionSettings, t, active: tab === 'home', revision: overviewRevision, navigate: setTab },
       // Healthy state collapses to one status line; problems expand into a notice with its fix.

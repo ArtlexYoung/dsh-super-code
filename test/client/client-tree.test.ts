@@ -248,7 +248,8 @@ test('plugin settings open on home, separate protection and retain version and r
   assert.equal(find(card, element => element.type === 'button' && 'aria-expanded' in element.props).length, 0)
   assert.equal(find(card, element => element.type === 'form').length, 0)
   assert.equal(find(card, element => element.props.className === 'dsh-super-code-settings-body').length, 1)
-  assert.equal(find(card, element => element.type === 'header').length, 1)
+  assert.equal(find(card, element => element.props.className === 'dsh-super-code-settings-header').length, 1)
+  assert.equal(find(card, element => element.props.className === 'dsh-super-code-settings-page-heading').length, 1)
   assert.equal(find(card, element => element.type === 'details' || element.type === 'summary').length, 0, 'Preset settings remain directly visible')
   assert.equal(find(card, element => element.type === 'h3' && element.children.includes('preset.configuration')).length, 0, 'Preset configuration title is not repeated')
   state[4] = false
@@ -910,15 +911,17 @@ function workspaceFixture() {
   return { props, tab, render: () => slot.component(props) }
 }
 
-test('workspace defaults to tasks and always keeps exactly one section expanded', () => {
+test('workspace defaults to tasks and navigation keeps exactly one inline pane selected', () => {
   const { props, tab, render } = workspaceFixture()
   let layout = render().children[0]
   assert.equal(layout.props['data-active-section'], 'tasks')
-  assert.deepEqual(layout.children.map((node: any) => node.props.key), ['tasks', 'tree-collapsed', 'memory-collapsed'])
-  assert.equal(layout.props.style.gridTemplateRows, 'minmax(280px, 1fr) 44px 44px')
+  assert.equal(layout.children[0].type, 'nav')
+  assert.deepEqual(layout.children[0].children.map((node: any) => node.props['data-workspace-section']), ['tasks', 'tree', 'memory'])
+  assert.equal(layout.children[0].children.filter((node: any) => node.props['aria-pressed']).length, 1)
+  assert.equal(layout.children[1].children.length, 1)
+  assert.equal(layout.children[1].children[0].props.key, 'tasks')
   const click = (index: number) => {
-    const item = render().children[0].children[index]
-    if (item.props.onToggle) item.props.onToggle(); else item.children[0].props.onToggle()
+    render().children[0].children[0].children[index].props.onClick()
   }
   click(1)
   assert.equal(render().children[0].props['data-active-section'], 'tree')
@@ -929,22 +932,25 @@ test('workspace defaults to tasks and always keeps exactly one section expanded'
   click(2)
   layout = render().children[0]
   assert.equal(layout.props['data-active-section'], 'memory', 'clicking the open section retains it')
-  assert.equal(layout.props.style.gridTemplateRows, '44px 44px minmax(280px, 1fr)')
-  assert.deepEqual(layout.children.map((node: any) => node.props.key), ['tasks-collapsed', 'tree-collapsed', 'memory'])
+  assert.equal(layout.children[0].children.filter((node: any) => node.props['aria-pressed']).length, 1)
+  assert.equal(layout.children[0].children[2].props['aria-pressed'], true)
+  assert.equal(layout.children[1].children.length, 1)
+  assert.equal(layout.children[1].children[0].props.key, 'memory')
   click(0)
   assert.equal(render().children[0].props['data-active-section'], 'tasks')
   click(0)
   assert.equal(render().children[0].props['data-active-section'], 'tasks')
 })
 
-test('workspace restores legacy collapsed and invalid states with the tasks section expanded', () => {
+test('workspace restores legacy collapsed and invalid states with the tasks pane selected', () => {
   for (const active of ['', 'removed-section', undefined]) {
     const { props, tab, render } = workspaceFixture()
     props.workspaceStates.set(tab.signal, { active })
     const layout = render().children[0]
     assert.equal(layout.props['data-active-section'], 'tasks')
     assert.equal(props.workspaceStates.get(tab.signal).active, 'tasks')
-    assert.equal(layout.children.filter((node: any) => node.props.onToggle || typeof node.type === 'function' && node.children?.[0]?.props.onToggle).length, 1)
+    assert.equal(layout.children[0].children.filter((node: any) => node.props['aria-pressed']).length, 1)
+    assert.equal(layout.children[1].children[0].props.key, 'tasks')
   }
 })
 
@@ -954,7 +960,7 @@ test('memory links expand their section once and repeated explicit navigation re
   tab.navigation = { revision: 2, params: { memory: 'dsh-resource://super-code-memory/root?topic=notes&id=entry' } }
   let layout = render().children[0]
   assert.equal(layout.props['data-active-section'], 'memory')
-  layout.children[0].children[0].props.onToggle()
+  layout.children[0].children[0].props.onClick()
   assert.equal(render().children[0].props['data-active-section'], 'tasks', 'unchanged link does not undo a user switch')
   tab.navigation.revision++
   assert.equal(render().children[0].props['data-active-section'], 'memory')
@@ -971,8 +977,8 @@ test('memory links expand their section once and repeated explicit navigation re
 
 test('hidden workspace remount after memory navigation keeps the editor attached to its current tab state', async () => {
   const { props, tab, render } = workspaceFixture()
-  render().children[0].children[2].children[0].props.onToggle()
-  const memory = render().children[0].children[2].children[0]
+  render().children[0].children[0].children[2].props.onClick()
+  const memory = render().children[0].children[1].children[0].children[0]
   tab.navigation = { revision: 1, params: { memory: 'dsh-resource://super-code-memory/root?topic=notes&id=first' } }
   memory.type(memory.props)
   const original = props.memoryStates.get(tab.signal)
@@ -981,9 +987,9 @@ test('hidden workspace remount after memory navigation keeps the editor attached
   assert.equal(props.memoryStates.get(tab.signal), original, 'navigation must not replace the state captured by pending operations')
   original.editorStore.update({ draft: { sessionId: 'root', scope: 'project', topic: 'notes', id: 'new', expected: '',
     kind: 'constraint', summary: 'Title', detail: 'Content' } })
-  render().children[0].children[0].children[0].props.onToggle()
+  render().children[0].children[0].children[0].props.onClick()
   assert.equal(render().children[0].props['data-active-section'], 'tasks')
-  render().children[0].children[2].children[0].props.onToggle()
+  render().children[0].children[0].children[2].props.onClick()
   assert.equal(render().children[0].props['data-active-section'], 'memory')
   assert.equal(props.memoryStates.get(tab.signal).editorStore.getSnapshot().draft.summary, 'Title', 'switching sections retains the draft')
   await original.editorStore.save()
@@ -992,11 +998,11 @@ test('hidden workspace remount after memory navigation keeps the editor attached
 
 test('memory always opens the existing library without experimental type selectors', () => {
   const { props, tab, render } = workspaceFixture()
-  render().children[0].children[2].children[0].props.onToggle()
+  render().children[0].children[0].children[2].props.onClick()
   props.memoryStates.set(tab.signal, { library: 'skills' })
   for (const library of ['users', 'skills', 'legacy']) {
     tab.navigation = { revision: tab.navigation.revision + 1, params: { memory: `dsh-resource://super-code-memory/root?library=${library}` } }
-    const component = render().children[0].children[2].children[0]
+    const component = render().children[0].children[1].children[0].children[0]
     const page = component.type(component.props)
     const nodes: any[] = []
     const visit = (node: any) => { if (!node || typeof node !== 'object') return; nodes.push(node); node.children?.forEach(visit) }

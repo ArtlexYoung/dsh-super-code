@@ -48,6 +48,7 @@ export function Settings({ workbench, preferences, Button, Select, t, general = 
       for (const key of groups) if (sections.current[key]?.getBoundingClientRect().top <= top) current = key;
       setActive(current);
     }}>
+    {!general && <h1 className="sc-wb-settings-page-title">{t('settings')}</h1>}
     {!visible.length && <p className="sc-wb-setting-note">{t('settingsEmpty')}</p>}
     <SettingGroup id="appearanceSettings">
     {['palette', 'keymap'].map(key => <Setting id={key} key={key}><Select label={t(key)} value={preferences[key]} choices={[["idea", 'IntelliJ IDEA'], ['vscode', 'VS Code']]} onChange={value => apply({ ...preferences, [key]: value })} /></Setting>)}

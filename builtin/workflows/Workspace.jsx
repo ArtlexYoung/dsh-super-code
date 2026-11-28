@@ -36,7 +36,7 @@ export function WorkflowWorkspace({ Conversation, conversationRemote, detailT, .
     setError(''); if (mode === 'focus') toggle();
     requestAnimationFrame(() => destination.focus(close));
   } }] : [];
-  return <ReplyDestination register={setDestination}><WorkspaceFrame navigation={props.workspaceNavigation} page={page} language={t('language')} openView={openView} project={cwd} hasWorkbench={props.hasWorkbench()}><div className="sc-flow-shell" data-conversation-composer-overlay=""><div className="sc-flow-layout" data-chat={chatOpen} data-layout={mode} style={{ '--flow-chat-width': `${chatWidth}px` }}>
+  return <ReplyDestination register={setDestination}><WorkspaceFrame page={page} language={t('language')}><div className="sc-flow-shell" data-conversation-composer-overlay=""><div className="sc-flow-layout" data-chat={chatOpen} data-layout={mode} style={{ '--flow-chat-width': `${chatWidth}px` }}>
     <WorkflowLibrary {...props} openView={navigate} conversationAction={<button type="button" ref={chatButton} aria-expanded={chatOpen} onClick={() => chatOpen ? close() : reveal()}>{t('showConversation')}</button>}
       conversationNavigation={<WorkflowAgents {...agents} sessionId={sessionId} agentActions={props.agentActions} t={t} detailT={detailT} select={node => { agents.select(node.id); reveal(false); }} />} />
     {chatOpen && <Splitter panel="reading" label={t('resizeConversation')} value={chatWidth} ratio={0.6} change={setChatWidth} commit={() => {}} />}

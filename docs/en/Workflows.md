@@ -1,6 +1,6 @@
 # Workflows
 
-Workflow pages share navigation, headers, goal editing and conversations. Each module provides its own palette, heading fonts and content layout. See [Extending workflow pages](WorkflowModules.md) to reuse these components for another bundled workflow.
+Workbench, workflows and the Skill Library open from the tabs above the conversation and appear only when enabled. Workflow pages share headers, goal editing and conversations. Each module provides its own palette, heading fonts and content layout. See [Extending workflow pages](WorkflowModules.md) to reuse these components for another bundled workflow.
 
 ![Shared workflow structure with separate themes and working models (Chinese interface)](../images/workflow-modules-overview-zh.png)
 

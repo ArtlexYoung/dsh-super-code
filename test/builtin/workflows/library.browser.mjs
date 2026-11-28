@@ -20,7 +20,7 @@ const useInput=select=>select(useSyncExternalStore(fn=>{listeners.add(fn);return
 let sessions={byId:{sample:{cwd:'/demo',projectionValues:{superCodeFeedback:{phase:'running',request:'让订单导出保留编号前导零，并验证金额排序',todos:[{content:'复现编号 007 导出后变成 7',status:'completed'},{content:'修改 CSV 导出的字段处理',status:'in_progress'},{content:'验证编号与金额的导出结果',status:'pending'}],activities:[{callId:'edit-1',tool:'edit',description:'修改导出字段的格式',status:'succeeded'}],files:[{path:'/demo/src/export.ts',operation:'edit',seq:1}]} }}}};const sessionListeners=new Set();let workbench=true;
 const useSessions=select=>select(useSyncExternalStore(fn=>{sessionListeners.add(fn);return()=>sessionListeners.delete(fn)},()=>sessions));
 const inputActions={setDraft(value){if(draftFailure)throw Error('draft unavailable');draft={...draft,draft:value};listeners.forEach(fn=>fn())}};
-function render(){const Component=inline?WorkflowWorkspace:WorkflowLibrary;root.render(<Component Conversation={Conversation} filesApi={filesApi} workspaceNavigation={packageState} MarkdownText={SafeMarkdown} key={language+'-'+sessionId+'-'+workflowPage} packageState={packageState} page={workflowPage} sessionId={sessionId} api={api} subscribe={subscribe} useSessions={useSessions} useInput={useInput} inputActions={inputActions} openView={(view,request)=>{window.lastView=view;window.lastRequest=request}} inspectCall={id=>{window.lastCall=id}} hasWorkbench={()=>workbench} storage={{getItem:key=>localStorage.getItem(key),setItem:(key,value)=>{if(failWrites)throw Error('quota');localStorage.setItem(key,value)}}} t={key=>(language==='zh'?zh:en)[key]||key}/>)}render();
+function render(){const Component=inline?WorkflowWorkspace:WorkflowLibrary;root.render(<Component Conversation={Conversation} filesApi={filesApi} MarkdownText={SafeMarkdown} key={language+'-'+sessionId+'-'+workflowPage} packageState={packageState} page={workflowPage} sessionId={sessionId} api={api} subscribe={subscribe} useSessions={useSessions} useInput={useInput} inputActions={inputActions} openView={(view,request)=>{window.lastView=view;window.lastRequest=request}} inspectCall={id=>{window.lastCall=id}} hasWorkbench={()=>workbench} storage={{getItem:key=>localStorage.getItem(key),setItem:(key,value)=>{if(failWrites)throw Error('quota');localStorage.setItem(key,value)}}} t={key=>(language==='zh'?zh:en)[key]||key}/>)}render();
 window.fixture={reply:value=>{replyText=value;render()},draftFailure:value=>{draftFailure=value},input:value=>{draft={...draft,...value};listeners.forEach(fn=>fn())},agents:value=>{sessions=value;sessionListeners.forEach(fn=>fn())},inline:value=>{inline=value;render()},hold:()=>{holdNextList=true},pending:()=>Boolean(releaseList),release:()=>{releaseList?.();releaseList=null},leave:()=>root.render(null),files,filesFail:value=>{fileFailure=value},page:value=>{workflowPage=value;localStorage.setItem('fixture-page',value);render()},enabled:value=>{enabled=value;packageListeners.forEach(fn=>fn())},feedback:value=>{sessions={byId:{...sessions.byId,[sessionId]:{...sessions.byId[sessionId],projectionValues:{superCodeFeedback:value}}}};sessionListeners.forEach(fn=>fn())},workbench:value=>{workbench=value},count:()=>count,draft:()=>draft,disable:()=>{skills=[];notify()},restore:()=>{skills=source;notify()},offline:()=>{fail=true;notify()},online:()=>{fail=false;notify()},locale:value=>{language=value;render()},session:value=>{sessionId=value;render()},rich:()=>{draft={...draft,attachmentIds:['file']};listeners.forEach(fn=>fn())},plain:()=>{draft={...draft,attachmentIds:[]};listeners.forEach(fn=>fn())},failWrites:value=>{failWrites=value},store:()=>JSON.parse(localStorage.getItem('dsh-super-code.workflows.v4'))};`;
 const app = await build({ stdin: { contents: fixture, loader: 'jsx', resolveDir: root }, bundle: true, write: false, format: 'esm', platform: 'browser', minify: true, loader: { '.css': 'text' }, define: { 'process.env.NODE_ENV': '"production"' } });
 const server = createServer((req, res) => {
@@ -932,7 +932,7 @@ try {
     assert.deepEqual(errors,[]);
     await page.close();
   });
-  await test('三个工作流复用页面部件，主题独立且保留已开启的导航入口', async () => {
+  await test('三个工作流复用页面部件与独立主题，内容占满顶部标签页面', async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 960 } }), errors = [], accents = new Set(), fonts = new Set();
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(`http://127.0.0.1:${server.address().port}`);
@@ -941,7 +941,8 @@ try {
       const author = workflow.id;
       await page.evaluate(value => window.fixture.page(value), author);
       await page.locator(`.sc-flows[data-page=${author}]`).waitFor();
-      await page.locator(`[data-workspace-page=${author}][aria-current=page]`).waitFor();
+      assert.equal(await page.locator('[data-workspace-page],.sc-workspace-navigation').count(), 0);
+      assert.equal(await page.locator('.sc-workspace-surface').evaluate(node => Math.abs(node.getBoundingClientRect().width - node.closest('.sc-workspace-frame').getBoundingClientRect().width) < 1), true);
       assert.deepEqual(await page.locator('[data-workflow-theme]').evaluateAll(nodes => nodes.map(node => node.dataset.workflowTheme)), [author]);
       assert.equal(await page.locator('.sc-flow-caption').innerText(), workflow.description[0]);
       const theme = await page.locator('.sc-flows').evaluate(node => {

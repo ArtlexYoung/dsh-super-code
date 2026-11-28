@@ -12,7 +12,7 @@ import { fixture } from './fixture.mjs';
 const repo = fileURLToPath(new URL('../../../../', import.meta.url));
 const { WorkbenchWindows } = await tsImport('../../../../src/workbench/window.ts', import.meta.url);
 const windows = new WorkbenchWindows(undefined, () => readFile(join(repo, 'dist/window.js')));
-const app = await build({ stdin: { contents: fixture.replace("import React from 'react';", "import React from 'react';import{createWorkspaceNavigation}from'./builtin/ui/workspace-navigation.js';const workspaceNavigation=createWorkspaceNavigation();workspaceNavigation.update(['mattpocock','pstack','openspec','oil-ui']);window.workspaceNavigation=workspaceNavigation;").replace("sessionId='demo' t={t}", "sessionId='demo' workspaceNavigation={workspaceNavigation} openView={view=>{window.lastView=view}} fileContext={()=>({cwd:'/workspace/order-service'})} t={t}"), loader: 'jsx', resolveDir: repo }, bundle: true, write: false, format: 'esm', platform: 'browser', loader: { '.css': 'text', '.woff2': 'dataurl' } });
+const app = await build({ stdin: { contents: fixture, loader: 'jsx', resolveDir: repo }, bundle: true, write: false, format: 'esm', platform: 'browser', loader: { '.css': 'text', '.woff2': 'dataurl' } });
 const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://localhost'), chunks = [];
@@ -36,26 +36,20 @@ const browser = await (process.env.SC_TEST_BROWSER === 'webkit' ? webkit : chrom
 const evidence = process.env.SC_TEST_ARTIFACTS;
 const capture = async (page, name) => { if (evidence) { await mkdir(evidence, { recursive: true }); await page.mouse.move(0, 0); await page.screenshot({ path: join(evidence, name + '.png'), animations: 'disabled' }); } };
 try {
-  await test('工作空间导航和二级窗口使用真实工作台组件', { timeout: 60000 }, async t => {
+  await test('顶部标签内的工作台与二级窗口使用真实组件', { timeout: 60000 }, async t => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 960 } }), errors = [];
     page.setDefaultTimeout(5000); page.on('pageerror', error => errors.push(error.message));
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
     await page.evaluate(() => window.test.controller.visit({ file: 'a.ts' }));
-    await t.test('导航只显示开启的工作流，切换交给宿主，保留文件和编辑器', async () => {
-      assert.deepEqual(await page.locator('[data-workspace-page]').evaluateAll(nodes => nodes.map(node => node.dataset.workspacePage)), ['workbench','mattpocock','pstack','openspec','skills']);
-      await page.locator('[data-workspace-page=pstack]').click();
-      assert.equal(await page.evaluate(() => window.lastView), 'super-code-pstack');
+    await t.test('只使用宿主顶部标签，内容占满宽度并保留文件与编辑器', async () => {
+      assert.equal(await page.locator('[data-workspace-page],.sc-workspace-navigation').count(), 0);
+      assert.equal(await page.locator('.sc-workspace-surface').evaluate(node => Math.abs(node.getBoundingClientRect().width - node.closest('.sc-workspace-frame').getBoundingClientRect().width) < 1), true);
       assert.equal(await page.evaluate(() => window.test.controller.snapshot().file), 'a.ts');
-      await page.evaluate(() => window.workspaceNavigation.update(['mattpocock','openspec','oil-ui']));
-      await page.locator('[data-workspace-page=pstack]').waitFor({ state: 'detached' });
-      await page.evaluate(() => window.workspaceNavigation.update(['mattpocock','pstack','openspec']));
-      await page.evaluate(() => window.workspaceNavigation.setWorkbench(false));
-      await page.locator('[data-workspace-page=workbench]').waitFor({ state: 'detached' });
-      await page.evaluate(() => window.workspaceNavigation.setWorkbench(true));
+      await page.locator('.cm-editor:visible').waitFor();
       await capture(page, 'workspace-light');
     });
     await t.test('设置修改可以保存，关闭后仍保留当前文件', async () => {
-      await page.locator('.sc-workspace-navigation-bottom').getByRole('button', { name: '设置', exact: true }).click();
+      await page.locator('[data-toolbar-action=settings]').click();
       await page.getByRole('searchbox', { name: '搜索设置', exact: true }).fill('代码字号');
       await page.getByRole('combobox', { name: '代码字号', exact: true }).selectOption('16');
       await page.waitForFunction(() => window.test.controller.snapshot().preferences.fontSize === 16);
@@ -65,11 +59,11 @@ try {
     });
     await t.test('布局随实际容器宽度收缩，覆盖中英文与明暗主题', async () => {
       await page.evaluate(() => { document.getElementById('root').style.width = '900px'; });
-      assert.equal(await page.locator('.sc-workspace-navigation').evaluate(node => Math.round(node.getBoundingClientRect().width)), 56);
+      assert.equal(await page.locator('.sc-workspace-surface').evaluate(node => Math.round(node.getBoundingClientRect().width)), 900);
       await page.evaluate(() => { document.getElementById('root').style.width = ''; return window.test.theme('idea', true); });
       await capture(page, 'workspace-dark');
       await page.evaluate(() => window.test.locale());
-      await page.locator('.sc-workspace-navigation').getByRole('button', { name: 'Workbench', exact: true }).waitFor();
+      await page.locator('.sc-wb-toolbar-title').getByText('Code workbench', { exact: true }).waitFor();
       await page.setViewportSize({ width: 1024, height: 800 }); await capture(page, 'workspace-en-1024');
       await page.setViewportSize({ width: 390, height: 844 });
       assert.equal(await page.locator('.sc-workspace-frame').evaluate(node => node.scrollWidth <= node.clientWidth + 1), true);

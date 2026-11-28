@@ -2,7 +2,7 @@
 
 [English](en/WorkflowModules.md)
 
-工作流共用导航、页头、目标编辑、对话、指令草稿和进度组件，内容布局与主题由各模块负责。Matt 使用任务卡，PStack 使用主题笔记，OpenSpec 使用项目中的变更文件。添加新页面时可以采用另一种工作方式，不需要继承任务卡。
+工作台、工作流和 Skill 目录统一从对话顶部的标签打开，只有开启后才会出现。工作流共用页头、目标编辑、对话、指令草稿和进度组件，内容布局与主题由各模块负责。Matt 使用任务卡，PStack 使用主题笔记，OpenSpec 使用项目中的变更文件。添加新页面时可以采用另一种工作方式，不需要继承任务卡。
 
 这是内置页面的源码扩展方式。目前不支持用户下载后动态加载第三方 UI 模块。
 
@@ -10,7 +10,7 @@
 
 | 文件 | 负责的内容 |
 | --- | --- |
-| `builtin/workflows/definitions.js` | 名称、图标、页面地址、启用设置、中英文简介。宿主入口与左侧导航读取同一份定义。 |
+| `builtin/workflows/definitions.js` | 名称、图标、页面地址、启用设置、中英文简介。DSH 对话顶部的标签读取这份定义。 |
 | `builtin/workflows/modules/index.jsx` | 把工作流身份编号映射到内容组件和独立 CSS。 |
 | `builtin/workflows/Page.jsx`、`Page.css` | 共用页头、流程切换、目标编辑与控件样式。 |
 | `builtin/workflows/Library.jsx` | 加载可用 Skill、目标与记录，通过注册表显示内容组件。 |
@@ -26,7 +26,7 @@
 1. 在 `definitions.js` 的 `workflows` 中添加定义。`id` 必须与 Skill 包和流程定义中的包名一致；`setting` 指向真实存在的后端开关；`description` 按中文、英文保存两个字符串。
 2. 创建内容组件和主题 CSS，在 `modules/index.jsx` 中添加 `{ Component, stylesheet }`。公共页面不需要再增加按工作流名称判断的分支。
 3. 如果要使用共用的目标与记录保存，为新包添加 `recipes.js` 中的流程定义，并通过现有 Skill 目录构建流程加入实际 Skill。新包需要的后端设置和 Skill 注册仍须正常实现，界面注册不会自动创建它们。
-4. 补充该模块自己的操作验证，并运行已有的注册、导航和页面回归。
+4. 补充该模块自己的操作验证，并运行已有的顶部标签注册和页面回归。
 
 模块组件按需接收已有属性：`recipe`、`run`、`goal` 和 `facts` 提供流程与会话事实；`memory` 配合 `usePageState` 保留临时状态；`skills`、`native`、`api` 和草稿接口供 `Compose` 使用；`openFile` 和 `openChat` 交给现有宿主入口处理导航。Matt 的卡片编辑属性由其适配组件使用，其他模块可以忽略。
 
@@ -54,6 +54,6 @@
 
 ## 验证
 
-`test/builtin/workflows/modules.test.ts` 检查每份定义都有内容组件、独立主题和可导航入口。`registration.test.ts` 覆盖宿主服务重连后恢复注册。`library.browser.mjs` 从真实 React 页面操作任务卡、笔记、文档、对话和草稿，检查各模块主题、字体、中英文、明暗主题、窄屏和 200% 缩放。
+`test/builtin/workflows/modules.test.ts` 检查每份定义都有内容组件、独立主题和启用设置。`registration.test.ts` 覆盖对话顶部标签的注册、开关、中英文和服务重连后的恢复。`library.browser.mjs` 从真实 React 页面操作任务卡、笔记、文档、对话和草稿，检查各模块主题、字体、中英文、明暗主题、窄屏和 200% 缩放。
 
-这些浏览器测试使用本地会话与工具夹具，不等同于完整 DSH 桌面或三系统验收。本轮详细记录保存在源码仓库的 `docs/testing/Workflow-modules-20261128.md`。
+这些浏览器测试使用本地会话与工具夹具，不等同于完整 DSH 桌面或三系统验收。模块化验证记录见 `docs/testing/Workflow-modules-20261128.md`，移除重复侧栏后的验证见 `docs/testing/Top-tabs-20261128.md`。

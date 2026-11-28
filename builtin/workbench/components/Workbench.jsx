@@ -22,7 +22,7 @@ import { PanelContent } from './PanelContent.jsx';
 import { RecoveryNotice } from './WorkspaceRecovery.jsx';
 
 
-export function Workbench({ workbench: primary, Button, Select, MarkdownText, Conversation, conversationRemote, conversationT, sessionId, useSessions, useSessionStatus, useInput, inputActions, useChat, useConversation, fileContext, fileMentions, openView, viewRequest, completeViewRequest, workspaceNavigation, presentation = { kind: 'workbench' }, t }) {
+export function Workbench({ workbench: primary, Button, Select, MarkdownText, Conversation, conversationRemote, conversationT, sessionId, useSessions, useSessionStatus, useInput, inputActions, useChat, useConversation, fileContext, fileMentions, openView, viewRequest, completeViewRequest, presentation = { kind: 'workbench' }, t }) {
   const groups = primary.groups, groupLayout = useSyncExternalStore(groups.subscribe, groups.snapshot), { active } = groupLayout;
   const workbench = useMemo(() => {
     const view = active.workbench;
@@ -115,7 +115,7 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
   const searchDocked = !focused && panel?.kind === 'search' && !!panel.docked;
   const statusError = snapshot.error || base.studyError;
   const action = callback => () => { Promise.resolve().then(callback).catch(workbench.fail); };
-  return <WorkspaceFrame focused={focused || Boolean(primary.external)} navigation={workspaceNavigation} language={t('languageTag').startsWith('en') ? 'en' : 'zh'} openView={!focused ? openView : undefined} project={fileContext?.()?.cwd} settings={!focused ? () => workbench.panel({ kind: 'settings' }) : undefined}><section ref={container} className="sc-workbench sc-wb-main" lang={t('languageTag')} tabIndex={-1} data-conversation-composer-overlay="" data-palette={snapshot.preferences.palette} data-density={snapshot.preferences.density} data-search-docked={searchDocked} data-tool-names={snapshot.preferences.showToolNames} aria-label={t('title')}
+  return <WorkspaceFrame focused={focused || Boolean(primary.external)} language={t('languageTag').startsWith('en') ? 'en' : 'zh'}><section ref={container} className="sc-workbench sc-wb-main" lang={t('languageTag')} tabIndex={-1} data-conversation-composer-overlay="" data-palette={snapshot.preferences.palette} data-density={snapshot.preferences.density} data-search-docked={searchDocked} data-tool-names={snapshot.preferences.showToolNames} aria-label={t('title')}
     style={{ '--wb-explorer-width': `${layout.explorer}px`, '--wb-reading-width': `${layout.reading}px`, '--wb-files-height': `${layout.files}px` }}
     onKeyDownCapture={event => {
       if (event.defaultPrevented || event.nativeEvent.isComposing || event.target.closest('.sc-wb-conversation,[data-workbench-dialog]')) return;

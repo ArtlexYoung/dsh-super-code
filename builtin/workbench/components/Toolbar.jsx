@@ -36,7 +36,7 @@ export function Toolbar({ workbench, snapshot, current, Button, t, toggleFocus }
       {item.icon && <Icon name={item.icon} />}<span className="sc-wb-toolbar-label">{t(label)}</span>{snapshot.preferences.showToolbarShortcuts && item.shortcut && <kbd>{keyLabel(keyOf(snapshot.preferences, item.shortcut), t('space'))}</kbd>}
     </Button>;
   };
-  return <header className="sc-wb-toolbar">
+  return <header className="sc-wb-toolbar"><div className="sc-wb-toolbar-title"><strong>{t('title')}</strong></div>
     <Button className="sc-wb-toolbar-arrow" title={t('toolbarScrollLeft')} hidden={!edges.overflow} disabled={edges.start} onClick={() => shift(-1)}><Icon name="scrollLeft" /></Button>
     <div ref={scroll} className="sc-wb-toolbar-scroll" role="toolbar" aria-label={t('toolbar')} tabIndex={0}>
       <div className="sc-wb-toolbar-content">{snapshot.preferences.toolbar.filter(item => item.visible).map(({ id }) => renderAction(toolbarActions.find(item => item.id === id)))}</div>

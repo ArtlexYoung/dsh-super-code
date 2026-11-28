@@ -13,7 +13,7 @@ export function Selection({ value, workbench, Button, t, palette, preferences, i
   const dialog = useRef({ order: Number.POSITIVE_INFINITY });
   Object.assign(dialog.current, { close: assistant.close, shortcut: keyOf(preferences, 'close') });
   useDialogKeyboard(dialog.current, !!visible);
-  const openWindow = workbench.openWindow ? () => workbench.openWindow({ kind: 'selection' }) : undefined;
+  const openWindow = !inline && workbench.openWindow ? () => workbench.openWindow({ kind: 'selection' }) : undefined;
   useWindowMode(openWindow, preferences.windowMode, !!value?.visible, thread?.id);
   useLayoutEffect(() => {
     if (!visible || !thread || inline) return;

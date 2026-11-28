@@ -1,13 +1,17 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { FileIcon } from './FileIcon.jsx';
 import { Icon } from './Icon.jsx';
-import { Floating } from './Floating.jsx';
+import { Floating, useDialogKeyboard } from './Floating.jsx';
+import { keyOf } from '../editor/preferences.js';
 import { errorText, message } from '../locales.js';
 import { tabDirectories } from '../tabs.js';
 
 export function CloseFile({ path, workbench, snapshot, Button, t, inline }) {
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   const close = () => { if (!busy) workbench.cancelCloseFile(); };
+  const dialog = useRef({ order: -1 });
+  Object.assign(dialog.current, { shortcut: keyOf(snapshot.preferences, 'close'), close });
+  useDialogKeyboard(dialog.current, inline);
   const confirm = mode => async () => {
     setBusy(true); setError('');
     try { await workbench.closeFile(path, mode); }
@@ -22,12 +26,12 @@ export function CloseFile({ path, workbench, snapshot, Button, t, inline }) {
       <Button disabled={busy} onClick={confirm('keep')}>{t('tabKeepAndClose')}</Button>
       <Button className="sc-wb-primary" disabled={busy} onClick={confirm('save')}>{t(busy ? 'working' : 'tabSaveAndClose')}</Button></footer>
   </>;
-  return inline ? <div className="sc-wb-close-file">{content}</div> : <Floating title={t('closeFile')} close={close} t={t} Button={Button} palette={snapshot.preferences.palette}
+  return inline ? <div className="sc-wb-close-file sc-wb-inline-confirm" role="dialog" aria-label={t('closeFile')} data-workbench-dialog>{content}</div> : <Floating title={t('closeFile')} close={close} t={t} Button={Button} palette={snapshot.preferences.palette}
     openWindow={workbench.openWindow ? () => workbench.openWindow({ kind: 'closeFile' }) : undefined}
     className="sc-wb-close-file" initialSize={{ width: 530, height: 240 }}>{content}</Floating>;
 }
 
-export function Tabs({ snapshot, workbench, Button, t, onlyFile = false, drag }) {
+export function Tabs({ snapshot, workbench, Button, t, onlyFile = false, secondary = false, drag }) {
   const container = useRef(null), gesture = useRef(null), suppressClick = useRef(false), [drop, setDrop] = useState(null);
   const directories = tabDirectories(snapshot.tabs);
   useLayoutEffect(() => {
@@ -94,6 +98,6 @@ export function Tabs({ snapshot, workbench, Button, t, onlyFile = false, drag })
         <Button className="sc-wb-tab-close" title={t('closeFile')} aria-label={message(t, 'tabCloseLabel', { path: item.path })} onClick={event => { event.stopPropagation(); close(item); }}><Icon name="close" /></Button>
       </div>)}
     </nav>
-    {snapshot.closingFile && <CloseFile key={snapshot.closingFile} path={snapshot.closingFile} workbench={workbench} snapshot={snapshot} Button={Button} t={t} />}
+    {snapshot.closingFile && <CloseFile key={snapshot.closingFile} path={snapshot.closingFile} workbench={workbench} snapshot={snapshot} Button={Button} t={t} inline={secondary} />}
   </>;
 }

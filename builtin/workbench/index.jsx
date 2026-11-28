@@ -15,7 +15,7 @@ export function SafeMarkdown(props) {
   return <Markdown {...props} />;
 }
 
-export function apply(ctx, { Button, Select, MarkdownText, Conversation, preference = createWorkbenchPreference(localStorage) }) {
+export function apply(ctx, { Button, Select, MarkdownText, Conversation, workspaceNavigation, preference = createWorkbenchPreference(localStorage) }) {
   const workspaces = new Map(), projects = new Map();
   const editorPreference = createEditorPreference(localStorage);
   const layoutPreference = createLayoutPreference(localStorage);
@@ -82,7 +82,7 @@ export function apply(ctx, { Button, Select, MarkdownText, Conversation, prefere
       name: 'conversation.view', id: 'super-code-workbench', order: 20, locale: NS, label: () => t('title'),
       inject: sessionId => {
         const workbench = workspace(ready.remote.superCodeWorkbench, sessionId);
-        return { workbench, Button: WorkbenchButton, Select, MarkdownText, Conversation, conversationRemote: ready.remote,
+        return { workbench, workspaceNavigation, Button: WorkbenchButton, Select, MarkdownText, Conversation, conversationRemote: ready.remote,
           conversationT: ctx.locale.bind('dshSuperCode'), fileContext: () => fileContext(sessionId),
           fileMentions: (chat, openFile) => closingFileMentions(chat, mentions, sessionId, openFile) };
       },
@@ -91,6 +91,7 @@ export function apply(ctx, { Button, Select, MarkdownText, Conversation, prefere
       let dispose = () => {};
       let enabled;
       const update = () => {
+        workspaceNavigation?.setWorkbench?.(preference.snapshot().enabled);
         if (enabled === preference.snapshot().enabled) return;
         enabled = preference.snapshot().enabled;
         dispose();

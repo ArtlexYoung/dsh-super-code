@@ -666,3 +666,11 @@
 .dsh-super-code-tooltip{position:fixed;z-index:1400;max-width:min(260px,calc(100vw - 16px));padding:5px 8px;border:1px solid var(--sc-line);border-radius:6px;background:var(--sc-bg);color:var(--sc-text);box-shadow:0 2px 8px var(--sc-shadow);font-size:12px;line-height:1.5;font-weight:400;text-align:left;overflow-wrap:anywhere;pointer-events:none}
 .dsh-super-code-tooltip:after{content:"";position:absolute;left:var(--sc-tooltip-arrow-left);width:7px;height:7px;box-sizing:border-box;background:inherit;border-right:1px solid var(--sc-line);border-bottom:1px solid var(--sc-line);transform:translateX(-50%) rotate(45deg)}
 .dsh-super-code-tooltip[data-side=top]:after{bottom:-4px}
+
+/* Shared Super Code surfaces; workflow-specific styles remain scoped to .sc-flows. */
+:is(.dsh-super-code-settings,.dsh-super-code-confirm){--sc-radius:8px}
+.dsh-super-code-settings{padding:22px 24px}
+.dsh-super-code-settings h2{font-size:18px;letter-spacing:-.3px}.dsh-super-code-settings h3{font-size:13px}
+.dsh-super-code-settings :is(input:not([type=checkbox]),textarea){border-radius:7px}
+.dsh-super-code-settings-actions button,.dsh-super-code-settings-form-actions button{border-radius:7px;min-height:32px}
+@media(max-width:480px){.dsh-super-code-settings{padding:16px}}

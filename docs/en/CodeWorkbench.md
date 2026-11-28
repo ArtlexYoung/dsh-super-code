@@ -16,6 +16,14 @@ File links in **Conversation** open in the workbench by default. You can change 
 
 The workbench and tool-profile screenshots use a demo project and sample conversation. Click an image for the full-size version.
 
+## Switching pages and tools
+
+The workbench, enabled Matt/PStack/OpenSpec workflows, and Skills share a navigation bar. It shows icons in narrower containers and moves to the top on phones. Each workflow keeps its own page and visual style. Disabling a workflow removes its navigation entry.
+
+There are at most two page levels: the workspace and a file or tool window. Inside a detached file window, search, settings, and other tools replace the current content. Choose **Back to editor** or press Esc to return to the file. Unsaved-file confirmation also stays within the current window.
+
+On phones, use the side buttons to switch between files, symbols, and conversation tools, then choose **Back to editor**. Returning to a wider layout restores the saved sidebar sizes and visibility.
+
 ## Reading and navigation
 
 After reloading the page or reopening the client, choose **Continue previous work** on the empty workspace to restore file tabs, pinned files, editor splits and their proportions, the active pane, cursor positions and source scroll positions. Recent files are also retained. Restoration starts when you choose it; opening another file does not jump back to an old location. Records are kept separately for each client, conversation and project directory. Navigation in a separate window does not overwrite the main workspace record.

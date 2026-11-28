@@ -20,7 +20,7 @@ export async function openGroupTab(pane, item) {
   return true;
 }
 
-export function EditorPane({ pane, rect, groups, active, hidden, drop, drag, split, Button, t, fileOnly, closeOnly, focus, toggleFocus, viewportLayout, cwd, list, revealDirectory, initialPreview }) {
+export function EditorPane({ pane, rect, groups, active, hidden, drop, drag, split, Button, t, fileOnly, closeOnly, secondary, focus, toggleFocus, viewportLayout, cwd, list, revealDirectory, initialPreview }) {
   const workbench = pane.workbench;
   const snapshot = useSyncExternalStore(workbench.subscribe, workbench.snapshot);
   const editor = useRef(null), tooltips = useRef(null), opened = useRef(false);
@@ -65,7 +65,7 @@ export function EditorPane({ pane, rect, groups, active, hidden, drop, drag, spl
     cwd={cwd} workbench={workbench} list={list} revealDirectory={revealDirectory} t={t} />;
   return <section className="sc-wb-editor-group" data-editor-group={pane.id} data-group-active={active} style={groupRect(rect)} hidden={hidden}
     onFocusCapture={() => groups.activate(pane)} onPointerDownCapture={() => groups.activate(pane)}>
-    {!closeOnly && <Tabs snapshot={snapshot} workbench={workbench} Button={Button} t={t} onlyFile={fileOnly} drag={drag} />}
+    {!closeOnly && <Tabs snapshot={snapshot} workbench={workbench} Button={Button} t={t} onlyFile={fileOnly} secondary={secondary} drag={drag} />}
     <div className="sc-wb-path">
       <div className="sc-wb-path-row">
         <div className="sc-wb-path-location">

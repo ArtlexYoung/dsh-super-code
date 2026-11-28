@@ -1,3 +1,4 @@
+import { createWorkspaceNavigation } from '../builtin/ui/workspace-navigation.js';
 import { descriptors as workbenchDescriptors } from '../builtin/workbench/remote.js'
 import { ActionButton, SelectControl, icons } from '../builtin/ui/controls.js'
 import { connectRemote } from '../builtin/ui/remote.js'
@@ -57,14 +58,15 @@ function apply(ctx) {
   let workbenchValue = null
   const workbenchListeners = new Set()
   const workbenchState = { snapshot: () => workbenchValue, subscribe: listener => { workbenchListeners.add(listener); return () => workbenchListeners.delete(listener) } }
-  applyWorkflows(ctx, () => workbenchState.snapshot()?.preference.snapshot().enabled === true, WorkbenchConversation)
-  const updateWorkbench = value => { workbenchValue = value; for (const listener of workbenchListeners) listener() }
+  const workspaceNavigation = createWorkspaceNavigation()
+  applyWorkflows(ctx, () => workbenchState.snapshot()?.preference.snapshot().enabled === true, WorkbenchConversation, workspaceNavigation)
+  const updateWorkbench = value => { workbenchValue = value; workspaceNavigation.setWorkbench(value?.preference.snapshot().enabled === true); for (const listener of workbenchListeners) listener() }
   const workbenchRemote = connectRemote(ctx, { descriptors: workbenchDescriptors })
   ctx.inject(['sessions', 'sidebarRightTabs'], ready => {
     const workbench = require('super-code-workbench')
     const preference = workbench.createWorkbenchPreference(localStorage)
     ready.effect(() => () => updateWorkbench(null))
-    const ui = workbench.apply(ready, { Button: ActionButton, Select: SelectControl, MarkdownText: icons.MarkdownText, Conversation: WorkbenchConversation, preference })
+    const ui = workbench.apply(ready, { Button: ActionButton, Select: SelectControl, MarkdownText: icons.MarkdownText, Conversation: WorkbenchConversation, preference, workspaceNavigation })
     updateWorkbench({ preference, ui })
   })
   ctx.inject(['remote.superCodeWorkbench', 'remote.superCodeConnection'], ready => {

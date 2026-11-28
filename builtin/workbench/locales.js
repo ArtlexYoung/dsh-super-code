@@ -59,7 +59,7 @@ export const zh = {
   toolbarMoveUp: '上移', toolbarMoveDown: '下移', toolbarReset: '恢复默认操作栏',
   density: '布局密度', density_comfortable: '舒适', density_compact: '紧凑', expandToolArea: '放大「{name}」', restoreToolArea: '恢复「{name}」布局',
   showToolbarShortcuts: '显示顶栏快捷键', showToolNames: '显示工具文字', windowMode: '弹窗模式', windowMode_internal: 'DSH 内部窗口', windowMode_external: '独立窗口',
-  windowOpen: '独立窗口', windowReturn: '返回 DSH', windowLoading: '正在打开代码工作台…', windowConversation: '主对话保留在 DSH 中。',
+  windowOpen: '独立窗口', windowReturn: '返回 DSH', editorReturn: '返回编辑器', windowLoading: '正在打开代码工作台…', windowConversation: '主对话保留在 DSH 中。',
   WORKBENCH_WINDOW_FALLBACK: '独立窗口未能打开或已断开，内容仍保留在 DSH 中。',
   WORKBENCH_WINDOW_CONFLICT: '窗口中有尚未确认或冲突的修改，请保留当前内容后返回 DSH 检查。',
 
@@ -229,7 +229,7 @@ export const en = {
   toolbarMoveUp: 'Move up', toolbarMoveDown: 'Move down', toolbarReset: 'Reset quick actions',
   density: 'Layout density', density_comfortable: 'Comfortable', density_compact: 'Compact', expandToolArea: 'Expand {name}', restoreToolArea: 'Restore {name} layout',
   showToolbarShortcuts: 'Show toolbar shortcuts', showToolNames: 'Show tool labels', windowMode: 'Window mode', windowMode_internal: 'Inside DSH', windowMode_external: 'Separate window',
-  windowOpen: 'Open window', windowReturn: 'Return to DSH', windowLoading: 'Opening code workbench…', windowConversation: 'The main conversation stays in DSH.',
+  windowOpen: 'Open window', windowReturn: 'Return to DSH', editorReturn: 'Back to editor', windowLoading: 'Opening code workbench…', windowConversation: 'The main conversation stays in DSH.',
   WORKBENCH_WINDOW_FALLBACK: 'The window could not open or disconnected. Your content remains in DSH.',
   WORKBENCH_WINDOW_CONFLICT: 'Window edits are unconfirmed or conflict with other changes. Keep your current text and check the original view in DSH.',
 

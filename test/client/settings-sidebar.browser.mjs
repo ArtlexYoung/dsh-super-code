@@ -89,6 +89,14 @@ try {
       const order=['home','preset','tools','skills','workbench','context','protection','connection'];
       assert.deepEqual(await body.locator(':scope>section').evaluateAll(nodes=>nodes.map(node=>node.dataset.section)),order);
       assert.equal(await body.locator(':scope>section[hidden]').count(),0);
+      const headings=body.locator('.dsh-super-code-settings-page-heading');
+      assert.equal(await headings.count(),7);
+      for(const heading of await headings.all()){
+        assert.ok((await heading.locator('h2').innerText()).trim());
+        assert.ok((await heading.locator('p').innerText()).trim());
+        const style=await heading.evaluate(node=>{const css=getComputedStyle(node);return{background:css.backgroundColor,border:css.borderTopWidth,padding:css.paddingTop}});
+        assert.notEqual(style.background,'rgba(0, 0, 0, 0)');assert.equal(style.border,'1px');assert.ok(parseFloat(style.padding)>=12);
+      }
       await navigation.getByRole('button',{name:'预设配置',exact:true}).click();
       await page.locator('#super-code-display-name').fill('保留连续滚动前的预设草稿');
       for(const key of [...order,...order.toReversed()]){

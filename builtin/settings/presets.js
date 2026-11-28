@@ -9,6 +9,8 @@ import { ConnectionSettings, connectionSessions } from './connection.js'
 import { ToolSettings } from './tools.js'
 import { localeCode } from '../ui/locale.js'
 
+const settingsIcons = { home: 'context', preset: 'agent', tools: 'tool', skills: 'memory', workbench: 'code', context: 'organize', protection: 'shield', connection: 'plug' }
+
 // Old hosts render file metadata. Synchronize through our own Remote, then
 // reload their cached roster only when a managed field actually changed.
 function synchronizePresetDisplay(api, locale, reload, onError, preferenceScope) {
@@ -232,7 +234,10 @@ function PresetSettings({ workbenchState, workbenchRemote, api, budgetApi: budge
   const [overviewRevision, setOverviewRevision] = useState(0)
   const onSaved = () => setOverviewRevision(value => value + 1)
   const panel = (key, ...children) => React.createElement('section', { role: 'region', id: `super-code-panel-${key}`, 'aria-labelledby': `super-code-tab-${key}`, 'data-section': key },
-    key !== 'home' && React.createElement('header', { className: 'dsh-super-code-settings-page-heading' }, React.createElement('h2', null, t(`settings.${key}Tab`))), ...children)
+    key !== 'home' && React.createElement('header', { className: 'dsh-super-code-settings-page-heading' },
+      React.createElement(Glyph, { type: settingsIcons[key] }),
+      React.createElement('div', null, React.createElement('h2', null, t(`settings.${key}Tab`)),
+        React.createElement('p', null, t(`settings.${key}Hint`)))), ...children)
   return React.createElement('section', { className: 'dsh-super-code-settings' },
     React.createElement('nav', { className: 'dsh-super-code-settings-navigation', 'aria-label': t('settings.tabs') },
     React.createElement('div', { className: 'dsh-super-code-settings-tabs', ref: navigation, onKeyDown: event => {
@@ -244,7 +249,7 @@ function PresetSettings({ workbenchState, workbenchRemote, api, budgetApi: budge
     } }, ...tabs.map(value => React.createElement('button', { key: value, type: 'button',
       id: `super-code-tab-${value}`, 'aria-current': tab === value ? 'location' : undefined, 'aria-controls': `super-code-panel-${value}`,
       tabIndex: tab === value ? 0 : -1, 'aria-label': t(`settings.${value}Tab`), title: `${t(`settings.${value}Tab`)} · ${t(`settings.${value}Hint`)}`, onClick: () => setTab(value) },
-      React.createElement(Glyph, { type: { home: 'context', preset: 'agent', tools: 'tool', skills: 'memory', workbench: 'code', context: 'organize', protection: 'shield', connection: 'plug' }[value] }),
+      React.createElement(Glyph, { type: settingsIcons[value] }),
       React.createElement('span', { className: 'dsh-super-code-settings-tab-copy' }, t(`settings.${value}Tab`)))))),
     React.createElement('div', { className: 'dsh-super-code-settings-body', ref: body },
       panel('home',

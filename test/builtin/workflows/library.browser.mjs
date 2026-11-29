@@ -1018,6 +1018,7 @@ try {
     await page.evaluate(() => window.fixture.inline(true));
     for (const workflow of workflows) {
       const author = workflow.id;
+      const colors = { mattpocock: ['#3c604a', '#b3c7a2'], pstack: ['#396b5c', '#a5cdb6'], openspec: ['#2d6597', '#9cc9f0'] }[author];
       await page.evaluate(value => window.fixture.page(value), author);
       await page.locator(`.sc-flows[data-page=${author}]`).waitFor();
       assert.equal(await page.locator('[data-workspace-page],.sc-workspace-navigation').count(), 0);
@@ -1034,7 +1035,7 @@ try {
         await page.setViewportSize({ width: 1440, height: 960 });
         assert.equal(await page.locator('.sc-workspace-frame').evaluate(node => node.scrollWidth <= node.clientWidth + 1), true);
         assert.equal(await page.locator('.sc-flow-header-actions button').first().evaluate(node => Math.round(node.getBoundingClientRect().height)), 34);
-        assert.equal(await page.locator('.sc-flows').evaluate(node => getComputedStyle(node).getPropertyValue('--flow-accent').trim()), dark ? '#8bb4ff' : '#2d62cd');
+        assert.equal(await page.locator('.sc-flows').evaluate(node => getComputedStyle(node).getPropertyValue('--flow-accent').trim()), colors[Number(dark)]);
         if (artifacts) await page.screenshot({ path: join(artifacts, `workspace-${author}${dark ? '-dark' : ''}.png`), animations: 'disabled' });
       }
       await page.evaluate(() => { document.body.removeAttribute('data-ds-dark-theme'); document.body.style.zoom = '2'; });
@@ -1046,10 +1047,12 @@ try {
       if (artifacts) await page.screenshot({ path: join(artifacts, `workspace-${author}-narrow.png`), animations: 'disabled' });
       await page.setViewportSize({ width: 1440, height: 960 });
     }
-    assert.deepEqual([...accents], ['#2d62cd'], 'workflow interactions share IDEA blue');
+    assert.equal(accents.size, workflows.length, 'each workflow retains its own accent');
     assert.equal(fonts.size, workflows.length, 'heading typography belongs to the module theme');
     await page.evaluate(() => { window.fixture.locale('en'); });
     assert.equal(await page.locator('.sc-flow-caption').innerText(), workflows.at(-1).description[1]);
+    await page.evaluate(() => window.fixture.page('skills'));
+    assert.equal(await page.locator('.sc-flows').evaluate(node => getComputedStyle(node).getPropertyValue('--flow-accent').trim()), '#2d62cd', 'the shared skill catalog keeps IDEA blue');
     assert.deepEqual(errors, []); await page.close();
   });
 } finally { await browser.close(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }

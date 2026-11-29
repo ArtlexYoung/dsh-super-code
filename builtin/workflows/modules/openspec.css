@@ -1,7 +1,7 @@
 /* OpenSpec uses a blue drawing grid around its change index and document reader. */
-.sc-flows[data-page=openspec]{--flow-bg:#eef3f8;--flow-text:#263f55;--flow-muted:#62768a;--flow-line:#c4d3e0;--flow-surface:#fbfdff;--flow-accent:#2d62cd;--flow-soft:#e8f0fe;--flow-ink:#fff;--flow-good:#33745f;--flow-warn:#966329;--note-accent:#2d6597;--spec-grid:#486d9409;background-image:linear-gradient(var(--spec-grid) 1px,transparent 1px),linear-gradient(90deg,var(--spec-grid) 1px,transparent 1px);background-size:24px 24px}
+.sc-flows[data-page=openspec]{--flow-bg:#eef3f8;--flow-text:#263f55;--flow-muted:#62768a;--flow-line:#c4d3e0;--flow-surface:#fbfdff;--flow-accent:#2d6597;--flow-soft:#e4edf6;--flow-ink:#fff;--flow-good:#33745f;--flow-warn:#966329;--note-accent:#2d6597;--spec-grid:#486d9409;background-image:linear-gradient(var(--spec-grid) 1px,transparent 1px),linear-gradient(90deg,var(--spec-grid) 1px,transparent 1px);background-size:24px 24px}
 :where(.sc-flows[data-page=openspec]) .sc-flow-primary{box-shadow:none}
-[data-ds-dark-theme] .sc-flows[data-page=openspec]{--flow-bg:#152331;--flow-text:#dfebf4;--flow-muted:#a4b8ca;--flow-line:#3b5870;--flow-surface:#1d3041;--flow-accent:#8bb4ff;--flow-soft:#293c60;--flow-ink:#17253d;--flow-good:#9bd2b7;--flow-warn:#e7bd86;--note-accent:#9cc9f0;--spec-grid:#a4c4e211}
+[data-ds-dark-theme] .sc-flows[data-page=openspec]{--flow-bg:#152331;--flow-text:#dfebf4;--flow-muted:#a4b8ca;--flow-line:#3b5870;--flow-surface:#1d3041;--flow-accent:#9cc9f0;--flow-soft:#29445c;--flow-ink:#173148;--flow-good:#9bd2b7;--flow-warn:#e7bd86;--note-accent:#9cc9f0;--spec-grid:#a4c4e211}
 .sc-flows[data-page=openspec]{--flow-control-radius:7px;--flow-heading-font:var(--flow-font)}
 .sc-flows[data-page=openspec] .sc-flow-logomark{font-family:ui-monospace,monospace;border-radius:8px}
 .sc-flows[data-page=openspec] .sc-spec-workspace{box-shadow:0 2px 6px #26405a05}

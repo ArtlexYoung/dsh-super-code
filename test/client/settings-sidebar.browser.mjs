@@ -19,7 +19,12 @@ import { SuperCodeWorkspace } from './builtin/sidebar/workspace.js';
 import { zh, en } from './builtin/ui/locale.js';
 import style from './builtin/ui/style.css';
 import theme from './builtin/ui/theme.css';
-const sheet = document.createElement('style'); sheet.textContent = theme + style; document.head.append(sheet);
+import { FileChanges } from './builtin/workbench/git/Changes.jsx';
+import { createChanges } from './builtin/workbench/git/changes.js';
+import { zh as workbenchZh, en as workbenchEn } from './builtin/workbench/locales.js';
+import { SelectControl as Select } from './builtin/ui/controls.js';
+import workbenchStyle from './builtin/workbench/style.css';
+const sheet = document.createElement('style'); sheet.textContent = theme + style + workbenchStyle; document.head.append(sheet);
 const ok = value => ({ ok: true, value });
 let configuration = { deletionProtection: 'relaxed', oilUiSkill: true, mattpocockSkills: true, pstackSkills: true, openspecSkills: true, budgets: {} };
 let revision = 1;
@@ -37,15 +42,23 @@ const workspaceStates = new Map(), treeStates = new Map(), memoryStates = new Ma
 const tab = {signal:new AbortController().signal,contentId:'',visible:true};
 const state = {current:'demo',byId:{demo:{id:'demo',title:'整理项目设置',projectionValues:{superCodeTasks:{current:{kind:'task',title:'统一侧栏与设置页面',goal:'采用同一套设置行、开关和导航样式',status:'active'}},superCodeFeedback:{todos:[{content:'核对设置与侧栏',status:'completed'},{content:'完成页面适配',status:'in_progress'},{content:'检查实际界面',status:'pending'}],files:[]}}}},subagentsByParent:{demo:{state:'ready',entries:[]}}};
 const memoryApi = {list:async()=>ok({items:[]})};
-function App(){const [language,setLanguage]=useState('zh');window.test={locale:setLanguage,theme:dark=>document.body.toggleAttribute('data-ds-dark-theme',dark),configuration:()=>configuration,preference:()=>preferenceState,active:()=>workspaceStates.get(tab.signal)?.active};const t=key=>(language==='zh'?zh:en)[key]||key;
-return <main style={{display:'grid',gridTemplateColumns:'minmax(0,1fr) 340px',gap:24,padding:24,minHeight:'100vh'}}><div className='settings-host' style={{height:'calc(100vh - 220px)',overflowY:'auto',padding:12,minWidth:0}}><PresetSettings workbenchState={workbenchState} api={api} budgetApi={budgetApi} connectionApi={connectionApi} connectionSettings={connectionSettings} t={t}/></div><aside style={{height:760,border:'1px solid var(--sc-line)',minWidth:0}}><SuperCodeWorkspace t={t} useTabInfo={()=>({tab})} useSessions={selector=>selector(state)} sessionId='demo' workspaceStates={workspaceStates} treeStates={treeStates} memoryStates={memoryStates} api={memoryApi} openDetail={()=>{}} refresh={async()=>{}} watchCatalog={()=>{}} workbenchState={{subscribe:()=>()=>{},snapshot:()=>null}}/></aside></main>}
+const changedFiles = [{path:'src/manual.ts',head:1,worktree:2},{path:'src/agent.ts',head:1,worktree:2}];
+const changes = createChanges(async input => input.action === 'stats' ? {kind:'stats',version:'one',stats:input.paths.map(path=>({path,added:2,removed:1}))} : {kind:'state',state:{version:'one',exists:true,changes:changedFiles},sources:[]}, error=>error.message);
+const fileState = {preferences:{palette:'idea-light'},panel:null};
+const fileWorkbench = {changes,subscribe:()=>()=>{},snapshot:()=>fileState};
+function FileButton({title,...props}){return <button {...props} title={title} aria-label={props['aria-label']||title}/>}
+let sidebarLanguage='zh';
+function Changes({revision}){return <FileChanges workbench={fileWorkbench} Button={FileButton} Select={Select} t={key=>(sidebarLanguage==='zh'?workbenchZh:workbenchEn)[key]||key} revision={revision} standalone/>}
+const sidebarWorkbench = {ui:{Changes}};
+function App(){const [language,setLanguage]=useState('zh'),[records,setRecords]=useState([]),[available,setAvailable]=useState(true);const catalog={...state,byId:{...state.byId,demo:{...state.byId.demo,projectionValues:{...state.byId.demo.projectionValues,superCodeFeedback:{...state.byId.demo.projectionValues.superCodeFeedback,files:records}}}}};const sidebarValue=available?sidebarWorkbench:null;sidebarLanguage=language;window.test={locale:setLanguage,theme:dark=>document.body.toggleAttribute('data-ds-dark-theme',dark),configuration:()=>configuration,preference:()=>preferenceState,active:()=>workspaceStates.get(tab.signal)?.active,files:setRecords,workbench:setAvailable};const t=key=>(language==='zh'?zh:en)[key]||key;
+return <main style={{display:'grid',gridTemplateColumns:'minmax(0,1fr) 340px',gap:24,padding:24,minHeight:'100vh'}}><div className='settings-host' style={{height:'calc(100vh - 220px)',overflowY:'auto',padding:12,minWidth:0}}><PresetSettings workbenchState={workbenchState} api={api} budgetApi={budgetApi} connectionApi={connectionApi} connectionSettings={connectionSettings} t={t}/></div><aside style={{height:760,border:'1px solid var(--sc-line)',minWidth:0}}><SuperCodeWorkspace t={t} useTabInfo={()=>({tab})} useSessions={selector=>selector(catalog)} sessionId='demo' workspaceStates={workspaceStates} treeStates={treeStates} memoryStates={memoryStates} api={memoryApi} openDetail={()=>{}} refresh={async()=>{}} watchCatalog={()=>{}} workbenchState={{subscribe:()=>()=>{},snapshot:()=>sidebarValue}} workbenchRemote={{}}/></aside></main>}
 createRoot(document.getElementById('root')).render(<App/>);
 `;
 const app = await build({ stdin: { contents: fixture, loader: 'jsx', resolveDir: repo }, bundle: true, write: false, format: 'esm', platform: 'browser', loader: { '.css': 'text' }, plugins: [{ name: 'host-icons', setup(b) { b.onResolve({ filter: /^@deepseek-ai\/dsh-client-ui-primitives$/ }, () => ({ path: 'icons', namespace: 'host-stub' })); b.onLoad({ filter: /.*/, namespace: 'host-stub' }, () => ({ contents: 'module.exports={}', loader: 'js' })); } }] });
 const server = createServer((req, res) => { res.setHeader('content-type', req.url === '/app.js' ? 'text/javascript' : 'text/html'); res.end(req.url === '/app.js' ? app.outputFiles[0].contents : '<!doctype html><meta charset="utf-8"><style>html,body{margin:0}body{background:#fff}body[data-ds-dark-theme]{background:rgb(20,22,30)}*{box-sizing:border-box}@media(max-width:760px){main{display:block!important;padding:12px!important}main>aside{margin-top:24px}}</style><div id="root"></div><script type="module" src="/app.js"></script>'); });
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const browser = await chromium.launch({ headless: true, ...(process.env.SC_TEST_EXECUTABLE ? { executablePath: process.env.SC_TEST_EXECUTABLE } : {}) });
-const capture = async (page, name) => { if (process.env.SC_TEST_ARTIFACTS) { await mkdir(process.env.SC_TEST_ARTIFACTS, {recursive:true}); await page.screenshot({path:join(process.env.SC_TEST_ARTIFACTS,name+'.png'),animations:'disabled'}); } };
+const capture = async (page, name, region = page) => { if (process.env.SC_TEST_ARTIFACTS) { await mkdir(process.env.SC_TEST_ARTIFACTS, {recursive:true}); await page.mouse.move(0,0); await region.screenshot({path:join(process.env.SC_TEST_ARTIFACTS,name+'.png'),animations:'disabled'}); } };
 try {
   await test('插件设置与侧栏使用真实组件，并保留设置和页内切换', {timeout:45000}, async t => {
     const page = await browser.newPage({viewport:{width:1500,height:980}}), errors=[];
@@ -69,6 +82,37 @@ try {
       assert.equal(await page.locator('.dsh-super-code-memory').evaluate(node=>node.getAnimations({subtree:true}).length),0);
       await nav.locator('[data-workspace-section=tasks]').click();
       await page.emulateMedia({reducedMotion:'no-preference'});
+    });
+    await t.test('项目修改文件仅归任务页，空操作记录不冒充空项目，成功记录仍能查看',async()=>{
+      const sidebar=page.locator('main>aside'),nav=sidebar.locator('.dsh-super-code-workspace-navigation');
+      await nav.locator('[data-workspace-section=tasks]').click();
+      const changes=sidebar.locator('.sc-wb-changes');
+      await changes.getByRole('button',{name:'修改文件',exact:true}).click();
+      await changes.getByRole('button',{name:/manual.ts/}).waitFor();
+      assert.equal(await changes.locator('.sc-wb-change').count(),2);
+      await capture(page,'06-侧栏-任务与项目修改文件',sidebar);
+      assert.equal(await sidebar.locator('.dsh-super-code-feedback-files-heading').count(),0,'no empty historical list beside real Git changes');
+      assert.equal(await changes.evaluate(node=>{const parent=node.closest('.dsh-super-code-workspace-layout');return !!parent&&node.getBoundingClientRect().bottom<=parent.getBoundingClientRect().bottom+1}),true);
+      for(const section of ['memory','tree']){
+        await nav.locator('[data-workspace-section='+section+']').click();
+        assert.equal(await changes.isVisible(),false,section+' must not show project changes');
+        if(section==='memory')await capture(page,'07-侧栏-记忆独立页面',sidebar);
+        assert.equal(await sidebar.locator('.dsh-super-code-workspace').evaluate(node=>node.scrollHeight<=node.clientHeight+1),true);
+      }
+      await nav.locator('[data-workspace-section=tasks]').click();
+      await page.evaluate(()=>window.test.files([{path:'/project/src/agent.ts',operation:'edit',seq:2,tool:'edit'}]));
+      await sidebar.getByRole('heading',{name:'对话中的文件操作 1',exact:true}).waitFor();
+      assert.equal(await sidebar.getByRole('button',{name:'查看文件操作记录 /project/src/agent.ts'}).count(),1);
+      await page.evaluate(()=>window.test.workbench(false));
+      assert.equal(await changes.count(),0);
+      assert.equal(await sidebar.locator('.dsh-super-code-feedback-files-heading').count(),1,'records remain available without the workbench');
+      await page.evaluate(()=>{window.test.files([]);window.test.workbench(true)});
+      await changes.waitFor();
+      assert.equal(await sidebar.locator('.dsh-super-code-feedback-files-heading').count(),0);
+      await changes.getByRole('button',{name:'修改文件',exact:true}).click();
+      await page.evaluate(()=>window.test.locale('en'));
+      await changes.getByText('Uncommitted changes across the project, including other conversations and manual edits.',{exact:true}).waitFor();
+      await page.evaluate(()=>window.test.locale('zh'));
     });
     await t.test('高级设置收起后立即跳过内部控件，连续开关不会停在半开状态',async()=>{
       await page.locator('#super-code-tab-context').click();

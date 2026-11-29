@@ -85,6 +85,7 @@ export function FileChanges({ workbench, Button, Select, t, revision, expanded, 
     <Button className="sc-wb-section" aria-expanded={open} aria-controls={id} title={t('changesTitle')} onClick={toggle ?? (() => setOpen(!open))}>
       <Icon name="chevron" /><strong>{t('changesTitle')}</strong><small>{snapshot.state?.changes.length ?? '—'}</small></Button>
     <div id={id} className="sc-wb-changes-content" hidden={!open}>
+    {standalone && <p>{t('changesProjectHint')}</p>}
     <div className="sc-wb-changes-tools"><div className="sc-wb-file-search"><input aria-label={t('changesSearch')} placeholder={t('fileSearchPlaceholder')} value={text} onChange={event => setText(event.target.value)}
       onKeyDown={event => { if (event.key === 'Escape' && text) { event.preventDefault(); event.stopPropagation(); setText(''); } }} />
       {text && <Button title={t('clearFileSearch')} aria-label={t('clearFileSearch')} onClick={() => setText('')}><Icon name="close" /></Button>}</div>

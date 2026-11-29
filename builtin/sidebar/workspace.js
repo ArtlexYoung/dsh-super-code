@@ -46,7 +46,8 @@ function SuperCodeWorkspace(props) {
           'data-workspace-section': section, 'aria-pressed': active === section, onClick: () => toggle(section) },
           React.createElement(Glyph, { type: section === 'tasks' ? 'context' : section === 'tree' ? 'branch' : 'memory' }),
           React.createElement('span', null, text(props.t, section === 'tasks' ? 'feedback.title' : section === 'tree' ? 'workspace.execution' : 'memory.title'))))),
-      React.createElement('div', { className: 'dsh-super-code-workspace-content' }, featureView(active === 'tasks' ? TaskFeedback : active === 'tree' ? AgentTree : MemoryLibrary, { ...props, key: active }))), workbench && props.workbenchRemote && featureView(WorkspaceFileChanges, { ...props, workbenchUi: workbench.ui }))
+      React.createElement('div', { className: 'dsh-super-code-workspace-content' }, featureView(active === 'tasks' ? TaskFeedback : active === 'tree' ? AgentTree : MemoryLibrary, { ...props, key: active })),
+      active === 'tasks' && workbench && props.workbenchRemote && featureView(WorkspaceFileChanges, { ...props, workbenchUi: workbench.ui })))
 }
 
 function WorkspaceFileChanges({ useSessions, sessionId, workbenchUi, workbenchRemote }) {

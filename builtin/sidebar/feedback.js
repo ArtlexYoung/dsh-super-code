@@ -96,10 +96,9 @@ function feedbackListItems(model, root, partial) {
     if (facts?.omittedRequests || facts?.history?.some(previous => previous.omittedTodos)) add('note', [row.id, 'historyPartial'], { label: 'feedback.historyPartial' }, row)
     add('open', [row.id, 'open'], { focusable: !row.node.unavailable }, row)
   }
-  if (root) {
+  if (root && model.files.length) {
     add('files', ['files'], { count: model.files.length })
     add('note', ['filesHint'], { label: 'feedback.filesHint' })
-    if (!model.files.length) add('note', ['filesEmpty'], { label: partial ? 'feedback.filesUnknown' : 'feedback.filesEmpty' })
     for (const file of model.files) add('file', ['file', file.path], { file, focusable: !file.sources[0].node.unavailable })
   }
   if (partial) add('note', ['partial'], { label: 'feedback.partial' })

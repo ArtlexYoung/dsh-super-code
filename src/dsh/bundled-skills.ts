@@ -6,6 +6,7 @@ import { existsSync, realpathSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { configurationOf } from './budgets.js'
+import { skillDisplay } from '../core/skill-display.js'
 
 export const name = 'super-code-bundled-skills'
 export const inject: string[] = ['skills', 'superCodeConfiguration']
@@ -42,6 +43,11 @@ export function registerBundledSkills(ctx: Context, config: Config,
     { key: 'mattpocockSkills', id: 'mattpocock', root: join(packages, 'mattpocock/skills') },
     { key: 'pstackSkills', id: 'pstack', root: join(packages, 'pstack/dsh/skills') },
   ] as const
+  const language = (): string => {
+    const locale = ctx.get('settings')?.get?.('locale')
+    if (locale && typeof locale === 'object' && 'preference' in locale && typeof locale.preference === 'string') return locale.preference
+    return 'zh'
+  }
   for (const pack of packs) {
     const enabled = (): boolean => configurationOf(ctx)[pack.key] === true
     const grillEnabled = (): boolean => pack.id === 'mattpocock' && configurationOf(ctx).grillMeSkill === true
@@ -51,9 +57,9 @@ export function registerBundledSkills(ctx: Context, config: Config,
         providerName: `super-code-bundled-${pack.id}`, bundledSkillDir: pack.root,
         includeDefaultRoots: false, watch: false,
       })
-      let previous = [enabled(), grillEnabled()].join()
+      let previous = [enabled(), grillEnabled(), language()].join()
       const refresh = (): void => {
-        const next = [enabled(), grillEnabled()].join()
+        const next = [enabled(), grillEnabled(), language()].join()
         if (next !== previous) { previous = next; control.invalidate() }
       }
       // Legacy providers announce a document revision before committing its
@@ -69,10 +75,10 @@ export function registerBundledSkills(ctx: Context, config: Config,
           if ((!enabled() && !grillEnabled()) || directory && !directory.available(pack.id) || control.signal.aborted) return []
           const catalog = await provider.list(options)
           if (control.signal.aborted) return []
-          if (enabled()) return catalog
-          if (!grillEnabled()) return []
-          return Array.isArray(catalog) ? catalog.filter(candidate => grillSkills.has(candidate.name))
-            : { ...catalog, candidates: catalog.candidates.filter(candidate => grillSkills.has(candidate.name)) }
+          const present = <T extends { name: string; description: string }>(candidates: readonly T[]): T[] => candidates
+            .filter(candidate => available(candidate.name))
+            .map(candidate => ({ ...candidate, description: skillDisplay(pack.id, candidate.name, candidate.description, language()).description }))
+          return Array.isArray(catalog) ? present(catalog) : { ...catalog, candidates: present(catalog.candidates) }
         },
         // Recheck at load time too: a caller may hold a catalog from before a switch.
         get: async (candidate, options) => {

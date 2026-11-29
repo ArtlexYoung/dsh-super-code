@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import catalog from './catalog.json';
+import { skillDisplay } from '../../src/core/skill-display.js';
 import { recipes, localized } from './recipes.js';
 import { commandDraft, initialPreferences, readPreferences, subscribePreferences, recordProgress, savePreferences, skillAvailability, emptyRoute, emptyStage, changeStage, nextStageIndex } from './model.js';
 import { cardsFor, replaceCards, cardState } from './deck.js';
@@ -33,7 +34,7 @@ export function WorkflowLibrary({ api, subscribe, sessionId, useSessions, useInp
   const enabled = useSyncExternalStore(packageState.subscribe, packageState.snapshot);
   const definition = workflows.find(workflow => workflow.id === page), module = workflowModules[page], Module = module?.Component;
   const memory = pageMemory(api, sessionId, page);
-  const availableSkills = allSkills.filter(skill => enabled.includes(skill.pack) || enabled.includes('grill-me') && ['grill-me', 'grilling'].includes(skill.name) && skill.pack === 'mattpocock');
+  const availableSkills = allSkills.filter(skill => enabled.includes(skill.pack) || enabled.includes('grill-me') && ['grill-me', 'grilling'].includes(skill.name) && skill.pack === 'mattpocock').map(skill => ({ ...skill, ...skillDisplay(skill.pack, skill.name, skill.description, t('language')) }));
   const view = page === 'skills' ? 'catalog' : 'map', pageRecipes = recipes.filter(item => item.pack === page);
   const [initial] = useState(() => initialPreferences(storage)), [preferences, setPreferences] = useState(initial.value);
   const [error, setError] = useState(initial.error ? t('storageFailed') : ''), [native, setNative] = useState({ status: 'loading', skills: [] });

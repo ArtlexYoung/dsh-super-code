@@ -1,11 +1,11 @@
-/* Adapted from Open Vetta b542bf7, Copyright 2026 Vetta (Apache-2.0).
+/* IDEA blue interaction colors; surfaces adapted from Open Vetta b542bf7, Copyright 2026 Vetta (Apache-2.0).
  * See runtime/workbench/licenses/open-vetta-NOTICE.txt. The upstream desktop theme informs the
  * palette; graphite surfaces, action contrast and elevation are adapted for the host. */
 :where(.dsh-super-code-workspace,.dsh-super-code-settings,.dsh-super-code-tree,.dsh-super-code-detail,.dsh-super-code-memory,.dsh-super-code-confirm,.dsh-super-code-select,.dsh-super-code-tooltip,.sc-workspace-frame,.sc-wb-settings-frame,.sc-workbench){
   --sc-text:#252833;--sc-muted:#626775;--sc-faint:#717786;
   --sc-bg:#fff;--sc-surface:#f7f8fa;--sc-line:#dfe2e8;
-  --sc-selected:#eeedf9;--sc-accent:#5148ce;--sc-on-accent:#fff;
-  --sc-action:#303442;--sc-on-action:#fff;
+  --sc-selected:#e8f0fe;--sc-accent:#2d62cd;--sc-on-accent:#fff;
+  --sc-action:#2d62cd;--sc-on-action:#fff;
   --sc-accent-ink:var(--sc-accent);
   --sc-hover:color-mix(in srgb,var(--sc-text) 5%,transparent);
   --sc-line-strong:color-mix(in srgb,var(--sc-text) 18%,var(--sc-bg));
@@ -22,9 +22,9 @@
 body[data-ds-dark-theme] :where(.dsh-super-code-workspace,.dsh-super-code-settings,.dsh-super-code-tree,.dsh-super-code-detail,.dsh-super-code-memory,.dsh-super-code-confirm,.dsh-super-code-select,.dsh-super-code-tooltip,.sc-workspace-frame,.sc-wb-settings-frame,.sc-workbench){
   --sc-text:#e5e8f0;--sc-muted:#a4acbd;--sc-faint:#969faf;
   --sc-bg:#222630;--sc-surface:#1c2028;--sc-line:#363d4a;
-  --sc-selected:#34334e;--sc-accent:#8681f2;
-  --sc-action:#dfe4ef;--sc-on-action:#242834;--sc-chrome:#171a22;--sc-raised:#292e3a;
-  --sc-accent-ink:color-mix(in srgb,var(--sc-accent) 75%,var(--sc-text));
+  --sc-selected:#293c60;--sc-accent:#8bb4ff;--sc-on-accent:#17253d;
+  --sc-action:#2d62cd;--sc-on-action:#fff;--sc-chrome:#171a22;--sc-raised:#292e3a;
+  --sc-accent-ink:var(--sc-accent);
   --sc-shadow-rest:0 1px 3px #0003;--sc-shadow-panel:0 2px 6px #0002,0 12px 32px #0002;
   --sc-highlight:inset 0 1px 0 #ffffff0a;--sc-shadow-float:0 22px 64px #0008,0 4px 12px #0005;
 }

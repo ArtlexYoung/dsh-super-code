@@ -581,6 +581,24 @@ try {
       assert.equal(await page.locator('[data-conversation-agent=readable]').count(),1);
     } finally { await page.close(); }
   });
+  await test('Matt 初始化在中文界面有中文说明，切换英文后保留原文及原指令', async () => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    try {
+      await page.goto(`http://127.0.0.1:${server.address().port}`);
+      await page.evaluate(() => window.fixture.page('skills'));
+      await page.getByRole('searchbox').fill('配置 Matt 项目');
+      await page.locator('.sc-flow-skills button').click();
+      await page.getByRole('heading', { name: '配置 Matt 项目', exact: true }).waitFor();
+      assert.match(await page.locator('.sc-flow-description').innerText(), /任务管理方式、任务标签和文档位置/);
+      assert.match(await page.locator('.sc-flow-command').innerText(), /setup-matt-pocock-skills/);
+      if (artifacts) { await mkdir(artifacts, { recursive: true }); await page.screenshot({ path: join(artifacts, 'matt-setup-zh.png'), animations: 'disabled' }); }
+      await page.evaluate(() => window.fixture.locale('en'));
+      await page.getByRole('searchbox').fill('setup-matt-pocock-skills');
+      await page.locator('.sc-flow-skills button').click();
+      await page.getByRole('heading', { name: 'setup-matt-pocock-skills', exact: true }).waitFor();
+      assert.match(await page.locator('.sc-flow-description').innerText(), /Configure this repo for the engineering skills/);
+    } finally { await page.close(); }
+  });
   await test('productive workflows preserve author methods, real conversation facts, outcome records and native invocation', async context => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
     page.setDefaultTimeout(10000);
@@ -956,6 +974,7 @@ try {
         await page.setViewportSize({ width: 1440, height: 960 });
         assert.equal(await page.locator('.sc-workspace-frame').evaluate(node => node.scrollWidth <= node.clientWidth + 1), true);
         assert.equal(await page.locator('.sc-flow-header-actions button').first().evaluate(node => Math.round(node.getBoundingClientRect().height)), 34);
+        assert.equal(await page.locator('.sc-flows').evaluate(node => getComputedStyle(node).getPropertyValue('--flow-accent').trim()), dark ? '#8bb4ff' : '#2d62cd');
         if (artifacts) await page.screenshot({ path: join(artifacts, `workspace-${author}${dark ? '-dark' : ''}.png`), animations: 'disabled' });
       }
       await page.evaluate(() => { document.body.removeAttribute('data-ds-dark-theme'); document.body.style.zoom = '2'; });
@@ -967,7 +986,7 @@ try {
       if (artifacts) await page.screenshot({ path: join(artifacts, `workspace-${author}-narrow.png`), animations: 'disabled' });
       await page.setViewportSize({ width: 1440, height: 960 });
     }
-    assert.equal(accents.size, workflows.length, 'each workflow keeps its own palette');
+    assert.deepEqual([...accents], ['#2d62cd'], 'workflow interactions share IDEA blue');
     assert.equal(fonts.size, workflows.length, 'heading typography belongs to the module theme');
     await page.evaluate(() => { window.fixture.locale('en'); });
     assert.equal(await page.locator('.sc-flow-caption').innerText(), workflows.at(-1).description[1]);

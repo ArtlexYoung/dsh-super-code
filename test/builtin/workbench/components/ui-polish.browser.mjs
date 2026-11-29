@@ -45,6 +45,63 @@ try {
         await page.waitForFunction(() => window.test.controller.snapshot().file === 'a.ts');
         assert.equal(await page.locator('[role=dialog]').count(), 0);
       });
+      await t.test('左右工具共用圆角外框，标题横线与代码标签对齐', async () => {
+        const saved = await page.evaluate(() => window.test.controller.layout.snapshot());
+        for (const palette of ['idea', 'vscode']) for (const dark of [false, true]) {
+          await page.evaluate(async ({ palette, dark }) => {
+            await window.test.theme(palette, dark);
+            window.test.controller.layout.change({ explorerOpen: true, filesOpen: true, outlineOpen: false,
+              panes: { conversation: true, quick: false, changes: false, learning: false } });
+          }, { palette, dark });
+          for (const pane of ['conversation', 'quick', 'changes', 'learning']) {
+            await page.evaluate(pane => window.test.controller.layout.change({ panes: Object.fromEntries(['conversation', 'quick', 'changes', 'learning'].map(key => [key, key === pane])) }), pane);
+            const header = page.locator(`.sc-wb-right-pane[data-pane=${pane}] .sc-wb-section`).first();
+            await header.waitFor();
+            const lines = await page.evaluate(pane => {
+              const bottom = selector => document.querySelector(selector).getBoundingClientRect().bottom;
+              return [bottom('.sc-wb-tabs'), bottom('.sc-wb-explorer-files>.sc-wb-section'), bottom(`.sc-wb-right-pane[data-pane=${pane}] .sc-wb-section`)];
+            }, pane);
+            assert.ok(Math.max(...lines) - Math.min(...lines) < 1, JSON.stringify({ palette, dark, pane, lines }));
+          }
+          assert.equal(await page.locator('.sc-wb-main').evaluate(node => getComputedStyle(node).getPropertyValue('--wb-accent').trim()), dark ? '#8bb4ff' : '#2d62cd');
+          if (palette === 'idea') {
+            const editor = await page.locator('.cm-editor').first().evaluate(node => ({ background: getComputedStyle(node).backgroundColor, text: getComputedStyle(node).color, opacity: getComputedStyle(node).opacity }));
+            assert.deepEqual(editor, dark ? { background: 'rgb(25, 27, 32)', text: 'rgb(229, 233, 242)', opacity: '1' } : { background: 'rgb(255, 255, 255)', text: 'rgb(32, 36, 44)', opacity: '1' });
+          }
+          const groups = await page.locator('.sc-wb-tools').evaluateAll(nodes => nodes.map(node => {
+            const rail = node.querySelector('.sc-wb-side-rail'), panel = node.querySelector('aside');
+            const outer = node.getBoundingClientRect(), bar = rail.getBoundingClientRect(), content = panel.getBoundingClientRect();
+            return { radius: parseFloat(getComputedStyle(node).borderRadius), railShadow: getComputedStyle(rail).boxShadow,
+              panelBorder: getComputedStyle(panel).borderTopWidth, adjacent: Math.min(Math.abs(bar.right - content.left), Math.abs(content.right - bar.left)),
+              top: Math.abs(bar.top - content.top), outer: outer.height, rail: bar.height, panel: content.height };
+          }));
+          for (const group of groups) {
+            assert.ok(group.radius > 0); assert.match(group.railShadow, /inset/); assert.equal(group.panelBorder, '0px');
+            assert.ok(group.adjacent < 1 && group.top < 1 && Math.abs(group.outer - group.panel - 2) < 1, JSON.stringify(group));
+          }
+          await capture(page, `unified-tools-${palette}-${dark ? 'dark' : 'light'}`);
+        }
+        await page.evaluate(() => window.test.controller.layout.change({ explorerOpen: false, panes: { conversation: false, quick: false, changes: false, learning: false } }));
+        assert.deepEqual(await page.locator('.sc-wb-side-rail').evaluateAll(nodes => nodes.map(node => getComputedStyle(node).boxShadow)), ['none', 'none']);
+        await page.evaluate(async saved => { window.test.controller.layout.change(saved); await window.test.theme('idea', false); }, saved);
+      });
+      await t.test('窄屏展开工具时继续共用外框，返回编辑器后恢复按钮栏', async () => {
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.locator('.sc-wb-body[data-compact-view=editor]').waitFor();
+        try { for (const [side, label, mode] of [['left', '文件', 'explorer'], ['right', '对话', 'conversation']]) {
+          await page.locator(`.sc-wb-tools-${side} .sc-wb-side-rail`).getByRole('button', { name: label, exact: true }).click();
+          await page.locator(`.sc-wb-body[data-compact-view=${mode}]`).waitFor();
+          const group = page.locator(`.sc-wb-tools-${side}`);
+          const size = await group.boundingBox();
+          assert.ok(size.width > 300 && size.x >= 0 && size.x + size.width <= 391, JSON.stringify(size));
+          assert.equal(await group.evaluate(node => node.scrollWidth <= node.clientWidth + 1), true);
+          await capture(page, `unified-tools-mobile-${side}`);
+          await page.getByRole('button', { name: '返回编辑器', exact: true }).click();
+          await page.locator('.sc-wb-body[data-compact-view=editor]').waitFor();
+          assert.equal(await page.locator('.sc-wb-code').isVisible(), true);
+        }
+        } finally { await page.setViewportSize({ width: 1280, height: 900 }); }
+      });
       await t.test('工具栏标出当前打开的窗口，关闭后恢复', async () => {
         const settings = page.locator('[data-toolbar-action=settings]');
         assert.equal(await settings.getAttribute('aria-expanded'), 'false');

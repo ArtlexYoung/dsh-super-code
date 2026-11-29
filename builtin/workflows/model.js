@@ -12,7 +12,7 @@ export function skillAvailability(skill, nativeSkills) {
 export function filterSkills(skills, { query, pack, favorites, onlyFavorites }) {
   const terms = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
   return skills.filter(skill => (!pack || skill.pack === pack) && (!onlyFavorites || favorites.includes(skill.id))
-    && terms.every(term => `${skill.name} ${skill.description} ${skill.pack}`.toLocaleLowerCase().includes(term)));
+    && terms.every(term => `${skill.name} ${skill.title || ''} ${skill.description} ${skill.pack}`.toLocaleLowerCase().includes(term)));
 }
 
 export function commandDraft(skill, draft, context = '') {

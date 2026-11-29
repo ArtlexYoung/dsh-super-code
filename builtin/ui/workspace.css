@@ -3,5 +3,5 @@
 .sc-workspace-surface{flex:1;min-width:0;min-height:0;overflow:hidden;position:relative;isolation:isolate;background:var(--shell-panel)}
 .sc-workspace-surface>.sc-wb-main{height:100%;border-top:0}.sc-workspace-surface>.sc-flow-shell{height:100%}
 .sc-workspace-frame .sc-workbench{--wb-chrome:var(--shell-bg);--wb-panel:var(--shell-bg);--wb-line:var(--shell-line);--wb-font:var(--shell-font);--wb-radius:var(--shell-radius)}
-.sc-workspace-frame .sc-wb-toolbar{min-height:48px}.sc-workspace-frame .sc-wb-toolbar button{border-radius:7px}
+.sc-workspace-frame .sc-wb-toolbar button{border-radius:7px}
 .sc-workspace-frame .sc-wb-rail{background:var(--shell-bg)}

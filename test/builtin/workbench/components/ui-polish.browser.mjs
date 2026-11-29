@@ -45,6 +45,52 @@ try {
         await page.waitForFunction(() => window.test.controller.snapshot().file === 'a.ts');
         assert.equal(await page.locator('[role=dialog]').count(), 0);
       });
+      await t.test('连续切换工具不阻塞操作，收起后草稿和布局仍保留', async () => {
+        const saved = await page.evaluate(() => window.test.controller.layout.snapshot());
+        const rail = page.locator('.sc-wb-side-rail-right');
+        await rail.getByRole('button', { name: '学习', exact: true }).click();
+        const goal = page.getByRole('textbox', { name: '阅读目标', exact: true });
+        assert.deepEqual(await page.locator('.sc-wb-right-pane[data-pane=learning]').evaluate(node => ({ name: getComputedStyle(node).animationName, duration: getComputedStyle(node).animationDuration })), { name: 'sc-tool-enter', duration: '0.16s' });
+        await goal.fill('动效期间也保留草稿');
+        for (let index = 0; index < 6; index++) await rail.getByRole('button', { name: '学习', exact: true }).click();
+        assert.equal(await goal.inputValue(), '动效期间也保留草稿');
+        await goal.focus();
+        await page.keyboard.press('End'); await page.keyboard.type('。');
+        assert.equal(await goal.inputValue(), '动效期间也保留草稿。');
+        assert.equal(await goal.evaluate(node => node === document.activeElement), true);
+        await page.evaluate(saved => window.test.controller.layout.change(saved), saved);
+      });
+      await t.test('切换代码文件只淡入内容，输入不重播也不重建编辑器', async () => {
+        const result = await page.evaluate(async () => {
+          const controller = window.test.controller;
+          const area = document.querySelector('.sc-wb-editor-area');
+          const before = controller.view();
+          await controller.visit({ file: 'b.ts' });
+          await new Promise(requestAnimationFrame);
+          const animation = area.getAnimations()[0];
+          const frames = animation?.effect.getKeyframes();
+          controller.view().dispatch({ selection: { anchor: 3 } });
+          const sameAnimation = !animation || area.getAnimations().every(item => item === animation);
+          return { sameArea: area === document.querySelector('.sc-wb-editor-area'), sameView: before === controller.view(),
+            duration: animation?.effect.getTiming().duration, frames, sameAnimation, cursor: controller.view().state.selection.main.head };
+        });
+        assert.equal(result.sameArea, true); assert.equal(result.sameView, true);
+        assert.equal(result.duration, 160); assert.equal(result.cursor, 3); assert.equal(result.sameAnimation, true);
+        assert.equal(result.frames.length, 2); assert.equal(result.frames.every(frame => !('filter' in frame) && !('transform' in frame)), true);
+        await page.evaluate(() => window.test.controller.visit({ file: 'a.ts' }));
+      });
+      await t.test('减少动态效果立即停止过渡，编辑和工具操作仍可用', async () => {
+        const saved = await page.evaluate(() => window.test.controller.layout.snapshot());
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        await page.evaluate(() => window.test.controller.visit({ file: 'b.ts' }));
+        await page.locator('[data-file-tab="b.ts"][data-active=true]').waitFor();
+        assert.equal(await page.locator('.sc-wb-editor-area').evaluate(node => node.getAnimations().length), 0);
+        await page.locator('.sc-wb-side-rail-right').getByRole('button', { name: '学习', exact: true }).click();
+        assert.equal(await page.locator('.sc-wb-right-pane[data-pane=learning]').evaluate(node => node.getAnimations().length), 0);
+        await page.evaluate(() => window.test.controller.visit({ file: 'a.ts' }));
+        await page.evaluate(saved => window.test.controller.layout.change(saved), saved);
+        await page.emulateMedia({ reducedMotion: 'no-preference' });
+      });
       await t.test('左右工具共用圆角外框，标题横线与代码标签对齐', async () => {
         const saved = await page.evaluate(() => window.test.controller.layout.snapshot());
         for (const palette of ['idea', 'vscode']) for (const dark of [false, true]) {

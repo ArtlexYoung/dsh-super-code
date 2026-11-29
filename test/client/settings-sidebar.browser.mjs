@@ -53,6 +53,34 @@ try {
     await page.goto('http://127.0.0.1:'+server.address().port);
     await page.getByRole('button',{name:'首页',exact:true}).waitFor();
     await page.getByText('插件版本',{exact:true}).waitFor();
+    await t.test('侧栏快速切换即时响应，减少动态效果后没有残留动画',async()=>{
+      const nav=page.locator('.dsh-super-code-workspace-navigation');
+      const result=await page.evaluate(()=>{
+        document.querySelector('[data-workspace-section=tree]').click();
+        return document.querySelector('[data-workspace-section=tree]')!==null;
+      });
+      assert.equal(result,true);
+      await page.locator('.dsh-super-code-tree').waitFor();
+      assert.equal(await page.locator('.dsh-super-code-tree').evaluate(node=>getComputedStyle(node).animationName),'sc-content-enter');
+      for(const section of ['memory','tasks','tree','memory','tasks']) await nav.locator(`[data-workspace-section=${section}]`).click();
+      assert.equal(await page.evaluate(()=>window.test.active()),'tasks');
+      await page.emulateMedia({reducedMotion:'reduce'});
+      await nav.locator('[data-workspace-section=memory]').click();
+      assert.equal(await page.locator('.dsh-super-code-memory').evaluate(node=>node.getAnimations({subtree:true}).length),0);
+      await nav.locator('[data-workspace-section=tasks]').click();
+      await page.emulateMedia({reducedMotion:'no-preference'});
+    });
+    await t.test('高级设置收起后立即跳过内部控件，连续开关不会停在半开状态',async()=>{
+      await page.locator('#super-code-tab-context').click();
+      const details=page.locator('.dsh-super-code-section-more');
+      await details.locator('summary').click();
+      await page.waitForFunction(()=>{const details=document.querySelector('.dsh-super-code-section-more');return details.open&&getComputedStyle(details,'::details-content').visibility==='visible'});
+      await details.locator('summary').click();await page.keyboard.press('Tab');
+      assert.equal(await page.evaluate(()=>document.activeElement.closest('.dsh-super-code-section-more')===null),true);
+      await details.locator('summary').click();await details.locator('summary').click();
+      assert.equal(await details.getAttribute('open'),null);
+      await page.locator('#super-code-tab-home').click();
+    });
     await t.test('设置分组支持上下键，侧栏切换后返回原内容', async()=>{
       await page.getByRole('button',{name:'首页',exact:true}).focus(); await page.keyboard.press('ArrowDown');
       await page.locator('#super-code-tab-preset[aria-current=location]').waitFor();

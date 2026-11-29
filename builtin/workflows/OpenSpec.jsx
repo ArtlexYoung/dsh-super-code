@@ -1,3 +1,4 @@
+import { useContentMotion } from '../ui/motion.js';
 import React, { useEffect, useState } from 'react';
 import { Compose } from './Compose.jsx';
 import { readChange, readChanges } from './spec-files.js';
@@ -20,7 +21,8 @@ function Document({ api, path, revision, openFile, text, MarkdownText }) {
       .catch(() => { if (!abort.signal.aborted) setState({ path, status: 'error' }); });
     return () => abort.abort();
   }, [api, path, revision]);
-  return <article className="sc-spec-document"><header><code>{path}</code><button type="button" onClick={() => openFile(path)}>{text('在工作台打开', 'Open in workbench')} ↗</button></header>
+  const motion = useContentMotion(state.path === path && state.status === 'ready' ? path : '');
+  return <article ref={motion} className="sc-spec-document"><header><code>{path}</code><button type="button" onClick={() => openFile(path)}>{text('在工作台打开', 'Open in workbench')} ↗</button></header>
     {state.path !== path || state.status === 'loading' ? <p role="status">{text('正在读取文档…', 'Reading document…')}</p>
       : state.status === 'error' ? <p role="alert">{text('未能读取文档，请刷新重试。', 'Could not read the document. Refresh to retry.')}</p>
       : <div className="sc-spec-reading" onClickCapture={event => {

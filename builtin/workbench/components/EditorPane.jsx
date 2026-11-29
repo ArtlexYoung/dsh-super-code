@@ -1,3 +1,4 @@
+import { useContentMotion } from '../../ui/motion.js';
 import React, { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { BrowserPanel } from '../browser/Browser.jsx';
@@ -28,6 +29,7 @@ export function EditorPane({ pane, rect, groups, active, hidden, drop, drag, spl
   const [previews, setPreviews] = useState(() => pane.previews || new Set(initialPreview ? [initialPreview] : []));
   const [picker, setPicker] = useState(null), closePicker = useCallback(() => setPicker(null), []);
   useLayoutEffect(closePicker, [snapshot.file, hidden, closePicker]);
+  const contentMotion = useContentMotion(snapshot.file);
   const browser = snapshot.editorKind === 'browser';
   const markdown = snapshot.editorKind === 'markdown';
   const file = snapshot.file, parts = !browser && file?.split('/') || [], name = parts.pop();
@@ -96,7 +98,7 @@ export function EditorPane({ pane, rect, groups, active, hidden, drop, drag, spl
     </div>
     }
     {picker?.file === file && picker && <BreadcrumbPicker target={picker} close={closePicker} list={list} workbench={workbench} Button={Button} t={t} />}
-    <div className="sc-wb-editor-area" data-markdown-split={showBoth}>
+    <div ref={contentMotion} className="sc-wb-editor-area" data-markdown-split={showBoth}>
       <div ref={editor} className="sc-wb-editor" hidden={markdown || browser} />
       {snapshot.tabs.some(tab => tab.kind === 'browser') && <div className="sc-wb-browser-host" hidden={!browser || hidden}>
         <BrowserPanel api={workbench.browser} active={browser && !hidden} resizing={active} Button={Button} t={t} revealConversation={revealConversation} />

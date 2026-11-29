@@ -951,6 +951,66 @@ try {
     assert.deepEqual(errors,[]);
     await page.close();
   });
+  await test('工作流动效保留草稿和控件，展开可被打断且减少动态效果立即生效', async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+    page.setDefaultTimeout(7000);
+    try {
+      await page.goto(`http://127.0.0.1:${server.address().port}`);
+      await page.evaluate(() => { window.fixture.inline(true); window.fixture.page('pstack'); });
+      const note = page.getByLabel('想法、决定和检查结果', {exact:true});
+      await note.fill('原有笔记和焦点继续保留');
+      await page.evaluate(() => { window.motionNote = document.querySelector('.sc-pstack-note textarea'); });
+      await page.locator('.sc-pstack-notebook nav button').nth(1).click();
+      const animated = await page.locator('.sc-pstack-note').evaluate(node => ({
+        animations: node.getAnimations().map(animation => ({duration:animation.effect.getTiming().duration,frames:animation.effect.getKeyframes()})),
+        sameInput: node.querySelector('textarea') === window.motionNote,
+      }));
+      assert.equal(animated.sameInput,true); assert.equal(animated.animations.length,1);
+      assert.equal(animated.animations[0].duration,160);
+      assert.equal(animated.animations[0].frames.every(frame => !('transform' in frame)),true,'paper rotation stays under the module theme');
+      const interrupted=await page.evaluate(async()=>{
+        const region=document.querySelector('.sc-pstack-note'),animation=region.getAnimations()[0];
+        animation.pause();animation.currentTime=80;
+        const before=Number(getComputedStyle(region).opacity);
+        document.querySelector('.sc-pstack-notebook nav button').click();
+        await new Promise(requestAnimationFrame);
+        return {before,after:Number(region.getAnimations()[0].effect.getKeyframes()[0].opacity)};
+      });
+      assert.ok(Math.abs(interrupted.before-interrupted.after)<.001,JSON.stringify(interrupted));
+      assert.equal(await note.inputValue(),'原有笔记和焦点继续保留');
+      await note.focus(); await note.evaluate(node=>node.setSelectionRange(node.value.length,node.value.length)); await page.keyboard.type('。');
+      assert.equal(await note.inputValue(),'原有笔记和焦点继续保留。');
+      const disclosure=page.locator('.sc-flow-method');
+      const closed=await disclosure.evaluate(node=>node.getBoundingClientRect().height);
+      await disclosure.locator('summary').click();
+      await disclosure.evaluate(async node=>{getComputedStyle(node,'::details-content').blockSize; await new Promise(requestAnimationFrame); await Promise.all(node.getAnimations({subtree:true}).map(animation=>animation.finished.catch(()=>{})));});
+      await page.waitForFunction(closed=>document.querySelector('.sc-flow-method').getBoundingClientRect().height>closed+20,closed,{timeout:1500});
+      const opened=await disclosure.evaluate(node=>node.getBoundingClientRect().height);
+      assert.ok(opened>closed+20,JSON.stringify({closed,opened,state:await disclosure.evaluate(node=>({open:node.open,height:getComputedStyle(node,'::details-content').blockSize,visibility:getComputedStyle(node,'::details-content').contentVisibility,text:node.innerText}))}));
+      await disclosure.locator('summary').click(); await page.keyboard.press('Tab');
+      assert.equal(await page.evaluate(()=>document.activeElement.closest('.sc-flow-method')===null),true,'collapsed content leaves the tab order immediately');
+      await disclosure.locator('summary').click();
+      assert.equal(await disclosure.getAttribute('open'),'');
+      await page.locator('.sc-pstack-notebook nav button').nth(1).click();
+      await page.locator('.sc-pstack-note').evaluate(node=>node.getAnimations().forEach(animation=>animation.pause()));
+      await page.emulateMedia({reducedMotion:'reduce'});
+      await page.evaluate(()=>new Promise(requestAnimationFrame));
+      assert.equal(await page.locator('.sc-pstack-note').evaluate(node=>node.getAnimations().length),0);
+      assert.equal(await disclosure.evaluate(node=>node.getAnimations({subtree:true}).length),0);
+      await disclosure.locator('summary').click();
+      assert.ok(Math.abs(await disclosure.evaluate(node=>node.getBoundingClientRect().height)-closed)<1);
+      await page.locator('.sc-pstack-notebook nav button').nth(1).click();
+      assert.equal(await page.locator('.sc-pstack-note').evaluate(node=>node.getAnimations().length),0);
+      await page.emulateMedia({reducedMotion:'no-preference'});
+      await page.evaluate(() => window.fixture.page('openspec'));
+      await page.locator('.sc-spec-reading').waitFor();
+      await page.locator('.sc-spec-document-tabs button').last().click();
+      await page.locator('.sc-spec-reading').waitFor();
+      await page.locator('.sc-spec-document').evaluate(async node=>{await Promise.all(node.getAnimations().map(animation=>animation.finished.catch(()=>{})));});
+      assert.equal(await page.locator('.sc-spec-document').evaluate(node=>getComputedStyle(node).opacity),'1');
+      assert.equal(await page.locator('.sc-spec-document-tabs button[aria-pressed=true]').count(),1);
+    } finally { await page.close(); }
+  });
   await test('三个工作流复用页面部件与独立主题，内容占满顶部标签页面', async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 960 } }), errors = [], accents = new Set(), fonts = new Set();
     page.on('pageerror', error => errors.push(error.message));

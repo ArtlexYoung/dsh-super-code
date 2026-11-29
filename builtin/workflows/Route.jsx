@@ -1,3 +1,4 @@
+import { useContentMotion } from '../ui/motion.js';
 import React from 'react';
 import { localized } from './recipes.js';
 import { useReplyDestination } from './ReplyDestination.jsx';
@@ -20,7 +21,8 @@ function StageRecord({ mission, update, save, openFile, t }) {
 
 export function SkillDetail({ skill, pack, availability, favorite, toggleFavorite, compose, close, backLabel, t, mission, updateRecord, saveRecord, nextQuest, openFile, chooseDependency, editTask }) {
   const language = t('language');
-  return <aside className="sc-flow-detail" aria-label={t('details')} data-mission={Boolean(mission)}>
+  const motion = useContentMotion(mission?.step.id || skill.id);
+  return <aside ref={motion} className="sc-flow-detail" aria-label={t('details')} data-mission={Boolean(mission)}>
     <div className="sc-flow-detail-header"><span>{mission ? `#${String(mission.index + 1).padStart(2, '0')} · ${t('stage')}` : pack.title}</span><button type="button" aria-label={t(favorite ? 'unfavorite' : 'favorite')} aria-pressed={favorite} onClick={toggleFavorite}>{favorite ? '★' : '☆'}</button></div>
     <h2>{mission ? localized(mission.step.title, language) : skill.title || skill.name}</h2>
     {mission && <button type="button" className="sc-flow-edit-task" onClick={editTask}>{t('editTask')} ↗</button>}

@@ -16,7 +16,7 @@
   --sc-highlight:inset 0 1px 0 #ffffffb3;
   --sc-shadow-float:0 18px 56px #151a3026,0 4px 12px #151a3014;
   --sc-radius:8px;--sc-panel-radius:12px;
-  --sc-duration-fast:120ms;--sc-duration-enter:180ms;--sc-ease:cubic-bezier(.2,.8,.2,1);
+  --sc-duration-fast:120ms;--sc-duration-content:160ms;--sc-duration-enter:180ms;--sc-ease:cubic-bezier(.2,.8,.2,1);
   --sc-font:-apple-system,"SF Pro Text","SF Pro Display","Helvetica Neue","Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif;
 }
 body[data-ds-dark-theme] :where(.dsh-super-code-workspace,.dsh-super-code-settings,.dsh-super-code-tree,.dsh-super-code-detail,.dsh-super-code-memory,.dsh-super-code-confirm,.dsh-super-code-select,.dsh-super-code-tooltip,.sc-workspace-frame,.sc-wb-settings-frame,.sc-workbench){
@@ -29,7 +29,49 @@ body[data-ds-dark-theme] :where(.dsh-super-code-workspace,.dsh-super-code-settin
   --sc-highlight:inset 0 1px 0 #ffffff0a;--sc-shadow-float:0 22px 64px #0008,0 4px 12px #0005;
 }
 
-@keyframes sc-surface-enter{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}
+/* State changes stay immediate; motion only describes the change. No layout or theme tween. */
+@keyframes sc-surface-enter{from{opacity:.72;transform:translateY(3px)}to{opacity:1;transform:none}}
+@keyframes sc-content-enter{from{opacity:.72}to{opacity:1}}
+@keyframes sc-tool-enter{from{opacity:.72;transform:translateX(var(--sc-enter-x,3px))}to{opacity:1;transform:none}}
+
+:where(.dsh-super-code-workspace,.dsh-super-code-settings,.dsh-super-code-tree,.dsh-super-code-detail,.dsh-super-code-memory,.dsh-super-code-confirm,.dsh-super-code-select,.sc-workbench,.sc-flows) :is(button,summary,[role=option]){
+  transition:background-color var(--sc-duration-fast) var(--sc-ease),border-color var(--sc-duration-fast) var(--sc-ease),color var(--sc-duration-fast) var(--sc-ease),box-shadow var(--sc-duration-fast) var(--sc-ease);
+}
+:where(.dsh-super-code-settings,.dsh-super-code-memory,.dsh-super-code-confirm,.sc-workbench,.sc-flows) :is(input,textarea,select){
+  transition:border-color var(--sc-duration-fast) var(--sc-ease),box-shadow var(--sc-duration-fast) var(--sc-ease);
+}
+:where(.sc-wb-toolbar,.sc-wb-dialog-heading,.sc-flow-header-actions,.dsh-super-code-settings-actions) button{
+  transition:background-color var(--sc-duration-fast) var(--sc-ease),border-color var(--sc-duration-fast) var(--sc-ease),color var(--sc-duration-fast) var(--sc-ease),transform var(--sc-duration-fast) var(--sc-ease);
+}
+:where(.sc-wb-toolbar,.sc-wb-dialog-heading,.sc-flow-header-actions,.dsh-super-code-settings-actions) button:active:not(:disabled){transform:translateY(1px)}
+.sc-wb-tab{transition:background-color var(--sc-duration-fast) var(--sc-ease),color var(--sc-duration-fast) var(--sc-ease),box-shadow var(--sc-duration-fast) var(--sc-ease)}
+:where(.dsh-super-code-connection-track,.sc-wb-setting-toggle input[type=checkbox]){transition:background-color var(--sc-duration-fast) var(--sc-ease),border-color var(--sc-duration-fast) var(--sc-ease)}
+:where(.dsh-super-code-connection-track i,.sc-wb-setting-toggle input[type=checkbox]:after){transition:transform var(--sc-duration-fast) var(--sc-ease)}
+
+/* Hidden panes keep their original DOM and focus rules; only newly visible content enters. */
+.sc-wb-explorer{--sc-enter-x:-3px}
+:where(.sc-wb-right-pane,.sc-wb-explorer-files,.sc-wb-explorer-outline):not([hidden]){animation:sc-tool-enter var(--sc-duration-content) var(--sc-ease)}
+:where(.sc-wb-focused-panel,.sc-wb-inline-directory,.sc-wb-inline-confirm,.sc-wb-settings,.dsh-super-code-settings){animation:sc-content-enter var(--sc-duration-content) var(--sc-ease)}
+.dsh-super-code-workspace-content>*,.dsh-super-code-detail,.dsh-super-code-memory-detail,.sc-flow-chat-panel{animation:sc-content-enter var(--sc-duration-content) var(--sc-ease)}
+:where(.sc-wb-start,.sc-wb-navigator,.sc-spec-action-menu,.dsh-super-code-confirm){animation:sc-surface-enter var(--sc-duration-enter) var(--sc-ease)}
+/* Search/lazy settings results fade once, without animating individual rows or scrolling. */
+.sc-wb-settings-group:not([hidden]),.dsh-super-code-settings-body>[role=region]>*:not(.dsh-super-code-settings-page-heading){animation:sc-content-enter var(--sc-duration-content) var(--sc-ease)}
+
+/* Progressive enhancement: native disclosures interpolate height in capable browsers.
+ * Menus and streaming messages are excluded so they never clip or replay while updating. */
+@supports (interpolate-size:allow-keywords) and selector(details::details-content){
+  :where(.dsh-super-code-section-more,.sc-flow-method,.sc-flow-skill-notes,.sc-spec-history,.sc-spec-local-note,.sc-spec-task-summary details,.sc-flow-goal>details,.sc-wb-conflict-base)::details-content{
+    interpolate-size:allow-keywords;block-size:0;opacity:0;overflow:clip;visibility:hidden;
+    transition:block-size var(--sc-duration-content) var(--sc-ease),opacity var(--sc-duration-fast) var(--sc-ease),content-visibility var(--sc-duration-content) allow-discrete;
+  }
+  :where(.dsh-super-code-section-more,.sc-flow-method,.sc-flow-skill-notes,.sc-spec-history,.sc-spec-local-note,.sc-spec-task-summary details,.sc-flow-goal>details,.sc-wb-conflict-base)[open]::details-content{block-size:auto;opacity:1;visibility:visible}
+}
 @media(prefers-reduced-motion:reduce){
-  :where(.dsh-super-code-workspace,.dsh-super-code-settings,.dsh-super-code-tree,.dsh-super-code-detail,.dsh-super-code-memory,.dsh-super-code-confirm,.dsh-super-code-select,.dsh-super-code-tooltip,.sc-workspace-frame,.sc-wb-settings-frame,.sc-workbench){--sc-duration-fast:0ms;--sc-duration-enter:0ms}
+  :where(.dsh-super-code-workspace,.dsh-super-code-settings,.dsh-super-code-tree,.dsh-super-code-detail,.dsh-super-code-memory,.dsh-super-code-confirm,.dsh-super-code-select,.dsh-super-code-tooltip,.sc-workspace-frame,.sc-wb-settings-frame,.sc-workbench){--sc-duration-fast:0ms;--sc-duration-content:0ms;--sc-duration-enter:0ms}
+  :where(.dsh-super-code-workspace,.dsh-super-code-settings,.dsh-super-code-tree,.dsh-super-code-detail,.dsh-super-code-memory,.dsh-super-code-confirm,.dsh-super-code-select,.dsh-super-code-tooltip,.sc-workbench,.sc-flows),
+  :where(.dsh-super-code-workspace,.dsh-super-code-settings,.dsh-super-code-tree,.dsh-super-code-detail,.dsh-super-code-memory,.dsh-super-code-confirm,.dsh-super-code-select,.dsh-super-code-tooltip,.sc-workbench,.sc-flows) *,
+  :where(.dsh-super-code-workspace,.dsh-super-code-settings,.dsh-super-code-tree,.dsh-super-code-detail,.dsh-super-code-memory,.dsh-super-code-confirm,.dsh-super-code-select,.dsh-super-code-tooltip,.sc-workbench,.sc-flows) *::before,
+  :where(.dsh-super-code-workspace,.dsh-super-code-settings,.dsh-super-code-tree,.dsh-super-code-detail,.dsh-super-code-memory,.dsh-super-code-confirm,.dsh-super-code-select,.dsh-super-code-tooltip,.sc-workbench,.sc-flows) *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+  :where(.dsh-super-code-section-more,.sc-flow-method,.sc-flow-skill-notes,.sc-spec-history,.sc-spec-local-note,.sc-spec-task-summary details,.sc-flow-goal>details,.sc-wb-conflict-base)::details-content{transition:none!important}
+  :where(.sc-wb-toolbar,.sc-wb-dialog-heading,.sc-flow-header-actions,.dsh-super-code-settings-actions) button:active{transform:none!important}
 }

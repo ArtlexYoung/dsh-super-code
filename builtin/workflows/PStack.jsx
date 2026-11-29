@@ -1,3 +1,4 @@
+import { useContentMotion } from '../ui/motion.js';
 import React, { useState } from 'react';
 import { localized } from './recipes.js';
 import { cardsFor } from './deck.js';
@@ -20,7 +21,8 @@ function JournalTopics({ topics, run, topic, text, language, choose }) {
 function JournalNote({ id, topic, note, unsaved, update, openFile, t, children }) {
   const language = t('language'), text = (zh, en) => language === 'zh' ? zh : en;
   const { field, notice } = useReplyDestination({ id, title: localized(topic.title, language), value: note.result, update: result => update({ result }), t });
-  return <article className="sc-pstack-note">
+  const motion = useContentMotion(id);
+  return <article ref={motion} className="sc-pstack-note">
     <div className="sc-pstack-note-heading"><span>{text('随手记录，带到对话中继续', 'Keep notes and continue in the conversation')}</span><small>{unsaved ? t('unsaved') : text('保存在当前浏览器中', 'Stored in this browser')}</small></div><h3>{localized(topic.title, language)}</h3><p>{localized(topic.goal, language)}</p><blockquote>{text('需要留下：', 'Keep a record of: ')}{localized(topic.output, language)}</blockquote>
     <label>{text('想法、决定和检查结果', 'Decisions and check results')}<textarea ref={field} aria-label={text('想法、决定和检查结果', 'Decisions and check results')} rows={5} maxLength={4000} value={note.result} placeholder={text('例如：采用了哪个方案，为什么这样选；哪些检查已通过，还有什么问题。', 'For example: which approach you chose and why, which checks passed, and what remains unresolved.')} onChange={event => update({ result: event.target.value })} /></label>
     {unsaved && notice && <p className="sc-flow-note" role="status">{notice}</p>}

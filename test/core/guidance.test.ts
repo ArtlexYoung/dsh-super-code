@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createGuidanceSelector, GUIDED_INSTRUCTIONS } from '../../src/core/guidance.js'
-import { METHODS, TEAMS, SUPER_CODE_INSTRUCTIONS, readTeamMethod } from '../../src/core/teams.js'
+import { METHODS, TEAMS, SUPER_CODE_INSTRUCTIONS, SUPER_CODE_RESPONSE_INSTRUCTIONS, readTeamMethod } from '../../src/core/teams.js'
 
 test('guidance uses exact configured routes and never guesses model capability', () => {
   const select = createGuidanceSelector([{ provider: 'local', model: 'small' }])
@@ -16,7 +16,7 @@ test('guidance uses exact configured routes and never guesses model capability',
 })
 
 test('professional expertise stays on demand and focused on the selected method', () => {
-  assert.ok(SUPER_CODE_INSTRUCTIONS.length <= 2212)
+  assert.ok(SUPER_CODE_INSTRUCTIONS.length + SUPER_CODE_RESPONSE_INSTRUCTIONS.length <= 2212)
   for (const method of Object.values(METHODS)) assert.ok(!SUPER_CODE_INSTRUCTIONS.includes(method))
   const investigation = readTeamMethod('research', 'investigation')
   assert.match(investigation, /discriminating check/)

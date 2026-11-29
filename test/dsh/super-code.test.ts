@@ -47,6 +47,20 @@ async function host(config = {}) {
   return { ctx, scope, session, agent, call, user, ...taskStorage }
 }
 
+test('response format policy follows host presentation defaults and stays within the preset scope', async t => {
+  const h = await host()
+  t.after(async () => { await h.scope.dispose(); await h.ctx.fiber.dispose() })
+  const defaults = { name: 'ui:deliverable-file-references', order: h.ctx.systemPrompt.getSectionOrder('DELIVERABLE_FILE_REFERENCES'), text: 'Prefer results with an explanation and link file mentions.' }
+  h.ctx.systemPrompt.section(defaults)
+  const { scopeOf } = await import('@deepseek-ai/dsh-scope')
+  const assembly = await h.ctx.systemPrompt.assemble({ agent: h.agent, scope: scopeOf(h.scope.ctx) })
+  const response = assembly.sections.findIndex(section => section.name === 'super-code:response-format')
+  assert.ok(response > assembly.sections.findIndex(section => section.name === defaults.name), 'The response contract must follow host presentation defaults')
+  assert.equal(assembly.sections.find(section => section.name === defaults.name)?.text, defaults.text)
+  assert.ok(assembly.sections[response]!.text.length > 0)
+  assert.ok(!(await h.ctx.systemPrompt.assemble()).sections.some(section => section.name === 'super-code:response-format'))
+})
+
 test('guidance follows the assembled model snapshot across switches without leaking scopes', async t => {
   const h = await host({ guidedRoutes: [{ provider: 'fixture', model: 'guided' }] })
   t.after(async () => { await h.scope.dispose(); await h.ctx.fiber.dispose() })

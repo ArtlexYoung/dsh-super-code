@@ -9,7 +9,7 @@ export function executionFacts(state, sessionId) {
   return {
     goal: task?.goal || (feedback?.goal?.kind === 'recorded' ? feedback.goal.text : '') || feedback?.request || '',
     title: task?.title || '', taskStatus: task?.status || '', next: task?.next || '', cwd: node?.cwd || values.workingDirectory || '',
-    phase: feedback?.phase || 'idle', available: Boolean(feedback), todos: feedback?.todos || values.todos || [],
+    phase: feedback?.phase || 'idle', progress: feedback?.progress || null, available: Boolean(feedback), todos: feedback?.todos || values.todos || [],
     activities: feedback?.activities || [], files,
     partial: Boolean(feedback?.omittedTodos || feedback?.omittedFiles || feedback?.omittedActivities),
   };

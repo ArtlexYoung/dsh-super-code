@@ -11,7 +11,7 @@ import { useReplyDestination } from './ReplyDestination.jsx';
 function playbookContext({ recipe, topic, topics, run, goal, tool, t, text }) {
   const language = t('language');
   const scope = tool === 'poteto-mode' ? `${t('playbookContext')}${recipe.playbook}` : text('本次仅执行所选工具，以下工作流手记作为背景。', 'Run only the selected tool; the workflow notes below provide context.');
-  return `${scope}\n${t('draftContext')}${localized(recipe.title, language)}\n${t('goal')}：${goal}\n${text('当前关注', 'Current focus')}：${localized(topic.title, language)}\n${localized(topic.goal, language)}\n${topics.flatMap(item => { const saved = run.stages[item.id]; return saved?.result || saved?.files.length ? [localized(item.title, language) + ': ' + [saved.result, ...saved.files].filter(Boolean).join('\n')] : []; }).join('\n')}`;
+  return `${scope}\n${t('draftContext')}${localized(recipe.title, language)}\n${t('goal')}：${goal}\n${text('当前关注', 'Current focus')}：${localized(topic.title, language)}\n${localized(topic.goal, language)}\n${topics.flatMap(item => { const saved = run.stages[item.id]; return saved?.result || saved?.files.length ? [localized(item.title, language) + ': ' + [saved.result, ...saved.files].filter(Boolean).join('\n')] : []; }).join('\n')}\n${t('liveInstruction')}`;
 }
 
 function JournalTopics({ topics, run, topic, text, language, choose }) {

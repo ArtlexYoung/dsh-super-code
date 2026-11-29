@@ -8,6 +8,7 @@ import { SkillDetail } from './Route.jsx';
 import { Compose } from './Compose.jsx';
 import { Catalog } from './Catalog.jsx';
 import { executionFacts } from './execution.js';
+import { WorkflowProgress } from './Progress.jsx';
 import { pageMemory, usePageState, usePageScroll } from './page-state.js';
 import { fileTarget, WORKBENCH_VIEW } from '../workbench/file-links.js';
 import stylesheet from './style.css';
@@ -27,7 +28,7 @@ function taskContext({ route, card, cards, run, goal, language, t }) {
     if (!record?.result && !record?.files.length) return '';
     return `\n${t('inputFrom')}：${localized(cards.find(item => item.id === id).title, language)}\n${[record.result, ...record.files].filter(Boolean).join('\n')}`;
   }).join('');
-  return `${route.playbook ? `${t('playbookContext')}${route.playbook}\n` : ''}${t('draftContext')}${localized(route.title, language)} / ${localized(card.title, language)}\n${t('questGoal')}：${localized(card.goal, language)}\n${t('questOutput')}：${localized(card.output, language)}${goal ? `\n${t('goal')}：${goal}` : ''}${inputs}`;
+  return `${route.playbook ? `${t('playbookContext')}${route.playbook}\n` : ''}${t('draftContext')}${localized(route.title, language)} / ${localized(card.title, language)}\n${t('questGoal')}：${localized(card.goal, language)}\n${t('questOutput')}：${localized(card.output, language)}${goal ? `\n${t('goal')}：${goal}` : ''}${inputs}\n${t('liveInstruction')}`;
 }
 
 export function WorkflowLibrary({ api, subscribe, sessionId, useSessions, useInput, inputActions, openView, inspectCall, hasWorkbench, packageState, page, filesApi, MarkdownText, conversationAction, conversationNavigation, t, storage = localStorage }) {
@@ -144,7 +145,7 @@ export function WorkflowLibrary({ api, subscribe, sessionId, useSessions, useInp
     <WorkflowHeader definition={definition} title={definition?.title || t('skills')} conversationAction={conversationAction} openLibrary={view === 'map' ? () => openView('super-code-skills', '') : undefined} refresh={() => refresh(value => value + 1)} loading={native.status === 'loading'} t={t} />
     {view === 'map' ? <WorkflowRoutes routes={pageRecipes} selected={route.id} select={selectRoute} t={t} /> : <nav className="sc-flow-packages" aria-label={t('worlds')}><button type="button" aria-pressed={!pack} onClick={() => setPack('')}>{t('all')} {availableSkills.length}</button>{catalog.filter(item => availableSkills.some(skill => skill.pack === item.id)).map(item => <button type="button" key={item.id} aria-pressed={pack === item.id} onClick={() => { setPack(item.id); choose(null, false); }}><strong>{item.title}</strong><span>{availableSkills.filter(skill => skill.pack === item.id).length}</span></button>)}</nav>}
     {error && <p className="sc-flow-alert" role="alert">{error}</p>}{native.status !== 'ready' && <p className="sc-flow-alert" role={native.status === 'failed' ? 'alert' : 'status'}>{t(native.status)}</p>}
-    {conversationNavigation}
+    {view === 'map' ? <div className="sc-flow-live-context">{conversationNavigation}<WorkflowProgress facts={facts} openChat={() => openView('chat', '')} t={t} /></div> : conversationNavigation}
     <main className="sc-flow-main">{view === 'map' ? <>
       <WorkflowGoal value={run.goal} fallback={facts.goal} update={goal => setDrafts(previous => ({ ...previous, [route.id]: { ...previous[route.id], goal } }))} save={() => { if (commitRun(run, 'goal')) setNotice(t('recordSaved')); }} t={t} />
       <Module {...{ memory, cards, persisted, index, choose, availableSkills, native, api, sessionId, useInput, inputActions, openView, contextFor, saveRecord, recordUse, editing, setEditing, add, t, notice, saveCard, commitRun, detail, facts, openFile, inspectCall, mission, updateRecord, setNotice, setError, MarkdownText, filesApi, revision }}

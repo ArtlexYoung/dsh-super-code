@@ -57,7 +57,7 @@ test('response format policy follows host presentation defaults and stays within
   const response = assembly.sections.findIndex(section => section.name === 'super-code:response-format')
   assert.ok(response > assembly.sections.findIndex(section => section.name === defaults.name), 'The response contract must follow host presentation defaults')
   assert.equal(assembly.sections.find(section => section.name === defaults.name)?.text, defaults.text)
-  assert.ok(assembly.sections[response]!.text.length > 0)
+  assert.match(assembly.sections[response]!.text, /no opening\/interim prose/, 'Strict output formats exclude progress prose throughout the turn')
   assert.ok(!(await h.ctx.systemPrompt.assemble()).sections.some(section => section.name === 'super-code:response-format'))
 })
 

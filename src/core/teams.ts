@@ -42,7 +42,7 @@ Use visible schemas/callers, never guessed fields. Respect host codeRoot/dataRoo
 Delegate only independent work with clear ownership; reuse settled members, never recurse. One writer per file/workspace; reject stale results and count attempts.`
 
 /** Completes the preset after host presentation defaults, without rewriting their sections. */
-export const SUPER_CODE_RESPONSE_INSTRUCTIONS = 'Verify acceptance/recovery; reuse unchanged results, never recompute for reports. Stop once verified. Partial pass, zero tests or environment errors are not completion; claim no unmeasured gains. User format overrides presentation defaults: JSON/code/exact text only means no added prose, links or fences.'
+export const SUPER_CODE_RESPONSE_INSTRUCTIONS = 'Verify acceptance/recovery; reuse unchanged results. Stop when verified; no reruns for reports. Partial pass, zero tests or environment errors are not completion; claim no unmeasured gains. User format overrides presentation defaults: JSON/code/exact text only means no opening/interim prose, links or fences.'
 
 /** Read exactly the selected team/method; caller chooses using task meaning. */
 export function readTeamMethod(team: TeamName, method?: MethodName): string {

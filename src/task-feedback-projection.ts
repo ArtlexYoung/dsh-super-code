@@ -18,7 +18,10 @@ const todoSchema = z.object({ content: z.string(), status: z.enum(['pending', 'i
 const historySchema = z.object({ seq: z.number(), request: z.string(), todos: z.array(todoSchema).max(LIMIT.todos), omittedTodos: z.number() }).strict()
 const goalSchema = z.discriminatedUnion('kind', [z.object({ kind: z.literal('none') }).strict(),
   z.object({ kind: z.literal('recorded'), text: z.string(), status: z.string() }).strict()])
-const viewSchema = z.object({ request: z.string(), latestRequest: z.string(), phase: phaseSchema, goal: goalSchema,
+const progressSchema = z.object({ turn: z.number(), seq: z.number(), startedAt: z.number(), updatedAt: z.number(),
+  message: z.object({ seq: z.number(), text: z.string() }).strict().nullable(),
+}).strict()
+const viewSchema = z.object({ progress: progressSchema.nullable(), request: z.string(), latestRequest: z.string(), phase: phaseSchema, goal: goalSchema,
   todos: z.array(todoSchema).max(LIMIT.todos), activities: z.array(activitySchema).max(LIMIT.activities),
   files: z.array(fileSchema).max(LIMIT.files), omittedActivities: z.number(), omittedFiles: z.number(), omittedTodos: z.number(),
   history: z.array(historySchema).max(LIMIT.history), omittedRequests: z.number(),
@@ -30,7 +33,9 @@ const stateSchema = viewSchema.extend({ inherited: z.number(), cursor: z.number(
 interface FileFact { path: string; operation: 'write' | 'edit' | 'create' | 'patch'; seq: number; tool: string; callId: string }
 interface Activity { callId: string; tool: string; description: string; seq: number;
   status: 'running' | 'succeeded' | 'failed' | 'interrupted'; parent: string }
+interface TaskProgress { turn: number; seq: number; startedAt: number; updatedAt: number; message: { seq: number; text: string } | null }
 export interface TaskFeedbackView {
+  progress: TaskProgress | null
   request: string; latestRequest: string; phase: 'idle' | 'running' | 'waiting' | 'error' | 'interrupted'
   goal: { kind: 'none' } | { kind: 'recorded'; text: string; status: string }
   todos: { content: string; status: 'pending' | 'in_progress' | 'completed' }[]
@@ -201,7 +206,7 @@ export function foldTaskFeedback(state: TaskFeedbackState, event: SessionEvent):
     next = { ...next, todos, omittedTodos: data.todos.length - todos.length,
       lastTodos: todos, lastOmittedTodos: data.todos.length - todos.length }
   }
-  if (type === 'turn/start') next = { ...next, phase: 'running', todos: [], omittedTodos: 0, approvals: [],
+  if (type === 'turn/start') next = { ...next, progress: { turn: data.turn, seq: event.seq, startedAt: event.time, updatedAt: event.time, message: null }, phase: 'running', todos: [], omittedTodos: 0, approvals: [],
     pending: [], activities: state.activities.map(row => row.status === 'running' ? { ...row, status: 'interrupted' } : row) }
   if (type === 'turn/end') next = { ...next, phase: ['error', 'max-tokens'].includes(data.reason?.kind) ? 'error' : ['aborted', 'interrupted'].includes(data.reason?.kind) ? 'interrupted' : 'idle',
     pending: [], approvals: [], activities: state.activities.map(row => row.status === 'running' ? { ...row, status: 'interrupted' } : row) }
@@ -219,15 +224,23 @@ export function foldTaskFeedback(state: TaskFeedbackState, event: SessionEvent):
     next = begin(next, data, event.seq, true)
     next = finish(next, data.subCallId, data.isError, event.seq, -1, -1, data.meta)
   }
+  if (type === 'assistant/message' && next.progress && next.progress.turn === data.turn && ['running', 'waiting'].includes(next.phase)) {
+    const blocks: unknown[] = Array.isArray(data.message?.content) ? data.message.content : []
+    const visible = blocks.map(object).filter(block => block.type === 'text' && typeof block.text === 'string').map(block => block.text).join('\n')
+    const summary = text(visible.split(/\n\s*\n/)[0], 320)
+    // Only public text is a progress sentence; reasoning and tool payloads stay out.
+    if (summary && !summary.startsWith('```')) next = { ...next, progress: { ...next.progress, message: { seq: event.seq, text: summary } } }
+  }
+  if (next !== state && next.progress && (['running', 'waiting'].includes(next.phase) || type === 'turn/end')) next = { ...next, progress: { ...next.progress, updatedAt: event.time } }
   return next === state ? state : { ...next, cursor: event.seq }
 }
 
 export const taskFeedbackProjection: ProjectionDefinition<'superCodeFeedback', TaskFeedbackState> & {
   wire: NonNullable<ProjectionDefinition<'superCodeFeedback', TaskFeedbackState>['wire']>
 } = {
-  // Rebuild old checkpoints with truncated Unicode or session-wide tool identities.
-  key: 'superCodeFeedback', stateVersion: 8, stateSchema,
-  init: (header, inherited) => ({ request: '', latestRequest: '', goal: { kind: 'none' }, phase: 'idle', todos: [], activities: [], files: [],
+  // Rebuild old checkpoints to recover current-turn timing and public progress text.
+  key: 'superCodeFeedback', stateVersion: 9, stateSchema,
+  init: (header, inherited) => ({ progress: null, request: '', latestRequest: '', goal: { kind: 'none' }, phase: 'idle', todos: [], activities: [], files: [],
     omittedActivities: 0, omittedFiles: 0, omittedTodos: 0, pending: [], approvals: [], history: [], omittedRequests: 0,
     requestSeq: -1, lastTodos: [], lastOmittedTodos: 0, inherited, cursor: -1, cwd: header.cwd ?? '' }),
   apply: foldTaskFeedback,

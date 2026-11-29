@@ -1,5 +1,12 @@
 export const NS = 'dsh-super-code-workflows';
 export const zh = {
+  liveInstruction: '执行进度：用户指定回复格式时（如“回复用一行JSON”、只要代码或指定文字），全程省略开工和中途说明。其他任务全程用用户的语言说明进度，开始时用一句话说明正在做什么；任务较长时，在可输出的工具调用间隙，约每30～60秒补一句已确认的进展和下一步。有阻塞就直说，不编造百分比，不为汇报调用工具、打断工具或另开执行。',
+  liveProgress: '执行进度', liveStarting: '正在处理，请稍候。', liveTool: '正在运行工具：{tool}', liveElapsed: '已用 {time}', liveTodos: '待办 {done}/{total}',
+  liveQuiet: '仍在执行，暂时没有新的进度。长命令或连续推理期间可能需要等一会儿。', liveConfirm: '前往确认', liveConversation: '查看对话',
+  'liveStatus.running': '正在执行', 'liveStatus.waiting': '需要你确认', 'liveStatus.idle': '本轮已结束', 'liveStatus.error': '执行遇到问题', 'liveStatus.interrupted': '已停止',
+  'live.waiting': '确认后才能继续，请打开对话查看。', 'live.idle': '回复已结束，请查看结果；工作流中的验收由你确认。',
+  'live.error': '本轮未正常结束，请打开对话查看原因。', 'live.interrupted': '本轮已停止，可以在对话中继续。',
+
   excerptTo: '摘录到「{title}」', excerptHint: '选中文字可只摘录这一段；不选则摘录整条回复。先放入草稿，检查后保存。', excerptSource: '摘录来源：', excerptAdded: '已放入草稿，请检查后保存。',
   excerptTooLong: '记录放不下这段内容了。请缩短摘录或现有记录后重试（含来源最多 4,000 字）。',
   expandConversation: '放大对话', restoreWorkflow: '返回工作流', findAgentKeys: '输入名称后按 Enter 打开，按向下键进入匹配列表。',
@@ -72,6 +79,13 @@ export const zh = {
   invalidDependencies: '任务未保存：请填写必填内容，并检查前置任务是否有效。任务不能互相等待。',
 };
 export const en = {
+  liveInstruction: 'Progress: if the user specifies the reply format (e.g. one line of JSON, code only or exact text), omit opening and interim prose throughout the turn. Otherwise use the user’s language throughout, starting with one sentence about what you are doing. For longer work, report a concrete finding and next step roughly every 30–60 seconds when you can output between tool calls. State blockers directly. Never invent percentages, interrupt tools, call tools just to report, or start another run.',
+  liveProgress: 'Execution progress', liveStarting: 'Working on your request…', liveTool: 'Running tool: {tool}', liveElapsed: 'Elapsed {time}', liveTodos: 'To-dos {done}/{total}',
+  liveQuiet: 'Still running, with no new progress yet. A long command or reasoning step may take a while.', liveConfirm: 'Review request', liveConversation: 'View conversation',
+  'liveStatus.running': 'Running', 'liveStatus.waiting': 'Needs your confirmation', 'liveStatus.idle': 'Turn ended', 'liveStatus.error': 'Execution problem', 'liveStatus.interrupted': 'Stopped',
+  'live.waiting': 'Open the conversation to review the request before work can continue.', 'live.idle': 'The response has ended. Review the result; workflow acceptance remains your decision.',
+  'live.error': 'This turn did not end normally. Open the conversation for details.', 'live.interrupted': 'This turn has stopped. You can continue in the conversation.',
+
   excerptTo: 'Add to “{title}”', excerptHint: 'Select text to keep a passage, or add the whole reply. Review the draft before saving.', excerptSource: 'Excerpt from: ', excerptAdded: 'Added to the draft. Review it before saving.',
   excerptTooLong: 'This excerpt does not fit. Shorten the excerpt or existing record and try again (4,000 characters including the source).',
   expandConversation: 'Expand conversation', restoreWorkflow: 'Back to workflow', findAgentKeys: 'Type a name and press Enter to open it, or Down to focus the matching list.',

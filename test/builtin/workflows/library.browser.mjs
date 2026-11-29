@@ -32,6 +32,109 @@ await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const browser = await chromium.launch({ headless: true, ...(process.env.SC_TEST_EXECUTABLE ? { executablePath: process.env.SC_TEST_EXECUTABLE } : {}) });
 const artifacts = process.env.SC_TEST_ARTIFACTS;
 try {
+  await test('工作流进度只跟随真实执行，三个入口都携带简短进度要求', async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+    page.setDefaultTimeout(7000);
+    try {
+      await page.goto(`http://127.0.0.1:${server.address().port}`);
+      await page.evaluate(() => { window.fixture.inline(true); window.fixture.feedback({ phase: 'idle', todos: [], activities: [], files: [] }); });
+      for (const author of ['mattpocock', 'pstack', 'openspec']) {
+        await page.evaluate(value => { window.fixture.page(value); window.fixture.input({ draft: '核对保存函数' }); }, author);
+        await page.locator('.sc-flows[data-page=' + author + ']').waitFor();
+        if (author === 'mattpocock') await page.locator('.sc-flow-task-card').first().getByRole('button', { name: '处理这张任务', exact: true }).click();
+        if (author === 'pstack') await page.getByRole('button', { name: '保存并准备指令', exact: true }).click();
+        if (author === 'openspec') await page.getByRole('button', { name: '按方案开发', exact: true }).click();
+        const draft = await page.getByLabel('本页对话输入').inputValue();
+        assert.match(draft, /30～60秒/);
+        assert.match(draft, /回复用一行JSON[\s\S]*全程省略开工和中途说明/);
+        assert.equal(await page.locator('.sc-flow-live').count(), 0, 'preparing a draft cannot start progress');
+        await page.getByRole('button', { name: '发送', exact: true }).click();
+        assert.equal(await page.evaluate(() => window.sentDraft), draft);
+        assert.equal(await page.locator('.sc-flow-live').count(), 0, 'sending waits for real host events');
+      }
+      const start = Date.now();
+      await page.evaluate(start => window.fixture.feedback({ phase: 'running', progress: { turn: 1, seq: 1, startedAt: start, updatedAt: start, message: null }, todos: [], activities: [], files: [] }), start);
+      await page.getByRole('region', { name: '执行进度', exact: true }).waitFor();
+      assert.match(await page.locator('.sc-flow-live').innerText(), /正在执行[\s\S]*正在处理/);
+      await page.getByRole('button', { name: '收起对话', exact: true }).click();
+      await page.locator('.sc-flow-live').getByRole('button', { name: '查看对话', exact: false }).click();
+      await page.locator('.sc-flow-chat-panel').waitFor();
+      assert.equal(await page.evaluate(() => window.lastView), undefined, 'progress opens the inline conversation');
+    } finally { await page.close(); }
+  });
+  await test('工作流进度显示公开说明和当前工具，等待、结束与静默时间准确', async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+    page.setDefaultTimeout(7000);
+    const errors = []; page.on('pageerror', error => errors.push(error.message));
+    try {
+      const time = new Date('2026-11-29T12:00:00Z').getTime();
+      await page.clock.install({ time });
+      await page.goto(`http://127.0.0.1:${server.address().port}`);
+      const base = { phase: 'running', progress: { turn: 1, seq: 10, startedAt: time, updatedAt: time, message: { seq: 11, text: '已复现保存失败，正在检查调用方。' } }, todos: [{ content: '修复保存', status: 'in_progress' }], activities: [], files: [] };
+      const progress = page.locator('.sc-flow-live');
+      await page.evaluate(value => window.fixture.feedback(value), base);
+      await page.getByRole('status').filter({ hasText: '已复现保存失败，正在检查调用方。' }).waitFor();
+      await page.clock.runFor(46000);
+      assert.match(await progress.innerText(), /已用 0:46/);
+      assert.match(await progress.innerText(), /暂时没有新的进度/);
+      await page.evaluate(value => window.fixture.feedback(value), { ...base, progress: { ...base.progress, updatedAt: time + 46000 }, activities: [{ callId: 'test', seq: 12, tool: 'bash', description: '运行保存功能的回归测试', status: 'running' }] });
+      await progress.getByRole('status').filter({ hasText: '运行保存功能的回归测试' }).waitFor();
+      assert.equal(await progress.locator('small').count(), 0);
+      await page.evaluate(value => window.fixture.feedback(value), { ...base, activities: [{ callId: 'old', seq: 5, description: '上一轮的工具', status: 'running' }] });
+      await progress.getByRole('status').filter({ hasText: '已复现保存失败' }).waitFor();
+      assert.equal((await progress.innerText()).includes('上一轮的工具'), false);
+      for (const [phase, text] of [['waiting', '需要你确认'], ['error', '执行遇到问题'], ['interrupted', '已停止'], ['idle', '本轮已结束']]) {
+        await page.evaluate(value => window.fixture.feedback(value), { ...base, phase, progress: { ...base.progress, updatedAt: time + 46000 } });
+        await progress.getByText(text, { exact: true }).waitFor();
+        if (phase === 'waiting') await progress.getByRole('button', { name: '前往确认', exact: false }).waitFor();
+      }
+      await page.clock.runFor(90000);
+      assert.match(await progress.innerText(), /已用 0:46/, 'terminal duration stays frozen');
+      assert.match(await progress.innerText(), /验收由你确认/);
+      await page.evaluate(value => window.fixture.feedback(value), { ...base, progress: { turn: 2, seq: 20, startedAt: time + 136000, updatedAt: time + 136000, message: null }, todos: [] });
+      await progress.getByRole('status').filter({ hasText: '正在处理' }).waitFor();
+      assert.equal((await progress.innerText()).includes('保存失败'), false, 'new turn has no old sentence');
+      await page.evaluate(() => window.fixture.session('other'));
+      await progress.waitFor({ state: 'detached' });
+      assert.deepEqual(errors, []);
+    } finally { await page.close(); }
+  });
+  await test('工作流进度适配三种画风、中英明暗和窄屏，不遮住工作区', async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
+    page.setDefaultTimeout(7000);
+    try {
+      await page.goto(`http://127.0.0.1:${server.address().port}`);
+      const time = Date.now() - 8000;
+      await page.evaluate(time => window.fixture.feedback({ phase: 'running', progress: { turn: 1, seq: 1, startedAt: time, updatedAt: time, message: { seq: 2, text: '已确认导出规则，正在修改编号和金额的处理方式。' } }, todos: [{ content: '检查导出', status: 'completed' }, { content: '验证导出结果', status: 'in_progress' }], activities: [], files: [] }), time);
+      for (const author of ['mattpocock', 'pstack', 'openspec']) {
+        for (const language of ['zh', 'en']) {
+          for (const dark of [false, true]) {
+            await page.evaluate(({ author, language, dark }) => { window.fixture.page(author); window.fixture.locale(language); document.body.toggleAttribute('data-ds-dark-theme', dark); }, { author, language, dark });
+            const live = page.locator('.sc-flow-live'); await live.waitFor();
+            assert.equal(await live.evaluate(node => getComputedStyle(node).borderLeftColor === getComputedStyle(node.querySelector('.sc-flow-live-dot')).backgroundColor), true, 'each workflow keeps its own accent');
+            for (const width of [1440, 390]) {
+              await page.setViewportSize({ width, height: 1000 });
+              assert.equal(await page.locator('.sc-flows').evaluate(node => node.scrollWidth <= node.clientWidth), true);
+              const box = await live.boundingBox(); assert.ok(box.width > 200 && box.width <= width);
+              const value = await live.getByRole('button').evaluate(buttonContrast);
+              assert.ok(value.text.every(item => item.ratio >= 4.5));
+              if (artifacts && language === 'zh' && width === 1440) {
+                await mkdir(artifacts, { recursive: true });
+                await page.screenshot({ path: join(artifacts, `progress-${author}-${dark ? 'dark' : 'light'}.png`), animations: 'disabled' });
+              }
+            }
+          }
+        }
+      }
+      await page.evaluate(() => window.fixture.page('skills'));
+      assert.equal(await page.locator('.sc-flow-live').count(), 0, 'the skills catalog is not a workflow');
+      await page.evaluate(() => {
+        window.fixture.agents({ current: 'sample', byId: { sample: { id: 'sample', cwd: '/demo' } }, subagentsByParent: { sample: { state: 'ready', entries: [{ id: 'reviewer', label: '检查代码', mode: 'one-shot', kind: 'child', activity: 'inactive' }] } } });
+        window.fixture.inline(true);
+      });
+      await page.locator('.sc-flow-agents').waitFor();
+    } finally { await page.close(); }
+  });
   await test('工作流按钮在明暗主题下悬停、按下和键盘聚焦后文字仍清晰', async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
     const samples = [], failures = [];

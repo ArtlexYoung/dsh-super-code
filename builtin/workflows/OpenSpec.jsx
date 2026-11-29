@@ -77,7 +77,7 @@ function LegacyNotes({ run, openFile, text }) {
 }
 
 function changeInstruction({ t, text, current, goal, change, needsChange }) {
-  return `${t('draftContext')}OpenSpec / ${text(current[1], current[2])}\n${t('goal')}：${goal}${change && needsChange ? `\n${text('选定变更', 'Selected change')}：${change.name}\n${text('变更目录', 'Change directory')}：${change.path}` : ''}\n${text('先检查项目配置和实际产物，遵守此 Skill 的工作范围；本操作只准备草稿。', 'Check project configuration and artifacts, and follow this Skill’s scope. This action only prepares a draft.')}`;
+  return `${t('draftContext')}OpenSpec / ${text(current[1], current[2])}\n${t('goal')}：${goal}${change && needsChange ? `\n${text('选定变更', 'Selected change')}：${change.name}\n${text('变更目录', 'Change directory')}：${change.path}` : ''}\n${text('先检查项目配置和实际产物，遵守此 Skill 的工作范围；本操作只准备草稿。', 'Check project configuration and artifacts, and follow this Skill’s scope. This action only prepares a draft.')}\n${t('liveInstruction')}`;
 }
 
 function ChangeActions({ change, goal, run, openFile, t, text, skills, native, api, sessionId, useInput, inputActions, openView, onUsed }) {

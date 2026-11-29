@@ -19,9 +19,9 @@ The SDK's default configuration does not guarantee that the preset will be mount
 ```js
 const handle = await agents.create({
   ...options,
-  async setup(agentCtx) {
+  async setup(agentCtx, agent) {
     await presets.mount(agentCtx, 'super-code');
-    return options.setup?.(agentCtx);
+    return options.setup?.(agentCtx, agent);
   },
 });
 ```
@@ -48,3 +48,11 @@ if (receipt.state !== 'ready') {
 Save a receipt for both a new session and the next session. Cancel through the native SDK and preserve the session, parent/child tool calls and completed results. Do not start a replacement execution loop or replay writes. Readiness describes the runtime setup; task completion and acceptance still require their own evidence.
 
 Give the Agent explicit mappings for code, read-only data and result directories. Use the shell's own `timeoutMs`, and discover available compilers before choosing commands. For PTC, read the output types declared by the current session's SDK and retain `exitCode`, `timedOut`, `signal` and `aborted`. `isError=false` means that tool dispatch succeeded; check command, build and test results separately.
+
+The setup callback receives both the context and the Agent. Forward both arguments, including on `agents.resume`; the SDK resume callback uses the Agent to restore model selection. An adapter scoped to the SDK server must preserve the original factory's `get`, `create` and `resume` behavior. Do not replace it with a create-only facade.
+
+SDK profiles selecting PTC need the host runtime: older directory-based hosts use `codeRuntime`, newer hosts use `ptcRuntime`. For older hosts, enable (for example `@deepseek-ai/dsh-code-runtime-worker-thread`) when selecting PTC. Without that service, use native execution or enable the host runtime before starting a turn. Readiness reports `ptc-runtime-unavailable` rather than treating registered tools as executable.
+
+For experimental work, `super_code_method` can return a runnable record/report example with `{team:"verify", method:"performance", recipe:"experiment"}`. It demonstrates explicit control parameters, separate attempts and report recovery from saved results. It is optional and does not run an experiment or replace a project's solver.
+
+SDK `prompt` queuing is not proof that a message interrupted a running model step. Use the native intervention APIs only when the deployed SDK exposes them, and distinguish accepted messages from messages actually incorporated. Super Code does not implement another conversation loop.

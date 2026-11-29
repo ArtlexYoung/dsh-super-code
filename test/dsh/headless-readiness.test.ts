@@ -33,6 +33,17 @@ test('headless peer inspection distinguishes shared, missing, duplicate and unsu
     host=nextHost;plugin=nextPlugin
   }
   assert.ok(inspect().every(row => row.state === 'shared'))
+  const metadataAlias = join(root, 'metadata-alias')
+  await mkdir(metadataAlias)
+  await symlink(join(root, 'shared/@deepseek-ai/dsh-tools/index.js'), join(metadataAlias, 'index.js'))
+  await writeFile(join(metadataAlias, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh-tools', version: '9.0.0', main: 'index.js' }))
+  await rm(join(plugin, 'node_modules/@deepseek-ai/dsh-tools'))
+  await symlink(metadataAlias, join(plugin, 'node_modules/@deepseek-ai/dsh-tools'))
+  await fresh('metadata-disagreement')
+  assert.equal(inspect().find(row => row.name.endsWith('/dsh-tools'))?.state, 'version-mismatch')
+  await rm(join(plugin, 'node_modules/@deepseek-ai/dsh-tools'))
+  await symlink(join(root, 'shared/@deepseek-ai/dsh-tools'), join(plugin, 'node_modules/@deepseek-ai/dsh-tools'))
+  await fresh('metadata-restored')
   const duplicate = join(root, 'duplicate')
   await mkdir(duplicate)
   await writeFile(join(duplicate, 'index.js'), 'export default {}')

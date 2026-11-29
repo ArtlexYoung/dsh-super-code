@@ -1,0 +1,66 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { promisify } from 'node:util'
+import { readExperimentRecipe } from '../../src/core/experiment-recipes.js'
+
+const exec = promisify(execFile)
+
+test('experiment recipe preserves explicit configuration, input identity and every attempt; reports recover without inputs', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'sc-experiment-records-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const text = readExperimentRecipe('experiment')
+  const script = /```js\n([\s\S]+)\n```/.exec(text)![1]!
+  const entry = join(root, 'experiment.mjs'), results = join(root, 'results'), input = join(root, 'input.json')
+  await writeFile(entry, script)
+  await writeFile(input, '[2,2,5]')
+  const run = (...args: string[]) => exec(process.execPath, [entry, ...args], { timeout: 10000 })
+  await assert.rejects(run('run', results, input, '', '0', 'missing-mode'))
+  await run('run', results, input, 'off', '0', 'off-0')
+  await run('run', results, input, 'on', '0', 'on-0')
+  await run('run', results, input, 'off', '1', 'off-1')
+  const off = JSON.parse(await readFile(join(results, 'off-0.json'), 'utf8'))
+  const on = JSON.parse(await readFile(join(results, 'on-0.json'), 'utf8'))
+  const seed = JSON.parse(await readFile(join(results, 'off-1.json'), 'utf8'))
+  assert.deepEqual(off.effectiveConfig, { enabled: false, seed: 0 })
+  assert.deepEqual(on.effectiveConfig, { enabled: true, seed: 0 })
+  assert.equal(off.result, 9)
+  assert.equal(on.result, 18)
+  assert.notEqual(off.experimentId, on.experimentId)
+  assert.notEqual(off.experimentId, seed.experimentId)
+  await writeFile(input, '[2,2,6]')
+  await run('run', results, input, 'off', '0', 'changed-input')
+  const changed = JSON.parse(await readFile(join(results, 'changed-input.json'), 'utf8'))
+  assert.notEqual(off.experimentId, changed.experimentId)
+  const original = await readFile(join(results, 'off-0.json'))
+  await assert.rejects(run('run', results, input, 'off', '0', 'off-0'))
+  assert.deepEqual(await readFile(join(results, 'off-0.json')), original)
+  await writeFile(input, 'invalid JSON')
+  await assert.rejects(run('run', results, input, 'on', '0', 'failed-parse'))
+  const failure = JSON.parse(await readFile(join(results, 'failed-parse.json'), 'utf8'))
+  assert.equal(failure.state, 'failed')
+  assert.equal(typeof failure.error, 'string')
+  await assert.rejects(run('run', results, join(root, 'missing.json'), 'off', '0', 'missing-input'))
+  const missing = JSON.parse(await readFile(join(results, 'missing-input.json'), 'utf8'))
+  assert.equal(missing.state, 'failed')
+  assert.equal(missing.experimentId, null)
+  const files = await readdir(results)
+  const before = await Promise.all(files.map(file => readFile(join(results, file))))
+  await rm(input)
+  await assert.rejects(run('report', join(root, 'missing-results')))
+  const report = JSON.parse((await run('report', results)).stdout)
+  assert.equal(report.attempts, 6)
+  assert.equal(report.completed, 4)
+  assert.equal(report.failed, 2)
+  assert.equal(report.modelUsage, null)
+  const records = before.map(bytes => JSON.parse(bytes.toString()))
+  assert.equal(report.cpuSeconds, records.reduce((sum, row) => sum + row.cpuSeconds, 0))
+  assert.equal(report.wallSeconds, records.reduce((sum, row) => sum + row.wallSeconds, 0))
+  assert.deepEqual(await Promise.all(files.map(file => readFile(join(results, file)))), before)
+  assert.deepEqual(JSON.parse((await run('report', results)).stdout), report)
+  await writeFile(join(results, 'interrupted.json'), JSON.stringify({ state: 'running' }))
+  await assert.rejects(run('report', results), /Incomplete attempt/)
+})

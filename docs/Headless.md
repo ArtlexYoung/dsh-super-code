@@ -19,9 +19,9 @@ SDK 默认配置不保证主动挂载预设。嵌入方应在现有 Agent 工厂
 ```js
 const handle = await agents.create({
   ...options,
-  async setup(agentCtx) {
+  async setup(agentCtx, agent) {
     await presets.mount(agentCtx, 'super-code');
-    return options.setup?.(agentCtx);
+    return options.setup?.(agentCtx, agent);
   },
 });
 ```
@@ -48,3 +48,11 @@ if (receipt.state !== 'ready') {
 新建会话、连续第二个会话都要分别保存回执。取消时调用原生 SDK 的取消接口，并保留原会话、父子工具调用和已完成结果；不能自动另起一个循环或重放写操作。回执仅证明运行准备状态，不代表模型已完成任务或验收通过。
 
 向 Agent 提供明确的代码、只读数据和结果目录映射；默认 shell 使用自身 `timeoutMs`，先发现平台上可用的编译器。PTC 按本会话 SDK 的输出类型读取正文，同时保留 `exitCode`、`timedOut`、`signal`、`aborted`。`isError=false` 只说明工具分发成功，不能单独证明命令、编译或测试成功。
+
+`setup` 同时接收上下文和 Agent，转发回调时必须把两个参数都传下去。`agents.resume` 也要保留这个约定，SDK 的恢复回调需要通过 Agent 恢复模型选择。只对 SDK server 生效的工厂适配应完整保留原工厂的 `get`、`create`、`resume` 行为，不能只提供 `create`。
+
+SDK profile 选择 PTC 时，还需启用对应宿主的运行服务；旧目录式宿主使用 codeRuntime，新宿主使用 ptcRuntime。旧版本可启用，例如 `@deepseek-ai/dsh-code-runtime-worker-thread`。没有此服务时，先启用宿主运行服务，或选择 native 执行。就绪检查会报告 `ptc-runtime-unavailable`，不能把“工具已注册”当作“可以执行”。
+
+实验任务可以通过 `super_code_method` 的 `{team:"verify", method:"performance", recipe:"experiment"}` 获取可运行的记录与报告示例。它演示显式对照参数、独立保存每次尝试、从已有结果恢复报告；按需读取，不强制运行，也不替代项目的求解器。
+
+SDK 的 `prompt` 入队不等于运行中的模型步骤已收到干预。只有部署的 SDK 确实提供相应接口时，才使用其原生干预能力，并分别记录消息被接受和实际纳入执行的状态；Super Code 不另建对话循环。

@@ -24,9 +24,9 @@ test('batch presets select host execution through the same session-aware entry',
     assert.doesNotMatch(text, /name: dsh-super-code\/presets\/super-code\/tool-presentation\.js/)
     assert.doesNotMatch(text, /mode: ptc/)
   }
-  assert.match(SUPER_CODE_INSTRUCTIONS, /one run_code program/)
-  assert.match(SUPER_CODE_INSTRUCTIONS, /never replay successes, writes, tests or unknown side effects/)
-  assert.match(SUPER_CODE_INSTRUCTIONS, /permissions, cancellation, result links and partial failures/)
+  assert.match(SUPER_CODE_INSTRUCTIONS, /use run_code for useful independent reads/)
+  assert.match(SUPER_CODE_INSTRUCTIONS, /Never cache across calls, bypass guards or replay writes\/tests\/unknown effects/)
+  assert.match(SUPER_CODE_INSTRUCTIONS, /Promise.allSettled to retain successes and error messages/)
 })
 
 test('batch policy keeps only proven reads parallel and fails closed for new actions', () => {

@@ -44,6 +44,7 @@ export function inspectHeadlessPeers(hostAnchor: string, pluginAnchor: string | 
       const pluginManifest = manifestSchema.parse(JSON.parse(readFileSync(plugin.resolve(name + '/package.json'), 'utf8')))
       const versions = { hostVersion: hostManifest.version, pluginVersion: pluginManifest.version }
       if (hostEntry !== pluginEntry) return { name, state: 'identity-mismatch', ...versions }
+      if (hostManifest.version !== pluginManifest.version) return { name, state: 'version-mismatch', ...versions }
       // Harness peers are published as one cohort; package.json pins exact supported releases.
       const supported = manifest.peerDependencies['@deepseek-ai/dsh-tools']!.split(' || ')
       if (name.startsWith('@deepseek-ai/dsh-') && !supported.includes(hostManifest.version)) return { name, state: 'version-mismatch', ...versions }
@@ -92,5 +93,6 @@ export function headlessReadiness(ctx: Context, agent: Agent, options: {
   const required = options.requiredTools ?? ['super_code_method', 'read', 'write', 'edit']
   const receipt = { sessionId: String(agent.id), requestedPreset, mountedPreset, ...identity, tools, peers }
   const issues = readinessIssues(receipt, selection?.state === 'applied', required)
+  if (selection?.execution === 'ptc' && !agent.ctx.get('codeRuntime') && !agent.ctx.get('ptcRuntime')) issues.push('ptc-runtime-unavailable')
   return { state: issues.length ? 'unavailable' : 'ready', ...receipt, issues }
 }

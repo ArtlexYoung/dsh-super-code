@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { fileURLToPath } from 'node:url'
 import { Context } from '@deepseek-ai/cordis'
 import { ToolRuntime } from '@deepseek-ai/dsh-tools'
 import { SystemPrompt, renderContextSnapshot, PERSONA_PREFIX_SECTION } from '@deepseek-ai/dsh-system-prompt'
@@ -13,6 +14,10 @@ import type { ModelSelectionRef } from '@deepseek-ai/dsh-agent'
 import { GUIDED_INSTRUCTIONS } from '../../src/core/guidance.js'
 import { readTeamMethod } from '../../src/core/teams.js'
 import plugin, { apply } from '../../src/dsh/super-code.js'
+import { headlessReadiness } from '../../src/dsh/headless-readiness.js'
+import { installToolRuntime } from '../../src/dsh/tool-access.js'
+import { ToolSelections } from '../../src/dsh/tool-runtime.js'
+import { builtinToolProfiles } from '../../src/dsh/tool-profiles.js'
 import { createMemberBrief, validateMemberResult } from '../../src/core/delegation.js'
 import { taskMemoryProjection, taskMemoryView } from '../../src/task-memory-projection.js'
 import { emptyTaskMemory, foldTaskMemory, reviseTaskMemory, taskMemoryContext, taskMemorySchema } from '../../src/core/task-memory.js'
@@ -111,6 +116,11 @@ test('method recipes remain optional, read-only and scoped to the selected examp
   assert.match(recipe.value as string, /Module: file:.*experiments\.js/)
   assert.match(recipe.value as string, /reduceFailure/)
   assert.doesNotMatch(recipe.value as string, /async function observe/)
+  const records = await h.call({ team: 'verify', method: 'performance', recipe: 'experiment' }, 'super_code_method')
+  assert.equal(records.isError, false)
+  assert.match(records.value as string, /Experiment: experiment/)
+  assert.match(records.value as string, /effectiveConfig/)
+  assert.match(records.value as string, /solver\/interpreter call counts/)
   assert.equal(h.session.seq, before)
   assert.equal((await h.call({ team: 'develop', recipe: 'invented' }, 'super_code_method')).isError, true)
 })
@@ -459,4 +469,21 @@ test('a failed memory reader reports unavailable context without blocking ordina
   memory.current = current
   assert.doesNotMatch(renderContextSnapshot(await assemble()), /memory could not be read/)
   assert.equal((await h.call({ action: 'list' })).isError, false)
+})
+
+test('headless readiness rejects PTC without a code runtime while native execution does not require one', async t => {
+  const h = await host()
+  t.after(async () => { await h.scope.dispose(); await h.ctx.fiber.dispose() })
+  const inspect = () => headlessReadiness(h.ctx, h.agent, { hostAnchor: fileURLToPath(new URL('../../package.json', import.meta.url)) })
+  for (const execution of ['native', 'ptc'] as const) {
+    const profile = builtinToolProfiles.find(profile => profile.execution === execution)!
+    const runtime = new ToolSelections(() => profile, () => {})
+    installToolRuntime(h.scope.ctx, runtime)
+    runtime.add(h.agent)
+    assert.equal(inspect().issues.includes('ptc-runtime-unavailable'), execution === 'ptc')
+    if (execution === 'ptc') {
+      h.scope.ctx.provide('ptcRuntime', { language: 'typescript' })
+      assert.equal(inspect().issues.includes('ptc-runtime-unavailable'), false)
+    }
+  }
 })

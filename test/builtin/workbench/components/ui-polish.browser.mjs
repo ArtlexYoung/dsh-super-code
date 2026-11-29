@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { fixture } from './fixture.mjs';
+import { buttonContrast } from '../../../button-contrast.js';
 
 const repo = fileURLToPath(new URL('../../../../', import.meta.url));
 const app = await build({ stdin: { contents: fixture, loader: 'jsx', resolveDir: repo }, bundle: true, write: false, format: 'esm', platform: 'browser', loader: { '.css': 'text', '.woff2': 'dataurl' } });
@@ -190,6 +191,14 @@ try {
         const input = dialog.getByRole('textbox');
         await input.fill('解释这段代码');
         assert.match(await dialog.getByRole('button', { name: '发送', exact: true }).getAttribute('title'), /Enter/);
+        for (const dark of [false, true]) {
+          await page.evaluate(dark => window.test.theme('idea', dark), dark);
+          const send = dialog.getByRole('button', { name: '发送', exact: true });
+          await send.hover();
+          await send.evaluate(async node => { await Promise.all(node.getAnimations().map(animation => animation.finished)); });
+          for (const text of (await send.evaluate(buttonContrast)).text) assert.ok(text.ratio >= 4.5, JSON.stringify({dark, state:'composer-hover', ...text}));
+        }
+        await page.evaluate(() => window.test.theme('idea', false));
         await capture(page, 'composer-light');
         await input.press('ControlOrMeta+Enter');
         await dialog.getByText('正在回答', { exact: true }).waitFor();
@@ -243,6 +252,10 @@ try {
             assert.ok(value.ratio >= 4.5, JSON.stringify({ dark, ...value }));
             assert.equal(value.opacity, '1');
           }
+          const action = page.locator('.sc-wb-start-content .sc-wb-primary');
+          await action.hover();
+          await action.evaluate(async node => { await Promise.all(node.getAnimations().map(animation => animation.finished)); });
+          for (const text of (await action.evaluate(buttonContrast)).text) assert.ok(text.ratio >= 4.5, JSON.stringify({dark, state:'hover', ...text}));
           await capture(page, dark ? 'start-dark' : 'start-light');
         }
       });

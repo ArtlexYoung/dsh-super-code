@@ -722,7 +722,7 @@ body[data-ds-dark-theme] .sc-workbench[data-palette=idea] .sc-wb-editor-group{--
 .sc-wb-assistant footer{display:flex;align-items:center;gap:8px;margin-top:4px;min-width:0}
 .sc-wb-assistant footer>span{flex:1;min-width:0;font-size:11px;color:var(--wb-muted);overflow-wrap:anywhere}
 .sc-wb-assistant footer>.sc-wb-primary{gap:10px;min-height:32px;padding-inline:12px;border-radius:7px}
-.sc-wb-assistant footer kbd{font:10px var(--wb-font);opacity:.72;white-space:nowrap}
+.sc-wb-assistant footer kbd{font:10px var(--wb-font);white-space:nowrap}
 @media(max-width:650px){.sc-wb-toolbar{padding:5px}.sc-wb-toolbar button{font-size:11px;padding-inline:5px}.sc-wb-status{flex-wrap:wrap}.sc-wb-dialog-heading{padding-left:10px}.sc-wb-dialog-heading nav button{padding-inline:4px;font-size:10px}}
 
 .sc-wb-git-window>.sc-wb-dialog-body{display:flex;flex-direction:column;overflow:hidden}
@@ -875,7 +875,7 @@ body[data-ds-dark-theme] .sc-workbench[data-palette=idea] .sc-wb-editor-group{--
 .sc-wb-start-actions{display:flex;flex-direction:column;align-items:stretch;gap:6px;width:100%;margin-top:8px}
 .sc-workbench .sc-wb-start-actions>button{display:flex;justify-content:flex-start;gap:10px;padding:10px 12px;max-width:100%;height:auto;min-height:42px;line-height:1.5;white-space:normal;text-align:left;pointer-events:auto}
 .sc-wb-start-actions>button>span{flex:1}
-.sc-wb-start-actions>button>kbd{flex:none;font:10px var(--wb-font);color:inherit;opacity:.8;white-space:nowrap}
+.sc-wb-start-actions>button>kbd{flex:none;font:10px var(--wb-font);color:inherit;white-space:nowrap}
 .sc-wb-start-actions>button:not(.sc-wb-primary){color:var(--wb-text);background:transparent;border-color:transparent}
 .sc-wb-start-actions>button:not(.sc-wb-primary):hover{background:var(--wb-hover)}
 .sc-wb-start-actions>button:active:not(:disabled){transform:translateY(1px)}

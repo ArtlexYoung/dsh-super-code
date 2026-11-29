@@ -8,6 +8,7 @@ import { recipes } from '../../../builtin/workflows/recipes.js';
 import { workflows } from '../../../builtin/workflows/definitions.js';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
+import { buttonContrast } from '../../button-contrast.js';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const fixture = `import React,{useSyncExternalStore} from 'react';import{createRoot}from'react-dom/client';
@@ -31,6 +32,74 @@ await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const browser = await chromium.launch({ headless: true, ...(process.env.SC_TEST_EXECUTABLE ? { executablePath: process.env.SC_TEST_EXECUTABLE } : {}) });
 const artifacts = process.env.SC_TEST_ARTIFACTS;
 try {
+  await test('工作流按钮在明暗主题下悬停、按下和键盘聚焦后文字仍清晰', async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+    const samples = [], failures = [];
+    const inspect = async (button, context) => {
+      const value = await button.evaluate(buttonContrast);
+      samples.push({ ...context, ...value });
+      for (const text of value.text) if (text.ratio < 4.5) failures.push({ ...context, ...text, background: value.background });
+      return value;
+    };
+    try {
+      await page.goto(`http://127.0.0.1:${server.address().port}`);
+      await page.addStyleTag({ content: '*,*::before,*::after{transition:none!important;animation:none!important}' });
+      await page.evaluate(() => window.fixture.inline(true));
+      for (const language of ['zh', 'en']) {
+        await page.evaluate(value => window.fixture.locale(value), language);
+        for (const author of ['mattpocock', 'pstack', 'openspec', 'skills']) {
+          await page.evaluate(value => window.fixture.page(value), author);
+          await page.locator(`.sc-flows[data-page=${author}]`).waitFor();
+          await page.locator('.sc-flow-refresh:enabled').waitFor();
+          const goal = page.locator('.sc-flow-goal details');
+          if (await goal.count()) await goal.locator('summary').click();
+          for (const dark of [false, true]) {
+            await page.evaluate(value => document.body.toggleAttribute('data-ds-dark-theme', value), dark);
+            const theme = dark ? 'dark' : 'light';
+            const buttons = page.locator('.sc-flows button:visible:enabled');
+            for (let index = 0; index < await buttons.count(); index++) {
+              const button = buttons.nth(index);
+              await page.mouse.move(0, 0);
+              await inspect(button, { language, author, theme, index, state: 'default' });
+              await button.hover();
+              await inspect(button, { language, author, theme, index, state: 'hover' });
+            }
+            const actions = page.locator('.sc-flows :is(.sc-flow-primary,.sc-flow-add-task,.sc-flow-goal form>button,.sc-flow-task-card[data-state=active] .sc-flow-card-action):visible');
+            for (let index = 0; index < await actions.count(); index++) {
+              const button = actions.nth(index);
+              if (await button.isDisabled()) continue;
+              await page.mouse.move(0, 0); await page.keyboard.press('Tab'); await button.focus();
+              const focus = await inspect(button, { language, author, theme, index, state: 'keyboard-focus' });
+              assert.equal(focus.outline, 'solid', 'keyboard focus remains visible');
+              await button.hover(); await page.mouse.down();
+              await inspect(button, { language, author, theme, index, state: 'active' });
+              await page.mouse.move(0, 0); await page.mouse.up();
+              await button.evaluate(node => { node.disabled = true; node.blur(); });
+              const disabled = await button.evaluate(buttonContrast);
+              await button.hover({ force: true });
+              const disabledHover = await button.evaluate(buttonContrast);
+              if (disabledHover.background !== disabled.background) failures.push({ language, author, theme, index, state: 'disabled-hover', expected: disabled.background, actual: disabledHover.background });
+              assert.equal(disabledHover.color, disabled.color, 'disabled action keeps its paired text color');
+              assert.ok(Number(disabled.opacity) < 1, 'disabled action stays visibly disabled');
+              await button.evaluate(node => { node.disabled = false; });
+            }
+            if (artifacts && language === 'zh' && author !== 'skills') {
+              await mkdir(artifacts, { recursive: true });
+              await page.locator('.sc-flow-primary:enabled').first().hover();
+              await page.screenshot({ path: join(artifacts, `buttons-${author}-${theme}.png`), animations: 'disabled' });
+            }
+          }
+        }
+      }
+      assert.deepEqual(failures, [], 'all enabled button text keeps at least 4.5:1 contrast');
+    } finally {
+      if (artifacts) {
+        await mkdir(artifacts, { recursive: true });
+        await writeFile(join(artifacts, 'button-contrast.json'), JSON.stringify({ samples, failures }, null, 2));
+      }
+      await page.close();
+    }
+  });
   await test('workflow handoffs preserve context and use current notes with fewer actions', async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
     page.setDefaultTimeout(7000);

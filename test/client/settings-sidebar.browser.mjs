@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
+import { buttonContrast } from '../button-contrast.js';
 
 const repo = fileURLToPath(new URL('../../', import.meta.url));
 const fixture = `
@@ -60,6 +61,30 @@ await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const browser = await chromium.launch({ headless: true, ...(process.env.SC_TEST_EXECUTABLE ? { executablePath: process.env.SC_TEST_EXECUTABLE } : {}) });
 const capture = async (page, name, region = page) => { if (process.env.SC_TEST_ARTIFACTS) { await mkdir(process.env.SC_TEST_ARTIFACTS, {recursive:true}); await page.mouse.move(0,0); await region.screenshot({path:join(process.env.SC_TEST_ARTIFACTS,name+'.png'),animations:'disabled'}); } };
 try {
+  await test('设置主按钮在明暗主题和鼠标悬停时保留文字对比度', async () => {
+    const page = await browser.newPage({viewport:{width:1500,height:980}});
+    try {
+      await page.goto('http://127.0.0.1:'+server.address().port);
+      await page.locator('.dsh-super-code-primary-button').first().waitFor();
+      await page.addStyleTag({content:'*,*::before,*::after{transition:none!important;animation:none!important}'});
+      for (const language of ['zh','en']) {
+        await page.evaluate(value=>window.test.locale(value),language);
+        for (const dark of [false,true]) {
+          await page.evaluate(value=>window.test.theme(value),dark);
+          const buttons=page.locator('.dsh-super-code-settings .dsh-super-code-primary-button:visible:enabled');
+          assert.ok(await buttons.count()>0);
+          for (let index=0;index<await buttons.count();index++) {
+            const button=buttons.nth(index);
+            for (const hover of [false,true]) {
+              if(hover) await button.hover(); else await page.mouse.move(0,0);
+              const value=await button.evaluate(buttonContrast);
+              for(const text of value.text) assert.ok(text.ratio>=4.5,JSON.stringify({language,dark,hover,...text}));
+            }
+          }
+        }
+      }
+    } finally { await page.close(); }
+  });
   await test('插件设置与侧栏使用真实组件，并保留设置和页内切换', {timeout:45000}, async t => {
     const page = await browser.newPage({viewport:{width:1500,height:980}}), errors=[];
     page.on('pageerror',error=>errors.push(error.message)); page.setDefaultTimeout(5000);

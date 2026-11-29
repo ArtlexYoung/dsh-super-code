@@ -1,5 +1,6 @@
 .sc-flows{--flow-font:var(--shell-font,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif);--flow-heading-font:var(--flow-font);--flow-control-radius:8px;--flow-panel-radius:10px;--flow-space:24px;--note-accent:var(--flow-accent);padding:24px;font-family:var(--flow-font);background-color:var(--flow-bg);scrollbar-width:thin;scrollbar-color:var(--flow-line) transparent}
 .sc-flows button{font:inherit;font-size:13px;color:inherit;background:transparent;border:1px solid var(--flow-line);cursor:pointer;min-height:34px;border-radius:var(--flow-control-radius);padding:6px 12px;transition:background-color 140ms,border-color 140ms,color 140ms}
+.sc-flows button:where(:hover:not(:disabled)){background:var(--flow-soft);border-color:var(--flow-accent)}
 .sc-flows button:active{transform:none}
 .sc-flows input,.sc-flows textarea{font:inherit;font-size:13px;line-height:1.7;color:var(--flow-text);background:var(--flow-surface);border:1px solid var(--flow-line);border-radius:var(--flow-control-radius);padding:9px 11px;width:100%;resize:vertical}
 .sc-flows :is(button,input,textarea,summary){scroll-margin:20px}

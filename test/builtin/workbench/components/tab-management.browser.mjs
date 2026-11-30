@@ -57,6 +57,31 @@ try {
     t.afterEach(async () => { await page.evaluate(() => window.test?.dispose()); await page.close(); assert.deepEqual(errors, []); });
 
     for (const palette of ['vscode', 'idea', 'idea-new']) {
+      await t.test(`${palette} 用方向键浏览目录并按回车打开文件`, async () => {
+        await page.evaluate(palette => window.test.theme(palette, false), palette);
+        await open(['a.ts']);
+        const folder = page.locator('[data-tree-path="folder"] button');
+        await folder.focus();
+        await page.keyboard.press('ArrowRight');
+        await page.locator('[data-tree-path="folder/test.py"]').waitFor();
+        await page.keyboard.press('ArrowRight');
+        const focused = page.locator('.sc-wb-file-tree button:focus');
+        assert.equal(await focused.getAttribute('title'), 'folder/test.py');
+        await page.keyboard.press('ArrowLeft');
+        assert.equal(await focused.getAttribute('title'), 'folder');
+        await page.keyboard.press('ArrowLeft');
+        assert.equal(await folder.getAttribute('aria-expanded'), 'false');
+        await page.keyboard.press('ArrowDown');
+        await page.keyboard.press('ArrowDown');
+        await page.keyboard.press('ArrowUp');
+        assert.equal(await focused.getAttribute('title'), 'a.ts');
+        await page.keyboard.press('End');
+        assert.equal(await focused.getAttribute('title'), 'b.ts');
+        assert.equal(await page.evaluate(() => window.test.controller.snapshot().file), 'a.ts');
+        await capture(page, `tree-keys-${palette}`);
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(() => window.test.controller.snapshot().file === 'b.ts' && document.activeElement.classList.contains('cm-content'));
+      });
       await t.test(`${palette} 从标签定位到文件树并保留当前编辑器`, async () => {
         await page.evaluate(async palette => {
           await window.test.theme(palette, false);

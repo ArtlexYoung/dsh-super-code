@@ -16,7 +16,7 @@ function File({ path, current, workbench, Button, children, tree = false, ...pro
 function Directory({ snapshot, workbench, Button, t, following, directory }) {
   const [open, setOpen] = useState(new Set(['']));
   const [focus, setFocus] = useState(null);
-  const focusedRequest = useRef(null);
+  const focusedRequest = useRef(null), keyboardTarget = useRef(null);
   const isOpen = path => open.has(path) && snapshot.directories.has(path);
   useEffect(() => {
     setFocus(following ? snapshot.file : null);
@@ -44,16 +44,52 @@ function Directory({ snapshot, workbench, Button, t, following, directory }) {
     }
     return { rows, truncated };
   }, [snapshot.directories, open]);
-  return <>{truncated && <small>{t('fileSearchLimit')}</small>}<FileList className="sc-wb-file-tree" items={rows} rowHeight={30} focusKey={focus} focusRequest={directory}>{entry => <div ref={node => {
-    if (node && directory?.file === entry.path && focusedRequest.current !== directory && node.getClientRects().length) {
-      focusedRequest.current = directory;
+  function toggleDirectory(path) {
+    const next = new Set(open);
+    if (isOpen(path)) next.delete(path);
+    else { next.add(path); void workbench.list(path).catch(workbench.fail); }
+    setOpen(next);
+  }
+  function navigateTree(event, entry, index) {
+    if (event.defaultPrevented || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    let target;
+    switch (event.key) {
+      case 'ArrowUp': target = rows[index - 1]; break;
+      case 'ArrowDown': target = rows[index + 1]; break;
+      case 'Home': target = rows[0]; break;
+      case 'End': target = rows.at(-1); break;
+      case 'ArrowRight':
+        if (entry.type === 'directory') {
+          if (!isOpen(entry.path)) toggleDirectory(entry.path);
+          else if (rows[index + 1]?.depth > entry.depth) target = rows[index + 1];
+        }
+        break;
+      case 'ArrowLeft':
+        if (entry.type === 'directory' && isOpen(entry.path)) toggleDirectory(entry.path);
+        else if (entry.depth) target = { path: entry.path.slice(0, entry.path.lastIndexOf('/')) };
+        break;
+      default: return;
+    }
+    event.preventDefault(); event.stopPropagation();
+    if (!target || target.path === entry.path) return;
+    keyboardTarget.current = target.path;
+    setFocus(target.path);
+    // The target may already be mounted, even when the scroll key has not changed.
+    const row = event.currentTarget.closest('.sc-wb-file-tree').querySelector(`[data-tree-path="${CSS.escape(target.path)}"] button`);
+    if (row) { keyboardTarget.current = null; row.focus(); }
+  }
+  return <>{truncated && <small>{t('fileSearchLimit')}</small>}<FileList className="sc-wb-file-tree" items={rows} rowHeight={30} focusKey={focus} focusRequest={directory}>{(entry, index) => <div onKeyDown={event => navigateTree(event, entry, index)} ref={node => {
+    const reveal = directory?.file === entry.path && focusedRequest.current !== directory;
+    if (node && (reveal || keyboardTarget.current === entry.path) && node.getClientRects().length) {
+      if (reveal) focusedRequest.current = directory;
+      keyboardTarget.current = null;
       node.querySelector('button')?.focus({ preventScroll: true });
     }
   }} data-tree-path={entry.path} data-depth={entry.depth} style={{ paddingLeft: entry.depth * 16 }}>
     {entry.type === 'directory' ? <Button aria-expanded={isOpen(entry.path)} title={entry.path} className="sc-wb-file"
       onContextMenu={event => { event.preventDefault(); event.stopPropagation(); workbench.menu({ path: entry.path, type: 'directory', x: event.clientX, y: event.clientY }); }} onClick={() => {
         setFocus(null);
-        const next = new Set(open); if (isOpen(entry.path)) next.delete(entry.path); else { next.add(entry.path); void workbench.list(entry.path).catch(workbench.fail); } setOpen(next);
+        toggleDirectory(entry.path);
       }}><Icon name="chevron" /><FileIcon path={entry.path} directory open={isOpen(entry.path)} /><span>{entry.name}</span></Button>
       : <File path={entry.path} current={snapshot.file} workbench={workbench} Button={Button} tree><span>{entry.name}</span></File>}
   </div>}</FileList></>;

@@ -124,6 +124,14 @@ try {
         assert.equal(await page.locator('.sc-wb-file-tree button[aria-current=page]').getAttribute('title'), 'b.ts');
         assert.ok(await page.locator('.sc-wb-file-tree button').count() < 70);
       });
+      await t.test('文件树按 Home 和 End 跨过未渲染的行', async () => {
+        await page.locator('.sc-wb-file-tree button[aria-current=page]').focus();
+        await page.keyboard.press('Home');
+        await page.waitForFunction(() => document.activeElement.title === 'src');
+        await page.keyboard.press('End');
+        await page.waitForFunction(() => document.activeElement.title === ' 空白 名称 ');
+        assert.ok(await page.locator('.sc-wb-file-tree button').count() < 70);
+      });
       await t.test('新文件预览替换，双击和修改保留普通标签', async () => {
         await visit('a.ts'); assert.equal(await page.locator('.sc-wb-tab').count(), 1);
         await page.locator('.sc-wb-tab').dblclick(); await visit('b.ts');

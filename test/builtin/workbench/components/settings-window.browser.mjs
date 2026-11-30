@@ -37,22 +37,58 @@ const evidence = process.env.SC_TEST_ARTIFACTS;
 const capture = async (page, name) => { if (evidence) { await mkdir(evidence, { recursive: true }); await page.screenshot({ path: join(evidence, name + '.png'), animations: 'disabled' }); } };
 try {
   await test('设置搜索和逐项恢复通过主页面与真实独立窗口入口', { timeout: 45000 }, async t => {
-    const page = await browser.newPage({ viewport: { width: 1280, height: 920 } }), errors = [];
+    const page = await browser.newPage({ viewport: { width: 1280, height: 920 }, reducedMotion: 'reduce' }), errors = [];
     page.setDefaultTimeout(5000); page.on('pageerror', error => errors.push(error.message));
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
     await page.locator('[data-toolbar-action=settings]').click();
     await page.getByRole('searchbox', { name: '搜索设置', exact: true }).waitFor();
+    const settingsColors = (surface, heading) => surface.locator('.sc-wb-settings-frame').evaluate((frame, heading) => {
+      const background = element => getComputedStyle(element).backgroundColor;
+      return {
+        page: background(frame.querySelector('.sc-wb-settings')),
+        navigation: background(frame.querySelector('.sc-wb-settings-nav')),
+        selected: background(frame.querySelector('.sc-wb-settings-nav [aria-current=location]')),
+        group: background(frame.querySelector('.sc-wb-settings-group-body')),
+        search: background(frame.querySelector('[type=search]')),
+        heading: background(frame.closest('.sc-workbench').querySelector(heading)),
+      };
+    }, heading);
+    let lightColors;
+    await t.test('两套 IDEA 的浅色设置共用白色和淡青色，深色设置共用深色背景', async () => {
+      await page.mouse.move(0, 0);
+      for (const dark of [false, true]) {
+        await page.evaluate(dark => window.test.theme('idea', dark), dark);
+        await page.locator('.sc-wb-dialog[data-palette=idea]').waitFor();
+        const classic = await settingsColors(page, '.sc-wb-dialog-heading');
+        assert.equal(classic.page, dark ? 'rgb(34, 38, 48)' : 'rgb(255, 255, 255)');
+        assert.equal(classic.navigation, dark ? 'rgb(28, 32, 40)' : 'rgb(238, 247, 247)');
+        assert.equal(classic.selected, dark ? 'rgb(41, 60, 96)' : 'rgb(232, 240, 254)');
+        assert.equal(classic.group, classic.navigation);
+        assert.equal(classic.heading, classic.navigation);
+        await capture(page, `settings-idea-${dark ? 'dark' : 'light'}`);
+        await page.evaluate(dark => window.test.theme('idea-new', dark), dark);
+        await page.locator('.sc-wb-dialog[data-palette=idea-new]').waitFor();
+        assert.deepEqual(await settingsColors(page, '.sc-wb-dialog-heading'), classic);
+        await capture(page, `settings-idea-new-${dark ? 'dark' : 'light'}`);
+        if (!dark) lightColors = classic;
+      }
+      await page.evaluate(() => window.test.theme('idea-new', false));
+    });
     await t.test('主页面按名称筛选后修改，并显示恢复入口', async () => {
       await page.getByRole('searchbox', { name: '搜索设置', exact: true }).fill('自动保存');
       await page.getByRole('combobox', { name: '自动保存', exact: true }).selectOption('15');
       await page.locator('[data-setting=autoSave]').getByRole('button', { name: '恢复默认：自动保存', exact: true }).waitFor();
       await capture(page, 'settings-search-light');
-      await page.evaluate(() => window.test.theme('idea', true)); await capture(page, 'settings-search-dark');
+      await page.evaluate(() => window.test.theme('idea-new', true)); await capture(page, 'settings-search-dark');
+      await page.evaluate(() => window.test.theme('idea-new', false));
     });
     await t.test('独立窗口恢复一项并同步主页面，保留另一个新修改的设置', async () => {
       const opened = page.waitForEvent('popup'); await page.locator('.sc-wb-dialog-heading').getByRole('button', { name: '独立窗口', exact: true }).click(); const popup = await opened;
       popup.setDefaultTimeout(5000); popup.on('pageerror', error => errors.push(error.message));
       try {
+        await popup.locator('.sc-workbench[data-palette=idea-new] .sc-wb-settings-frame').waitFor();
+        assert.deepEqual(await settingsColors(popup, '.sc-wb-focused-toolbar'), lightColors);
+        await capture(popup, 'settings-idea-new-detached');
         await popup.getByRole('searchbox', { name: '搜索设置', exact: true }).fill('保存');
         await page.evaluate(() => { const c = window.test.controller; return c.settings({ ...c.snapshot().preferences, fontSize: 18 }); });
         await popup.getByRole('checkbox', { name: '只看已修改', exact: true }).check();

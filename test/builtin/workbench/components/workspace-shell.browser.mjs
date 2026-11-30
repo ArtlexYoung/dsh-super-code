@@ -58,14 +58,17 @@ try {
         await switchTheme(theme);
         const geometry = await page.locator('.sc-wb-body').evaluate(node => ({
           padding: getComputedStyle(node).padding,
+          gradients: [node, node.parentElement].map(element => getComputedStyle(element).backgroundImage),
           radius: getComputedStyle(node.querySelector('.sc-wb-code')).borderRadius,
           mark: getComputedStyle(node.querySelector('.sc-wb-tab[data-active=true]'), '::before').top,
         }));
         assert.equal(geometry.padding, theme === 'idea-new' ? '4px' : '0px', theme);
         assert.equal(geometry.radius === '0px', theme !== 'idea-new', theme);
+        assert.equal(geometry.gradients.some(background => background.includes('gradient(')), theme === 'idea-new', theme);
         assert.equal(geometry.mark === '0px', edge === 'top', theme);
         await capture(page, `theme-${theme}-light`);
         await switchTheme(theme, true);
+        assert.equal(await page.locator('.sc-wb-body').evaluate(node => getComputedStyle(node).backgroundImage.includes('gradient(')), theme === 'idea-new', theme);
         await capture(page, `theme-${theme}-dark`);
         await switchTheme(theme);
       }
@@ -304,7 +307,7 @@ try {
             for (const surface of ['toolbar', 'editor', 'code', 'tools']) assert.equal(colors[surface], 'rgb(255, 255, 255)', surface);
             assert.equal(colors.fixed, 'rgba(0, 0, 0, 0)');
             assert.deepEqual(colors.margins, [4, 4, 4, 4]);
-            assert.match(colors.canvas, /^radial-gradient.*rgb\(117, 153, 200\).*radial-gradient.*rgb\(113, 166, 173\).*linear-gradient/);
+            assert.match(colors.canvas, /^radial-gradient.*rgb\(219, 229, 246\).*linear-gradient.*rgb\(230, 236, 245\).*rgb\(227, 232, 239\)/);
           }
           await t.test(`${language}-${dark ? 'dark' : 'light'}：四种侧栏组合`, async () => {
             for (const [left, right] of [[true, true], [false, true], [false, false], [true, false]]) {

@@ -985,9 +985,8 @@ body[data-ds-dark-theme] .sc-workbench:is([data-palette=idea],[data-palette=idea
 :where(.sc-workbench[data-palette=idea-new]) .sc-wb-body{background:var(--wb-canvas);padding:var(--wb-panel-gap)}
 body:not([data-ds-dark-theme]) :where(.sc-workbench[data-palette=idea-new]) .sc-wb-window-content{
   --wb-canvas:
-    radial-gradient(ellipse at 12% -22%,#7599c8 0%,transparent 66%),
-    radial-gradient(ellipse at 94% 123%,#71a6ad 0%,transparent 68%),
-    linear-gradient(125deg,#91acd3 0%,#a4bddc 44%,#92bec3 100%)
+    radial-gradient(ellipse at top left,#dbe5f6 0%,transparent 65%),
+    linear-gradient(135deg,#e6ecf5 0%,#e9ecf2 60%,#e3e8ef 100%)
 }
 body:not([data-ds-dark-theme]) :where(.sc-workbench[data-palette=idea-new]) .sc-wb-window-content:has(>.sc-wb-toolbar){background:var(--wb-canvas)}
 body:not([data-ds-dark-theme]) :where(.sc-workbench[data-palette=idea-new]) .sc-wb-toolbar{
@@ -1026,13 +1025,17 @@ body[data-ds-dark-theme] :where(.sc-workbench[data-palette=idea-new]) .sc-wb-bod
 :where(.sc-workbench[data-palette=idea-new]) .sc-wb-dialog-heading nav{gap:2px}
 :where(.sc-workbench[data-palette=idea-new]) .sc-wb-dialog-heading nav button:not(.sc-wb-window-close){color:var(--wb-muted)}
 :where(.sc-workbench[data-palette=idea-new]) .sc-wb-dialog-heading .sc-wb-window-close:hover{background:color-mix(in srgb,var(--wb-error) 12%,var(--wb-bg));color:var(--wb-error)}
-:where(.sc-workbench[data-palette=idea-new]) .sc-wb-settings-filter{background:var(--wb-panel);padding:16px;gap:10px}
+:where(.sc-workbench[data-palette=idea-new]) .sc-wb-settings-filter{padding:16px;gap:10px}
 :where(.sc-workbench[data-palette=idea-new]) .sc-wb-settings-filter>input{min-height:36px;border-radius:8px}
-:where(.sc-workbench[data-palette=idea-new]) .sc-wb-settings-nav{background:var(--wb-chrome);padding:12px 8px!important;gap:4px}
+:where(.sc-workbench[data-palette=idea-new]) .sc-wb-settings-nav{padding:12px 8px!important;gap:4px}
 :where(.sc-workbench[data-palette=idea-new]) .sc-wb-settings-nav>button{min-height:34px;padding:7px 10px;border-radius:8px}
-:where(.sc-workbench[data-palette=idea-new]) .sc-wb-settings-nav>button[aria-current=location]{background:var(--wb-bg);color:var(--wb-accent);box-shadow:inset 0 0 0 1px var(--wb-line),var(--sc-shadow-rest)}
-:where(.sc-workbench[data-palette=idea-new]) .sc-wb-settings-content{background:var(--wb-surface);padding-top:20px}
-:where(.sc-workbench[data-palette=idea-new]) .sc-wb-settings-group-body{background:var(--wb-panel);box-shadow:var(--sc-highlight),var(--sc-shadow-rest)}
+:where(.sc-workbench[data-palette=idea-new]) .sc-wb-settings-nav>button[aria-current=location]{box-shadow:inset 0 0 0 1px var(--wb-line),var(--sc-shadow-rest)}
+:where(.sc-workbench[data-palette=idea-new]) .sc-wb-settings-content{padding-top:20px}
+:where(.sc-workbench[data-palette=idea-new]) .sc-wb-settings-group-body{box-shadow:var(--sc-highlight),var(--sc-shadow-rest)}
+/* Both IDEA themes use the same settings surfaces, including the detached window. */
+body:not([data-ds-dark-theme]) :where(.sc-workbench:is([data-palette=idea],[data-palette=idea-new])){--wb-settings-tint:#eef7f7}
+:where(.sc-workbench:is([data-palette=idea],[data-palette=idea-new])) .sc-wb-settings-frame{--wb-panel:var(--wb-settings-tint,var(--sc-surface));--wb-input:var(--sc-bg)}
+:where(.sc-workbench:is([data-palette=idea],[data-palette=idea-new])) :is(.sc-wb-dialog-heading:has(+.sc-wb-dialog-body>.sc-wb-settings-frame),.sc-wb-window-content:has(>.sc-wb-focused-panel>.sc-wb-settings-frame)>.sc-wb-focused-toolbar){background:var(--wb-settings-tint,var(--sc-surface))}
 :where(.sc-workbench[data-palette=idea-new]) .sc-wb-navigator>input:focus-visible{outline:2px solid color-mix(in srgb,var(--wb-accent) 25%,transparent);outline-offset:1px;border-color:var(--wb-accent)}
 :where(.sc-workbench[data-palette=idea-new]) .sc-wb-navigator-list button[aria-selected=true]{border-radius:8px;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--wb-accent) 25%,var(--wb-line))}
 .sc-wb-focused-toolbar{min-height:47px;padding:6px 14px;background:var(--wb-chrome)}

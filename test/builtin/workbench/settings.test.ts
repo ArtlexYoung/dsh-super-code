@@ -19,7 +19,7 @@ test('编辑偏好写入失败不改变有效值，恢复后可重试并重建�
   const saved = storage(t)
   const workbench = createWorkbench({}, (key: string) => key)
   t.after(() => workbench.dispose())
-  const original = workbench.snapshot().preferences, updated = { ...original, showToolbarShortcuts: false, showToolNames: false, windowMode: 'external', fontSize: 17, lineHeight: 1.7, fontFamily: 'menlo', chineseFontFamily: 'local:Songti SC', readerMode: true, stickyScroll: false }
+  const original = workbench.snapshot().preferences, updated = { ...original, showToolbarShortcuts: false, autoHideToolbar: true, showToolNames: false, windowMode: 'external', fontSize: 17, lineHeight: 1.7, fontFamily: 'menlo', chineseFontFamily: 'local:Songti SC', readerMode: true, stickyScroll: false }
   let changes = 0
   workbench.subscribe(() => changes++)
   saved.writable = false
@@ -40,7 +40,7 @@ test('非法编辑偏好不会写入存储、改变有效设置或重置其他�
   const workbench = createWorkbench({}, (key: string) => key)
   t.after(() => workbench.dispose())
   const original = workbench.snapshot().preferences, serialized = saved.value
-  for (const patch of [{ undoLimit: 0 }, { undoLimit: 1.5 }, { undoLimit: Number.MAX_SAFE_INTEGER + 1 }, { showToolbarShortcuts: 'false' }, { showToolNames: 'false' }, { followFile: 'true' }, { previewTabs: 1 }, { windowMode: 'popup' }, { shortcuts: { find: 'Mod-b' } }]) {
+  for (const patch of [{ undoLimit: 0 }, { undoLimit: 1.5 }, { undoLimit: Number.MAX_SAFE_INTEGER + 1 }, { showToolbarShortcuts: 'false' }, { autoHideToolbar: 'false' }, { showToolNames: 'false' }, { followFile: 'true' }, { previewTabs: 1 }, { windowMode: 'popup' }, { shortcuts: { find: 'Mod-b' } }]) {
     assert.throws(() => workbench.settings({ ...original, ...patch }))
     assert.equal(workbench.snapshot().preferences, original)
     assert.equal(saved.value, serialized)
@@ -53,6 +53,7 @@ test('旧设置默认开启目录跟随和预览，可关闭且重建后保留',
   t.after(() => workbench.dispose())
   assert.equal(workbench.snapshot().preferences.followFile, true)
   assert.equal(workbench.snapshot().preferences.previewTabs, true)
+  assert.equal(workbench.snapshot().preferences.autoHideToolbar, false)
   workbench.settings({ ...workbench.snapshot().preferences, followFile: false, previewTabs: false })
   const reopened = createWorkbench({}, (key: string) => key)
   t.after(() => reopened.dispose())

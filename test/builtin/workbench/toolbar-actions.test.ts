@@ -7,7 +7,7 @@ import { defaults } from '../../../builtin/workbench/editor/preferences.js'
 
 async function toolbar() {
   const built = await build({ entryPoints: [new URL('../../../builtin/workbench/components/Toolbar.jsx', import.meta.url).pathname], bundle: true, write: false, format: 'cjs', platform: 'node', packages: 'external' })
-  const react = { createElement: (type: unknown, props: any, ...children: any[]) => ({ type, props: props || {}, children: children.flat() }), useRef: (current: any) => ({ current }), useState: (value: any) => [value, () => {}], useLayoutEffect: () => {} }
+  const react = { createElement: (type: unknown, props: any, ...children: any[]) => ({ type, props: props || {}, children: children.flat() }), useRef: (current: any) => ({ current }), useState: (value: any) => [value, () => {}], useLayoutEffect: () => {}, useId: () => 'toolbar' }
   const require = createRequire(import.meta.url), module = { exports: {} as any }
   runInThisContext(`(function(require,module,exports){${built.outputFiles[0].text}\n})`)((name: string) => name === 'react' ? react : require(name), module, module.exports)
   return module.exports.Toolbar

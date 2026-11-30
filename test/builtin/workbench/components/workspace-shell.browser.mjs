@@ -230,6 +230,154 @@ try {
     }
   });
 
+  await test('IDEA New 从设置开启顶部工具栏自动收起', { timeout: 25000 }, async () => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 850 } });
+    page.setDefaultTimeout(5000);
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    const address = `http://127.0.0.1:${server.address().port}/`;
+    const toolbar = page.locator('.sc-wb-toolbar');
+    const toggle = page.locator('.sc-wb-toolbar-toggle');
+    const settings = page.locator('.sc-wb-dialog');
+    const preference = settings.getByRole('checkbox', { name: '自动收起顶部工具栏', exact: true });
+    const workArea = page.locator('.sc-wb-body');
+    const area = page.locator('.sc-wb-toolbar-area');
+    const reveal = page.locator('.sc-wb-toolbar-reveal');
+    const shot = async name => {
+      if (!evidence) return;
+      await mkdir(evidence, { recursive: true });
+      await page.screenshot({ path: join(evidence, `${name}.png`) });
+    };
+    const settle = () => reveal.evaluate(node => Promise.all(node.getAnimations().map(animation => animation.finished)));
+    const editorTop = () => workArea.evaluate(node => node.getBoundingClientRect().top);
+    try {
+      await page.goto(address);
+      await workArea.waitFor();
+      await page.evaluate(() => window.test.controller.visit({ file: 'a.ts' }));
+      await page.locator('[data-toolbar-action=settings]').click();
+      await settings.waitFor();
+      assert.equal(await preference.count(), 0);
+      const theme = settings.getByRole('combobox', { name: '工作台主题', exact: true });
+      await theme.selectOption('idea-new');
+      await preference.waitFor();
+      assert.equal(await preference.isChecked(), false);
+      await settings.getByRole('searchbox').fill('自动收起');
+      await preference.check();
+      await capture(page, 'toolbar-autohide-setting');
+      await settings.getByRole('button', { name: '关闭', exact: true }).click();
+      await toolbar.waitFor({ state: 'hidden' });
+      assert.equal(await toolbar.evaluate(node => node.inert), true);
+      const collapsedTop = await editorTop();
+      await shot('toolbar-autohide-collapsed');
+      const top = await area.boundingBox();
+      await page.mouse.move(top.x + 80, top.y + 3);
+      await toolbar.waitFor();
+      const inMotion = await reveal.evaluate(node => {
+        const animation = node.getAnimations().find(item => item.transitionProperty === 'grid-template-rows');
+        if (!animation) return null;
+        animation.currentTime = animation.effect.getTiming().duration / 3;
+        return document.querySelector('.sc-wb-body').getBoundingClientRect().top;
+      });
+      await settle();
+      const expandedTop = await editorTop();
+      assert.ok(expandedTop >= collapsedTop + 40, '展开工具栏应把工作区向下推');
+      assert.ok(inMotion > collapsedTop && inMotion < expandedTop, '展开途中工作区应位于收起和展开位置之间');
+      assert.equal(await toolbar.evaluate(node => node.inert), false);
+      assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
+      await shot('toolbar-autohide-hover');
+      await page.locator('[data-toolbar-action=settings]').click();
+      await settings.waitFor();
+      await settings.getByRole('button', { name: '关闭', exact: true }).click();
+      await page.mouse.move(450, 350);
+      await toolbar.waitFor({ state: 'hidden' });
+      assert.equal(await editorTop(), collapsedTop);
+      await toggle.focus();
+      await toggle.press('Enter');
+      await page.mouse.move(580, 390);
+      await settle();
+      assert.equal(await toolbar.isVisible(), true);
+      assert.equal(await editorTop(), expandedTop);
+      await shot('toolbar-autohide-pinned');
+      await toggle.press('Enter');
+      await toolbar.waitFor({ state: 'hidden' });
+      assert.equal(await editorTop(), collapsedTop);
+      assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+
+      for (const palette of ['idea', 'vscode', 'idea-new']) {
+        await page.evaluate(theme => window.test.theme(theme, false), palette);
+        await page.locator(`.sc-wb-main[data-palette=${palette}]`).waitFor();
+        assert.equal(await toggle.count(), palette === 'idea-new' ? 1 : 0);
+        await toolbar.waitFor({ state: palette === 'idea-new' ? 'hidden' : 'visible' });
+      }
+      await page.mouse.move(450, 350);
+      await page.reload();
+      await toggle.waitFor();
+      await toolbar.waitFor({ state: 'hidden' });
+      assert.equal(await page.evaluate(() => window.test.controller.snapshot().preferences.autoHideToolbar), true);
+
+      const touch = await browser.newPage({ viewport: { width: 430, height: 760 }, hasTouch: true, reducedMotion: 'reduce' });
+      try {
+        const saved = await page.evaluate(() => localStorage.getItem('dsh-super-code-workbench'));
+        await touch.addInitScript(value => localStorage.setItem('dsh-super-code-workbench', value), saved);
+        await touch.goto(address);
+        const touchArea = touch.locator('.sc-wb-body');
+        await touchArea.waitFor();
+        const initialTop = (await touchArea.boundingBox()).y;
+        await touch.getByRole('button', { name: '展开并固定工具栏', exact: true }).tap();
+        assert.ok((await touchArea.boundingBox()).y > initialTop);
+        assert.equal(await touch.locator('.sc-wb-toolbar-reveal').evaluate(node => getComputedStyle(node).transitionDuration), '0s');
+        await touch.locator('[data-toolbar-action=settings]').tap();
+        const row = touch.locator('[data-setting=autoHideToolbar]');
+        await row.getByRole('button', { name: '恢复默认：自动收起顶部工具栏', exact: true }).tap();
+        assert.equal(await row.getByRole('checkbox').isChecked(), false);
+        assert.equal(await touch.locator('.sc-wb-toolbar-toggle').count(), 0);
+      } finally { await touch.close(); }
+      assert.deepEqual(errors, []);
+    } finally { await page.close(); }
+  });
+
+  await test('IDEA New 空工作台的极光随时间流动，打开文件后停止', { timeout: 20000 }, async () => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 850 } });
+    const workArea = page.locator('.sc-wb-body');
+    const card = page.locator('.sc-wb-start-content');
+    const sample = time => workArea.evaluate(async (node, time) => {
+      const styles = getComputedStyle(node, '::before');
+      for (const animation of node.getAnimations({ subtree: true }).filter(item => item.animationName?.startsWith('sc-wb-aurora-'))) {
+        animation.pause();
+        animation.currentTime = time;
+      }
+      await new Promise(requestAnimationFrame);
+      return { name: styles.animationName, transform: styles.transform, palette: styles.getPropertyValue('--wb-aurora-teal').trim() };
+    }, time);
+    try {
+      await page.goto(`http://127.0.0.1:${server.address().port}/`);
+      await card.waitFor();
+      assert.equal((await sample(0)).name, 'none');
+      await page.evaluate(() => window.test.theme('idea-new', false));
+      await page.locator('.sc-wb-main[data-palette=idea-new]').waitFor();
+      const start = await sample(0), later = await sample(6500);
+      assert.equal(start.name, 'sc-wb-aurora-drift');
+      assert.notEqual(start.transform, later.transform);
+      assert.equal(await card.evaluate(node => getComputedStyle(node, '::after').animationName), 'sc-wb-aurora-edge');
+      if (evidence) {
+        await mkdir(evidence, { recursive: true });
+        await page.screenshot({ path: join(evidence, 'welcome-aurora-light.png') });
+        await sample(0);
+        await page.screenshot({ path: join(evidence, 'welcome-aurora-light-start.png') });
+      }
+      await page.evaluate(() => window.test.theme('idea-new', true));
+      assert.notEqual((await sample(4800)).palette, start.palette);
+      if (evidence) await page.screenshot({ path: join(evidence, 'welcome-aurora-dark.png') });
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      assert.equal((await sample(0)).name, 'none');
+      assert.equal(await card.evaluate(node => getComputedStyle(node, '::before').animationName), 'none');
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      await page.evaluate(() => window.test.controller.visit({ file: 'a.ts' }));
+      await page.locator('.cm-editor').waitFor();
+      assert.equal((await sample(0)).name, 'none');
+    } finally { await page.close(); }
+  });
+
   await test('工作台圆角面板保持四周等距并保留侧栏内部分隔线', { timeout: 30000 }, async t => {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     page.setDefaultTimeout(5000);

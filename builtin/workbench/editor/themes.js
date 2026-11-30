@@ -6,7 +6,7 @@ const vscodeLayout = {
 
 const themes = {
   idea: { label: 'IntelliJ IDEA', ...ideaLayout },
-  'idea-new': { label: 'Intellij IDEA New', ...ideaLayout },
+  'idea-new': { label: 'Intellij IDEA New', ...ideaLayout, collapsibleToolbar: true },
   vscode: { label: 'VS Code', ...vscodeLayout },
 };
 

@@ -1,6 +1,6 @@
 import { panelPlacement } from '../presentation.js';
 import { workbenchTheme } from '../editor/themes.js';
-import React, { useLayoutEffect, useRef, useState } from 'react';
+import React, { useId, useLayoutEffect, useRef, useState } from 'react';
 import { keyOf, keyLabel } from '../editor/preferences.js';
 import { toolbarActions } from '../toolbar.js';
 import { Icon } from './Icon.jsx';
@@ -9,8 +9,12 @@ import { workbenchCommands } from '../commands.js';
 const WHEEL_LINE_PIXELS = 16;
 const PANEL_ACTIONS = { project: 'search', projectReplace: 'projectReplace', git: 'git', settings: 'settings', drafts: 'drafts' };
 
-export function Toolbar({ workbench, snapshot, current, secondLevel, Button, t, toggleFocus }) {
+export function Toolbar({ workbench, snapshot, current, secondLevel, autoHide, Button, t, toggleFocus }) {
   const scroll = useRef(null), [edges, setEdges] = useState({ overflow: false, start: true, end: true });
+  const toolbarId = useId(), toolbar = useRef(null);
+  const [pinned, setPinned] = useState(false), [hovered, setHovered] = useState(false), [keyboardFocus, setKeyboardFocus] = useState(false);
+  const expanded = !autoHide || pinned || hovered || keyboardFocus;
+  useLayoutEffect(() => { toolbar.current.inert = !expanded; }, [expanded]);
   useLayoutEffect(() => {
     const element = scroll.current;
     const measure = () => setEdges({ overflow: element.scrollWidth > element.clientWidth + 1, start: element.scrollLeft <= 1, end: element.scrollLeft + element.clientWidth >= element.scrollWidth - 1 });
@@ -51,7 +55,9 @@ export function Toolbar({ workbench, snapshot, current, secondLevel, Button, t, 
       {item.icon && <Icon name={item.icon} />}<span className="sc-wb-toolbar-label">{t(label)}</span>{snapshot.preferences.showToolbarShortcuts && item.shortcut && <kbd>{keyLabel(keyOf(snapshot.preferences, item.shortcut), t('space'))}</kbd>}
     </Button>;
   };
-  return <header className="sc-wb-toolbar">
+  const content = <header ref={toolbar} id={toolbarId} className="sc-wb-toolbar" aria-hidden={expanded ? undefined : true}
+    onFocus={autoHide ? event => setKeyboardFocus(event.target.matches(':focus-visible')) : undefined}
+    onBlur={autoHide ? event => { if (!event.currentTarget.contains(event.relatedTarget)) setKeyboardFocus(false); } : undefined}>
     <Button className="sc-wb-toolbar-arrow" title={t('toolbarScrollLeft')} hidden={!edges.overflow} disabled={edges.start} onClick={() => shift(-1)}><Icon name="scrollLeft" /></Button>
     <div ref={scroll} className="sc-wb-toolbar-scroll" role="toolbar" aria-label={t('toolbar')} tabIndex={0}>
       <div className="sc-wb-toolbar-content">{snapshot.preferences.toolbar.filter(item => item.visible).map(({ id }) => renderAction(toolbarActions.find(item => item.id === id)))}</div>
@@ -61,4 +67,17 @@ export function Toolbar({ workbench, snapshot, current, secondLevel, Button, t, 
       {toolbarActions.filter(item => item.fixed).map(renderAction)}
     </nav>
   </header>;
+  if (!autoHide) return content;
+  const toggleLabel = t(pinned ? 'toolbarUnpin' : 'toolbarExpand');
+  return <div className="sc-wb-toolbar-area" data-expanded={expanded} data-pinned={pinned}
+    onPointerEnter={event => { if (event.pointerType === 'mouse') setHovered(true); }}
+    onPointerLeave={() => setHovered(false)}>
+    <Button className="sc-wb-toolbar-toggle" aria-expanded={expanded} aria-controls={toolbarId} title={toggleLabel} aria-label={toggleLabel}
+      onClick={() => { setPinned(!pinned); setHovered(false); setKeyboardFocus(false); }}>
+      <Icon name="chevron" />
+    </Button>
+    <div className="sc-wb-toolbar-reveal">
+      <div className="sc-wb-toolbar-clip">{content}</div>
+    </div>
+  </div>;
 }

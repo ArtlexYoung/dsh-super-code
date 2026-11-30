@@ -1,4 +1,4 @@
-import React, { useRef, useState, useSyncExternalStore } from 'react';
+import React, { useId, useRef, useState, useSyncExternalStore } from 'react';
 import { errorText } from '../locales.js';
 import { actions, keyOf, keyLabel, shortcutOf, conflict, layoutDensities } from '../editor/preferences.js';
 import { themeChoices } from '../editor/themes.js';
@@ -15,6 +15,7 @@ const emptyPaths = {}, emptySubscribe = () => () => {};
 export function Settings({ workbench, preferences, Button, Select, t, general = false }) {
   const [error, setError] = useState(''), [query, setQuery] = useState(''), [modifiedOnly, setModifiedOnly] = useState(false);
   const [undoDraft, setUndoDraft] = useState(null), [active, setActive] = useState('appearanceSettings');
+  const toolbarHintId = useId();
   const change = useRef(0), sections = useRef({});
   const paths = useSyncExternalStore(workbench.subscribe || emptySubscribe, () => workbench.snapshot().environmentPaths || emptyPaths);
   const entries = new Map(settingEntries(preferences, paths).filter(entry => !general || !['languageSettings', 'toolbar', 'shortcut'].includes(entry.group))
@@ -55,6 +56,7 @@ export function Settings({ workbench, preferences, Button, Select, t, general = 
     <Setting id="palette"><Select label={t('palette')} value={preferences.palette} choices={themeChoices} onChange={palette => apply({ ...preferences, palette, unavailablePalette: undefined })} /></Setting>
     <Setting id="keymap"><Select label={t('keymap')} value={preferences.keymap} choices={[["idea", 'IntelliJ IDEA'], ['vscode', 'VS Code']]} onChange={keymap => apply({ ...preferences, keymap })} /></Setting>
     <Setting id="density"><Select label={t('density')} value={preferences.density} choices={layoutDensities.map(value => [value, t(`density_${value}`)])} onChange={density => apply({ ...preferences, density })} /></Setting>
+    {entries.has('autoHideToolbar') && <Setting id="autoHideToolbar"><span className="sc-wb-setting-toggle"><input aria-label={t('autoHideToolbar')} aria-describedby={toolbarHintId} type="checkbox" checked={preferences.autoHideToolbar} onChange={event => apply({ ...preferences, autoHideToolbar: event.target.checked })} /></span><p id={toolbarHintId} className="sc-wb-setting-note">{t('autoHideToolbarHint')}</p></Setting>}
     {['showToolbarShortcuts', 'showToolNames'].map(key => <Setting id={key} key={key}><span className="sc-wb-setting-toggle"><input aria-label={t(key)} type="checkbox" checked={preferences[key]} onChange={event => apply({ ...preferences, [key]: event.target.checked })} /></span></Setting>)}
     <Setting id="windowMode"><Select label={t('windowMode')} value={preferences.windowMode} choices={['internal', 'external'].map(value => [value, t(`windowMode_${value}`)])} onChange={windowMode => apply({ ...preferences, windowMode })} /></Setting>
     </SettingGroup>

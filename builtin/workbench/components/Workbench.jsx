@@ -66,6 +66,7 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
   const explorerOpen = layout.explorerOpen && (explorerSections || layout.filesOpen || layout.outlineOpen), rightVisible = Object.values(rightOpen).some(Boolean);
   const fileOnly = ['file', 'browser'].includes(presentation.kind), panelOnly = presentation.kind === 'panel', selectionOnly = presentation.kind === 'selection', closeOnly = presentation.kind === 'closeFile', focused = fileOnly || panelOnly || selectionOnly || closeOnly;
   const secondLevel = focused || Boolean(primary.external);
+  const autoHideToolbar = Boolean(theme.collapsibleToolbar && snapshot.preferences.autoHideToolbar);
   const searchInSidebar = !focused && theme.panels.search === 'sidebar';
   const sidebarSearchOpen = !focused && panelPlacement(theme, panel) === 'sidebar';
   const sourceControlOpen = !focused && sourceControlOnLeft && layout.panes.changes && !sidebarSearchOpen;
@@ -220,7 +221,7 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
       {fileOnly && inlinePanel && <Button disabled={panel?.busy} onClick={() => { workbench.panel(null); workbench.view()?.focus(); }}><Icon name="back" />{t('editorReturn')}</Button>}
       {fileOnly && !inlinePanel && <Button disabled={!current?.dirty} onClick={action(() => workbench.save())}><Icon name="save" />{t('save')}</Button>}
       <Button onClick={workbench.returnToHost}><Icon name="back" />{t('windowReturn')}</Button></nav></header>
-      : <Toolbar workbench={workbench} snapshot={snapshot} current={current} secondLevel={secondLevel} Button={Button} t={t} toggleFocus={toggleFocus} />}
+      : <Toolbar key={String(autoHideToolbar)} autoHide={autoHideToolbar} workbench={workbench} snapshot={snapshot} current={current} secondLevel={secondLevel} Button={Button} t={t} toggleFocus={toggleFocus} />}
     <RecoveryNotice workbench={primary} state={base.recovery} Button={Button} t={t} />
     {compact && !focused && !leftViewOpen && compactPane !== 'editor' && <div className="sc-wb-compact-return"><Button onClick={() => setCompactPane('editor')}><Icon name="back" />{t('editorReturn')}</Button></div>}
     {primary.browser && useInput && inputActions && <BrowserDraftBridge api={primary.browser} useInput={useInput} inputActions={inputActions} revealConversation={() => { changeLayout({ panes: { conversation: true } }); if (compact) setCompactPane('conversation'); }} />}

@@ -36,7 +36,7 @@ export const actions = [
   { id: 'deleteLine', idea: 'Mod-y', vscode: 'Mod-Shift-k' },
 ];
 export const layoutDensities = ['comfortable', 'compact'];
-export const defaults = () => ({ keymap: 'idea', palette: defaultPalette, density: 'comfortable', shortcuts: {}, autoSave: 'manual', undoLimit: 1000, toolbar: readToolbar(), showToolbarShortcuts: false, showToolNames: true, windowMode: 'internal', followFile: true, previewTabs: true, quickReasoning: 'off', translationReasoning: 'off', ...appearanceDefaults });
+export const defaults = () => ({ keymap: 'idea', palette: defaultPalette, density: 'comfortable', shortcuts: {}, autoSave: 'manual', undoLimit: 1000, toolbar: readToolbar(), showToolbarShortcuts: false, autoHideToolbar: false, showToolNames: true, windowMode: 'internal', followFile: true, previewTabs: true, quickReasoning: 'off', translationReasoning: 'off', ...appearanceDefaults });
 const profiles = ['idea', 'vscode'];
 const knownKeys = /^((?:(?:Mod|Ctrl|Meta|Alt|Shift)-)*)([a-z0-9]|[\[\]\\/.,;='`-]|Space|Tab|Enter|Escape|Backspace|Delete|Home|End|PageUp|PageDown|ArrowLeft|ArrowRight|ArrowUp|ArrowDown|F(?:[1-9]|1\d|2[0-4]))$/;
 const modifierOrder = ['Mod', 'Ctrl', 'Meta', 'Alt', 'Shift'];
@@ -82,13 +82,14 @@ export function readPreferences(value) {
   const autoSave = value.autoSave === undefined ? 'manual' : value.autoSave, undoLimit = value.undoLimit === undefined ? 1000 : value.undoLimit;
   if (!saveDelays.includes(autoSave) || !Number.isSafeInteger(undoLimit) || undoLimit < 1) throw new Error('WORKBENCH_PREFERENCES_INVALID');
   const showToolbarShortcuts = value.showToolbarShortcuts === undefined ? false : value.showToolbarShortcuts;
+  const autoHideToolbar = value.autoHideToolbar === undefined ? false : value.autoHideToolbar;
   const showToolNames = value.showToolNames === undefined ? true : value.showToolNames;
   const windowMode = value.windowMode === undefined ? 'internal' : value.windowMode;
   const density = value.density === undefined ? 'comfortable' : value.density;
   if (!layoutDensities.includes(density)) throw new Error('WORKBENCH_PREFERENCES_INVALID');
   const followFile = value.followFile === undefined ? true : value.followFile, previewTabs = value.previewTabs === undefined ? true : value.previewTabs;
-  if (![showToolbarShortcuts, showToolNames, followFile, previewTabs].every(item => typeof item === 'boolean') || !['internal', 'external'].includes(windowMode)) throw new Error('WORKBENCH_PREFERENCES_INVALID');
-  const result = { keymap: value.keymap, ...themePreference(value), density, shortcuts: Object.fromEntries(shortcuts), autoSave, undoLimit, toolbar: readToolbar(value.toolbar), showToolbarShortcuts, showToolNames, windowMode, followFile, previewTabs, ...readAppearance(value) };
+  if (![showToolbarShortcuts, autoHideToolbar, showToolNames, followFile, previewTabs].every(item => typeof item === 'boolean') || !['internal', 'external'].includes(windowMode)) throw new Error('WORKBENCH_PREFERENCES_INVALID');
+  const result = { keymap: value.keymap, ...themePreference(value), density, shortcuts: Object.fromEntries(shortcuts), autoSave, undoLimit, toolbar: readToolbar(value.toolbar), showToolbarShortcuts, autoHideToolbar, showToolNames, windowMode, followFile, previewTabs, ...readAppearance(value) };
   for (const key of ['quickReasoning', 'translationReasoning']) {
     const effort = value[key] === undefined ? 'off' : value[key];
     if (typeof effort !== 'string' || !effort.trim() || effort.length > 256) throw new Error('WORKBENCH_MODEL_SETTING');

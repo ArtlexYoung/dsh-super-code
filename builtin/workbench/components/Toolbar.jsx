@@ -7,7 +7,7 @@ import { Icon } from './Icon.jsx';
 import { workbenchCommands } from '../commands.js';
 
 const WHEEL_LINE_PIXELS = 16;
-const TOOLBAR_REVEAL_EDGE = 2;
+const TOOLBAR_REVEAL_EDGE = 6;
 const TOOLBAR_COLLAPSE_BUFFER = 16;
 const PANEL_ACTIONS = { project: 'search', projectReplace: 'projectReplace', git: 'git', settings: 'settings', drafts: 'drafts' };
 

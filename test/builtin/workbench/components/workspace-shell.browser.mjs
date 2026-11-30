@@ -279,11 +279,11 @@ try {
       assert.equal(collapsedTop, await workArea.evaluate(node => node.closest('.sc-wb-main').getBoundingClientRect().top));
       assert.ok(await toggle.isVisible());
       await shot('toolbar-autohide-collapsed');
-      await page.mouse.move(topEdge.x + 80, topEdge.top + 3);
-      assert.equal(await toggle.getAttribute('aria-expanded'), 'false', '离顶边三像素时不展开');
+      await page.mouse.move(topEdge.x + 80, topEdge.top + 7);
+      assert.equal(await toggle.getAttribute('aria-expanded'), 'false', '离顶边七像素时不展开');
       await toggle.hover();
       assert.equal(await toggle.getAttribute('aria-expanded'), 'false', '经过按钮中间不触发自动展开');
-      await page.mouse.move(topEdge.x + 80, topEdge.top + 1);
+      await page.mouse.move(topEdge.x + 80, topEdge.top + 5);
       await toolbar.waitFor();
       const inMotion = await reveal.evaluate(node => {
         const animation = node.getAnimations().find(item => item.transitionProperty === 'grid-template-rows');
@@ -304,7 +304,7 @@ try {
       await page.mouse.move(topEdge.x + 80, expandedTop + 17);
       await toolbar.waitFor({ state: 'hidden' });
       assert.equal(await editorTop(), collapsedTop);
-      await page.mouse.move(topEdge.x + 80, topEdge.top + 1);
+      await page.mouse.move(topEdge.x + 80, topEdge.top + 5);
       await toolbar.waitFor();
       await page.locator('[data-toolbar-action=settings]').click();
       await settings.waitFor();

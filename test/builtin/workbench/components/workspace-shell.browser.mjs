@@ -95,6 +95,16 @@ try {
         if (language === 'en') await page.evaluate(() => window.test.locale());
         for (const dark of [false, true]) {
           await page.evaluate(dark => window.test.theme('idea', dark), dark);
+          if (!dark) {
+            const colors = await page.locator('.sc-wb-body').evaluate(body => ({
+              canvas: getComputedStyle(body).backgroundImage,
+              editor: getComputedStyle(body.querySelector('.sc-wb-editor-group')).backgroundColor,
+              tools: getComputedStyle(body.querySelector('.sc-wb-tools-left')).backgroundColor,
+            }));
+            assert.equal(colors.editor, 'rgb(214, 213, 218)', JSON.stringify(colors));
+            assert.equal(colors.tools, 'rgb(222, 221, 226)', JSON.stringify(colors));
+            assert.match(colors.canvas, /rgb\(214, 213, 218\)/, JSON.stringify(colors));
+          }
           await t.test(`${language}-${dark ? 'dark' : 'light'}：四种侧栏组合`, async () => {
             for (const [left, right] of [[true, true], [false, true], [false, false], [true, false]]) {
               for (const [selector, open] of [['.sc-wb-tools-left', left], ['.sc-wb-tools-right', right]]) {

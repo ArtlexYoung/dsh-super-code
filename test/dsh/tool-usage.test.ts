@@ -9,6 +9,7 @@ const string = { type: 'string' }
 const object = (properties: Record<string, unknown>) => ({ type: 'object', properties })
 const schema = (name: string, output: unknown, properties: Record<string, unknown> = {}) => ({ name, description: name, parameters: object(properties), output })
 const read = schema('read', object({ lines: { type: 'array', items: object({ number: { type: 'integer' }, text: string }) } }), { file_path: string })
+const write = schema('write', object({ path: string }), { file_path: string, content: string })
 const bash = schema('bash', { oneOf: [object({ kind: { const: 'background' } }), object({ exitCode: { type: 'integer' }, stdout: object({ text: string }), stderr: object({ text: string }) })] })
 function program(name: string, output: unknown) {
   return toolUsageExamples([schema(name, output)], 'typescript').split('```js\n')[1]?.split('\n```')[0] ?? ''
@@ -37,6 +38,24 @@ test('SDK examples read three files and write/edit exact bytes without echoing s
     assert.ok(!JSON.stringify(printed).includes(source))
     await assert.rejects(run({ [name]: async () => { throw new Error('file has not been read') } }, {}, path, { log() {} }), /file has not been read/)
   }
+})
+
+test('the write example passes a script as structured content, including literal backslash-n', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'sc-script-content-'))
+  t.after(() => rm(directory, { recursive: true, force: true }))
+  const path = join(directory, 'script.py')
+  const content = 'print("first\\nsecond: 中文, ` ${literal}")\n'
+  const code = toolUsageExamples([write], 'typescript').split('```js\n')[1]!.split('\n```')[0]!
+  const run = new Function('tools', 'path', 'content', 'console', `return (async()=>{${code}})()`)
+  const printed: unknown[] = []
+  await run({ write: async ({ file_path, content }: { file_path: string; content: string }) => {
+    assert.equal(file_path, path)
+    await writeFile(file_path, content)
+    return { path: file_path, content }
+  } }, path, content, { log: (result: unknown) => printed.push(result) })
+  assert.deepEqual(await readFile(path), Buffer.from(content))
+  assert.deepEqual(printed, [{ path, status: 'written' }])
+  assert.match(toolUsageExamples([write], 'python'), /tools\.write\(\{"file_path": path, "content": content\}\)/)
 })
 
 test('shell example retains exit, timeout, cancellation, signal and nested text independently of dispatch success', async () => {

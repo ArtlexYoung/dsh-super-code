@@ -31,9 +31,14 @@ function shellExample(tool: Schema, python: boolean): string {
 
 function mutationExample(tool: Schema, python: boolean): string {
   const status = tool.name === 'write' ? 'written' : 'edited'
-  return python
-    ? `await tools.${tool.name}(args); print({"path": path, "status": "${status}"})`
-    : `await tools.${tool.name}(args); console.log({path, status:'${status}'});`
+  const acceptsContent = tool.name === 'write' && field(tool.parameters, 'properties', 'file_path', 'type') === 'string'
+    && field(tool.parameters, 'properties', 'content', 'type') === 'string'
+  if (python) {
+    const args = acceptsContent ? '{"file_path": path, "content": content}' : 'args'
+    return `await tools.${tool.name}(${args}); print({"path": path, "status": "${status}"})`
+  }
+  const args = acceptsContent ? '{file_path:path,content}' : 'args'
+  return `await tools.${tool.name}(${args}); console.log({path, status:'${status}'});`
 }
 
 const examplesByTool: Readonly<Record<string, (tool: Schema, python: boolean) => string>> = {
@@ -44,5 +49,5 @@ export function toolUsageExamples(tools: readonly Schema[], language: string): s
   const python = language === 'python'
   const examples = tools.map(tool => examplesByTool[tool.name]?.(tool, python)).filter(Boolean)
   if (!examples.length) return ''
-  return `\n\nUse the SDK's current argument/output types. Separate examples below use permitted path/args variables; never print whole write/edit returns or assume read.text or string stdout. Catch tool errors per call and retain their messages; shell exitCode/timedOut/signal/aborted are separate from tool dispatch success. Promoted/background job handles are still pending: retain jobId, collect with job_output, and stop irrelevant jobs with job_kill; do not rerun the command. Persistent-shell strings follow their declared type.\n\`\`\`${python ? 'python' : 'js'}\n${examples.map(example => python ? example : `{ ${example} }`).join('\n')}\n\`\`\``
+  return `\n\nUse the SDK's current argument/output types. Examples use path/args/content variables. Read a required input at its mapped path. Store complex scripts as write content, then execute the file with bash. Never print whole write/edit returns or assume read.text or string stdout. Catch tool errors per call and retain their messages; shell exitCode/timedOut/signal/aborted are separate from tool dispatch success. Promoted/background job handles are still pending: retain jobId, collect with job_output, and stop irrelevant jobs with job_kill; do not rerun the command. Persistent-shell strings follow their declared type.\n\`\`\`${python ? 'python' : 'js'}\n${examples.map(example => python ? example : `{ ${example} }`).join('\n')}\n\`\`\``
 }

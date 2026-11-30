@@ -1012,9 +1012,9 @@ body:not([data-ds-dark-theme]) :where(.sc-workbench[data-palette=idea-new]) .sc-
 /* Focusing a dialog must not scroll the shell past its floating toolbar control. */
 .sc-wb-main:has(>.sc-wb-window-content>.sc-wb-toolbar-area){overflow:clip}
 .sc-wb-toolbar-area{position:relative;display:flex;flex:none;flex-direction:column;align-items:stretch;min-width:0}
-/* Use the workspace inset as a hover target even when the toolbar has zero height. */
+/* Keep only the top edge active for hover when the toolbar has zero height. */
 @media(any-hover:hover){
-  .sc-wb-toolbar-area::before{content:'';position:absolute;inset:0 0 auto;height:var(--wb-panel-gap);z-index:3}
+  .sc-wb-toolbar-area::before{content:'';position:absolute;inset:0 0 auto;height:var(--wb-toolbar-reveal-edge);z-index:3}
 }
 .sc-workbench .sc-wb-toolbar-area>.sc-wb-toolbar-toggle{
   position:absolute;top:0;left:50%;translate:-50% 0;z-index:4;justify-content:center;box-sizing:border-box;width:44px;height:16px;min-height:16px;padding:0;

@@ -279,7 +279,11 @@ try {
       assert.equal(collapsedTop, await workArea.evaluate(node => node.closest('.sc-wb-main').getBoundingClientRect().top));
       assert.ok(await toggle.isVisible());
       await shot('toolbar-autohide-collapsed');
-      await page.mouse.move(topEdge.x + 80, topEdge.top + 2);
+      await page.mouse.move(topEdge.x + 80, topEdge.top + 3);
+      assert.equal(await toggle.getAttribute('aria-expanded'), 'false', '离顶边三像素时不展开');
+      await toggle.hover();
+      assert.equal(await toggle.getAttribute('aria-expanded'), 'false', '经过按钮中间不触发自动展开');
+      await page.mouse.move(topEdge.x + 80, topEdge.top + 1);
       await toolbar.waitFor();
       const inMotion = await reveal.evaluate(node => {
         const animation = node.getAnimations().find(item => item.transitionProperty === 'grid-template-rows');
@@ -294,6 +298,14 @@ try {
       assert.equal(await toolbar.evaluate(node => node.inert), false);
       assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
       await shot('toolbar-autohide-hover');
+      await page.mouse.move(topEdge.x + 80, expandedTop + 15);
+      assert.equal(await toggle.getAttribute('aria-expanded'), 'true', '离开工具栏十五像素时保持展开');
+      assert.ok(await workArea.evaluate((node, { x, y }) => node.contains(document.elementFromPoint(x, y)), { x: topEdge.x + 80, y: expandedTop + 15 }), '缓冲区内仍可操作工作区');
+      await page.mouse.move(topEdge.x + 80, expandedTop + 17);
+      await toolbar.waitFor({ state: 'hidden' });
+      assert.equal(await editorTop(), collapsedTop);
+      await page.mouse.move(topEdge.x + 80, topEdge.top + 1);
+      await toolbar.waitFor();
       await page.locator('[data-toolbar-action=settings]').click();
       await settings.waitFor();
       await settings.getByRole('button', { name: '关闭', exact: true }).click();

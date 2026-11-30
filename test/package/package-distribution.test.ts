@@ -52,7 +52,7 @@ test('npm ships every runtime resource once and retains public exports and third
   assert.ok(files.has('builtin/skills/oil-ui/SKILL.md'))
   assert.ok(files.has('builtin/skills/oil-ui/LICENSE'))
   assert.ok(![...files].some(path => /^presets\/super-code\/(skills|skill-packs)\//.test(path)), 'Builtin resources are not duplicated in presets')
-  for (const pack of ['openspec', 'mattpocock']) {
+  for (const pack of ['openspec', 'mattpocock', 'ui-ux-pro-max', 'taste-skill', 'impeccable']) {
     const prefix = `builtin/skills/${pack}/`
     const distribution = JSON.parse(await readFile(new URL(`../../${prefix}distribution.json`, import.meta.url), 'utf8'))
     for (const { path } of Object.values(distribution.files) as { path: string }[]) assert.ok(files.has(prefix + path), pack + '/' + path)

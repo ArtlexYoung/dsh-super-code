@@ -15,7 +15,7 @@ test('工作台独立初始化、工作流随真实开关登记，并在卸载�
   const localStorage = { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value) }
   const entries = new Map<string, any>(), effects: (() => void)[] = []
   let activateWorkbench: (owner: any) => void = () => {}
-  let configuration = { mattpocockSkills: false, pstackSkills: false, openspecSkills: false, oilUiSkill: false }
+  let configuration = { mattpocockSkills: false, pstackSkills: false, openspecSkills: false, oilUiSkill: false, uiUxProMaxSkill: false, tasteSkill: false, impeccableSkill: false }
   const settingListeners = new Set<() => void>()
   const remote = { $mount: async () => {}, $on: (_event: string, listener: () => void) => { settingListeners.add(listener); return () => settingListeners.delete(listener) }, superCodeWorkbench: {}, superCodeBudgets: { readConfig: async (...args: unknown[]) => { assert.equal(args.length, 0, '设置接口没有参数'); return { ok: true, value: { configuration } } } } }
   const settingsUpdated = async () => { for (const listener of settingListeners) listener(); await new Promise(resolve => setImmediate(resolve)) }
@@ -61,10 +61,12 @@ test('工作台独立初始化、工作流随真实开关登记，并在卸载�
   await settingsUpdated()
   assert.equal(entries.has('super-code-mattpocock'), false)
   assert.equal(entries.has('super-code-skills'), false)
-  configuration = { ...configuration, oilUiSkill: true }
+  configuration = { ...configuration, oilUiSkill: true, uiUxProMaxSkill: true, tasteSkill: true, impeccableSkill: true }
   await settingsUpdated()
-  assert.equal(entries.has('super-code-skills'), true)
-  assert.equal(entries.has('super-code-oil-ui'), false, 'oil-ui只登记目录，不登记工作流')
+  const frontendPackages = ['oil-ui', 'ui-ux-pro-max', 'taste-skill', 'impeccable']
+  const library = entries.get('super-code-skills').contribution.inject()
+  assert.deepEqual(Array.from(library.packageState.snapshot()), frontendPackages)
+  for (const id of frontendPackages) assert.equal(entries.has(`super-code-${id}`), false)
   configuration = { ...configuration, mattpocockSkills: true, pstackSkills: true, openspecSkills: true }
   await settingsUpdated()
   assert.equal(entries.has('super-code-pstack'), true)
@@ -81,7 +83,7 @@ test('工作台独立初始化、工作流随真实开关登记，并在卸载�
   configuration = { ...configuration, pstackSkills: false }
   await settingsUpdated()
   assert.equal(entries.has('super-code-pstack'), false)
-  assert.deepEqual(Array.from(workflow.packageState.snapshot()), ['mattpocock', 'openspec', 'oil-ui'])
+  assert.deepEqual(Array.from(workflow.packageState.snapshot()), ['mattpocock', 'openspec', ...frontendPackages])
   assert.equal(workflow.page, 'mattpocock')
   const preference = settings.workbenchState.snapshot()?.preference
   assert.ok(preference)

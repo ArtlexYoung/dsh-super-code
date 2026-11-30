@@ -1092,9 +1092,10 @@ test('the Skill settings retain package versions after saving a switch and toler
     const render = fixture(api, { budgetApi: api, budgetSection: 'skills' })
     render(); await tick()
     const groups = nodes(render()).filter(row => row.props.id?.startsWith('super-code-skills-'))
-    assert.deepEqual(groups.map(row => row.props.title), ['skills.individual', 'skills.workflows'])
+    assert.deepEqual(groups.map(row => row.props.title), ['skills.individual', 'skills.frontend', 'skills.workflows'])
     assert.deepEqual(groups.map(row => row.children.map((child: any) => child.props.id)), [
-      ['super-code-skill-grillMeSkill', 'super-code-skill-oilUiSkill'],
+      ['super-code-skill-grillMeSkill'],
+      ['super-code-skill-oilUiSkill', 'super-code-skill-uiUxProMaxSkill', 'super-code-skill-tasteSkill', 'super-code-skill-impeccableSkill'],
       ['super-code-skill-mattpocockSkills', 'super-code-skill-pstackSkills', 'super-code-skill-openspecSkills'],
     ])
     const versions = () => nodes(render()).flatMap(row => nodes(row.props.label))

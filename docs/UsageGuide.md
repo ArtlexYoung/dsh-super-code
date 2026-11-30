@@ -405,13 +405,16 @@ MCP 的任务和连接设置保存在 DSH 配置目录中。该目录应位于�
 
 ## 预设 Skill 包
 
-在「设置 → Super Code 模式 → 预设 Skill」中，按 Skill 和工作流分组控制，默认全部关闭，已有的手动选择保持不变，无需逐项勾选工作流内的内容：
+在「设置 → Super Code 模式 → 预设 Skill」中，可以分别开关「Skill」「前端 Skill」和「工作流」中的各个包。默认全部关闭，已有的手动选择保持不变。
 
 | 分类 | 名称 | 用途 | 默认 |
 |---|---|---|---|
 | Skill | grill-me | 逐轮追问，梳理需求、检验方案与明确决策。 | 关闭 |
-| Skill | OpenSpec | 用规范组织需求、方案、任务、实现与验收。 | 关闭 |
-| Skill | oil-ui | 设计、改进与评审前端界面。 | 关闭 |
+| 工作流 | OpenSpec | 用规范组织需求、方案、任务、实现与验收。 | 关闭 |
+| 前端 Skill | oil-ui | 设计、改进与评审前端界面。 | 关闭 |
+| 前端 Skill | UI UX PRO MAX | `/ui-ux-pro-max` 查询界面风格、配色、字体和设计系统建议。 | 关闭 |
+| 前端 Skill | taste-skill | `/design-taste-frontend` 确定网页视觉方向、收集参考图并在浏览器中检查页面。 | 关闭 |
+| 前端 Skill | impeccable | `/impeccable` 设计、评审和打磨前端界面。 | 关闭 |
 | 工作流 | Matt Pocock Skills | 覆盖需求追问、规划、开发、测试、排错与代码评审的工程工作流。 | 关闭 |
 | 工作流 | PStack | 架构、开发、验证与评审的协作工作流。 | 关闭 |
 
@@ -438,6 +441,12 @@ PStack 的转换发行版适用于当前支持列表中的 **DSH `0.2.1` 与 `0.
 每个预置包旁展示随插件内置的独立版本号。OpenSpec CLI 与 Skill 固定为匹配的版本，随插件安装准备好；启用后可在 Super Code 命令环境直接使用 `openspec`，无需全局安装。开关、列举和加载 Skill 均不运行命令，不改项目文件、依赖或配置；只有用户明确要求后才执行 `openspec init`。Matt 的工单流程可能需要已登录的 `gh`/`glab`，其 setup 也只在用户明确要求时运行。开关不会授予命令执行、提交、远程写入或付费服务权限；资源随插件更新。
 
 ## 前端 Skill
+
+- [UI UX PRO MAX](../builtin/skills/ui-ux-pro-max/UPSTREAM.md) 的本地查询脚本使用 Python 3，无需为查询安装额外的 Python 库。
+- [taste-skill](../builtin/skills/taste-skill/UPSTREAM.md) 的浏览器检查需要 Node.js 22+ 和 Chrome、Chromium 或 Edge。DSH 中可手动运行检查。可选的图片和图标检索需要联网。
+- [impeccable](../builtin/skills/impeccable/UPSTREAM.md) 自带 DSH 版设计指引和参考资料。使用引擎命令时，启动器可复用已有引擎，也可在首次运行时从 GitHub Releases 下载并校验对应平台的引擎。没有引擎时可按指引手动读取项目资料和检查页面。
+
+### oil-ui
 
 插件内置 [oil-ui](https://github.com/oil-oil/oil-ui) **0.32.0**，替代原来的 `super-code-frontend`，用于页面、App、后台和组件的设计、改进与评审。主要包括：
 

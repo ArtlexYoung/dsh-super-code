@@ -54,6 +54,9 @@ function skillPackageSource(ctx) {
     { name: 'grill-me', label: 'grill-me', directory: 'mattpocock/skills/', names: ['grill-me', 'grilling'] },
     { name: 'openspec', label: 'OpenSpec', directory: 'openspec/skills/' },
     { name: 'oil-ui', label: 'oil-ui', directory: '', names: ['oil-ui'] },
+    { name: 'ui-ux-pro-max', label: 'UI UX PRO MAX', directory: 'ui-ux-pro-max/skills/' },
+    { name: 'taste-skill', label: 'taste-skill', directory: 'taste-skill/skills/' },
+    { name: 'impeccable', label: 'impeccable', directory: 'impeccable/skills/' },
     { name: 'mattpocock', label: 'Matt Pocock Skills', directory: 'mattpocock/skills/' },
     { name: 'pstack', label: 'PStack', directory: 'pstack/dsh/skills/' },
   ]

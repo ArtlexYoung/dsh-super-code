@@ -9,6 +9,9 @@ export async function workflowCatalog() {
   for (const [id, title, directory] of [
     ['mattpocock', 'Matt Pocock', 'skills'], ['pstack', 'PStack', 'dsh/skills'],
     ['openspec', 'OpenSpec', 'skills'], ['oil-ui', 'oil-ui', ''],
+    ['ui-ux-pro-max', 'UI UX PRO MAX', 'skills'],
+    ['taste-skill', 'taste-skill', 'skills'],
+    ['impeccable', 'impeccable', 'skills'],
   ]) {
     const base = new URL(`builtin/skills/${id}/`, root);
     const distribution = JSON.parse(await readFile(new URL('distribution.json', base), 'utf8'));

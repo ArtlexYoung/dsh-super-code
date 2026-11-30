@@ -405,13 +405,16 @@ On capacity refusal, retain the same `requestId` and input and wait through `dsh
 
 ## Preset Skill packages
 
-Open **Settings → Super Code → Preset Skills**. All packages are off by default; existing saved choices are preserved. Individual Skills and workflows have separate groups; workflows remain whole-package switches:
+Open **Settings → Super Code → Preset Skills**. All packages are off by default; existing saved choices are preserved. Individual Skills, frontend Skills, and workflows have separate groups; workflows remain whole-package switches:
 
 | Category | Name | Purpose | Default |
 |---|---|---|---|
 | Skill | grill-me | Sharpen requirements, plans and decisions through rounds of questions. | Off |
-| Skill | OpenSpec | Organize requirements, design, tasks, implementation and verification around specifications. | Off |
-| Skill | oil-ui | Design, improve and review frontend interfaces. | Off |
+| Workflow | OpenSpec | Organize requirements, design, tasks, implementation and verification around specifications. | Off |
+| Frontend Skills | oil-ui | Design, improve and review frontend interfaces. | Off |
+| Frontend Skills | UI UX PRO MAX | Use `/ui-ux-pro-max` for UI styles, palettes, typography, and design system guidance. | Off |
+| Frontend Skills | taste-skill | Use `/design-taste-frontend` for art direction, visual references, and browser review. | Off |
+| Frontend Skills | impeccable | Use `/impeccable` to design, critique, and refine interfaces. | Off |
 | Workflow | Matt Pocock Skills | Question requirements, plan, develop, test, debug and review code through complete engineering workflows. | Off |
 | Workflow | PStack | Collaborative architecture, development, verification and review workflows. | Off |
 
@@ -438,6 +441,12 @@ The plugin manages directory synchronization globally; reinstalling a preset is 
 Each bundled package displays its own pinned version. The matching OpenSpec CLI is installed with the plugin and exposed as `openspec` inside enabled Super Code shell calls, with no global installation. Switching, listing and loading Skills execute no commands and change no project files, dependencies or configuration. Run `openspec init` only after an explicit user request. Matt's tracker workflows may require an authenticated `gh`/`glab`; its setup workflow runs only when explicitly requested. Package switches do not grant permission for commands, commits, remote writes, or paid services. Skill resources update with this plugin.
 
 ## Frontend Skill
+
+- [UI UX PRO MAX](../../builtin/skills/ui-ux-pro-max/UPSTREAM.md) uses Python 3 to search its bundled catalog without additional Python libraries.
+- [taste-skill](../../builtin/skills/taste-skill/UPSTREAM.md) uses Node.js 22+ and Chrome, Chromium, or Edge for browser checks. Run the checks directly in DSH. Optional photo and icon searches use the network.
+- [impeccable](../../builtin/skills/impeccable/UPSTREAM.md) includes its DSH playbooks and reference files. The launcher can reuse an installed engine or download and verify the platform engine from GitHub Releases on first use. The Skill also describes how to inspect project context and review pages manually when the engine is unavailable.
+
+### oil-ui
 
 The plugin bundles [oil-ui](https://github.com/oil-oil/oil-ui) **0.32.0**, replacing `super-code-frontend` for designing, improving, and reviewing pages, apps, dashboards, and components. It covers:
 

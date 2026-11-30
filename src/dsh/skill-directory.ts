@@ -14,7 +14,15 @@ export interface SkillDirectoryStatus {
   readonly canOpen: boolean
   readonly issues: readonly { id: string; error: SkillCopyError }[]
 }
-const packages = ['oil-ui', 'openspec', 'mattpocock', 'pstack'] as const
+const packages = {
+  'oil-ui': (config: Configuration) => config.oilUiSkill === true,
+  'ui-ux-pro-max': (config: Configuration) => config.uiUxProMaxSkill === true,
+  'taste-skill': (config: Configuration) => config.tasteSkill === true,
+  impeccable: (config: Configuration) => config.impeccableSkill === true,
+  openspec: (config: Configuration) => config.openspecSkills === true,
+  mattpocock: (config: Configuration) => config.mattpocockSkills === true || config.grillMeSkill === true,
+  pstack: (config: Configuration) => config.pstackSkills === true,
+}
 export function skillDirectoryCommand(directory: string, platform: NodeJS.Platform): { command: string; args: string[] } {
   if (platform === 'darwin') return { command: 'open', args: [directory] }
   if (platform === 'win32') {
@@ -25,10 +33,6 @@ export function skillDirectoryCommand(directory: string, platform: NodeJS.Platfo
   }
   if (platform === 'linux') return { command: 'xdg-open', args: [directory] }
   throw new Error('Skill directory opener unavailable')
-}
-function enabledPackages(config: Configuration): boolean[] {
-  return [config.oilUiSkill === true, config.openspecSkills === true,
-    config.mattpocockSkills === true || config.grillMeSkill === true, config.pstackSkills === true]
 }
 
 export class SkillDirectory {
@@ -48,7 +52,9 @@ export class SkillDirectory {
 
   synchronize(): Promise<void> {
     if (this.closed) return this.tail
-    const enabled = enabledPackages(this.configuration()), signature = JSON.stringify(enabled)
+    const configuration = this.configuration()
+    const enabled = Object.entries(packages).map(([id, isEnabled]) => [id, isEnabled(configuration)] as const)
+    const signature = JSON.stringify(enabled)
     if (signature === this.signature) return this.tail
     this.signature = signature
     this.current = { ...this.current, state: 'syncing' }
@@ -62,9 +68,9 @@ export class SkillDirectory {
         for (const refresh of this.listeners) refresh()
         return
       }
-      for (const [index, id] of packages.entries()) {
+      for (const [id, active] of enabled) {
         if (this.closed) return
-        const result = await synchronizeSkillCopy(this.directory, id, join(this.source, id), enabled[index]!)
+        const result = await synchronizeSkillCopy(this.directory, id, join(this.source, id), active)
         if (result.available) this.installed.add(id); else this.installed.delete(id)
         if (result.error) issues.push({ id, error: result.error })
       }

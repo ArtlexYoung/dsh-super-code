@@ -40,7 +40,7 @@ test('all package switches refresh retained conversations without a page reload 
   const f = fixture(), stop = f.start()
   await settled()
   assert.deepEqual(f.counts(), { reads: 1, restarts: 1, menus: 1 })
-  for (const key of ['grillMeSkill', 'oilUiSkill', 'openspecSkills', 'mattpocockSkills', 'pstackSkills']) {
+  for (const key of ['grillMeSkill', 'oilUiSkill', 'uiUxProMaxSkill', 'tasteSkill', 'impeccableSkill', 'openspecSkills', 'mattpocockSkills', 'pstackSkills']) {
     const before = f.counts().restarts
     f.change({ [key]: true }); await settled()
     assert.equal(f.counts().restarts, before + 1, key)
@@ -56,7 +56,7 @@ test('unrelated documents, budgets and explicit default values do not restart th
   const f = fixture(), stop = f.start(); await settled()
   f.change({}, 'locale'); await settled()
   assert.equal(f.counts().reads, 1)
-  f.change({ grillMeSkill: false, oilUiSkill: false, openspecSkills: false, mattpocockSkills: false, pstackSkills: false, maxTasks: 48 }); await settled()
+  f.change({ grillMeSkill: false, oilUiSkill: false, uiUxProMaxSkill: false, tasteSkill: false, impeccableSkill: false, openspecSkills: false, mattpocockSkills: false, pstackSkills: false, maxTasks: 48 }); await settled()
   assert.equal(f.counts().restarts, 1)
   stop()
 })

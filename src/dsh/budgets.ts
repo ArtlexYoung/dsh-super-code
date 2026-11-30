@@ -26,6 +26,9 @@ export type DeletionProtectionMode = 'off' | 'relaxed' | 'strict'
 export interface Configuration {
   readonly grillMeSkill?: boolean
   readonly oilUiSkill?: boolean
+  readonly uiUxProMaxSkill?: boolean
+  readonly tasteSkill?: boolean
+  readonly impeccableSkill?: boolean
   readonly openspecSkills?: boolean
   readonly mattpocockSkills?: boolean
   readonly pstackSkills?: boolean
@@ -54,6 +57,9 @@ export const budgetSchema: z<Budgets> = z.object({
 export const settingsConfigurationSchema: z<Configuration> = z.object({
   grillMeSkill: z.boolean().description('Enable grill-me and its grilling dependency independently (default: off).'),
   oilUiSkill: z.boolean().description('Enable the bundled oil-ui Skill (default: off).'),
+  uiUxProMaxSkill: z.boolean().description('Enable the bundled UI UX PRO MAX Skill (default: off).'),
+  tasteSkill: z.boolean().description('Enable the bundled taste-skill Skill (default: off).'),
+  impeccableSkill: z.boolean().description('Enable the bundled impeccable Skill (default: off).'),
   openspecSkills: z.boolean().description('Enable the complete OpenSpec Skill package (default: off).'),
   mattpocockSkills: z.boolean().description('Enable the complete Matt Pocock Skills package (default: off).'),
   pstackSkills: z.boolean().description('Enable the complete PStack Skill package (default: off).'),
@@ -70,6 +76,9 @@ export const settingsConfigurationSchema: z<Configuration> = z.object({
 export const configurationSchema: z<Configuration> = z.object({
   grillMeSkill: settingsConfigurationSchema.dict!.grillMeSkill!.extra('volatile', true),
   oilUiSkill: settingsConfigurationSchema.dict!.oilUiSkill!.extra('volatile', true),
+  uiUxProMaxSkill: settingsConfigurationSchema.dict!.uiUxProMaxSkill!.extra('volatile', true),
+  tasteSkill: settingsConfigurationSchema.dict!.tasteSkill!.extra('volatile', true),
+  impeccableSkill: settingsConfigurationSchema.dict!.impeccableSkill!.extra('volatile', true),
   openspecSkills: settingsConfigurationSchema.dict!.openspecSkills!.extra('volatile', true),
   mattpocockSkills: settingsConfigurationSchema.dict!.mattpocockSkills!.extra('volatile', true),
   pstackSkills: settingsConfigurationSchema.dict!.pstackSkills!.extra('volatile', true),
@@ -86,6 +95,9 @@ export const configurationSchema: z<Configuration> = z.object({
 const validConfiguration = json.object({
   grillMeSkill: json.boolean().optional(),
   oilUiSkill: json.boolean().optional(),
+  uiUxProMaxSkill: json.boolean().optional(),
+  tasteSkill: json.boolean().optional(),
+  impeccableSkill: json.boolean().optional(),
   openspecSkills: json.boolean().optional(),
   mattpocockSkills: json.boolean().optional(),
   pstackSkills: json.boolean().optional(),

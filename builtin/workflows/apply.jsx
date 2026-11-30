@@ -4,7 +4,10 @@ import { NS, zh, en } from './locales.js';
 import { featureView } from '../ui/boundary.js';
 import { watchAgentCatalog } from '../sidebar/catalog.js';
 
-const packages = { mattpocock: 'mattpocockSkills', pstack: 'pstackSkills', openspec: 'openspecSkills', 'oil-ui': 'oilUiSkill' };
+const packages = {
+  mattpocock: 'mattpocockSkills', pstack: 'pstackSkills', openspec: 'openspecSkills', 'oil-ui': 'oilUiSkill',
+  'ui-ux-pro-max': 'uiUxProMaxSkill', 'taste-skill': 'tasteSkill', impeccable: 'impeccableSkill',
+};
 const pages = [
   { id: 'mattpocock', label: 'Matt 工作流', en: 'Matt Workflows' },
   { id: 'pstack', label: 'PStack 工作流', en: 'PStack Workflows' },

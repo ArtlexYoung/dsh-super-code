@@ -58,7 +58,7 @@
 
 [工作流使用指南](docs/Workflows.md) · [自动更新内置 Skill 与依赖](docs/Workflows.md#自动维护内置资源)
 
-> 预置 Skill 中内置了 Matt Pocock Skills、PStack、OpenSpec、grill-me 和 oil-ui，覆盖需求梳理、规范、界面和工程开发。默认关闭，修改及时生效。
+> 预置 Skill 中内置了 Matt Pocock Skills、PStack、OpenSpec 和 grill-me。「前端 Skill」分组包含 oil-ui、UI UX PRO MAX、taste-skill 和 impeccable。默认关闭，修改及时生效。
 
 ## 1.3 Windows 兼容
 

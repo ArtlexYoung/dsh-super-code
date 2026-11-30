@@ -7,7 +7,11 @@ import { skillAvailability, filterSkills, commandDraft, initialPreferences, read
 
 test('workflow catalog covers every distributed Skill and every route resolves to a real entry', async () => {
   const catalog = await workflowCatalog();
-  assert.deepEqual(catalog.map(pack => pack.skills.length), [27, 58, 12, 1]);
+  assert.deepEqual(Object.fromEntries(catalog.map(pack => [pack.id, pack.skills.length])), {
+    mattpocock: 27, pstack: 58, openspec: 12, 'oil-ui': 1,
+    'ui-ux-pro-max': 1, 'taste-skill': 1, impeccable: 1,
+  });
+  assert.equal(catalog.find(pack => pack.id === 'taste-skill')?.skills[0]?.name, 'design-taste-frontend');
   assert.deepEqual(JSON.parse(await readFile(new URL('../../../builtin/workflows/catalog.json', import.meta.url), 'utf8')), catalog);
   for (const recipe of recipes) {
     const pack = catalog.find(pack => pack.id === recipe.pack)!;

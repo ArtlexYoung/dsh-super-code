@@ -61,7 +61,7 @@ Enable the corresponding workflow under **Settings → Super Code → Preset Ski
 
 [Workflow guide](docs/en/Workflows.md) · [Update bundled Skills and dependencies automatically](docs/en/Workflows.md#maintaining-bundled-resources)
 
-> The bundled Skills include Matt Pocock Skills, PStack, OpenSpec, grill-me, and oil-ui for requirements, specifications, UI design, and engineering work. The packs are off by default. Changes apply to existing conversations.
+> The bundled Skills include Matt Pocock Skills, PStack, OpenSpec, and grill-me. The Frontend Skills group includes oil-ui, UI UX PRO MAX, taste-skill, and impeccable. The packs are off by default. Changes apply to existing conversations.
 
 ## 1.3 Windows compatibility
 

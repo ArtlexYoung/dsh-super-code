@@ -50,10 +50,11 @@ test('all package entries use the resolved native catalog, including both grill-
   const f = fixture()
   f.catalog([skill('grill-me', 'mattpocock/skills/grill-me'), skill('grilling', 'mattpocock/skills/grilling'),
     skill('implement', 'mattpocock/skills/implement'), skill('openspec-propose', 'openspec/skills/openspec-propose'),
-    skill('oil-ui', 'oil-ui')])
+    skill('oil-ui', 'oil-ui'), skill('design-taste-frontend', 'taste-skill/skills/design-taste-frontend')])
   assert.deepEqual(Array.from(await f.query('mattpocock'), (item: any) => item.name), ['grill-me', 'grilling', 'implement'])
   assert.deepEqual(Array.from(await f.query('grill-me'), (item: any) => item.name), ['grilling'])
-  for (const query of ['openspec', 'oil-ui']) assert.deepEqual(Array.from(await f.query(query)), [], 'native name matches are not duplicated')
+  assert.deepEqual(Array.from(await f.query('taste-skill'), (item: any) => item.name), ['design-taste-frontend'])
+  for (const query of ['openspec', 'oil-ui', 'design-taste-frontend']) assert.deepEqual(Array.from(await f.query(query)), [], 'native name matches are not duplicated')
   assert.deepEqual(Array.from(await f.query('')), [], 'the ordinary / menu stays unchanged')
   assert.deepEqual(Array.from(await f.query('unrelated')), [])
 })

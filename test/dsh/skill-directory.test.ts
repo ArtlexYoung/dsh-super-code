@@ -76,6 +76,27 @@ test('missing switches do not install Skill packages and returning to defaults r
   assert.deepEqual(await f.registry.list(), [])
 })
 
+test('frontend packages install and load independently through the native registry', async t => {
+  const f = await fixture(t)
+  for (const [key, id, name, resource] of [
+    ['uiUxProMaxSkill', 'ui-ux-pro-max', 'ui-ux-pro-max', 'scripts/search.py'],
+    ['tasteSkill', 'taste-skill', 'design-taste-frontend', 'scripts/gate.mjs'],
+    ['impeccableSkill', 'impeccable', 'impeccable', 'reference/craft-floor.md'],
+  ] as const) {
+    await f.change({ oilUiSkill: true, [key]: true })
+    assert.equal(f.service.status().state, 'ready')
+    assert.deepEqual((await f.registry.list()).map(row => row.name).sort(), [name, 'oil-ui'].sort())
+    const skill = await f.registry.get(name)
+    assert.equal(skill?.path, join(f.directory, id, 'skills', name, 'SKILL.md'))
+    assert.equal(skill?.resourceBase?.kind, 'directory')
+    if (skill.resourceBase?.kind !== 'directory') throw new Error('Missing resource base')
+    assert.ok(await readFile(join(skill.resourceBase.path, resource)))
+    await f.change({ oilUiSkill: true })
+    assert.equal(await f.registry.get(name), undefined)
+    await assert.rejects(readFile(join(f.directory, id, 'distribution.json')), { code: 'ENOENT' })
+  }
+})
+
 test('enabled packages live in the DSH user Skill directory with complete native-loadable resources', async t => {
   const f = await fixture(t), sentinel = join(f.root, 'project/keep.txt')
   await mkdir(join(f.root, 'project')); await writeFile(sentinel, 'unchanged')

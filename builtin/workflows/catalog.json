@@ -1120,5 +1120,79 @@
         ]
       }
     ]
+  },
+  {
+    "id": "ui-ux-pro-max",
+    "title": "UI UX PRO MAX",
+    "version": "2.15.0",
+    "source": "https://github.com/nextlevelbuilder/ui-ux-pro-max-skill",
+    "revision": "a38d04c3d5c298c851dbe5e6ee1965ee3de42cb5",
+    "skills": [
+      {
+        "id": "ui-ux-pro-max/ui-ux-pro-max",
+        "name": "ui-ux-pro-max",
+        "description": "UI/UX design intelligence for web, mobile, and desktop. This skill should be used when designing, building, reviewing, or fixing interfaces, including pages, components, design systems, accessibility, interaction, responsive layout, typography, color, charts, and stack-specific UI implementation. Searchable local data: 79 searchable styles (50 active), 192 product palettes and reasoning profiles, 74 font pairings, 119 UX guidelines, 105 icons, 17 GSAP presets, 25 chart types, and 22 stacks.",
+        "path": "ui-ux-pro-max/skills/ui-ux-pro-max/SKILL.md",
+        "userInvocable": true,
+        "sections": [
+          "When to Apply",
+          "Rule Categories by Priority",
+          "Running the search tool",
+          "Workflow",
+          "Query Contract",
+          "If a search returns 0 results",
+          "Example Workflow",
+          "Output Formats"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "taste-skill",
+    "title": "taste-skill",
+    "version": "2.5.1",
+    "source": "https://github.com/Leonxlnx/taste-skill",
+    "revision": "f6b76575f949707b4e3c37cd86cb44b0b98643e8",
+    "skills": [
+      {
+        "id": "taste-skill/design-taste-frontend",
+        "name": "design-taste-frontend",
+        "description": "tasteskill 2.5.1, the anti-slop frontend skill. Builds professional company websites at the level of figma.com and x.ai: plain copy in a voice of its own, one system, one section per screen, equal edges, real photographs and real product UI (licensed stand-in photographs when the client has none; a product render only when the brief asks for 3D), a hero entrance and one or two dealt moments on every page, shader effects and scenes only on tech, gaming and software pages, quiet micro-interactions, and a checker and finish gate that enforce it in a real browser. Use this whenever you build, design, redesign, restyle, polish or review a landing page, company, product, shop, cafe, hotel, studio, SaaS, AI, developer-tool or game site, as static HTML/CSS or inside an existing React, Next.js, Vue, Svelte, Astro or Tailwind project, or when the user says a page looks generic, templated or \"AI-made\".",
+        "path": "taste-skill/skills/design-taste-frontend/SKILL.md",
+        "userInvocable": true,
+        "sections": [
+          "House rules",
+          "1. The kind of business decides everything",
+          "2. The page plan by kind",
+          "3. What serves which page",
+          "4. The run",
+          "5. Checklist",
+          "6. Never",
+          "References"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "impeccable",
+    "title": "impeccable",
+    "version": "4.12.0",
+    "source": "https://github.com/pbakaus/impeccable",
+    "revision": "e8bb44356318379e054dc61c46b1340060945d4f",
+    "skills": [
+      {
+        "id": "impeccable/impeccable",
+        "name": "impeccable",
+        "description": "Use when the user wants to design, redesign, shape, critique, audit, polish, simplify, harden, animate, or otherwise improve a frontend interface: websites, landing pages, dashboards, product UI, components, forms, settings, onboarding, empty states, and native iOS or Android screens. Handles UX review, hierarchy, layout, typography, color, motion, UX copy, accessibility, responsive behavior, edge cases, and capturing or documenting design systems (DESIGN.md, tokens). Also for making bland UI bolder, loud UI quieter, or ambitious visual effects. Not for backend-only or non-UI tasks.",
+        "path": "impeccable/skills/impeccable/SKILL.md",
+        "userInvocable": true,
+        "sections": [
+          "Setup",
+          "How to design",
+          "Modes",
+          "Commands"
+        ]
+      }
+    ]
   }
 ]

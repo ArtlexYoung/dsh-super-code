@@ -38,6 +38,9 @@ export function registerBundledSkills(ctx: Context, config: Config,
   const packages = config.layout === 'builtin' || migrated ? root : join(root, '../skill-packs')
   const packs = [
     { key: 'oilUiSkill', id: 'oil-ui', root },
+    { key: 'uiUxProMaxSkill', id: 'ui-ux-pro-max', root: join(packages, 'ui-ux-pro-max/skills') },
+    { key: 'tasteSkill', id: 'taste-skill', root: join(packages, 'taste-skill/skills') },
+    { key: 'impeccableSkill', id: 'impeccable', root: join(packages, 'impeccable/skills') },
     { key: 'openspecSkills', id: 'openspec', root: join(packages, 'openspec/skills') },
     { key: 'mattpocockSkills', id: 'mattpocock', root: join(packages, 'mattpocock/skills') },
     { key: 'pstackSkills', id: 'pstack', root: join(packages, 'pstack/dsh/skills') },

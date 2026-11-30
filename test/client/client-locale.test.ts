@@ -41,7 +41,7 @@ test('every managed tool has a concise Chinese and English summary', () => {
 
 test('all bundled Skill choices default off and preserve explicit saved values', () => {
   const { plugin } = fixture()
-  const keys = ['grillMeSkill', 'oilUiSkill', 'openspecSkills', 'mattpocockSkills', 'pstackSkills']
+  const keys = ['grillMeSkill', 'oilUiSkill', 'uiUxProMaxSkill', 'tasteSkill', 'impeccableSkill', 'openspecSkills', 'mattpocockSkills', 'pstackSkills']
   const defaults = plugin.budgetDraft({})
   for (const key of keys) assert.equal(defaults[key], false, key)
   for (const value of [true, false]) {

@@ -1,6 +1,6 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
 
-export function FileList({ items, rowHeight, className = '', children, visible, id, focusKey }) {
+export function FileList({ items, rowHeight, className = '', children, visible, id, focusKey, focusRequest }) {
   const viewport = useRef(null), [top, setTop] = useState(0), [height, setHeight] = useState(400);
   const follow = useRef({ key: null, index: -1 });
   const start = Math.min(Math.max(0, Math.floor(top / rowHeight) - 4), Math.max(0, items.length - 1));
@@ -13,7 +13,7 @@ export function FileList({ items, rowHeight, className = '', children, visible, 
   useLayoutEffect(() => { setTop(viewport.current.scrollTop); }, [items.length]);
   useLayoutEffect(() => {
     const index = focusKey ? items.findIndex(item => item.key === focusKey) : -1, node = viewport.current;
-    if (follow.current.key === focusKey && follow.current.index === index) return;
+    if (follow.current.key === focusKey && follow.current.index === index && follow.current.request === focusRequest) return;
     if (index >= 0) {
       if (!node.clientHeight) return;
       const y = index * rowHeight;
@@ -22,8 +22,8 @@ export function FileList({ items, rowHeight, className = '', children, visible, 
         setTop(node.scrollTop);
       }
     }
-    follow.current = { key: focusKey, index };
-  }, [focusKey, items, rowHeight, height]);
+    follow.current = { key: focusKey, index, request: focusRequest };
+  }, [focusKey, focusRequest, items, rowHeight, height]);
   useLayoutEffect(() => { visible?.(items.slice(start, end)); }, [items, start, end, visible]);
   return <div id={id} ref={viewport} className={`sc-wb-git-file-list ${className}`} onScroll={event => setTop(event.currentTarget.scrollTop)}>
     <div style={{ height: start * rowHeight }} aria-hidden />

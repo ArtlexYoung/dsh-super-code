@@ -5,7 +5,7 @@ import { uniqueId } from '../id.js';
 import { Icon } from './Icon.jsx';
 import { tabsToClose } from '../tabs.js';
 
-const menuIcons = { closeFile: 'close', closeOtherTabs: 'close', closeRightTabs: 'close', closeSavedTabs: 'close', reopenTab: 'back', splitRight: 'splitRight', splitDown: 'splitDown', tabWindow: 'window', fileNew: 'newFile', fileNewDirectory: 'folder', fileCopy: 'copy', filePaste: 'paste', fileRename: 'edit', fileMove: 'folder', filePin: 'pin', fileUnpin: 'unpin', fileCompare: 'diff', fileRelativePath: 'link', fileAbsolutePath: 'link', fileTrash: 'trash' };
+const menuIcons = { revealFile: 'locate', closeFile: 'close', closeOtherTabs: 'close', closeRightTabs: 'close', closeSavedTabs: 'close', reopenTab: 'back', splitRight: 'splitRight', splitDown: 'splitDown', tabWindow: 'window', fileNew: 'newFile', fileNewDirectory: 'folder', fileCopy: 'copy', filePaste: 'paste', fileRename: 'edit', fileMove: 'folder', filePin: 'pin', fileUnpin: 'unpin', fileCompare: 'diff', fileRelativePath: 'link', fileAbsolutePath: 'link', fileTrash: 'trash' };
 
 function Menu({ target, entries, close, palette, Button, t }) {
   const menu = useRef(null), [position, setPosition] = useState({ left: target.x, top: target.y });
@@ -55,7 +55,7 @@ function FileActionInput({ dialog, update, t }) {
     onFocus={event => event.target.select()} onChange={event => update({ name: event.target.value })} /></label>{moving && <small>{t('fileMoveHint')}</small>}</>;
 }
 
-export function FileActions({ snapshot, workbench, Button, t, splitTab, detachTab }) {
+export function FileActions({ snapshot, workbench, Button, t, splitTab, detachTab, revealFile }) {
   const target = snapshot.fileMenu, palette = snapshot.preferences.palette;
   if (!target) return null;
   const closeMenu = () => workbench.menu(null);
@@ -77,6 +77,7 @@ export function FileActions({ snapshot, workbench, Button, t, splitTab, detachTa
   const pinned = snapshot.tabs.some(tab => tab.path === target.path && tab.kind === (target.kind || 'file') && tab.pinned);
   const pin = { id: pinned ? 'fileUnpin' : 'filePin', disabled: !['file', 'browser'].includes(target.type), run: act(async () => { closeMenu(); await workbench.pinFile(target.path, target.kind); }) };
   const entries = [
+    ...(target.source === 'tab' && target.type === 'file' && revealFile ? [{ id: 'revealFile', disabled: snapshot.panel?.busy, run: () => { closeMenu(); revealFile(target.path); } }] : []),
     ...(target.source === 'tab' ? [
       { id: 'closeFile', run: act(async () => { closeMenu(); await workbench.closeFile(target.path, 'check', target.kind); }) },
       ...[['closeOtherTabs', 'others'], ['closeRightTabs', 'right'], ['closeSavedTabs', 'saved']].map(([id, mode]) => ({

@@ -1215,3 +1215,5 @@ body:not([data-ds-dark-theme]) :where(.sc-workbench[data-palette=idea-new]) .sc-
 .sc-wb-search-sidebar .sc-wb-results button{display:flex;flex-direction:column;align-items:stretch;gap:2px;padding:4px 8px}
 .sc-wb-search-sidebar .sc-wb-result-path{display:flex;justify-content:space-between;gap:6px;font-size:11px;color:var(--wb-muted)}
 .sc-wb-search-sidebar .sc-wb-results code{min-width:0;font-size:11px}
+
+.sc-wb-file-tree .sc-wb-file:focus{outline:1px solid var(--wb-accent);outline-offset:-1px}

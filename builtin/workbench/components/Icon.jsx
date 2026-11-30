@@ -18,6 +18,7 @@ const paths = {
   quick: 'M3 3h14v10h-6l-4 4v-4H3Zm8 2L7 9h3l-1 3 4-4h-3Z',
   changes: 'M3 2h10l4 4v12H3Zm10 0v5h4M6 10h5m-2-2v4m-3 3h8',
   scrollLeft: 'm10 5-5 5 5 5m6-10-5 5 5 5', scrollRight: 'm4 5 5 5-5 5m6-10 5 5-5 5',
+  locate: 'M10 2v3m0 10v3M2 10h3m10 0h3M15 10a5 5 0 1 1-10 0 5 5 0 1 1 10 0Zm-4 0a1 1 0 1 1-2 0 1 1 0 1 1 2 0Z',
   up: 'M10 16V4m-5 5 5-5 5 5', down: 'M10 4v12m-5-5 5 5 5-5',
   replace: 'M3 5h11m-3-3 3 3-3 3M17 15H6m3-3-3 3 3 3M3 11h3m8-2h3',
   back: 'M14 4 8 10l6 6M8 10h10', forward: 'm6 4 6 6-6 6M2 10h10',

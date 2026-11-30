@@ -57,6 +57,27 @@ try {
     t.afterEach(async () => { await page.evaluate(() => window.test?.dispose()); await page.close(); assert.deepEqual(errors, []); });
 
     for (const palette of ['vscode', 'idea', 'idea-new']) {
+      await t.test(`${palette} 从标签定位到文件树并保留当前编辑器`, async () => {
+        await page.evaluate(async palette => {
+          await window.test.theme(palette, false);
+          const c = window.test.controller;
+          await c.settings({ ...c.snapshot().preferences, followFile: false });
+        }, palette);
+        await open(['folder/test.py', 'a.ts']);
+        const search = page.locator('.sc-wb-files:visible input');
+        await search.fill('b.ts');
+        await menu(page, 'folder/test.py', '在文件树中定位');
+        const focused = page.locator('[data-tree-path] button:focus');
+        await page.waitForFunction(() => document.activeElement.title === 'folder/test.py');
+        assert.equal(await search.inputValue(), '');
+        assert.equal(await page.evaluate(() => window.test.controller.snapshot().file), 'a.ts');
+        await capture(page, `reveal-${palette}`);
+        if (palette !== 'vscode') {
+          await page.getByRole('button', { name: '在文件树中定位', exact: true }).click();
+          assert.equal(await focused.getAttribute('title'), 'a.ts');
+        }
+        assert.equal(await page.evaluate(() => window.test.controller.snapshot().preferences.followFile), false);
+      });
       await t.test(`${palette} 按访问顺序切回文件并可取消`, async () => {
         await page.evaluate(palette => window.test.theme(palette, false), palette);
         await open(['a.ts', 'b.ts', 'folder/test.py', 'a.ts']);

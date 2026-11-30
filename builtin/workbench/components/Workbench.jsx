@@ -127,6 +127,16 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
     if (compact || !sourceControlOnLeft || !layout.panes.changes) return;
     changeLayout({ panes: { changes: false } }); persistLayout();
   };
+  const revealFile = file => {
+    if (!fileOnly) {
+      if (sidebarSearchOpen || (compact && panelInEditor)) workbench.panel(null);
+      closeLeftChanges();
+      setReadingFocus(false);
+      if (compact) setCompactPane('filesOpen');
+      changeLayout({ explorerOpen: true, filesOpen: true });
+    }
+    setDirectory({ path: file.split('/').slice(0, -1).join('/'), file });
+  };
   const toggleExplorer = key => {
     if (explorerSections) {
       if (panel?.busy) return;
@@ -246,7 +256,7 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
       <section className="sc-wb-explorer-files" data-open={layout.filesOpen} hidden={leftViewOpen || (!explorerSections && !layout.filesOpen)}>
         <Button className="sc-wb-section" aria-expanded={layout.filesOpen} aria-controls="sc-wb-file-list" title={t('files')}
           onClick={() => toggleExplorerSection('filesOpen')}><Icon name="chevron" /><strong>{t('files')}</strong><small>{snapshot.indexing ? t('indexing') : snapshot.indexed}</small></Button>
-        <div id="sc-wb-file-list" hidden={!layout.filesOpen} className="sc-wb-explorer-content"><Files snapshot={snapshot} workbench={workbench} Button={Button} t={t} visible={!leftViewOpen && layout.filesOpen} directory={directory} /></div>
+        <div id="sc-wb-file-list" hidden={!layout.filesOpen} className="sc-wb-explorer-content"><Files snapshot={snapshot} workbench={workbench} Button={Button} t={t} revealFile={revealFile} visible={leftOpen && !leftViewOpen && layout.filesOpen} directory={directory} /></div>
       </section>
       {!leftViewOpen && layout.filesOpen && layout.outlineOpen && <Splitter panel="files" label={t('resizeFiles')} value={layout.files} ratio={.85}
         change={value => changeLayout({ files: value })} commit={persistLayout} />}
@@ -289,7 +299,7 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
     {fileOnly && directory && <section className="sc-wb-inline-directory" aria-label={t('files')}><header><strong>{t('files')}</strong><Button onClick={() => setDirectory(null)}>{t('close')}</Button></header>
       <Files snapshot={snapshot} workbench={workbench} Button={Button} t={t} visible directory={directory} />
     </section>}
-    <FileActions snapshot={snapshot} workbench={workbench} Button={Button} t={t}
+    <FileActions revealFile={!focused || fileOnly ? revealFile : undefined} snapshot={snapshot} workbench={workbench} Button={Button} t={t}
       splitTab={canSplit ? (item, direction) => tabLayout.split(active, item, direction) : undefined}
       detachTab={openTabWindow ? item => tabLayout.detach(active, item) : undefined} />
     {(!focused || fileOnly || selectionOnly) && <Selection value={snapshot.assistant} workbench={workbench} Button={Button} t={t} palette={snapshot.preferences.palette} preferences={snapshot.preferences} inline={selectionOnly || secondLevel} />}

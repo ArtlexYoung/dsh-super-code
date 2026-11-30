@@ -982,13 +982,27 @@ body[data-ds-dark-theme] .sc-workbench:is([data-palette=idea],[data-palette=idea
 :where(.sc-workbench[data-palette=idea-new]) .sc-wb-toolbar kbd{border:1px solid var(--wb-line);border-radius:4px;background:var(--wb-bg);padding:0 4px;font-size:10px;box-shadow:none}
 :where(.sc-workbench[data-palette=idea-new]) .sc-wb-side-rail>button{border-radius:8px;margin:1px auto;min-height:34px}
 .sc-workbench[data-palette=idea-new] .sc-wb-side-rail button[aria-pressed=true]{background:var(--sc-raised);color:var(--wb-accent);box-shadow:inset 0 0 0 1px var(--wb-line),var(--sc-shadow-rest)}
-:where(.sc-workbench[data-palette=idea-new]) .sc-wb-body{background:var(--wb-canvas);padding:var(--wb-panel-gap)}
-body:not([data-ds-dark-theme]) :where(.sc-workbench[data-palette=idea-new]) .sc-wb-window-content{
-  --wb-canvas:
-    radial-gradient(ellipse at top left,#dbe5f6 0%,transparent 65%),
-    linear-gradient(135deg,#e6ecf5 0%,#e9ecf2 60%,#e3e8ef 100%)
+:where(.sc-workbench[data-palette=idea-new]) .sc-wb-body{padding:var(--wb-panel-gap)}
+.sc-wb-main[data-palette=idea-new]{
+  --wb-canvas:linear-gradient(135deg,#dbe5f6,#e9ecf2 60%,#e3e8ef);
+  --wb-aurora-blue:#8baeff;--wb-aurora-teal:#72dccb;--wb-aurora-sky:#98d9ff;--wb-aurora-period:14s
 }
-body:not([data-ds-dark-theme]) :where(.sc-workbench[data-palette=idea-new]) .sc-wb-window-content:has(>:is(.sc-wb-toolbar,.sc-wb-toolbar-area)){background:var(--wb-canvas)}
+body[data-ds-dark-theme] .sc-wb-main[data-palette=idea-new]{
+  --wb-canvas:linear-gradient(135deg,#28374d,#202630 53%,#23262e);
+  --wb-aurora-blue:#526cd9;--wb-aurora-teal:#208b83;--wb-aurora-sky:#367ab7
+}
+.sc-wb-main[data-palette=idea-new]:has(>.sc-wb-window-content>:is(.sc-wb-toolbar,.sc-wb-toolbar-area)){
+  background:var(--wb-canvas)
+}
+.sc-wb-main[data-palette=idea-new]:has(>.sc-wb-window-content>:is(.sc-wb-toolbar,.sc-wb-toolbar-area))::before{
+  content:'';position:absolute;z-index:-1;inset:-22%;pointer-events:none;
+  background:
+    radial-gradient(ellipse 32% 23% at 43% 36%,var(--wb-aurora-teal),transparent 90%),
+    radial-gradient(ellipse 44% 29% at 62% 54%,var(--wb-aurora-blue),transparent 88%),
+    radial-gradient(ellipse 43% 28% at 32% 70%,var(--wb-aurora-sky),transparent 87%);
+  opacity:.64;transform:rotate(-15deg);animation:sc-wb-aurora-drift var(--wb-aurora-period) ease-in-out infinite alternate
+}
+:where(.sc-workbench[data-palette=idea-new]) .sc-wb-body[data-focused=true]{background:var(--wb-canvas)}
 body:not([data-ds-dark-theme]) :where(.sc-workbench[data-palette=idea-new]) .sc-wb-toolbar{
   margin:var(--wb-panel-gap) var(--wb-panel-gap) 0;
   border:1px solid var(--wb-line);border-radius:var(--sc-panel-radius);
@@ -1025,25 +1039,10 @@ body:not([data-ds-dark-theme]) :where(.sc-workbench[data-palette=idea-new]) .sc-
   --wb-bg:var(--sc-bg,#fff);--wb-surface:var(--wb-bg);--wb-panel:var(--wb-bg);
   --wb-chrome:#f5f7fb;--wb-line:#dbe1eb;--wb-tab-bg:#f3f6fb;--wb-gutter:#f7f9fc
 }
-body:not([data-ds-dark-theme]) :where(.sc-workbench[data-palette=idea-new]) .sc-wb-body:not([data-focused=true]){background:none}
-body[data-ds-dark-theme] :where(.sc-workbench[data-palette=idea-new]) .sc-wb-body{--wb-canvas:radial-gradient(ellipse at top left,#28374d 0%,transparent 65%),linear-gradient(135deg,#202630 0%,#23262e 100%)}
 :where(.sc-workbench[data-palette=idea-new]) .sc-wb-body>.sc-wb-code{border:1px solid var(--wb-line);border-radius:var(--sc-panel-radius);box-shadow:var(--sc-highlight),var(--sc-shadow-panel);overflow:hidden}
-:where(.sc-workbench[data-palette=idea-new]) .sc-wb-body:has(>.sc-wb-code:not([data-split=true]) .sc-wb-editor-area:not([hidden])>.sc-wb-start){
-  position:relative;isolation:isolate
-}
-:where(.sc-workbench[data-palette=idea-new]) .sc-wb-window-content{
-  --wb-aurora-blue:#8baeff;--wb-aurora-teal:#72dccb;--wb-aurora-sky:#98d9ff;--wb-aurora-period:14s
-}
-body[data-ds-dark-theme] :where(.sc-workbench[data-palette=idea-new]) .sc-wb-window-content{
-  --wb-aurora-blue:#526cd9;--wb-aurora-teal:#208b83;--wb-aurora-sky:#367ab7
-}
-:where(.sc-workbench[data-palette=idea-new]) .sc-wb-body:where(:not([hidden],[data-focused=true])):has(>.sc-wb-code:not([data-split=true]) .sc-wb-editor-area:not([hidden])>.sc-wb-start)::before{
-  content:'';position:absolute;z-index:-1;inset:-22%;pointer-events:none;
-  background:
-    radial-gradient(ellipse 32% 23% at 43% 36%,var(--wb-aurora-teal),transparent 90%),
-    radial-gradient(ellipse 44% 29% at 62% 54%,var(--wb-aurora-blue),transparent 88%),
-    radial-gradient(ellipse 43% 28% at 32% 70%,var(--wb-aurora-sky),transparent 87%);
-  opacity:.64;transform:rotate(-15deg);animation:sc-wb-aurora-drift var(--wb-aurora-period) ease-in-out infinite alternate
+/* The empty editor shares the workspace canvas, so its normal frame would draw a visible seam. */
+:where(.sc-workbench[data-palette=idea-new]) .sc-wb-body:not([data-focused=true])>.sc-wb-code:not([data-split=true]):has(.sc-wb-editor-area:not([hidden])>.sc-wb-start){
+  border-color:transparent;box-shadow:none
 }
 :where(.sc-workbench[data-palette=idea-new]) .sc-wb-body:not([data-focused=true])>.sc-wb-code:not([data-split=true]) :is(.sc-wb-editor-group:has(.sc-wb-editor-area:not([hidden])>.sc-wb-start),.sc-wb-start){background:transparent}
 :where(.sc-workbench[data-palette=idea-new]) .sc-wb-body:not([data-focused=true])>.sc-wb-code:not([data-split=true]) .sc-wb-start-content{
@@ -1056,18 +1055,15 @@ body[data-ds-dark-theme] :where(.sc-workbench[data-palette=idea-new]) .sc-wb-win
 }
 :where(.sc-workbench[data-palette=idea-new]) .sc-wb-body:not([data-focused=true])>.sc-wb-code:not([data-split=true]) .sc-wb-start-content::after{
   content:'';position:absolute;z-index:-1;inset:-1px;border-radius:inherit;pointer-events:none;
-  border:1px solid transparent;
-  background:linear-gradient(var(--wb-panel),var(--wb-panel)) padding-box,linear-gradient(135deg,var(--wb-aurora-teal),var(--wb-aurora-sky) 38%,var(--wb-aurora-blue) 72%,var(--wb-aurora-teal)) border-box;
-  background-size:auto,180% 180%;box-shadow:var(--sc-shadow-panel);animation:sc-wb-aurora-edge var(--wb-aurora-period) ease-in-out infinite alternate
+  background:var(--wb-panel)
 }
 @keyframes sc-wb-aurora-drift{
   50%{transform:translate(8%,-3%) rotate(-22deg) scale(1.06)}
   to{transform:translate(-5%,5%) rotate(-5deg) scale(1.08);opacity:.79}
 }
 @keyframes sc-wb-aurora-glow{50%{transform:translate(3px,-3px) scale(1.035);opacity:.96}to{transform:translate(-3px,3px) scale(1.015);opacity:.73}}
-@keyframes sc-wb-aurora-edge{to{background-position:center,100% 100%}}
 @media(prefers-reduced-motion:reduce){
-  .sc-workbench[data-palette=idea-new] .sc-wb-body::before,.sc-workbench[data-palette=idea-new] .sc-wb-start-content::before,.sc-workbench[data-palette=idea-new] .sc-wb-start-content::after{animation:none!important}
+  .sc-wb-main[data-palette=idea-new]::before,.sc-workbench[data-palette=idea-new] .sc-wb-start-content::before{animation:none!important}
 }
 :where(.sc-workbench[data-palette=idea-new]) .sc-wb-explorer,:where(.sc-workbench[data-palette=idea-new]) .sc-wb-right{background:var(--wb-surface)}
 :where(.sc-workbench[data-palette=idea-new]) .sc-wb-section{min-height:38px!important;font-size:12px;letter-spacing:0}

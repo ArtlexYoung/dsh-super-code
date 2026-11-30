@@ -58,17 +58,17 @@ try {
         await switchTheme(theme);
         const geometry = await page.locator('.sc-wb-body').evaluate(node => ({
           padding: getComputedStyle(node).padding,
-          gradients: [node, node.parentElement].map(element => getComputedStyle(element).backgroundImage),
+          gradient: getComputedStyle(node.closest('.sc-wb-main'), '::before').backgroundImage,
           radius: getComputedStyle(node.querySelector('.sc-wb-code')).borderRadius,
           mark: getComputedStyle(node.querySelector('.sc-wb-tab[data-active=true]'), '::before').top,
         }));
         assert.equal(geometry.padding, theme === 'idea-new' ? '4px' : '0px', theme);
         assert.equal(geometry.radius === '0px', theme !== 'idea-new', theme);
-        assert.equal(geometry.gradients.some(background => background.includes('gradient(')), theme === 'idea-new', theme);
+        assert.equal(geometry.gradient.includes('gradient('), theme === 'idea-new', theme);
         assert.equal(geometry.mark === '0px', edge === 'top', theme);
         await capture(page, `theme-${theme}-light`);
         await switchTheme(theme, true);
-        assert.equal(await page.locator('.sc-wb-body').evaluate(node => getComputedStyle(node).backgroundImage.includes('gradient(')), theme === 'idea-new', theme);
+        assert.equal(await page.locator('.sc-wb-main').evaluate(node => getComputedStyle(node, '::before').backgroundImage.includes('gradient(')), theme === 'idea-new', theme);
         await capture(page, `theme-${theme}-dark`);
         await switchTheme(theme);
       }
@@ -265,12 +265,13 @@ try {
       await preference.check();
       await capture(page, 'toolbar-autohide-setting');
       await settings.getByRole('button', { name: '关闭', exact: true }).click();
+      await settings.waitFor({ state: 'hidden' });
+      await page.mouse.move(450, 350);
       await toolbar.waitFor({ state: 'hidden' });
       assert.equal(await toolbar.evaluate(node => node.inert), true);
       const collapsedTop = await editorTop();
       await shot('toolbar-autohide-collapsed');
-      const top = await area.boundingBox();
-      await page.mouse.move(top.x + 80, top.y + 3);
+      await area.hover({ position: { x: 80, y: 8 } });
       await toolbar.waitFor();
       const inMotion = await reveal.evaluate(node => {
         const animation = node.getAnimations().find(item => item.transitionProperty === 'grid-template-rows');
@@ -336,11 +337,25 @@ try {
     } finally { await page.close(); }
   });
 
-  await test('IDEA New 空工作台的极光随时间流动，打开文件后停止', { timeout: 20000 }, async () => {
+  await test('IDEA New 极光贯穿工作台，空编辑区和提示卡没有描边', { timeout: 20000 }, async () => {
     const page = await browser.newPage({ viewport: { width: 1280, height: 850 } });
-    const workArea = page.locator('.sc-wb-body');
+    const workspace = page.locator('.sc-wb-main');
     const card = page.locator('.sc-wb-start-content');
-    const sample = time => workArea.evaluate(async (node, time) => {
+    const editorFrame = page.locator('.sc-wb-code');
+    const frame = element => element.evaluate(node => {
+      const { borderTopColor, boxShadow } = getComputedStyle(node);
+      return { borderTopColor, boxShadow };
+    });
+    const checkEdgeless = async () => {
+      for (const element of [editorFrame, card]) {
+        assert.deepEqual(await frame(element), { borderTopColor: 'rgba(0, 0, 0, 0)', boxShadow: 'none' });
+      }
+      assert.deepEqual(await card.evaluate(node => {
+        const { borderTopWidth, backgroundImage, boxShadow } = getComputedStyle(node, '::after');
+        return { borderTopWidth, backgroundImage, boxShadow };
+      }), { borderTopWidth: '0px', backgroundImage: 'none', boxShadow: 'none' });
+    };
+    const sample = time => workspace.evaluate(async (node, time) => {
       const styles = getComputedStyle(node, '::before');
       for (const animation of node.getAnimations({ subtree: true }).filter(item => item.animationName?.startsWith('sc-wb-aurora-'))) {
         animation.pause();
@@ -358,7 +373,8 @@ try {
       const start = await sample(0), later = await sample(6500);
       assert.equal(start.name, 'sc-wb-aurora-drift');
       assert.notEqual(start.transform, later.transform);
-      assert.equal(await card.evaluate(node => getComputedStyle(node, '::after').animationName), 'sc-wb-aurora-edge');
+      assert.equal(await card.evaluate(node => getComputedStyle(node, '::before').animationName), 'sc-wb-aurora-glow');
+      await checkEdgeless();
       if (evidence) {
         await mkdir(evidence, { recursive: true });
         await page.screenshot({ path: join(evidence, 'welcome-aurora-light.png') });
@@ -367,6 +383,7 @@ try {
       }
       await page.evaluate(() => window.test.theme('idea-new', true));
       assert.notEqual((await sample(4800)).palette, start.palette);
+      await checkEdgeless();
       if (evidence) await page.screenshot({ path: join(evidence, 'welcome-aurora-dark.png') });
       await page.emulateMedia({ reducedMotion: 'reduce' });
       assert.equal((await sample(0)).name, 'none');
@@ -374,6 +391,17 @@ try {
       await page.emulateMedia({ reducedMotion: 'no-preference' });
       await page.evaluate(() => window.test.controller.visit({ file: 'a.ts' }));
       await page.locator('.cm-editor').waitFor();
+      assert.notEqual((await frame(editorFrame)).borderTopColor, 'rgba(0, 0, 0, 0)');
+      assert.equal(await card.count(), 0);
+      const fileStart = await sample(0), fileLater = await sample(6500);
+      assert.equal(fileStart.name, 'sc-wb-aurora-drift');
+      assert.notEqual(fileStart.transform, fileLater.transform);
+      if (evidence) await page.screenshot({ path: join(evidence, 'editor-aurora-dark.png') });
+      await page.evaluate(() => window.test.theme('idea-new', false));
+      await sample(6500);
+      if (evidence) await page.screenshot({ path: join(evidence, 'editor-aurora-light.png') });
+      await page.evaluate(() => window.test.theme('vscode', false));
+      await page.locator('.sc-wb-main[data-palette=vscode]').waitFor();
       assert.equal((await sample(0)).name, 'none');
     } finally { await page.close(); }
   });
@@ -443,7 +471,7 @@ try {
               const { left, right, top, bottom } = toolbar.getBoundingClientRect();
               const { left: workspaceLeft, right: workspaceRight, top: workspaceTop } = workspace.getBoundingClientRect();
               return {
-                canvas: getComputedStyle(workspace).backgroundImage,
+                canvas: getComputedStyle(workspace.closest('.sc-wb-main'), '::before').backgroundImage,
                 toolbar: getComputedStyle(toolbar).backgroundColor,
                 fixed: getComputedStyle(workspace.querySelector('.sc-wb-toolbar-fixed')).backgroundColor,
                 editor: getComputedStyle(workspace.querySelector('.sc-wb-editor-group')).backgroundColor,
@@ -455,7 +483,7 @@ try {
             for (const surface of ['toolbar', 'editor', 'code', 'tools']) assert.equal(colors[surface], 'rgb(255, 255, 255)', surface);
             assert.equal(colors.fixed, 'rgba(0, 0, 0, 0)');
             assert.deepEqual(colors.margins, [4, 4, 4, 4]);
-            assert.match(colors.canvas, /^radial-gradient.*rgb\(219, 229, 246\).*linear-gradient.*rgb\(230, 236, 245\).*rgb\(227, 232, 239\)/);
+            assert.match(colors.canvas, /^radial-gradient.*rgb\(114, 220, 203\).*rgb\(139, 174, 255\)/);
           }
           await t.test(`${language}-${dark ? 'dark' : 'light'}：四种侧栏组合`, async () => {
             for (const [left, right] of [[true, true], [false, true], [false, false], [true, false]]) {

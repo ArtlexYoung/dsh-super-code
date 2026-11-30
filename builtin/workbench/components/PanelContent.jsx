@@ -14,6 +14,7 @@ import { LibrarySource } from './LibrarySource.jsx';
 import { SaveConflict } from './SaveConflict.jsx';
 import { Drafts } from './Drafts.jsx';
 import { MatchText, ResultFiles, SearchContext, useResultGroups } from './SearchResults.jsx';
+import { GoToLine } from './GoToLine.jsx';
 import { Navigator } from './Navigator.jsx';
 import { useProjectMatches } from './project-matches.js';
 import { Commands } from './Commands.jsx';
@@ -81,7 +82,7 @@ export function Locations({ data, search, workbench, Button, t, onVisit, sidebar
 }
 
 
-const panelComponents = new Map([['drafts', Drafts], ['git', GitPanel], ['projectReplace', Replace], ['lineHistory', CodeHistory], ['fileCompare', FileCompare], ['saveConflict', SaveConflict], ['navigate', Navigator]]);
+const panelComponents = new Map([['drafts', Drafts], ['git', GitPanel], ['projectReplace', Replace], ['lineHistory', CodeHistory], ['fileCompare', FileCompare], ['saveConflict', SaveConflict], ['navigate', Navigator], ['goToLine', GoToLine]]);
 
 export function PanelContent({ panel, workbench, Button, Select, t, toggleFocus, onVisit, sidebar }) {
   const { preferences } = useSyncExternalStore(workbench.subscribe, workbench.snapshot);

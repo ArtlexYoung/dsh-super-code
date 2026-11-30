@@ -4,6 +4,7 @@ import { appearanceDefaults, readAppearance } from './appearance.js';
 import { defaultPalette, hasTheme } from './themes.js';
 
 export const actions = [
+  { id: 'goToLine', idea: 'Ctrl-g', vscode: 'Ctrl-g', surface: true },
   { id: 'navigateFiles', idea: 'Mod-Shift-o', vscode: 'Mod-p', surface: true },
   { id: 'navigateSymbols', idea: 'Mod-F12', vscode: 'Mod-Shift-o', surface: true },
   { id: 'navigateProjectSymbols', idea: 'Mod-Alt-o', vscode: 'Mod-t', surface: true },

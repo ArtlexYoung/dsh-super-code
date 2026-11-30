@@ -57,6 +57,28 @@ try {
     t.afterEach(async () => { await page.evaluate(() => window.test?.dispose()); await page.close(); assert.deepEqual(errors, []); });
 
     for (const palette of ['vscode', 'idea', 'idea-new']) {
+      await t.test(`${palette} 按行列定位并保留取消前的选区`, async () => {
+        await page.evaluate(palette => window.test.theme(palette, false), palette);
+        await open(['a.ts']);
+        await page.keyboard.press('Control+g');
+        const dialog = page.getByRole('dialog', { name: '跳转到行' });
+        const input = dialog.getByRole('textbox');
+        await input.fill('2:9999');
+        assert.equal(await dialog.getByRole('button', { name: '跳转', exact: true }).isDisabled(), true);
+        await input.fill('2:5');
+        await capture(page, `go-line-${palette}`);
+        await input.press('Enter');
+        await dialog.waitFor({ state: 'detached' });
+        const cursor = () => page.evaluate(() => window.test.controller.snapshot().cursor);
+        assert.equal((await cursor()).line, 1);
+        assert.equal((await cursor()).character, 4);
+        await page.locator('.sc-wb-position').click();
+        await input.fill('1');
+        await input.press('Escape');
+        await dialog.waitFor({ state: 'detached' });
+        assert.equal((await cursor()).character, 4);
+        assert.equal(await page.locator('.cm-content:focus').count(), 1);
+      });
       await t.test(`${palette} 收起全部目录后可直接用键盘继续浏览`, async () => {
         await page.evaluate(palette => window.test.theme(palette, false), palette);
         await open(['folder/test.py']);

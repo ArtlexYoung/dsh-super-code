@@ -8,6 +8,7 @@ export function workbenchCommands(workbench, snapshot, t, toggleFocus, current =
   const withEditor = run => () => { const view = workbench.view(); if (view) { view.focus(); run(view); } };
   return {
     browser: { run: () => workbench.openBrowser?.(), disabled: !workbench.browser },
+    goToLine: { run: () => workbench.panel({ kind: 'goToLine', path: snapshot.file }), disabled: !current || snapshot.editorKind !== 'file' },
     navigateFiles: { run: () => workbench.panel({ kind: 'navigate', query: '' }) },
     navigateSymbols: { run: () => workbench.panel({ kind: 'navigate', query: '@' }), disabled: !current },
     navigateProjectSymbols: { run: () => workbench.panel({ kind: 'navigate', query: '#' }) },

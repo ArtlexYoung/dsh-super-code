@@ -1,6 +1,6 @@
 const ideaLayout = { panels: {}, explorer: 'tools', changes: 'right', scope: 'bottom', reader: 'declarations', basePalette: 'idea' };
 const vscodeLayout = {
-  panels: { search: 'sidebar', projectReplace: 'sidebar', navigate: 'top', commands: 'top', settings: 'editor' },
+  panels: { search: 'sidebar', projectReplace: 'sidebar', goToLine: 'top', navigate: 'top', commands: 'top', settings: 'editor' },
   explorer: 'sections', changes: 'left', scope: 'top', reader: 'brackets', basePalette: 'vscode',
 };
 

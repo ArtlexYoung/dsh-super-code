@@ -1220,3 +1220,10 @@ body:not([data-ds-dark-theme]) :where(.sc-workbench[data-palette=idea-new]) .sc-
 .sc-wb-search-sidebar .sc-wb-results code{min-width:0;font-size:11px}
 
 .sc-wb-file-tree .sc-wb-file:focus{outline:1px solid var(--wb-accent);outline-offset:-1px}
+.sc-workbench .sc-wb-position{font:inherit;color:inherit;min-height:18px;height:20px;padding:0 5px}
+.sc-wb-line-dialog[data-quick-input=true]>.sc-wb-dialog-body{height:auto}
+.sc-wb-line-dialog:not([data-palette=vscode]){top:50%!important;transform:translateY(-50%)}
+.sc-wb-line-form{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:8px 12px;padding:12px}
+.sc-wb-line-form label{display:grid;gap:5px;grid-column:1/-1}
+.sc-wb-line-form input{width:100%;box-sizing:border-box}
+.sc-wb-line-form small{color:var(--wb-muted);align-self:center}

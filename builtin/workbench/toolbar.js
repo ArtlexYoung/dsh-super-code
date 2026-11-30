@@ -21,6 +21,7 @@ export const toolbarActions = [
   { id: 'commandPalette', label: 'commandPalette', icon: 'complete', shortcut: 'commandPalette', fixed: true },
   { id: 'undo', label: 'action_undo', shortcut: 'undo', secondary: true },
   { id: 'redo', label: 'action_redo', shortcut: 'redo', secondary: true },
+  { id: 'goToLine', label: 'goToLine', icon: 'locate', shortcut: 'goToLine', secondary: true },
   { id: 'navigateSymbols', label: 'navigateSymbols', icon: 'outline', shortcut: 'navigateSymbols', secondary: true },
   { id: 'readingFocus', label: 'readingFocus', icon: 'focus', shortcut: 'readingFocus', secondary: true },
   { id: 'saveConflict', label: 'saveConflict', icon: 'replace', secondary: true },

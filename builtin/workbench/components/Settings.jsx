@@ -1,6 +1,6 @@
 import React, { useId, useRef, useState, useSyncExternalStore } from 'react';
 import { errorText } from '../locales.js';
-import { actions, keyOf, keyLabel, shortcutOf, conflict, layoutDensities } from '../editor/preferences.js';
+import { actions, keyOf, keyLabel, shortcutOf, conflict, layoutDensities, toolbarHoverDelays } from '../editor/preferences.js';
 import { themeChoices } from '../editor/themes.js';
 import { settingEntries, settingGroups, settingMatches, resetPreference } from '../settings.js';
 import { ModelSettings } from './TranslationModel.jsx';
@@ -57,6 +57,9 @@ export function Settings({ workbench, preferences, Button, Select, t, general = 
     <Setting id="keymap"><Select label={t('keymap')} value={preferences.keymap} choices={[["idea", 'IntelliJ IDEA'], ['vscode', 'VS Code']]} onChange={keymap => apply({ ...preferences, keymap })} /></Setting>
     <Setting id="density"><Select label={t('density')} value={preferences.density} choices={layoutDensities.map(value => [value, t(`density_${value}`)])} onChange={density => apply({ ...preferences, density })} /></Setting>
     {entries.has('autoHideToolbar') && <Setting id="autoHideToolbar"><span className="sc-wb-setting-toggle"><input aria-label={t('autoHideToolbar')} aria-describedby={toolbarHintId} type="checkbox" checked={preferences.autoHideToolbar} onChange={event => apply({ ...preferences, autoHideToolbar: event.target.checked })} /></span><p id={toolbarHintId} className="sc-wb-setting-note">{t('autoHideToolbarHint')}</p></Setting>}
+    {entries.has('toolbarHoverDelay') && <Setting id="toolbarHoverDelay"><Select label={t('toolbarHoverDelay')} value={String(preferences.toolbarHoverDelay)}
+      choices={toolbarHoverDelays.map(ms => [String(ms), ms === 0 ? t('toolbarDelayImmediate') : `${ms / 1000} ${t('toolbarDelaySeconds')}`])}
+      onChange={value => apply({ ...preferences, toolbarHoverDelay: Number(value) })} /><p className="sc-wb-setting-note">{t('toolbarHoverDelayHint')}</p></Setting>}
     {['showToolbarShortcuts', 'showToolNames'].map(key => <Setting id={key} key={key}><span className="sc-wb-setting-toggle"><input aria-label={t(key)} type="checkbox" checked={preferences[key]} onChange={event => apply({ ...preferences, [key]: event.target.checked })} /></span></Setting>)}
     <Setting id="windowMode"><Select label={t('windowMode')} value={preferences.windowMode} choices={['internal', 'external'].map(value => [value, t(`windowMode_${value}`)])} onChange={windowMode => apply({ ...preferences, windowMode })} /></Setting>
     </SettingGroup>

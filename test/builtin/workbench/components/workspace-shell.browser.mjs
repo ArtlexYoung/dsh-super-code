@@ -263,6 +263,9 @@ try {
       assert.equal(await preference.isChecked(), false);
       await settings.getByRole('searchbox').fill('自动收起');
       await preference.check();
+      const delay = settings.getByRole('combobox', { name: '顶部工具栏防误触时间' });
+      assert.equal(await delay.inputValue(), '500');
+      await delay.selectOption('1000');
       await capture(page, 'toolbar-autohide-setting');
       await settings.getByRole('button', { name: '关闭', exact: true }).click();
       await settings.waitFor({ state: 'hidden' });
@@ -284,10 +287,10 @@ try {
       await toggle.hover();
       assert.equal(await toggle.getAttribute('aria-expanded'), 'false', '经过按钮中间不触发自动展开');
       await page.mouse.move(topEdge.x + 80, topEdge.top + 5);
-      await page.waitForTimeout(250);
+      await page.waitForTimeout(600);
       assert.equal(await toggle.getAttribute('aria-expanded'), 'false', '短暂停留不会展开');
       await page.mouse.move(topEdge.x + 80, topEdge.top + 25);
-      await page.waitForTimeout(300);
+      await page.waitForTimeout(450);
       assert.equal(await toggle.getAttribute('aria-expanded'), 'false', '移出后取消本次展开');
       await page.mouse.move(topEdge.x + 80, topEdge.top + 5);
       await page.waitForFunction(() => document.querySelector('.sc-wb-toolbar-area')?.dataset.expanded === 'true', undefined, { polling: 'raf' });
@@ -308,10 +311,10 @@ try {
       assert.equal(await toggle.getAttribute('aria-expanded'), 'true', '离开工具栏十五像素时保持展开');
       assert.ok(await workArea.evaluate((node, { x, y }) => node.contains(document.elementFromPoint(x, y)), { x: topEdge.x + 80, y: expandedTop + 15 }), '缓冲区内仍可操作工作区');
       await page.mouse.move(topEdge.x + 80, expandedTop + 17);
-      await page.waitForTimeout(250);
+      await page.waitForTimeout(600);
       assert.equal(await toggle.getAttribute('aria-expanded'), 'true', '短暂移出不会收起');
       await page.mouse.move(topEdge.x + 80, expandedTop + 12);
-      await page.waitForTimeout(300);
+      await page.waitForTimeout(450);
       assert.equal(await toggle.getAttribute('aria-expanded'), 'true', '移回缓冲区会取消本次收起');
       await page.mouse.move(topEdge.x + 80, expandedTop + 17);
       await toolbar.waitFor({ state: 'hidden' });
@@ -355,6 +358,8 @@ try {
       await toggle.waitFor();
       await toolbar.waitFor({ state: 'hidden' });
       assert.equal(await page.evaluate(() => window.test.controller.snapshot().preferences.autoHideToolbar), true);
+
+      assert.equal(await page.evaluate(() => window.test.controller.snapshot().preferences.toolbarHoverDelay), 1000);
 
       const touch = await browser.newPage({ viewport: { width: 430, height: 760 }, hasTouch: true, reducedMotion: 'reduce' });
       try {

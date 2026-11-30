@@ -8,7 +8,6 @@ import { workbenchCommands } from '../commands.js';
 
 const WHEEL_LINE_PIXELS = 16;
 const TOOLBAR_REVEAL_EDGE = 6;
-const TOOLBAR_HOVER_DELAY_MS = 500;
 const TOOLBAR_COLLAPSE_BUFFER = 16;
 const PANEL_ACTIONS = { project: 'search', projectReplace: 'projectReplace', git: 'git', settings: 'settings', drafts: 'drafts' };
 
@@ -16,6 +15,7 @@ export function Toolbar({ workbench, snapshot, current, secondLevel, autoHide, B
   const scroll = useRef(null), [edges, setEdges] = useState({ overflow: false, start: true, end: true });
   const toolbarId = useId(), toolbar = useRef(null), toolbarArea = useRef(null);
   const [pinned, setPinned] = useState(false), [hovered, setHovered] = useState(false), [keyboardFocus, setKeyboardFocus] = useState(false);
+  const { toolbarHoverDelay } = snapshot.preferences;
   const expanded = !autoHide || pinned || hovered || keyboardFocus;
   useLayoutEffect(() => { toolbar.current.inert = !expanded; }, [expanded]);
   useLayoutEffect(() => {
@@ -25,7 +25,7 @@ export function Toolbar({ workbench, snapshot, current, secondLevel, autoHide, B
     const cancel = () => { owner.clearTimeout(timer); timer = undefined; };
     const schedule = next => {
       if (next === hovered) { cancel(); return; }
-      if (timer === undefined) timer = owner.setTimeout(() => setHovered(next), TOOLBAR_HOVER_DELAY_MS);
+      if (timer === undefined) timer = owner.setTimeout(() => setHovered(next), toolbarHoverDelay);
     };
     const move = event => {
       if (event.pointerType !== 'mouse') return;
@@ -51,7 +51,7 @@ export function Toolbar({ workbench, snapshot, current, secondLevel, autoHide, B
       target.removeEventListener(exitEvent, leave);
       owner.removeEventListener('blur', leaveWindow);
     };
-  }, [autoHide, pinned, hovered, expanded]);
+  }, [autoHide, pinned, hovered, expanded, toolbarHoverDelay]);
   useLayoutEffect(() => {
     const element = scroll.current;
     const measure = () => setEdges({ overflow: element.scrollWidth > element.clientWidth + 1, start: element.scrollLeft <= 1, end: element.scrollLeft + element.clientWidth >= element.scrollWidth - 1 });

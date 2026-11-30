@@ -1033,9 +1033,7 @@ body[data-ds-dark-theme] :where(.sc-workbench[data-palette=idea-new]) .sc-wb-bod
 :where(.sc-workbench[data-palette=idea-new]) .sc-wb-settings-content{padding-top:20px}
 :where(.sc-workbench[data-palette=idea-new]) .sc-wb-settings-group-body{box-shadow:var(--sc-highlight),var(--sc-shadow-rest)}
 /* Both IDEA themes use the same settings surfaces, including the detached window. */
-body:not([data-ds-dark-theme]) :where(.sc-workbench:is([data-palette=idea],[data-palette=idea-new])){--wb-settings-tint:#eef7f7}
-:where(.sc-workbench:is([data-palette=idea],[data-palette=idea-new])) .sc-wb-settings-frame{--wb-panel:var(--wb-settings-tint,var(--sc-surface));--wb-input:var(--sc-bg)}
-:where(.sc-workbench:is([data-palette=idea],[data-palette=idea-new])) :is(.sc-wb-dialog-heading:has(+.sc-wb-dialog-body>.sc-wb-settings-frame),.sc-wb-window-content:has(>.sc-wb-focused-panel>.sc-wb-settings-frame)>.sc-wb-focused-toolbar){background:var(--wb-settings-tint,var(--sc-surface))}
+:where(.sc-workbench:is([data-palette=idea],[data-palette=idea-new])) :is(.sc-wb-dialog-heading:has(+.sc-wb-dialog-body>.sc-wb-settings-frame),.sc-wb-window-content:has(>.sc-wb-focused-panel>.sc-wb-settings-frame)>.sc-wb-focused-toolbar){background:var(--sc-surface)}
 :where(.sc-workbench[data-palette=idea-new]) .sc-wb-navigator>input:focus-visible{outline:2px solid color-mix(in srgb,var(--wb-accent) 25%,transparent);outline-offset:1px;border-color:var(--wb-accent)}
 :where(.sc-workbench[data-palette=idea-new]) .sc-wb-navigator-list button[aria-selected=true]{border-radius:8px;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--wb-accent) 25%,var(--wb-line))}
 .sc-wb-focused-toolbar{min-height:47px;padding:6px 14px;background:var(--wb-chrome)}

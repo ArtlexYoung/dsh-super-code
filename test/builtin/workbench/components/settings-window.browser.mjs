@@ -54,16 +54,17 @@ try {
       };
     }, heading);
     let lightColors;
-    await t.test('两套 IDEA 的浅色设置共用白色和淡青色，深色设置共用深色背景', async () => {
+    await t.test('两套 IDEA 的浅色设置共用白底与浅灰，深色设置共用深色背景', async () => {
       await page.mouse.move(0, 0);
       for (const dark of [false, true]) {
         await page.evaluate(dark => window.test.theme('idea', dark), dark);
         await page.locator('.sc-wb-dialog[data-palette=idea]').waitFor();
         const classic = await settingsColors(page, '.sc-wb-dialog-heading');
         assert.equal(classic.page, dark ? 'rgb(34, 38, 48)' : 'rgb(255, 255, 255)');
-        assert.equal(classic.navigation, dark ? 'rgb(28, 32, 40)' : 'rgb(238, 247, 247)');
+        assert.equal(classic.navigation, dark ? 'rgb(28, 32, 40)' : 'rgb(247, 248, 250)');
         assert.equal(classic.selected, dark ? 'rgb(41, 60, 96)' : 'rgb(232, 240, 254)');
         assert.equal(classic.group, classic.navigation);
+        assert.equal(classic.search, classic.navigation);
         assert.equal(classic.heading, classic.navigation);
         await capture(page, `settings-idea-${dark ? 'dark' : 'light'}`);
         await page.evaluate(dark => window.test.theme('idea-new', dark), dark);

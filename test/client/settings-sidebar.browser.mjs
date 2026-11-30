@@ -193,6 +193,7 @@ try {
         if(original)assert.deepEqual(art,original);original=art;
         for(const section of ['tree','memory','tasks']){
           await nav.locator(`[data-workspace-section=${section}]`).click();
+          await nav.evaluate(el=>Promise.all(el.getAnimations({subtree:true}).map(animation=>animation.finished)));
           const offset=await nav.evaluate(el=>{
             const pill=getComputedStyle(el,'::before'),button=el.querySelector('[aria-pressed=true]').getBoundingClientRect();
             const left=el.getBoundingClientRect().left+el.clientLeft+parseFloat(pill.left)+new DOMMatrix(pill.transform).m41;
@@ -202,6 +203,28 @@ try {
         }
       }
       await sidebar.evaluate(el=>el.style.width='');await page.emulateMedia({reducedMotion:'no-preference'});
+    });
+    await t.test('减少动态效果时只保留药丸短滑动，极光静止，页面立即切换',async()=>{
+      await page.emulateMedia({reducedMotion:'reduce'});
+      const nav=page.locator('.dsh-super-code-workspace-navigation');
+      await nav.locator('[data-workspace-section=memory]').click();
+      await nav.evaluate(async el=>{
+        const indicator=getComputedStyle(el,'::before');
+        const motion=el.getAnimations({subtree:true}).find(a=>a.transitionProperty==='transform');
+        if(!motion)throw Error('缺少精简滑动');
+        motion.pause();const duration=motion.effect.getTiming().duration;
+        if(duration!==160)throw Error('精简模式应在 160 毫秒内落稳');
+        let last=-1;
+        for(const part of [0,.25,.5,.75,.9,1]){
+          motion.currentTime=duration*part;const x=new DOMMatrix(indicator.transform).m41;
+          if(x<=last)throw Error('精简模式应单向滑动');last=x;
+        }
+        motion.finish();
+        if(getComputedStyle(el.closest('.dsh-super-code-workspace').querySelector('.dsh-super-code-workspace-aurora'),'::before').animationName!=='none')throw Error('极光应静止');
+      });
+      await nav.locator('[data-workspace-section=tasks]').click();
+      await nav.evaluate(el=>Promise.all(el.getAnimations({subtree:true}).map(animation=>animation.finished)));
+      await page.emulateMedia({reducedMotion:'no-preference'});
     });
     await t.test('药丸左右移动时越过目标后回弹，途中改选可直接转向',async()=>{
       const nav=page.locator('.dsh-super-code-workspace-navigation');
@@ -404,9 +427,10 @@ try {
             const icons=nav.locator('button>.dsh-super-code-glyph:visible');
             assert.equal(await icons.count(),3,language+' '+width+'px '+section);
           }
-          const layout=await nav.evaluate(node=>({height:node.getBoundingClientRect().height,width:node.clientWidth,scroll:node.scrollWidth,buttons:[...node.querySelectorAll('button')].map(button=>({y:button.getBoundingClientRect().y,clipped:button.querySelector('span').scrollWidth>button.querySelector('span').clientWidth}))}));
+          const layout=await nav.evaluate(node=>({height:node.getBoundingClientRect().height,width:node.clientWidth,scroll:node.scrollWidth,buttons:[...node.querySelectorAll('button')].map(button=>({y:button.getBoundingClientRect().y,left:button.getBoundingClientRect().left,right:button.getBoundingClientRect().right,clipped:button.querySelector('span').scrollWidth>button.querySelector('span').clientWidth}))}));
           assert.ok(layout.height<=48,JSON.stringify(layout));
           assert.ok(layout.scroll<=layout.width,JSON.stringify(layout));
+          for(let index=1;index<layout.buttons.length;index++)assert.ok(layout.buttons[index].left-layout.buttons[index-1].right>=3.9);
           assert.equal(new Set(layout.buttons.map(button=>button.y)).size,1);
           assert.equal(layout.buttons.some(button=>button.clipped),false,language+' '+width+'px');
           assert.equal(await nav.locator('button[aria-pressed=true]').count(),1);

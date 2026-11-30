@@ -24,7 +24,7 @@ export async function openGroupTab(pane, item) {
   return true;
 }
 
-export function EditorPane({ pane, rect, groups, active, hidden, drop, drag, split, Button, t, fileOnly, closeOnly, secondary, focus, toggleFocus, viewportLayout, cwd, list, revealDirectory, initialPreview, revealConversation, editorViewTitle, closeEditorView, openEditorView, children }) {
+export function EditorPane({ pane, rect, groups, active, hidden, drop, drag, split, Button, t, fileOnly, closeOnly, secondary, focus, toggleFocus, cwd, list, revealDirectory, initialPreview, revealConversation, editorViewTitle, closeEditorView, openEditorView, children }) {
   const workbench = pane.workbench;
   const snapshot = useSyncExternalStore(workbench.subscribe, workbench.snapshot);
   const currentTab = useRef(null);
@@ -69,7 +69,7 @@ export function EditorPane({ pane, rect, groups, active, hidden, drop, drag, spl
     if (snapshot.tabs.length) opened.current = true;
     else if (!hidden && !pane.initial && opened.current) groups.remove(pane);
   }, [groups, pane, hidden, snapshot.tabs.length]);
-  useLayoutEffect(() => { workbench.view()?.requestMeasure(); }, [workbench, rect.width, rect.height, focus, viewportLayout, showBoth]);
+  useLayoutEffect(() => { workbench.view()?.requestMeasure(); }, [workbench, rect.width, rect.height, focus, showBoth]);
 
   const inlineScope = workbenchTheme(snapshot.preferences.palette).scope === 'top';
   const view = name && !markdown && !browser && workbench.view();

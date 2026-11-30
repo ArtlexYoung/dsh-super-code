@@ -1,4 +1,4 @@
-import React, { useDeferredValue, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, { memo, useDeferredValue, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { FileList } from '../git/FileList.jsx';
 import { matchFiles } from '../file-search.js';
 import { errorText, message } from '../locales.js';
@@ -13,37 +13,37 @@ function File({ path, current, workbench, Button, children, tree = false, ...pro
   </Button>;
 }
 
-function Directory({ snapshot, workbench, Button, t, following, directory, filtering, children }) {
+function Directory({ currentFile, directories, workbench, Button, t, following, directory, filtering, children }) {
   const [open, setOpen] = useState(new Set(['']));
   const [focus, setFocus] = useState(null);
   const focusedRequest = useRef(null), keyboardTarget = useRef(null);
-  const isOpen = path => open.has(path) && snapshot.directories.has(path);
+  const isOpen = path => open.has(path) && directories.has(path);
   useEffect(() => {
-    setFocus(following ? snapshot.file : null);
+    setFocus(following ? currentFile : null);
     if (!following) return;
-    const folders = snapshot.file?.split('/').slice(0, -1).map((_name, i, parts) => parts.slice(0, i + 1).join('/')) || [];
+    const folders = currentFile?.split('/').slice(0, -1).map((_name, i, parts) => parts.slice(0, i + 1).join('/')) || [];
     if (!folders.length) return;
     setOpen(previous => new Set([...previous, ...folders]));
-    for (const path of folders) if (!snapshot.directories.has(path)) void workbench.list(path).catch(workbench.fail);
-  }, [snapshot.file, workbench, following]);
+    for (const path of folders) if (!directories.has(path)) void workbench.list(path).catch(workbench.fail);
+  }, [currentFile, workbench, following]);
   useEffect(() => {
     if (!directory) return;
     const folders = ['', ...directory.path.split('/').filter(Boolean).map((_name, i, parts) => parts.slice(0, i + 1).join('/'))];
     setOpen(previous => new Set([...previous, ...folders]));
     setFocus(directory.file || directory.path || null);
-    for (const path of folders) if (!snapshot.directories.has(path)) void workbench.list(path).catch(workbench.fail);
+    for (const path of folders) if (!directories.has(path)) void workbench.list(path).catch(workbench.fail);
   }, [directory]);
   const { rows, truncated } = useMemo(() => {
-    const rows = [], stack = (snapshot.directories.get('')?.entries || []).map(entry => ({ ...entry, depth: 0 })).reverse();
-    let truncated = !!snapshot.directories.get('')?.truncated;
+    const rows = [], stack = (directories.get('')?.entries || []).map(entry => ({ ...entry, depth: 0 })).reverse();
+    let truncated = !!directories.get('')?.truncated;
     while (stack.length) {
       const entry = stack.pop(); rows.push({ ...entry, key: entry.path });
       if (entry.type !== 'directory' || !open.has(entry.path)) continue;
-      const list = snapshot.directories.get(entry.path); truncated ||= !!list?.truncated;
+      const list = directories.get(entry.path); truncated ||= !!list?.truncated;
       for (const child of [...(list?.entries || [])].reverse()) stack.push({ ...child, depth: entry.depth + 1 });
     }
     return { rows, truncated };
-  }, [snapshot.directories, open]);
+  }, [directories, open]);
   function toggleDirectory(path) {
     const next = new Set(open);
     if (isOpen(path)) next.delete(path);
@@ -100,11 +100,16 @@ function Directory({ snapshot, workbench, Button, t, following, directory, filte
         setFocus(null);
         toggleDirectory(entry.path);
       }}><Icon name="chevron" /><FileIcon path={entry.path} directory open={isOpen(entry.path)} /><span>{entry.name}</span></Button>
-      : <File path={entry.path} current={snapshot.file} workbench={workbench} Button={Button} tree><span>{entry.name}</span></File>}
+      : <File path={entry.path} current={currentFile} workbench={workbench} Button={Button} tree><span>{entry.name}</span></File>}
   </div>}</FileList></div></>;
 }
 
-export function Files({ snapshot, workbench, Button, t, visible, directory, revealFile }) {
+export function Files({ snapshot, t, ...props }) {
+  return <FileExplorer {...props} t={t} lang={t('languageTag')} currentFile={snapshot.file} directories={snapshot.directories} followFile={snapshot.preferences.followFile}
+    palette={snapshot.preferences.palette} editorKind={snapshot.editorKind} />;
+}
+
+const FileExplorer = memo(function FileExplorer({ currentFile, directories, followFile, palette, editorKind, workbench, Button, t, lang, visible, directory, revealFile }) {
   const [text, setText] = useState(''), input = useRef(null), list = useRef(null), query = useDeferredValue(text), id = useId();
   const [selection, setSelection] = useState(null), [rendered, setRendered] = useState([]);
   const search = useSyncExternalStore(workbench.files.subscribe, workbench.files.snapshot);
@@ -133,11 +138,11 @@ export function Files({ snapshot, workbench, Button, t, visible, directory, reve
     if (!action) return;
     event.preventDefault(); event.stopPropagation(); action();
   }
-  return <div className="sc-wb-files" onContextMenu={event => {
+  return <div className="sc-wb-files" lang={lang} onContextMenu={event => {
     if (event.target.closest('input')) return;
     event.preventDefault(); event.stopPropagation(); workbench.menu({ path: '', type: 'directory', x: event.clientX, y: event.clientY });
   }}>
-    <Directory snapshot={snapshot} workbench={workbench} Button={Button} t={t} directory={directory} following={snapshot.preferences.followFile && visible && !filtering} filtering={filtering}>
+    <Directory currentFile={currentFile} directories={directories} workbench={workbench} Button={Button} t={t} directory={directory} following={followFile && visible && !filtering} filtering={filtering}>
     <div className="sc-wb-file-search">
       <Icon name="find" />
       <input ref={input} role="combobox" aria-expanded={filtering} aria-autocomplete="list" aria-controls={filtering ? id : undefined} aria-activedescendant={activeId}
@@ -147,7 +152,7 @@ export function Files({ snapshot, workbench, Button, t, visible, directory, reve
           if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); clear(); return; }
           keydown(event);
         }} />
-      {revealFile && snapshot.preferences.palette !== 'vscode' && snapshot.file && snapshot.editorKind !== 'browser' && <Button aria-label={t('revealFile')} title={t('revealFile')} onClick={() => revealFile(snapshot.file)}><Icon name="locate" /></Button>}
+      {revealFile && palette !== 'vscode' && currentFile && editorKind !== 'browser' && <Button aria-label={t('revealFile')} title={t('revealFile')} onClick={() => revealFile(currentFile)}><Icon name="locate" /></Button>}
       {text && <Button title={t('clearFileSearch')} aria-label={t('clearFileSearch')} onClick={clear}><Icon name="close" /></Button>}
     </div>
     </Directory>
@@ -157,10 +162,10 @@ export function Files({ snapshot, workbench, Button, t, visible, directory, reve
       {search.truncated && <div className="sc-wb-file-search-status">{t('fileSearchLimit')}</div>}
       {!searching && !matches.length && <p className="sc-wb-file-search-status">{t('noResults')}</p>}
       <div ref={list} id={id} role="listbox" aria-label={t('fileSearch')} aria-busy={searching} aria-activedescendant={activeId} tabIndex={0} className="sc-wb-file-results" onKeyDown={keydown}>
-      <FileList key={query} className="sc-wb-file-matches" items={matches} rowHeight={42} focusKey={active?.path} visible={setRendered}>{({ path }, row) => <File path={path} current={snapshot.file} workbench={workbench} Button={Button}
+      <FileList key={query} className="sc-wb-file-matches" items={matches} rowHeight={42} focusKey={active?.path} visible={setRendered}>{({ path }, row) => <File path={path} current={currentFile} workbench={workbench} Button={Button}
         id={`${id}-${row}`} role="option" aria-selected={active?.path === path} aria-posinset={row + 1} aria-setsize={matches.length} tabIndex={-1} onFocus={() => choose(row)}>
         <span className="sc-wb-file-match"><span>{path.split('/').at(-1)}</span><small>{path}</small></span>
       </File>}</FileList></div>
     </>}
   </div>;
-}
+});

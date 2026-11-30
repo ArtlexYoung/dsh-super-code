@@ -22,16 +22,65 @@ const api={list:async path=>({entries:path==='nested'?[{name:'inside.ts',path:'n
  async *searchProject(query,signal){for(const path of files){const file=await api.read(path,signal);if(query.buffers?.includes(path))yield{kind:'matches',path,version:file.version,matches:[]};else for(const matches of locationBatches(file.text,query.search,query.caseSensitive)){signal.throwIfAborted();yield{kind:'matches',path,version:file.version,matches}}}yield{kind:'done',scanned:files.length,skipped:0}},
  fileOperation:async input=>({path:'/demo'}),models:async()=>[],git:async()=>({kind:'state',state:{exists:false,backend:'native',version:'demo',changes:[],history:[],branches:[],remotes:[]},sources:[]})};
 const controller=createWorkbench(api,key=>zh[key]||key),root=createRoot(document.getElementById('root'));
-function Button({children,...props}){return <button {...props}>{children}</button>}
+const renders={fileRows:0,toolbar:0};
+function Button({children,...props}){
+  if(props.className==='sc-wb-file')renders.fileRows++;
+  if(props['data-toolbar-action'])renders.toolbar++;
+  return <button {...props}>{children}</button>
+}
 function Select(){return null}function Conversation(){return <div/>}
 root.render(<Workbench workbench={controller} Button={Button} Select={Select} Conversation={Conversation} MarkdownText={({text})=><p>{text}</p>} sessionId='demo' fileContext={()=>({cwd:'/demo'})} t={key=>zh[key]||key}/>);
-window.test={controller,count,completions:()=>currentCompletions(controller.view().state),completionStatus:()=>completionStatus(controller.view().state),addFolder:async()=>{folder=true;await controller.list('')},reads:()=>reads,hold:value=>{hold=value},release:()=>{for(const resolve of waiting.splice(0))resolve()},pending:()=>waiting.length,visit:path=>controller.visit({file:path}),dispose:()=>{root.unmount();controller.dispose()}};`;
+window.test={controller,count,renders:()=>({...renders}),resetRenders:()=>{renders.fileRows=renders.toolbar=0},completions:()=>currentCompletions(controller.view().state),completionStatus:()=>completionStatus(controller.view().state),addFolder:async()=>{folder=true;await controller.list('')},reads:()=>reads,hold:value=>{hold=value},release:()=>{for(const resolve of waiting.splice(0))resolve()},pending:()=>waiting.length,visit:path=>controller.visit({file:path}),dispose:()=>{root.unmount();controller.dispose()}};`;
 const worker = await build({ entryPoints: [join(repo, 'builtin/workbench/analysis/worker.js')], bundle: true, write: false, format: 'iife', platform: 'browser' });
 const built = await build({ stdin: { contents: fixture, loader: 'jsx', resolveDir: repo }, bundle: true, write: false, format: 'esm', platform: 'browser', loader: { '.css': 'text' }, define: { __WORKBENCH_ANALYSIS_WORKER__: JSON.stringify(worker.outputFiles[0].text) } });
 const server = createServer((req, res) => { res.setHeader('content-type', req.url === '/app.js' ? 'text/javascript' : 'text/html'); res.end(req.url === '/app.js' ? built.outputFiles[0].contents : '<!doctype html><meta charset="utf-8"><style>html,body,#root{height:100%;margin:0}</style><div id="root"></div><script type="module" src="/app.js"></script>'); });
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const browser = await (process.env.SC_TEST_BROWSER === 'webkit' ? webkit : chromium).launch({ headless: true, ...(process.env.SC_TEST_EXECUTABLE ? { executablePath: process.env.SC_TEST_EXECUTABLE } : {}) });
 try {
+  await test('拖动侧栏和继续编辑时跳过无关目录行和工具栏更新', async () => {
+    const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+    try {
+      await page.goto(`http://127.0.0.1:${server.address().port}/`);
+      await page.waitForFunction(() => window.test?.controller.snapshot().indexed === window.test.count && !window.test.controller.snapshot().indexing);
+      const splitter = page.locator('.sc-wb-splitter-explorer');
+      const nextFrames = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+      await page.evaluate(() => window.test.visit('dense.ts'));
+      await page.locator('.sc-wb-tab[data-file-tab="dense.ts"][data-active=true]').waitFor();
+      await page.locator('.sc-wb-file-tree [data-tree-path]').first().waitFor();
+      const initial = await splitter.boundingBox();
+      const x = initial.x + initial.width / 2, y = initial.y + initial.height / 2;
+      await page.mouse.move(x, y);
+      await nextFrames();
+      await page.evaluate(() => window.test.resetRenders());
+      await page.mouse.down();
+      try {
+        await page.mouse.move(x + 45, y, { steps: 4 });
+        await nextFrames();
+        const moved = await splitter.boundingBox();
+        assert.ok(Math.abs(moved.x - initial.x - 45) < 2);
+      } finally { await page.mouse.up(); }
+      await nextFrames();
+      assert.deepEqual(await page.evaluate(() => window.test.renders()), { fileRows: 0, toolbar: 0 });
+      assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('dsh-super-code-workbench-layout')).explorer),
+        await page.evaluate(() => window.test.controller.layout.snapshot().explorer));
+      await page.locator('.cm-content').focus();
+      await nextFrames();
+      await page.evaluate(() => window.test.resetRenders());
+      await page.keyboard.insertText('x');
+      await nextFrames();
+      assert.equal(await page.evaluate(() => window.test.renders().fileRows), 0);
+      await page.waitForFunction(() => window.test.controller.snapshot().tabs.find(tab => tab.path === 'dense.ts')?.dirty);
+      await page.locator('[data-toolbar-action=save]:enabled').waitFor();
+      await page.evaluate(() => window.test.resetRenders());
+      await page.keyboard.insertText('y');
+      await nextFrames();
+      assert.ok((await page.evaluate(() => window.test.controller.view().state.doc.toString())).includes('xy'));
+      assert.deepEqual(await page.evaluate(() => window.test.renders()), { fileRows: 0, toolbar: 0 });
+    } finally {
+      await page.evaluate(() => window.test?.dispose()).catch(() => {});
+      await page.close();
+    }
+  });
   await test('大项目完整索引与按需查询真实浏览器交互', { timeout: 120000 }, async t => {
     const page = await browser.newPage({ viewport: { width: 1400, height: 900 } }), errors = [];
     page.on('pageerror', error => errors.push(error.message));

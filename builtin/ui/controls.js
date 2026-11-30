@@ -153,6 +153,7 @@ function Glyph({ type }) {
     error: 'M10 6v5m0 3h0M10 2l8 15H2L10 2Z',
     chevron: 'm6 8 4 4 4-4',
     arrow: 'M3 10h13m-5-5 5 5-5 5',
+    minus: 'M4 10h12', plus: 'M4 10h12M10 4v12',
     fit: 'M3 7V3h4m6 0h4v4m0 6v4h-4m-6 0H3v-4',
     history: 'M3 4v5h5M3 9a7 7 0 1 1 2 6m5-10v5l3 2',
     organize: 'M8 2h4v4H8zM2 14h4v4H2zm12 0h4v4h-4zM10 6v4m-6 4v-4h12v4',

@@ -42,6 +42,7 @@ const api = { status:async()=>ok({state:'installed',id:'super-code',name:'Super 
 const workspaceStates = new Map(), treeStates = new Map(), memoryStates = new Map();
 const tab = {signal:new AbortController().signal,contentId:'',visible:true};
 const state = {current:'demo',byId:{demo:{id:'demo',title:'整理项目设置',projectionValues:{superCodeTasks:{current:{kind:'task',title:'统一侧栏与设置页面',goal:'采用同一套设置行、开关和导航样式',status:'active'}},superCodeFeedback:{todos:[{content:'核对设置与侧栏',status:'completed'},{content:'完成页面适配',status:'in_progress'},{content:'检查实际界面',status:'pending'}],files:[]}}}},subagentsByParent:{demo:{state:'ready',entries:[]}}};
+if(location.search==='?tools')state.byId.demo.projectionValues.superCodeFeedback.activities=[{tool:'read',status:'succeeded'},{tool:'edit',status:'failed'},{tool:'bash',status:'running'}];
 if(location.search==='?agents'){state.byId.demo.running=true;state.subagentsByParent.demo.entries=['核对翻译','检查界面','更新文档','验证构建'].map((label,index)=>({id:'worker-'+index,label,activity:'inactive',mode:'continuable'}))}
 const memories=[{id:'build',topic:'开发',summary:'提交之前先运行类型检查，并保留测试报告方便复查',kind:'constraint'},{id:'layout',topic:'界面',summary:'在窄侧栏里保留完整的操作名称',kind:'experience'}];
 const memoryApi = {list:async()=>ok({items:location.search==='?memories'?memories:[]}),read:async(session,scope,topic,id)=>ok({kind:'found',entry:{...memories.find(item=>item.id===id),detail:'通过后再提交。',source:{kind:'user',sessionId:session}}})};
@@ -87,6 +88,18 @@ try {
       }
     } finally { await page.close(); }
   });
+  await test('任务页只显示非零工具计数，仍保留正在运行的工具',async()=>{
+    const page=await browser.newPage();
+    try{
+      await page.goto('http://127.0.0.1:'+server.address().port+'/?tools');
+      const tools=page.getByRole('list',{name:'工具调用汇总'});
+      for(const [label,tones] of [['read · 成功 1 次',['success']],['edit · 失败 1 次',['warning']],['bash · 进行中',[]]]){
+        const item=tools.getByRole('listitem',{name:label,exact:true});await item.waitFor();
+        assert.deepEqual(await item.locator('b').evaluateAll(items=>items.map(el=>el.dataset.tone)),tones);
+      }
+      await capture(page,'任务-工具调用',tools);
+    }finally{await page.close()}
+  });
   await test('从窄侧栏按名称打开已收起的 Agent，保留关系图的位置', async () => {
     const page = await browser.newPage({viewport:{width:1100,height:900}});
     try {
@@ -96,6 +109,12 @@ try {
       const finder=sidebar.getByRole('button',{name:'查找 Agent'});
       assert.equal(await sidebar.locator('[data-agent-id="worker-0"]').count(),0);
       await sidebar.getByRole('button',{name:'放大节点图'}).click();
+      const zoom=sidebar.locator('.dsh-super-code-graph-controls');
+      const centers=await zoom.locator('svg, [aria-live]').evaluateAll(items=>items.map(el=>{
+        const rect=el.getBoundingClientRect();return rect.y+rect.height/2;
+      }));
+      assert.equal(centers.length,3);assert.ok(Math.max(...centers)-Math.min(...centers)<1);
+      await capture(page,'协作执行-缩放比例',zoom);
       const graph=sidebar.locator('.dsh-super-code-graph');
       const camera=await graph.evaluate(el=>el.style.transform);
       await finder.click();
@@ -183,6 +202,29 @@ try {
         }
       }
       await sidebar.evaluate(el=>el.style.width='');await page.emulateMedia({reducedMotion:'no-preference'});
+    });
+    await t.test('药丸左右移动时越过目标后回弹，途中改选可直接转向',async()=>{
+      const nav=page.locator('.dsh-super-code-workspace-navigation');
+      await nav.evaluate(async el=>{
+        const button=section=>el.querySelector(`[data-workspace-section="${section}"]`);
+        const offset=()=>new DOMMatrix(getComputedStyle(el,'::before').transform).m41;
+        const move=async section=>{
+          button(section).click();await new Promise(requestAnimationFrame);
+          offset();
+          const animation=el.getAnimations({subtree:true}).find(a=>a.transitionProperty==='transform');
+          if(!animation)throw Error('缺少药丸位移动画');
+          animation.pause();return animation;
+        };
+        const sample=(animation,fraction)=>{animation.currentTime=animation.effect.getTiming().duration*fraction;return offset()};
+        const right=await move('tree'), peak=sample(right,.52), end=sample(right,1);
+        if(peak<end+1)throw Error('向右切页没有越过目标');
+        right.finish();const left=await move('tasks');
+        if(sample(left,.52)>-1)throw Error('向左切页没有越过目标');
+        const before=sample(left,.24), redirected=await move('memory');
+        if(Math.abs(sample(redirected,0)-before)>1)throw Error('连续切页时药丸跳回了起点');
+        redirected.finish();
+      });
+      await nav.locator('[data-workspace-section=tasks]').click();
     });
     await t.test('侧栏快速切换即时响应，减少动态效果后没有残留动画',async()=>{
       const nav=page.locator('.dsh-super-code-workspace-navigation');
@@ -355,8 +397,13 @@ try {
       const sidebar=page.locator('main>aside'),nav=page.locator('.dsh-super-code-workspace-navigation');
       for(const language of ['zh','en']){
         await page.evaluate(language=>window.test.locale(language),language);
-        for(const width of [240,280,340]){
+        for(const width of [240,260,280,340]){
           await sidebar.evaluate((node,width)=>{node.style.width=width+'px';node.style.minWidth='0'},width);
+          for(const section of ['tree','memory','tasks']){
+            await nav.locator(`[data-workspace-section=${section}]`).click();
+            const icons=nav.locator('button>.dsh-super-code-glyph:visible');
+            assert.equal(await icons.count(),3,language+' '+width+'px '+section);
+          }
           const layout=await nav.evaluate(node=>({height:node.getBoundingClientRect().height,width:node.clientWidth,scroll:node.scrollWidth,buttons:[...node.querySelectorAll('button')].map(button=>({y:button.getBoundingClientRect().y,clipped:button.querySelector('span').scrollWidth>button.querySelector('span').clientWidth}))}));
           assert.ok(layout.height<=48,JSON.stringify(layout));
           assert.ok(layout.scroll<=layout.width,JSON.stringify(layout));

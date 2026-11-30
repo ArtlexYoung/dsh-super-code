@@ -65,11 +65,13 @@ function feedbackToolSummary(activities = []) {
 function FeedbackTools({ tools, t }) {
   return React.createElement('ul', { className: 'dsh-super-code-feedback-tools', 'aria-label': text(t, 'feedback.tools') },
     tools.map(row => {
-      const label = text(t, 'feedback.toolCount', { tool: row.tool, ok: row.succeeded, failed: row.failed })
+      const label = [row.tool, row.running && text(t, 'feedback.todo.in_progress'),
+        row.succeeded > 0 && text(t, 'feedback.toolSucceeded', { count: row.succeeded }),
+        row.failed > 0 && text(t, 'feedback.toolFailed', { count: row.failed })].filter(Boolean).join(' · ')
       return React.createElement('li', { key: row.tool, title: label, 'aria-label': label, 'data-running': row.running || undefined },
         React.createElement('span', { 'aria-hidden': true }, row.tool),
-        React.createElement('b', { className: 'dsh-super-code-tool-badge', 'data-tone': 'success', 'aria-hidden': true }, row.succeeded),
-        React.createElement('b', { className: 'dsh-super-code-tool-badge', 'data-tone': 'warning', 'data-zero': row.failed === 0 || undefined, 'aria-hidden': true }, row.failed))
+        row.succeeded > 0 && React.createElement('b', { className: 'dsh-super-code-tool-badge', 'data-tone': 'success', 'aria-hidden': true }, row.succeeded),
+        row.failed > 0 && React.createElement('b', { className: 'dsh-super-code-tool-badge', 'data-tone': 'warning', 'aria-hidden': true }, row.failed))
     }))
 }
 /** Flatten presentation rows only; tool calls fold into one per-task summary row. */

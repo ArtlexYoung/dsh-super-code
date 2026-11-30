@@ -132,6 +132,15 @@ try {
         await page.waitForFunction(() => document.activeElement.title === ' 空白 名称 ');
         assert.ok(await page.locator('.sc-wb-file-tree button').count() < 70);
       });
+      await t.test('收起目录同时收起内层目录，并回到根目录', async () => {
+        await page.getByRole('button', { name: '收起所有目录', exact: true }).click();
+        await page.waitForFunction(() => document.activeElement.title === 'src');
+        await page.keyboard.press('ArrowRight');
+        const nested = page.locator('[data-tree-path="src/nested"] button');
+        await nested.waitFor();
+        assert.equal(await nested.getAttribute('aria-expanded'), 'false');
+        assert.equal(await page.locator('[data-tree-path="src/nested/end.ts"]').count(), 0);
+      });
       await t.test('新文件预览替换，双击和修改保留普通标签', async () => {
         await visit('a.ts'); assert.equal(await page.locator('.sc-wb-tab').count(), 1);
         await page.locator('.sc-wb-tab').dblclick(); await visit('b.ts');

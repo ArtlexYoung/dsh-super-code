@@ -57,6 +57,28 @@ try {
     t.afterEach(async () => { await page.evaluate(() => window.test?.dispose()); await page.close(); assert.deepEqual(errors, []); });
 
     for (const palette of ['vscode', 'idea', 'idea-new']) {
+      await t.test(`${palette} 收起全部目录后可直接用键盘继续浏览`, async () => {
+        await page.evaluate(palette => window.test.theme(palette, false), palette);
+        await open(['folder/test.py']);
+        const folder = page.locator('[data-tree-path="folder"] button');
+        const child = page.locator('[data-tree-path="folder/test.py"]');
+        await child.waitFor();
+        const collapse = page.getByRole('button', { name: '收起所有目录', exact: true });
+        await collapse.click();
+        await child.waitFor({ state: 'detached' });
+        assert.equal(await collapse.isDisabled(), true);
+        assert.equal(await folder.evaluate(el => el === document.activeElement), true);
+        assert.equal(await page.evaluate(() => window.test.controller.snapshot().file), 'folder/test.py');
+        await capture(page, `collapse-${palette}`);
+        await page.keyboard.press('ArrowRight');
+        await child.waitFor();
+        assert.equal(await collapse.isEnabled(), true);
+        const filter = page.locator('.sc-wb-files:visible input');
+        await filter.fill('test');
+        assert.equal(await collapse.count(), 0);
+        await filter.press('Escape');
+        await collapse.waitFor();
+      });
       await t.test(`${palette} 用方向键浏览目录并按回车打开文件`, async () => {
         await page.evaluate(palette => window.test.theme(palette, false), palette);
         await open(['a.ts']);

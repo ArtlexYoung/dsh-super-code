@@ -196,6 +196,9 @@ body[data-ds-dark-theme] .sc-workbench[data-palette=vscode]{
 .sc-wb-explorer-content{display:flex;flex:1;flex-direction:column;min-height:0;overflow:hidden}
 .sc-wb-explorer-content[hidden]{display:none}
 .sc-wb-files{display:flex;flex-direction:column;flex:1;min-height:0;overflow:hidden}
+.sc-wb-file-tools{display:flex;align-items:center;gap:3px;margin:6px 8px 8px;flex:none}
+.sc-wb-file-tools>.sc-wb-file-search{flex:1;min-width:0;margin:0}
+.sc-workbench .sc-wb-file-tools>button{width:26px;min-width:26px;height:26px;padding:4px}
 .sc-wb-file-search{display:flex;align-items:center;gap:2px;margin:6px 8px 8px;flex:none;min-height:28px;border:1px solid var(--wb-input-line);border-radius:var(--wb-radius);background:var(--wb-input)}
 .sc-wb-file-search>.sc-wb-icon{margin-left:7px;width:14px;height:14px;color:var(--wb-muted)}
 .sc-wb-file-search:focus-within{border-color:var(--wb-accent)}

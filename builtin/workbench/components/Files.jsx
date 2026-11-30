@@ -13,7 +13,7 @@ function File({ path, current, workbench, Button, children, tree = false, ...pro
   </Button>;
 }
 
-function Directory({ snapshot, workbench, Button, t, following, directory }) {
+function Directory({ snapshot, workbench, Button, t, following, directory, filtering, children }) {
   const [open, setOpen] = useState(new Set(['']));
   const [focus, setFocus] = useState(null);
   const focusedRequest = useRef(null), keyboardTarget = useRef(null);
@@ -78,7 +78,16 @@ function Directory({ snapshot, workbench, Button, t, following, directory }) {
     const row = event.currentTarget.closest('.sc-wb-file-tree').querySelector(`[data-tree-path="${CSS.escape(target.path)}"] button`);
     if (row) { keyboardTarget.current = null; row.focus(); }
   }
-  return <>{truncated && <small>{t('fileSearchLimit')}</small>}<FileList className="sc-wb-file-tree" items={rows} rowHeight={30} focusKey={focus} focusRequest={directory}>{(entry, index) => <div onKeyDown={event => navigateTree(event, entry, index)} ref={node => {
+  function collapseFolders(event) {
+    event.currentTarget.closest('.sc-wb-files').querySelector('.sc-wb-file-tree').scrollTop = 0;
+    const first = rows[0]?.path;
+    keyboardTarget.current = first;
+    setFocus(first);
+    setOpen(new Set(['']));
+  }
+  return <><div className="sc-wb-file-tools">{children}
+    {!filtering && <Button disabled={open.size <= 1} title={t('collapseFolders')} aria-label={t('collapseFolders')} onClick={collapseFolders}><Icon name="collapseFolders" /></Button>}
+  </div><div className="sc-wb-file-list" hidden={filtering}>{truncated && <small>{t('fileSearchLimit')}</small>}<FileList className="sc-wb-file-tree" items={rows} rowHeight={30} focusKey={focus} focusRequest={directory}>{(entry, index) => <div onKeyDown={event => navigateTree(event, entry, index)} ref={node => {
     const reveal = directory?.file === entry.path && focusedRequest.current !== directory;
     if (node && (reveal || keyboardTarget.current === entry.path) && node.getClientRects().length) {
       if (reveal) focusedRequest.current = directory;
@@ -92,7 +101,7 @@ function Directory({ snapshot, workbench, Button, t, following, directory }) {
         toggleDirectory(entry.path);
       }}><Icon name="chevron" /><FileIcon path={entry.path} directory open={isOpen(entry.path)} /><span>{entry.name}</span></Button>
       : <File path={entry.path} current={snapshot.file} workbench={workbench} Button={Button} tree><span>{entry.name}</span></File>}
-  </div>}</FileList></>;
+  </div>}</FileList></div></>;
 }
 
 export function Files({ snapshot, workbench, Button, t, visible, directory, revealFile }) {
@@ -128,6 +137,7 @@ export function Files({ snapshot, workbench, Button, t, visible, directory, reve
     if (event.target.closest('input')) return;
     event.preventDefault(); event.stopPropagation(); workbench.menu({ path: '', type: 'directory', x: event.clientX, y: event.clientY });
   }}>
+    <Directory snapshot={snapshot} workbench={workbench} Button={Button} t={t} directory={directory} following={snapshot.preferences.followFile && visible && !filtering} filtering={filtering}>
     <div className="sc-wb-file-search">
       <Icon name="find" />
       <input ref={input} role="combobox" aria-expanded={filtering} aria-autocomplete="list" aria-controls={filtering ? id : undefined} aria-activedescendant={activeId}
@@ -140,7 +150,7 @@ export function Files({ snapshot, workbench, Button, t, visible, directory, reve
       {revealFile && snapshot.preferences.palette !== 'vscode' && snapshot.file && snapshot.editorKind !== 'browser' && <Button aria-label={t('revealFile')} title={t('revealFile')} onClick={() => revealFile(snapshot.file)}><Icon name="locate" /></Button>}
       {text && <Button title={t('clearFileSearch')} aria-label={t('clearFileSearch')} onClick={clear}><Icon name="close" /></Button>}
     </div>
-    <div className="sc-wb-file-list" hidden={filtering}><Directory snapshot={snapshot} workbench={workbench} Button={Button} t={t} directory={directory} following={snapshot.preferences.followFile && visible && !filtering} /></div>
+    </Directory>
     {filtering && <>
       <div className="sc-wb-file-search-status sc-wb-file-search-info"><span role="status">{searching ? t('fileSearching') : message(t, 'fileSearchCount', { count: matches.length })}</span><small>{t('locationKeys')}</small></div>
       {search.error && <div className="sc-wb-file-search-status" role="alert" title={errorText(search.error, t)}>{t('fileSearchFailed')}<Button title={t('fileSearchRetry')} onClick={() => workbench.files.reset()}>{t('fileSearchRetry')}</Button></div>}

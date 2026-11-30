@@ -9,12 +9,14 @@ import { WorkflowConversation } from './Conversation.jsx';
 import { useConversationLayout } from './conversation-layout.js';
 import { ReplyDestination } from './ReplyDestination.jsx';
 
+const defaultChatWidth = 390;
+
 export function WorkflowWorkspace({ Conversation, conversationRemote, detailT, ...props }) {
   const { api, sessionId, page, t, openView } = props;
   const memory = pageMemory(api, sessionId, page);
   const { mode, panel, chatButton, reveal, close, toggle } = useConversationLayout(memory), chatOpen = mode !== 'closed';
   const agents = useWorkflowAgents(props, memory), current = agents.agent.id === sessionId;
-  const [chatWidth, setChatWidth] = usePageState(memory, 'chatWidth', 390);
+  const [chatWidth, setChatWidth] = usePageState(memory, 'chatWidth', defaultChatWidth);
   const [readingStates] = usePageState(memory, 'conversationRecords', () => new Map());
   const [error, setError] = useState(''), [destination, setDestination] = useState(null);
   useEffect(() => setError(''), [agents.agent.id, destination]);
@@ -41,7 +43,7 @@ export function WorkflowWorkspace({ Conversation, conversationRemote, detailT, .
       conversationNavigation={<WorkflowAgents {...agents} sessionId={sessionId} agentActions={props.agentActions} t={t} detailT={detailT} select={node => { agents.select(node.id); reveal(false); }} />} />
     {chatOpen && <Splitter panel="reading" label={t('resizeConversation')} value={chatWidth} ratio={0.6} change={setChatWidth} commit={() => {}} />}
     {chatOpen && <aside ref={panel} className="sc-workbench sc-flow-chat-panel" aria-label={title}>
-      <header><h2 tabIndex={-1}>{title}</h2><div><button type="button" className="sc-flow-expand" aria-pressed={mode === 'focus'} onClick={toggle}>{t(mode === 'focus' ? 'restoreWorkflow' : 'expandConversation')}</button><button type="button" className="sc-flow-reset-width" onClick={() => setChatWidth(390)} aria-label={t('resetConversationWidth')} title={t('resetConversationWidth')}>↔</button><button type="button" onClick={close} aria-label={t('closeChat')}>×</button></div></header>
+      <header><h2 tabIndex={-1}>{title}</h2><div><button type="button" className="sc-flow-expand" aria-pressed={mode === 'focus'} onClick={toggle}>{t(mode === 'focus' ? 'restoreWorkflow' : 'expandConversation')}</button>{chatWidth !== defaultChatWidth && <button type="button" className="sc-flow-reset-width" onClick={event => { setChatWidth(defaultChatWidth); event.currentTarget.previousElementSibling.focus(); }} aria-label={t('resetConversationWidth')} title={t('resetConversationWidth')}>{t('resetConversationWidthLabel')}</button>}<button type="button" onClick={close} aria-label={t('closeChat')}>×</button></div></header>
       {error && <p role="alert">{error}</p>}
       <WorkflowConversation Conversation={Conversation} memory={memory} agents={agents.view} selectAgent={selectAgent} sessionId={sessionId} agent={agents.agent} replyActions={replyActions} readingStates={readingStates} visible useSessions={props.useSessions} useSessionStatus={props.useSessionStatus} useInput={props.useInput} inputActions={props.inputActions}
         remote={conversationRemote} detailT={detailT} openView={openView} openFile={openFile} useChat={props.useChat} useConversation={props.useConversation} t={t} />

@@ -58,7 +58,7 @@ export function PStack({ memory, recipe, run, goal, facts, saveNotes, openFile, 
           </footer>
         </JournalNote>
       </div>
-      <div className="sc-pstack-tools"><span>{text('需要时使用', 'Use when needed')}</span><button type="button" aria-pressed={tool === 'poteto-mode'} onClick={() => setTool('poteto-mode')}>{text('使用完整工作流', 'Use the full workflow')}</button>{recipe.tools.map(item => <button key={item.skill} type="button" title={localized(item.when, language)} aria-pressed={tool === item.skill} onClick={() => setTool(item.skill)}>{localized(item.label, language)}</button>)}</div>
+      <div className="sc-pstack-tools"><span>{t('tools')}</span><button type="button" aria-pressed={tool === 'poteto-mode'} onClick={() => setTool('poteto-mode')}>{text('使用完整工作流', 'Use the full workflow')}</button>{recipe.tools.map(item => <button key={item.skill} type="button" title={localized(item.when, language)} aria-pressed={tool === item.skill} onClick={() => setTool(item.skill)}>{localized(item.label, language)}</button>)}</div>
       <details className="sc-flow-method"><summary>{recipe.source.label}<span>{t('authorMethod')}</span></summary><p>{localized(recipe.guidance, language)}</p><a href={recipe.source.url} target="_blank" rel="noreferrer">{t('readMethod')} ↗</a></details>
     </section>
     <Execution facts={facts} openFile={openFile} inspectCall={inspectCall} openChat={openChat} t={name => ({ attachFile: text('关联到当前笔记', 'Attach to current notes'), filesHint: text('可以打开文件查看，也可以关联到笔记中。', 'Open a file to inspect it, or attach it to your notes.'), executionSource: text('这里显示 AI 在当前对话中记录的进度。', 'Progress recorded by AI in this conversation.') })[name] || t(name)} attachFile={path => {

@@ -32,6 +32,116 @@ await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const browser = await chromium.launch({ headless: true, ...(process.env.SC_TEST_EXECUTABLE ? { executablePath: process.env.SC_TEST_EXECUTABLE } : {}) });
 const artifacts = process.env.SC_TEST_ARTIFACTS;
 try {
+  await test('最近操作各行留出间距，更多工具在中英工作流中使用一致名称', async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
+    page.setDefaultTimeout(3000);
+    try {
+      for (const author of ['mattpocock', 'pstack']) {
+        for (const language of ['zh', 'en']) {
+          for (const dark of [false, true]) {
+            await page.goto(`http://127.0.0.1:${server.address().port}`);
+            await page.evaluate(({ author, language, dark }) => {
+              window.fixture.page(author); window.fixture.locale(language);
+              document.body.toggleAttribute('data-ds-dark-theme', dark);
+              window.fixture.feedback({ phase: 'running', activities: [
+                { callId: 'read-1', tool: 'read', description: '读取订单导出代码', status: 'succeeded' },
+                { callId: 'edit-1', tool: 'edit', description: '修改编号字段的导出格式', status: 'running' },
+                { callId: 'test-1', tool: 'test', description: '检查导出结果', status: 'failed' },
+              ] });
+            }, { author, language, dark });
+            const tools = page.locator('.sc-flow-tools>span,.sc-pstack-tools>span');
+            assert.equal(await tools.innerText(), language === 'zh' ? '更多工具' : 'More tools');
+            const rows = page.locator('.sc-flow-activities>button');
+            await rows.first().waitFor();
+            for (const width of [1440, 390]) {
+              await page.setViewportSize({ width, height: 1000 });
+              const boxes = await rows.evaluateAll(nodes => nodes.map(node => { const box = node.getBoundingClientRect(); return { top: box.top, bottom: box.bottom }; }));
+              assert.equal(boxes.length, 3);
+              for (let index = 1; index < boxes.length; index++) assert.ok(boxes[index].top - boxes[index - 1].bottom >= 8, `${author} ${language} ${dark} ${width}: activity rows need separation`);
+              assert.equal(await page.locator('.sc-flows').evaluate(node => node.scrollWidth <= node.clientWidth), true);
+            }
+            await rows.first().click();
+            assert.equal(await page.evaluate(() => window.lastCall), 'test-1');
+            await page.setViewportSize({ width: 1440, height: 1000 });
+            if (artifacts && language === 'zh') {
+              await mkdir(artifacts, { recursive: true });
+              await page.locator('.sc-flow-execution').scrollIntoViewIfNeeded();
+              await page.screenshot({ path: join(artifacts, `recent-actions-${author}-${dark ? 'dark' : 'light'}.png`), animations: 'disabled' });
+            }
+            if (author === 'mattpocock') {
+              await page.getByRole('button', { name: language === 'zh' ? '做一个小改动' : 'Make a small change', exact: true }).click();
+              assert.equal(await page.locator('.sc-flow-board-section h3').filter({ hasText: language === 'zh' ? '更多工具' : 'More tools' }).count(), 1);
+            }
+          }
+        }
+      }
+    } finally { await page.close(); }
+  });
+  await test('工作流恢复宽度只在调整后出现，点击后恢复尺寸并保留草稿和焦点', async () => {
+    const page = await browser.newPage({ viewport: { width: 1600, height: 1000 }, reducedMotion: 'reduce' });
+    page.setDefaultTimeout(3000);
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    try {
+      for (const author of ['mattpocock', 'pstack', 'openspec']) {
+        for (const language of ['zh', 'en']) {
+          for (const dark of [false, true]) {
+            await page.goto(`http://127.0.0.1:${server.address().port}`);
+            await page.evaluate(({ author, language, dark }) => {
+              window.fixture.page(author); window.fixture.locale(language); window.fixture.inline(true);
+              document.body.toggleAttribute('data-ds-dark-theme', dark);
+            }, { author, language, dark });
+            await page.locator('.sc-flow-header-actions>button').first().click();
+            const panel = page.locator('.sc-flow-chat-panel'), reset = panel.locator('.sc-flow-reset-width');
+            const separator = page.getByRole('separator');
+            assert.equal(await reset.isVisible(), false, 'Do not offer an ineffective reset at the default width');
+            await page.getByLabel('本页对话输入').fill('保留这份草稿');
+            const divider = await separator.boundingBox();
+            await page.mouse.move(divider.x + divider.width / 2, divider.y + divider.height / 2);
+            await page.mouse.down(); await page.mouse.move(divider.x - 120, divider.y + divider.height / 2, { steps: 4 }); await page.mouse.up();
+            assert.ok((await panel.boundingBox()).width > 490);
+            assert.equal(await reset.innerText(), language === 'zh' ? '恢复宽度' : 'Reset width');
+            await reset.click();
+            assert.ok(Math.abs((await panel.boundingBox()).width - 390) < 2);
+            assert.equal(await reset.count(), 0);
+            assert.equal(await panel.locator('.sc-flow-expand').evaluate(node => node === document.activeElement), true);
+            assert.equal(await page.getByLabel('本页对话输入').inputValue(), '保留这份草稿');
+            await separator.focus(); await page.keyboard.press('Home');
+            assert.ok(Math.abs((await panel.boundingBox()).width - 260) < 2);
+            assert.equal(await panel.locator('header').evaluate(node => node.scrollWidth <= node.clientWidth), true, `${author} ${language}: header controls must fit at minimum width`);
+            await panel.locator('.sc-flow-expand').click();
+            assert.equal(await reset.isVisible(), false);
+            await panel.locator('.sc-flow-expand').click();
+            assert.equal(await reset.isVisible(), true);
+            for (const width of [390, 720]) {
+              await page.setViewportSize({ width, height: 1000 });
+              assert.equal(await reset.isVisible(), false);
+              assert.equal(await page.locator('.sc-flow-layout').evaluate(node => node.scrollWidth <= node.clientWidth), true);
+            }
+            await page.setViewportSize({ width: 1600, height: 1000 });
+            for (const state of ['default', 'hover', 'focus', 'active']) {
+              await page.mouse.move(0, 0);
+              if (state === 'hover' || state === 'active') await reset.hover();
+              if (state === 'focus') { await reset.focus(); await page.keyboard.press('Tab'); await page.keyboard.press('Shift+Tab'); }
+              if (state === 'active') await page.mouse.down();
+              const contrast = await reset.evaluate(buttonContrast);
+              if (state === 'active') { await page.mouse.move(0, 0); await page.mouse.up(); }
+              assert.ok(contrast.text.every(item => item.ratio >= 4.5), `${author} ${language} ${dark} ${state}: ${JSON.stringify(contrast)}`);
+            }
+            if (artifacts && language === 'zh') {
+              await mkdir(artifacts, { recursive: true });
+              await page.mouse.move(0, 0);
+              await page.screenshot({ path: join(artifacts, `reset-width-${author}-${dark ? 'dark' : 'light'}.png`), animations: 'disabled' });
+            }
+            await reset.focus(); await page.keyboard.press('Enter');
+            assert.ok(Math.abs((await panel.boundingBox()).width - 390) < 2);
+            assert.equal(await reset.count(), 0);
+          }
+        }
+      }
+      assert.deepEqual(errors, []);
+    } finally { await page.close(); }
+  });
   await test('工作流侧边对话继承模块配色，明暗和放大模式保持一致', async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
     page.setDefaultTimeout(7000);

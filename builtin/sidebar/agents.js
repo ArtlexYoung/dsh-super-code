@@ -425,7 +425,9 @@ function AgentTreeBody({ state, view, saved, openDetail, refresh, watchCatalog, 
   const [historyOpen, setHistoryOpen] = useState(saved.historyOpen || false)
   const [finding, setFinding] = useState(false)
   const findButton = useRef(null)
-  const [compact, setCompact] = useState(false)
+  const [size, setSize] = useState({ width: 0, height: 0 })
+  const pendingFocus = useRef(null)
+  const compact = size.width > 0 && size.width < 400
   useEffect(() => { Object.assign(saved, { limit, focused, expanded, collapsed, historyOpen }) }, [saved, limit, focused, expanded, collapsed, historyOpen])
   const catalogs = state.subagentsByParent || {}
   const display = useMemo(() => agentTreeDisplay(view, catalogs, { expanded, collapsed, focused, compact }), [view, catalogs, expanded, collapsed, focused, compact])
@@ -447,7 +449,8 @@ function AgentTreeBody({ state, view, saved, openDetail, refresh, watchCatalog, 
   }
   useLayoutEffect(() => {
     const resize = () => {
-      setCompact(viewport.current.clientWidth < 400)
+      const { clientWidth: width, clientHeight: height } = viewport.current
+      setSize(last => last.width === width && last.height === height ? last : { width, height })
       if (autoFit.current) fit()
     }
     resize()
@@ -488,12 +491,22 @@ function AgentTreeBody({ state, view, saved, openDetail, refresh, watchCatalog, 
       if (!view.nodes.get(row.id).unavailable) open(view.nodes.get(row.id))
     } else return
     event.preventDefault()
-    if (target) {
-      setFocused(target)
-      const tree = event.currentTarget.closest('[role="tree"]')
-      Array.from(tree.querySelectorAll('[role="treeitem"]')).find(item => item.dataset.agentId === target)?.focus()
+    const next = positions.get(target)
+    if (!next) return
+    const left = pan.x + (next.x - 64) * zoom, top = pan.y + next.y * zoom
+    const dx = Math.max(0, -left) - Math.max(0, left + 128 * zoom - (size.width - 24))
+    const dy = Math.max(0, -top) - Math.max(0, top + agentTreeNodeHeight * zoom - size.height)
+    if (dx || dy) {
+      autoFit.current = false
+      changeCamera({ x: pan.x + dx, y: pan.y + dy }, zoom)
     }
+    if (target !== focused) { pendingFocus.current = target; setFocused(target) }
   }
+  useLayoutEffect(() => {
+    if (!pendingFocus.current) return
+    graph.current.querySelector(`[data-agent-id="${CSS.escape(pendingFocus.current)}"]`)?.focus({ preventScroll: true })
+    pendingFocus.current = null
+  }, [focused])
   const focusId = rows.some(row => row.id === focused) ? focused : view.root
   const running = [...view.nodes.values()].filter(node => node.running).length
   const catalogError = watched.some(id => catalogs[id]?.state === 'error')
@@ -551,6 +564,12 @@ function AgentTreeBody({ state, view, saved, openDetail, refresh, watchCatalog, 
         return React.createElement('path', { key: edge.child, d: `M ${parent.x} ${parent.y + agentTreeNodeHeight} V ${child.y - 16} H ${child.x} V ${child.y - 10}`, fill: 'none' })
       })),
       rows.map((row, index) => {
+      if (rows.length > 24 && row.id !== focusId && row.id !== state.current) {
+        const x = pan.x + row.x * zoom, y = pan.y + row.y * zoom
+        // Keep one extra node around the viewport for panning and branch controls.
+        if (!size.width || x < -192 * zoom || x > size.width + 192 * zoom ||
+          y < -2 * agentTreeNodeHeight * zoom || y > size.height + agentTreeNodeHeight * zoom) return null
+      }
       const node = view.nodes.get(row.id)
       const title = node.title || node.displayTitle || text(t, 'main.agent')
       const { label: status, tone } = agentExecutionStatus(node, row.id === view.root, t)

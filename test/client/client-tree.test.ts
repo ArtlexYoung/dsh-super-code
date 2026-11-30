@@ -909,12 +909,12 @@ function workspaceFixture() {
     navigation: { revision: 1, params: {} as any } }
   const props = { ...slot.config.inject(), t: (key: string) => key, sessionId: 'root',
     useTabInfo: () => ({ tab }), useSessions: (select: Function) => select({ current: 'root' }) }
-  return { props, tab, render: () => slot.component(props) }
+  return { props, tab, renderLayout: () => slot.component(props).children.find((node: { props?: Record<string, unknown> }) => node?.props?.['data-active-section']) }
 }
 
 test('workspace defaults to tasks and navigation keeps exactly one inline pane selected', () => {
-  const { props, tab, render } = workspaceFixture()
-  let layout = render().children[0]
+  const { props, tab, renderLayout } = workspaceFixture()
+  let layout = renderLayout()
   assert.equal(layout.props['data-active-section'], 'tasks')
   assert.equal(layout.children[0].type, 'nav')
   assert.deepEqual(layout.children[0].children.map((node: any) => node.props['data-workspace-section']), ['tasks', 'tree', 'memory'])
@@ -922,32 +922,32 @@ test('workspace defaults to tasks and navigation keeps exactly one inline pane s
   assert.equal(layout.children[1].children.length, 1)
   assert.equal(layout.children[1].children[0].props.key, 'tasks')
   const click = (index: number) => {
-    render().children[0].children[0].children[index].props.onClick()
+    renderLayout().children[0].children[index].props.onClick()
   }
   click(1)
-  assert.equal(render().children[0].props['data-active-section'], 'tree')
+  assert.equal(renderLayout().props['data-active-section'], 'tree')
   click(2)
-  layout = render().children[0]
+  layout = renderLayout()
   assert.equal(layout.props['data-active-section'], 'memory')
   assert.equal(props.workspaceStates.get(tab.signal).active, 'memory')
   click(2)
-  layout = render().children[0]
+  layout = renderLayout()
   assert.equal(layout.props['data-active-section'], 'memory', 'clicking the open section retains it')
   assert.equal(layout.children[0].children.filter((node: any) => node.props['aria-pressed']).length, 1)
   assert.equal(layout.children[0].children[2].props['aria-pressed'], true)
   assert.equal(layout.children[1].children.length, 1)
   assert.equal(layout.children[1].children[0].props.key, 'memory')
   click(0)
-  assert.equal(render().children[0].props['data-active-section'], 'tasks')
+  assert.equal(renderLayout().props['data-active-section'], 'tasks')
   click(0)
-  assert.equal(render().children[0].props['data-active-section'], 'tasks')
+  assert.equal(renderLayout().props['data-active-section'], 'tasks')
 })
 
 test('workspace restores legacy collapsed and invalid states with the tasks pane selected', () => {
   for (const active of ['', 'removed-section', undefined]) {
-    const { props, tab, render } = workspaceFixture()
+    const { props, tab, renderLayout } = workspaceFixture()
     props.workspaceStates.set(tab.signal, { active })
-    const layout = render().children[0]
+    const layout = renderLayout()
     assert.equal(layout.props['data-active-section'], 'tasks')
     assert.equal(props.workspaceStates.get(tab.signal).active, 'tasks')
     assert.equal(layout.children[0].children.filter((node: any) => node.props['aria-pressed']).length, 1)
@@ -956,30 +956,30 @@ test('workspace restores legacy collapsed and invalid states with the tasks pane
 })
 
 test('memory links expand their section once and repeated explicit navigation reopens it', () => {
-  const { props, tab, render } = workspaceFixture()
-  render()
+  const { props, tab, renderLayout } = workspaceFixture()
+  renderLayout()
   tab.navigation = { revision: 2, params: { memory: 'dsh-resource://super-code-memory/root?topic=notes&id=entry' } }
-  let layout = render().children[0]
+  let layout = renderLayout()
   assert.equal(layout.props['data-active-section'], 'memory')
   layout.children[0].children[0].props.onClick()
-  assert.equal(render().children[0].props['data-active-section'], 'tasks', 'unchanged link does not undo a user switch')
+  assert.equal(renderLayout().props['data-active-section'], 'tasks', 'unchanged link does not undo a user switch')
   tab.navigation.revision++
-  assert.equal(render().children[0].props['data-active-section'], 'memory')
+  assert.equal(renderLayout().props['data-active-section'], 'memory')
   tab.signal = new AbortController().signal
   tab.contentId = 'dsh-resource://super-code-memory/root?topic=notes&id=entry'
   tab.navigation = { revision: 1, params: {} }
-  assert.equal(render().children[0].props['data-active-section'], 'memory', 'legacy memory resources expand memory')
+  assert.equal(renderLayout().props['data-active-section'], 'memory', 'legacy memory resources expand memory')
   tab.signal = new AbortController().signal
   tab.contentId = 'sidebar://super-agent-agents'
   tab.navigation = { revision: 1, params: { memory: 'invalid' } }
-  assert.equal(render().children[0].props['data-active-section'], 'tasks', 'invalid links preserve the default')
+  assert.equal(renderLayout().props['data-active-section'], 'tasks', 'invalid links preserve the default')
   assert.notEqual(props.workspaceStates.get(tab.signal).active, 'memory')
 })
 
 test('hidden workspace remount after memory navigation keeps the editor attached to its current tab state', async () => {
-  const { props, tab, render } = workspaceFixture()
-  render().children[0].children[0].children[2].props.onClick()
-  const memory = render().children[0].children[1].children[0].children[0]
+  const { props, tab, renderLayout } = workspaceFixture()
+  renderLayout().children[0].children[2].props.onClick()
+  const memory = renderLayout().children[1].children[0].children[0]
   tab.navigation = { revision: 1, params: { memory: 'dsh-resource://super-code-memory/root?topic=notes&id=first' } }
   memory.type(memory.props)
   const original = props.memoryStates.get(tab.signal)
@@ -988,22 +988,22 @@ test('hidden workspace remount after memory navigation keeps the editor attached
   assert.equal(props.memoryStates.get(tab.signal), original, 'navigation must not replace the state captured by pending operations')
   original.editorStore.update({ draft: { sessionId: 'root', scope: 'project', topic: 'notes', id: 'new', expected: '',
     kind: 'constraint', summary: 'Title', detail: 'Content' } })
-  render().children[0].children[0].children[0].props.onClick()
-  assert.equal(render().children[0].props['data-active-section'], 'tasks')
-  render().children[0].children[0].children[2].props.onClick()
-  assert.equal(render().children[0].props['data-active-section'], 'memory')
+  renderLayout().children[0].children[0].props.onClick()
+  assert.equal(renderLayout().props['data-active-section'], 'tasks')
+  renderLayout().children[0].children[2].props.onClick()
+  assert.equal(renderLayout().props['data-active-section'], 'memory')
   assert.equal(props.memoryStates.get(tab.signal).editorStore.getSnapshot().draft.summary, 'Title', 'switching sections retains the draft')
   await original.editorStore.save()
   assert.equal(props.memoryStates.get(tab.signal).selected.id, 'new', 'saving after tab navigation opens the saved entry')
 })
 
 test('memory always opens the existing library without experimental type selectors', () => {
-  const { props, tab, render } = workspaceFixture()
-  render().children[0].children[0].children[2].props.onClick()
+  const { props, tab, renderLayout } = workspaceFixture()
+  renderLayout().children[0].children[2].props.onClick()
   props.memoryStates.set(tab.signal, { library: 'skills' })
   for (const library of ['users', 'skills', 'legacy']) {
     tab.navigation = { revision: tab.navigation.revision + 1, params: { memory: `dsh-resource://super-code-memory/root?library=${library}` } }
-    const component = render().children[0].children[1].children[0].children[0]
+    const component = renderLayout().children[1].children[0].children[0]
     const page = component.type(component.props)
     const nodes: any[] = []
     const visit = (node: any) => { if (!node || typeof node !== 'object') return; nodes.push(node); node.children?.forEach(visit) }

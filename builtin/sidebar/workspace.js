@@ -60,8 +60,34 @@ function SuperCodeWorkspace(props) {
       active === 'tasks' && workbench && props.workbenchRemote && featureView(WorkspaceFileChanges, { ...props, key: props.sessionId, saved, workbenchUi: workbench.ui })))
 }
 
+// File facts are appended in completion order, including repeat edits to the same path.
+function fileActivityRevision(state, sessionId) {
+  const pending = [sessionId || state.current], visited = new Set(), revision = []
+  while (pending.length) {
+    const id = pending.pop()
+    if (!id || visited.has(id)) continue
+    visited.add(id)
+    const node = state.byId?.[id]
+    const values = state.projectionsBySession?.[id]?.values ?? node?.projectionValues
+    const facts = values?.superCodeFeedback, latest = facts?.files?.at(-1)
+    const shell = facts?.activities?.findLast(activity => activity.tool === 'bash' && activity.status !== 'running')
+    revision.push([id, node?.running, facts?.phase, facts?.files?.length, latest?.seq, latest?.path, shell?.seq, shell?.status])
+    for (const child of state.subagentsByParent?.[id]?.entries ?? values?.subagentCatalog ?? []) {
+      revision.push([child.id, child.activity]); pending.push(child.id)
+    }
+  }
+  // The Git panel also lists changes made by other conversations in the project.
+  const sessions = state.subagentsByParent ? state.byId : state.projectionsBySession
+  for (const [id, session] of Object.entries(sessions ?? {})) {
+    if (visited.has(id)) continue
+    const latest = (session.values ?? session.projectionValues)?.superCodeFeedback?.files?.at(-1)
+    if (latest) revision.push([id, latest.seq, latest.path])
+  }
+  return JSON.stringify(revision)
+}
+
 function WorkspaceFileChanges({ useSessions, sessionId, workbenchUi, workbenchRemote, saved }) {
-  const revision = useSessions(state => state)
+  const revision = useSessions(state => fileActivityRevision(state, sessionId))
   const [expanded, setExpanded] = useState(() => saved.fileChanges?.sessionId === sessionId && saved.fileChanges.expanded)
   const toggle = () => {
     saved.fileChanges = { sessionId, expanded: !expanded }

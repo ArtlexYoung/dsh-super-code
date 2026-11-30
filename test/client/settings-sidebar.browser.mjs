@@ -44,9 +44,11 @@ const tab = {signal:new AbortController().signal,contentId:'',visible:true};
 const state = {current:'demo',byId:{demo:{id:'demo',title:'整理项目设置',projectionValues:{superCodeTasks:{current:{kind:'task',title:'统一侧栏与设置页面',goal:'采用同一套设置行、开关和导航样式',status:'active'}},superCodeFeedback:{todos:[{content:'核对设置与侧栏',status:'completed'},{content:'完成页面适配',status:'in_progress'},{content:'检查实际界面',status:'pending'}],files:[]}}}},subagentsByParent:{demo:{state:'ready',entries:[]}}};
 if(location.search==='?tools')state.byId.demo.projectionValues.superCodeFeedback.activities=[{tool:'read',status:'succeeded'},{tool:'edit',status:'failed'},{tool:'bash',status:'running'}];
 if(location.search==='?agents'){state.byId.demo.running=true;state.subagentsByParent.demo.entries=['核对翻译','检查界面','更新文档','验证构建'].map((label,index)=>({id:'worker-'+index,label,activity:'inactive',mode:'continuable'}))}
+if(location.search==='?largeAgents')state.subagentsByParent.demo.entries=Array.from({length:190},(_,index)=>({id:'worker-'+index,label:'Worker '+index,activity:'running',mode:'continuable'}));
 const memories=[{id:'build',topic:'开发',summary:'提交之前先运行类型检查，并保留测试报告方便复查',kind:'constraint'},{id:'layout',topic:'界面',summary:'在窄侧栏里保留完整的操作名称',kind:'experience'}];
 const memoryApi = {list:async()=>ok({items:location.search==='?memories'?memories:[]}),read:async(session,scope,topic,id)=>ok({kind:'found',entry:{...memories.find(item=>item.id===id),detail:'通过后再提交。',source:{kind:'user',sessionId:session}}})};
-const changedFiles = [{path:'src/manual.ts',head:1,worktree:2},{path:'src/agent.ts',head:1,worktree:2}];
+if(location.search==='?gitEvents')state.subagentsByParent.demo.entries=[{id:'worker',mode:'continuable',activity:'running'}];
+let changedFiles = [{path:'src/manual.ts',head:1,worktree:2},{path:'src/agent.ts',head:1,worktree:2}];
 const changes = createChanges(async input => input.action === 'stats' ? {kind:'stats',version:'one',stats:input.paths.map(path=>({path,added:2,removed:1}))} : {kind:'state',state:{version:'one',exists:true,changes:changedFiles},sources:[]}, error=>error.message);
 const fileState = {preferences:{palette:'idea-light'},panel:null};
 const fileWorkbench = {changes,subscribe:()=>()=>{},snapshot:()=>fileState};
@@ -54,7 +56,10 @@ function FileButton({title,...props}){return <button {...props} title={title} ar
 let sidebarLanguage='zh';
 function Changes({revision,expanded,toggle}){return <FileChanges workbench={fileWorkbench} Button={FileButton} Select={Select} t={key=>(sidebarLanguage==='zh'?workbenchZh:workbenchEn)[key]||key} revision={revision} expanded={expanded} toggle={toggle} standalone/>}
 const sidebarWorkbench = {ui:{Changes}};
-function App(){const [language,setLanguage]=useState('zh'),[records,setRecords]=useState([]),[available,setAvailable]=useState(true);const catalog={...state,byId:{...state.byId,demo:{...state.byId.demo,projectionValues:{...state.byId.demo.projectionValues,superCodeFeedback:{...state.byId.demo.projectionValues.superCodeFeedback,files:records}}}}};const sidebarValue=available?sidebarWorkbench:null;sidebarLanguage=language;window.test={locale:setLanguage,theme:dark=>document.body.toggleAttribute('data-ds-dark-theme',dark),configuration:()=>configuration,preference:()=>preferenceState,active:()=>workspaceStates.get(tab.signal)?.active,files:setRecords,workbench:setAvailable};const t=key=>(language==='zh'?zh:en)[key]||key;
+function App(){const [language,setLanguage]=useState('zh'),[records,setRecords]=useState([]),[available,setAvailable]=useState(true);const catalog={...state,byId:{...state.byId,demo:{...state.byId.demo,projectionValues:{...state.byId.demo.projectionValues,superCodeFeedback:{...state.byId.demo.projectionValues.superCodeFeedback,files:records}}}}};const [workerFile,setWorkerFile]=useState(null);
+if(workerFile)catalog.byId.worker={id:'worker',projectionValues:{superCodeFeedback:{files:[workerFile]}}};
+window.editFile=(child,seq)=>{const path='file-'+seq;changedFiles=[...changedFiles,{path,head:1,worktree:2}];const fact={path,operation:'edit',seq,tool:'edit'};if(child)setWorkerFile(fact);else setRecords([fact])};
+const sidebarValue=available?sidebarWorkbench:null;sidebarLanguage=language;window.test={locale:setLanguage,theme:dark=>document.body.toggleAttribute('data-ds-dark-theme',dark),configuration:()=>configuration,preference:()=>preferenceState,active:()=>workspaceStates.get(tab.signal)?.active,files:setRecords,workbench:setAvailable};const t=key=>(language==='zh'?zh:en)[key]||key;
 return <main style={{display:'grid',gridTemplateColumns:'minmax(0,1fr) 340px',gap:24,padding:24,minHeight:'100vh'}}><div className='settings-host' style={{height:'calc(100vh - 220px)',overflowY:'auto',padding:12,minWidth:0}}><PresetSettings workbenchState={workbenchState} api={api} budgetApi={budgetApi} connectionApi={connectionApi} connectionSettings={connectionSettings} t={t}/></div><aside style={{height:760,border:'1px solid var(--sc-line)',minWidth:0}}><SuperCodeWorkspace t={t} useTabInfo={()=>({tab})} useSessions={selector=>selector(catalog)} sessionId='demo' workspaceStates={workspaceStates} treeStates={treeStates} memoryStates={memoryStates} api={memoryApi} openDetail={node=>{window.lastAgent=node.id}} refresh={async()=>{}} watchCatalog={()=>{}} workbenchState={{subscribe:()=>()=>{},snapshot:()=>sidebarValue}} workbenchRemote={{}}/></aside></main>}
 createRoot(document.getElementById('root')).render(<App/>);
 `;
@@ -99,6 +104,34 @@ try {
       }
       await capture(page,'任务-工具调用',tools);
     }finally{await page.close()}
+  });
+  await test('主任务和子 Agent 编辑文件后，折叠栏自动更新项目文件数',async()=>{
+    const page=await browser.newPage();
+    try {
+      await page.goto('http://127.0.0.1:'+server.address().port+'/?gitEvents');
+      for(const count of [2,3,4]) {
+        if(count>2)await page.evaluate(count=>window.editFile(count===4,count),count);
+        await page.waitForFunction(count=>document.querySelector('.sc-wb-changes[data-open="false"] .sc-wb-section small')?.textContent===String(count),count);
+      }
+    } finally {await page.close()}
+  });
+  await test('大关系图只绘制视口附近的节点，键盘可以定位到图的两端', async () => {
+    const page = await browser.newPage({viewport:{width:1100,height:900}});
+    try {
+      await page.goto('http://127.0.0.1:'+server.address().port+'/?largeAgents');
+      await page.getByRole('button',{name:'协作执行',exact:true}).click();
+      const root=page.locator('[data-agent-id="demo"]');
+      await root.focus();
+      assert.ok(await page.getByRole('treeitem').count()<30);
+      await root.press('End');
+      await page.waitForFunction(()=>document.activeElement.dataset.agentId==='worker-189');
+      assert.ok(await page.locator('[data-agent-id="worker-189"]').evaluate(el=>{
+        const node=el.getBoundingClientRect(), area=el.closest('.dsh-super-code-graph-scroll').getBoundingClientRect();
+        return node.left>=area.left && node.right<=area.right && node.top>=area.top && node.bottom<=area.bottom;
+      }));
+      await page.keyboard.press('Home');
+      await page.waitForFunction(()=>document.activeElement.dataset.agentId==='demo');
+    } finally { await page.close(); }
   });
   await test('从窄侧栏按名称打开已收起的 Agent，保留关系图的位置', async () => {
     const page = await browser.newPage({viewport:{width:1100,height:900}});

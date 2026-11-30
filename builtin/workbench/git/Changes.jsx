@@ -55,7 +55,12 @@ export function FileChanges({ workbench, Button, Select, t, revision, expanded, 
     const refresh = () => store.invalidate(); window.addEventListener('focus', refresh);
     return () => { window.removeEventListener('focus', refresh); request.current?.abort(); store.forget(owner.current); };
   }, [store]);
-  useEffect(() => { store.invalidate(); }, [store, revision]);
+  const previous = useRef({ store, revision, open });
+  useEffect(() => {
+    const last = previous.current;
+    previous.current = { store, revision, open };
+    if (last.store === store && (revision !== last.revision || (open && !last.open))) store.invalidate();
+  }, [store, revision, open]);
   useEffect(() => { if (!open) store.forget(owner.current); }, [store, open]);
   const associated = useMemo(() => {
     const result = new Map();

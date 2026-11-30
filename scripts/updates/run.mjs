@@ -62,9 +62,13 @@ async function prepareDependencies(directory, checkout, changed) {
   if (changed) await developmentInstall(checkout, ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--prefer-offline']);
 }
 
-export async function applyUpdates(directory, options, inspection, runDirectory, checkout) {
-  const skipped = [...inspection.failures, ...inspection.skills.filter(skill => skill.changed && skill.blocked).map(skill => ({ id: skill.id, error: skill.blocked })),
+function blockedTargets(inspection) {
+  return [...inspection.skills.filter(skill => skill.blocked).map(skill => ({ id: skill.id, error: skill.blocked })),
     ...inspection.dependencies.filter(record => record.blocked).map(record => ({ id: record.name, error: record.blocked }))];
+}
+
+export async function applyUpdates(directory, options, inspection, runDirectory, checkout) {
+  const skipped = [...inspection.failures, ...blockedTargets(inspection)];
   const changed = inspection.skills.filter(skill => skill.changed && !skill.blocked), dependencies = inspection.dependencies.filter(record => !record.blocked);
   const applied = [];
   for (const source of changed) {
@@ -105,15 +109,20 @@ export async function main(args) {
     if (options.apply) release = await acquireLock(root, options.branch);
     const checkout = options.apply ? await updateCheckout(root, options, runDirectory) : root;
     report.inspection = await inspectUpdates(checkout, options.only);
-    report.result = options.apply ? await applyUpdates(root, options, report.inspection, runDirectory, checkout) : { status: report.inspection.failures.length ? 'blocked' : 'checked' };
+    if (options.apply) report.result = await applyUpdates(root, options, report.inspection, runDirectory, checkout);
+    if (!options.apply) {
+      const skipped = blockedTargets(report.inspection);
+      const status = report.inspection.failures.length ? 'failed' : skipped.length ? 'checked-with-blocked-targets' : 'checked';
+      report.result = { status, ...(skipped.length ? { skipped } : {}) };
+    }
   } catch (error) { report.result = { status: 'failed', error: error.message }; process.exitCode = 1; }
   finally {
     await mkdir(dirname(reportPath), { recursive: true });
     await writeFile(reportPath, JSON.stringify(report, null, 2) + '\n');
     if (release) await release();
   }
-  console.log(JSON.stringify({ report: reportPath, result: report.result, skills: report.inspection?.skills.map(({ id, currentVersion, version, changed }) => ({ id, currentVersion, version, changed })), dependencies: report.inspection?.dependencies, failures: report.inspection?.failures }, null, 2));
-  if ((!options.apply && report.inspection?.failures.length) || report.result.status === 'blocked') process.exitCode = 1;
+  console.log(JSON.stringify({ report: reportPath, result: report.result, skills: report.inspection?.skills.map(({ id, currentVersion, version, changed, blocked }) => ({ id, currentVersion, version, changed, blocked })), dependencies: report.inspection?.dependencies, failures: report.inspection?.failures }, null, 2));
+  if (['failed', 'blocked'].includes(report.result.status)) process.exitCode = 1;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main(process.argv.slice(2));

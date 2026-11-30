@@ -33,22 +33,25 @@ export function safePath(path) {
   return path;
 }
 
-export async function inspectSource(root, source) {
+export async function inspectSource(root, source, get = github) {
   const current = await readJson(join(root, 'builtin/skills', source.id, 'distribution.json'));
-  const commit = await github(`repos/${source.repo}/commits/HEAD`);
-  const manifest = await github(`repos/${source.repo}/contents/${source.manifest}?ref=${commit.sha}`, true);
-  const metadata = source.id === 'oil-ui' ? frontmatter(manifest).metadata : JSON.parse(manifest);
-  const license = await github(`repos/${source.repo}/contents/${source.prefix ? source.prefix + '/' : ''}LICENSE?ref=${commit.sha}`, true);
-  const version = metadata.version;
-  if (typeof version !== 'string' || !/^\d+\.\d+\.\d+(?:[-+].+)?$/.test(version) || !license.includes('MIT License')) throw new Error(`Unrecognized version or license: ${source.id}`);
-  if (license.trim() !== (await readFile(join(root, 'builtin/skills', source.id, 'LICENSE'), 'utf8')).trim()) throw new Error(`License text changed; review ${source.id} before updating`);
+  const commit = await get(`repos/${source.repo}/commits/HEAD`);
   if (!/^[a-f0-9]{40}$/.test(commit.sha)) throw new Error('Invalid upstream revision');
+  const manifest = await get(`repos/${source.repo}/contents/${source.manifest}?ref=${commit.sha}`, true);
+  const metadata = source.id === 'oil-ui' ? frontmatter(manifest).metadata : JSON.parse(manifest);
+  const license = (await get(`repos/${source.repo}/contents/${source.prefix ? source.prefix + '/' : ''}LICENSE?ref=${commit.sha}`, true)).trim();
+  const version = metadata.version;
+  if (typeof version !== 'string' || !/^\d+\.\d+\.\d+(?:[-+].+)?$/.test(version)) throw new Error(`Unrecognized version: ${source.id}`);
+  const bundledLicense = (await readFile(join(root, 'builtin/skills', source.id, 'LICENSE'), 'utf8')).trim();
+  const recognizedLicense = license.includes('MIT License');
+  const licenseMatches = recognizedLicense && license === bundledLicense;
   const changed = current.revision !== commit.sha;
-  const blocked = !changed ? undefined : source.id === 'pstack' ? 'PStack host adapter is pinned to its reviewed revision; review overrides before upgrading'
+  const blocked = !licenseMatches ? `License text changed or is unrecognized; review ${source.id} before updating`
+    : !changed ? undefined : source.id === 'pstack' ? 'PStack host adapter is pinned to its reviewed revision; review overrides before upgrading'
     : version.split('.')[0] !== current.version.split('.')[0] ? 'Major Skill update requires a compatibility review'
     : source.id === 'openspec' && version !== (await readJson(join(root, 'package.json'))).dependencies['@fission-ai/openspec'] ? 'OpenSpec Skills and bundled CLI must be upgraded together' : undefined;
   return { ...source, currentVersion: current.version, currentRevision: current.revision, version, revision: commit.sha,
-    license: 'MIT', changed, ...(blocked ? { blocked } : {}) };
+    license: licenseMatches ? 'MIT' : 'unreviewed', changed, ...(blocked ? { blocked } : {}) };
 }
 
 export const blobHash = content => createHash('sha1').update(`blob ${content.length}\0`).update(content).digest('hex');

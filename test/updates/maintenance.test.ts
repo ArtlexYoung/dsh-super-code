@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, writeFile, mkdir, rm, readFile, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { safePath, blobHash, mappings, adaptOil, command } from '../../scripts/updates/sources.mjs';
+import { safePath, blobHash, mappings, adaptOil, command, inspectSource, sources } from '../../scripts/updates/sources.mjs';
 import { parseOptions, applyUpdates } from '../../scripts/updates/run.mjs';
 import { acquireLock, updateCheckout } from '../../scripts/updates/checkout.mjs';
 import { auditLock, newestVersion } from '../../scripts/updates/dependencies.mjs';
@@ -28,6 +28,34 @@ test('distribution includes official resources and excludes standalone oil updat
   assert.ok(!content.includes('run updater') && !content.includes('allowed-tools'));
   assert.match(content, /Keep this/);
   assert.throws(() => adaptOil('## Changed layout'), /needs review/);
+});
+
+test('changed Skill licenses block the candidate and keep its installed files intact', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'super-code-license-test-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const source = sources.find(candidate => candidate.id === 'openspec')!;
+  const bundle = join(root, 'builtin/skills/openspec');
+  const originalLicense = 'MIT License\nCopyright (c) OpenSpec Contributors\n';
+  const revision = 'a'.repeat(40);
+  await mkdir(bundle, { recursive: true });
+  await writeFile(join(bundle, 'LICENSE'), originalLicense);
+  await writeFile(join(bundle, 'distribution.json'), JSON.stringify({ version: '1.17.0', revision: 'b'.repeat(40) }));
+  await writeFile(join(root, 'package.json'), JSON.stringify({ dependencies: { '@fission-ai/openspec': '1.17.0' } }));
+  const inspect = (license: string) => inspectSource(root, source, async (path: string) => {
+    if (path.endsWith('/commits/HEAD')) return { sha: revision };
+    if (path.endsWith(`/package.json?ref=${revision}`)) return JSON.stringify({ version: '1.17.0' });
+    assert.ok(path.endsWith(`/LICENSE?ref=${revision}`), path);
+    return license;
+  });
+  assert.equal((await inspect(originalLicense)).blocked, undefined);
+  for (const license of [originalLicense.replace('OpenSpec Contributors', 'FISSION AI INC'), 'Other license terms']) {
+    const candidate = await inspect(license);
+    assert.equal(candidate.revision, revision);
+    assert.equal(candidate.changed, true);
+    assert.match(candidate.blocked!, /review openspec/);
+    assert.equal((await applyUpdates(root, { branch: 'chore/test-updates' }, { skills: [candidate], dependencies: [], failures: [] }, root, root)).status, 'blocked');
+    assert.equal(await readFile(join(bundle, 'LICENSE'), 'utf8'), originalLicense);
+  }
 });
 
 test('dependency selection sorts numeric versions; changed transitive sources, licenses and scripts are checked', () => {

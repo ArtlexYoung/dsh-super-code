@@ -521,7 +521,7 @@
 .dsh-super-code-tree-header .dsh-super-code-title-line{gap:6px;min-width:0}
 .dsh-super-code-tree-header .dsh-super-code-title-line>.dsh-super-code-glyph{width:16px;height:16px}
 .dsh-super-code-tree-count{font-size:11px;color:var(--sc-muted);white-space:nowrap;font-variant-numeric:tabular-nums}
-.dsh-super-code-tree-toolbar{display:flex;align-items:center;gap:6px;min-width:0}
+.dsh-super-code-tree-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}
 .dsh-super-code-tree-toolbar>.dsh-super-code-icon-button{width:28px;height:28px;border-radius:6px}
 .dsh-super-code-tree-toolbar>.dsh-super-code-icon-button svg{width:16px;height:16px}
 .dsh-super-code-graph-legend{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:11px;color:var(--sc-muted)}
@@ -549,6 +549,13 @@
   .dsh-super-code-history-controls button{gap:3px;padding:3px;font-size:11px}
   .dsh-super-code-history-controls .dsh-super-code-glyph{display:none}
 }
+.dsh-super-code-agent-finder{display:grid;gap:5px;flex:none;padding:4px 12px 8px;color:var(--sc-text)}
+.dsh-super-code-agent-finder input{width:100%;min-width:0;padding:5px 8px;background:var(--sc-surface);color:inherit;border:1px solid var(--sc-line);border-radius:6px;font:inherit}
+.dsh-super-code-agent-results{display:grid;max-height:140px;overflow:auto;overscroll-behavior:contain}
+.dsh-super-code-agent-results button{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 8px;min-height:28px;text-align:start;background:transparent;color:inherit;border:0;border-radius:5px}
+.dsh-super-code-agent-results button:hover,.dsh-super-code-tree-toolbar button[aria-expanded=true]{background:var(--sc-selected)}
+.dsh-super-code-agent-results button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsh-super-code-agent-finder small{flex:none;color:var(--sc-muted)}
 .dsh-super-code-graph-scroll{flex:1;min-height:180px;overflow:hidden;padding:0 12px;touch-action:none;cursor:grab;user-select:none;border-top:1px solid var(--sc-line);background:var(--sc-surface)}
 .dsh-super-code-graph-scroll.dragging,.dsh-super-code-graph-scroll.dragging *{cursor:grabbing!important}
 .dsh-super-code-graph{position:relative;transform-origin:0 0}

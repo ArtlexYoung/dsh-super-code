@@ -317,6 +317,29 @@ function AgentHistory({ view, hidden, totals, open, saved, t = key => zh[key] ||
       !records.length && React.createElement('p', { className: 'dsh-super-code-history-empty' }, text(t, 'history.empty'))))
 }
 
+function AgentFinder({ view, open, close, t }) {
+  const [query, setQuery] = useState('')
+  const input = useRef(null)
+  useLayoutEffect(() => { input.current.focus({ preventScroll: true }) }, [])
+  const matches = useMemo(() => {
+    const term = query.trim().toLocaleLowerCase()
+    return Array.from(view.nodes.values()).filter(node =>
+      (node.title || node.displayTitle || node.id).toLocaleLowerCase().includes(term))
+  }, [query, view])
+  return React.createElement('section', { className: 'dsh-super-code-agent-finder', onKeyDown: event => {
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close() }
+  } },
+    React.createElement('input', { ref: input, type: 'search', value: query, placeholder: text(t, 'tree.findName'),
+      'aria-label': text(t, 'tree.findName'), onChange: event => setQuery(event.target.value), onKeyDown: event => {
+        if (event.key === 'Enter' && !event.nativeEvent.isComposing && matches.length === 1 && !matches[0].unavailable) open(matches[0])
+      } }),
+    React.createElement('div', { className: 'dsh-super-code-agent-results', key: query }, matches.slice(0, 30).map(node =>
+      React.createElement(ActionButton, { type: 'button', key: node.id, disabled: node.unavailable, onClick: () => open(node) },
+        React.createElement('span', null, node.title || node.displayTitle || node.id),
+        React.createElement('small', null, agentExecutionStatus(node, node.id === view.root, t).label)))),
+    (!matches.length || matches.length > 30) && React.createElement('small', { role: 'status' }, text(t, matches.length ? 'tree.findLimit' : 'tree.findEmpty')))
+}
+
 function AgentTree({ useSessions, useSessionStatus, sessionId, useTabInfo, treeStates, openDetail, refresh, watchCatalog, onToggle, t = key => zh[key] || key }) {
   const catalog = useSessions(s => s)
   const statuses = useSessionStatus ? useSessionStatus(s => s) : undefined
@@ -400,6 +423,8 @@ function AgentTreeBody({ state, view, saved, openDetail, refresh, watchCatalog, 
   const [expanded, setExpanded] = useState(saved.expanded || new Set())
   const [collapsed, setCollapsed] = useState(saved.collapsed || new Set())
   const [historyOpen, setHistoryOpen] = useState(saved.historyOpen || false)
+  const [finding, setFinding] = useState(false)
+  const findButton = useRef(null)
   const [compact, setCompact] = useState(false)
   useEffect(() => { Object.assign(saved, { limit, focused, expanded, collapsed, historyOpen }) }, [saved, limit, focused, expanded, collapsed, historyOpen])
   const catalogs = state.subagentsByParent || {}
@@ -482,6 +507,7 @@ function AgentTreeBody({ state, view, saved, openDetail, refresh, watchCatalog, 
             React.createElement('div', { className: 'dsh-super-code-title-line' }, React.createElement(Glyph, { type: 'branch' }), React.createElement('strong', null, text(t, 'tree.title'))),
             React.createElement('span', { className: 'dsh-super-code-tree-count', title: text(t, 'tree.count', { shown: rows.length, total: view.nodes.size, running }) }, text(t, 'tree.countCompact', { shown: rows.length, total: view.nodes.size, running })))),
       React.createElement('div', { className: 'dsh-super-code-tree-toolbar' },
+        view.nodes.size > 1 && React.createElement(ActionButton, { type: 'button', ref: findButton, className: 'dsh-super-code-icon-button', title: text(t, 'tree.find'), 'aria-label': text(t, 'tree.find'), 'aria-expanded': finding, onClick: () => { setFinding(!finding); setHistoryOpen(false) } }, React.createElement(Glyph, { type: 'search' })),
         React.createElement(ActionButton, { type: 'button', className: 'dsh-super-code-icon-button', disabled: busy || !view.root, onClick: reload, title: text(t, 'tree.refresh'), 'aria-label': text(t, 'tree.refresh') }, React.createElement(IconRefreshOutline16)),
         React.createElement('div', { className: 'dsh-super-code-graph-controls', 'aria-label': text(t, 'tree.canvas') },
           React.createElement(ActionButton, { type: 'button', title: text(t, 'tree.zoom.out'), 'aria-label': text(t, 'tree.zoom.out'), disabled: zoom <= .4, onClick: () => zoomButton(1 / 1.2) }, '−'),
@@ -489,13 +515,14 @@ function AgentTreeBody({ state, view, saved, openDetail, refresh, watchCatalog, 
           React.createElement(ActionButton, { type: 'button', title: text(t, 'tree.zoom.in'), 'aria-label': text(t, 'tree.zoom.in'), disabled: zoom >= 2, onClick: () => zoomButton(1.2) }, '+')),
         React.createElement(ActionButton, { type: 'button', className: 'dsh-super-code-icon-button', title: text(t, 'tree.fit'), 'aria-label': text(t, 'tree.fit'), onClick: fit }, React.createElement(Glyph, { type: 'fit' })),
         (display.hidden.length > 0 || expanded.size > 0 || collapsed.size > 0) && React.createElement('div', { className: 'dsh-super-code-history-controls' },
-          React.createElement(ActionButton, { type: 'button', title: text(t, 'tree.collapsed', { count: display.hidden.length }), 'aria-label': text(t, 'tree.collapsed', { count: display.hidden.length }), 'aria-expanded': historyOpen, onClick: () => setHistoryOpen(!historyOpen) }, React.createElement(Glyph, { type: 'history' }), React.createElement('span', { className: 'dsh-super-code-action-label' }, text(t, 'tree.collapsedLabel')), React.createElement('span', { className: 'dsh-super-code-action-count' }, display.hidden.length)),
+          React.createElement(ActionButton, { type: 'button', title: text(t, 'tree.collapsed', { count: display.hidden.length }), 'aria-label': text(t, 'tree.collapsed', { count: display.hidden.length }), 'aria-expanded': historyOpen, onClick: () => { setHistoryOpen(!historyOpen); setFinding(false) } }, React.createElement(Glyph, { type: 'history' }), React.createElement('span', { className: 'dsh-super-code-action-label' }, text(t, 'tree.collapsedLabel')), React.createElement('span', { className: 'dsh-super-code-action-count' }, display.hidden.length)),
           (expanded.size > 0 || collapsed.size > 0) && React.createElement(ActionButton, { type: 'button', title: text(t, 'tree.organize'), 'aria-label': text(t, 'tree.organize'), onClick: () => { autoFit.current = true; setExpanded(new Set()); setCollapsed(new Set()); setHistoryOpen(false); setFocused(state.current) } }, React.createElement(Glyph, { type: 'organize' }), React.createElement('span', { className: 'dsh-super-code-action-label' }, text(t, 'tree.organizeLabel'))))),
       React.createElement('div', { className: 'dsh-super-code-graph-legend', 'aria-label': text(t, 'tree.status') },
         ['tree.legend.active', 'tree.legend.idle', 'tree.legend.stopped', 'tree.legend.unavailable'].map((key, index) => React.createElement('span', { key },
           React.createElement('i', { className: 'dsh-super-code-circle ' + ['active', 'idle', 'stopped', 'unavailable'][index], 'aria-hidden': true }), text(t, key))))),
     (error || catalogError) && React.createElement('p', { role: 'alert', className: 'dsh-super-code-tree-error' }, text(t, error || 'tree.loadError')),
     !view.root && React.createElement('p', { className: 'dsh-super-code-tree-empty' }, text(t, 'tree.empty')),
+    finding && view.nodes.size > 1 && React.createElement(AgentFinder, { view, open, t, close: () => { setFinding(false); findButton.current?.focus() } }),
     historyOpen && React.createElement(AgentHistory, { view, hidden: display.hidden, totals, open, saved, t }),
     React.createElement('div', { ref: viewport, className: 'dsh-super-code-graph-scroll',
       onPointerDown: event => {

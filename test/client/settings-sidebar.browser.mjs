@@ -42,6 +42,7 @@ const api = { status:async()=>ok({state:'installed',id:'super-code',name:'Super 
 const workspaceStates = new Map(), treeStates = new Map(), memoryStates = new Map();
 const tab = {signal:new AbortController().signal,contentId:'',visible:true};
 const state = {current:'demo',byId:{demo:{id:'demo',title:'整理项目设置',projectionValues:{superCodeTasks:{current:{kind:'task',title:'统一侧栏与设置页面',goal:'采用同一套设置行、开关和导航样式',status:'active'}},superCodeFeedback:{todos:[{content:'核对设置与侧栏',status:'completed'},{content:'完成页面适配',status:'in_progress'},{content:'检查实际界面',status:'pending'}],files:[]}}}},subagentsByParent:{demo:{state:'ready',entries:[]}}};
+if(location.search==='?agents'){state.byId.demo.running=true;state.subagentsByParent.demo.entries=['核对翻译','检查界面','更新文档','验证构建'].map((label,index)=>({id:'worker-'+index,label,activity:'inactive',mode:'continuable'}))}
 const memories=[{id:'build',topic:'开发',summary:'提交之前先运行类型检查，并保留测试报告方便复查',kind:'constraint'},{id:'layout',topic:'界面',summary:'在窄侧栏里保留完整的操作名称',kind:'experience'}];
 const memoryApi = {list:async()=>ok({items:location.search==='?memories'?memories:[]}),read:async(session,scope,topic,id)=>ok({kind:'found',entry:{...memories.find(item=>item.id===id),detail:'通过后再提交。',source:{kind:'user',sessionId:session}}})};
 const changedFiles = [{path:'src/manual.ts',head:1,worktree:2},{path:'src/agent.ts',head:1,worktree:2}];
@@ -53,7 +54,7 @@ let sidebarLanguage='zh';
 function Changes({revision,expanded,toggle}){return <FileChanges workbench={fileWorkbench} Button={FileButton} Select={Select} t={key=>(sidebarLanguage==='zh'?workbenchZh:workbenchEn)[key]||key} revision={revision} expanded={expanded} toggle={toggle} standalone/>}
 const sidebarWorkbench = {ui:{Changes}};
 function App(){const [language,setLanguage]=useState('zh'),[records,setRecords]=useState([]),[available,setAvailable]=useState(true);const catalog={...state,byId:{...state.byId,demo:{...state.byId.demo,projectionValues:{...state.byId.demo.projectionValues,superCodeFeedback:{...state.byId.demo.projectionValues.superCodeFeedback,files:records}}}}};const sidebarValue=available?sidebarWorkbench:null;sidebarLanguage=language;window.test={locale:setLanguage,theme:dark=>document.body.toggleAttribute('data-ds-dark-theme',dark),configuration:()=>configuration,preference:()=>preferenceState,active:()=>workspaceStates.get(tab.signal)?.active,files:setRecords,workbench:setAvailable};const t=key=>(language==='zh'?zh:en)[key]||key;
-return <main style={{display:'grid',gridTemplateColumns:'minmax(0,1fr) 340px',gap:24,padding:24,minHeight:'100vh'}}><div className='settings-host' style={{height:'calc(100vh - 220px)',overflowY:'auto',padding:12,minWidth:0}}><PresetSettings workbenchState={workbenchState} api={api} budgetApi={budgetApi} connectionApi={connectionApi} connectionSettings={connectionSettings} t={t}/></div><aside style={{height:760,border:'1px solid var(--sc-line)',minWidth:0}}><SuperCodeWorkspace t={t} useTabInfo={()=>({tab})} useSessions={selector=>selector(catalog)} sessionId='demo' workspaceStates={workspaceStates} treeStates={treeStates} memoryStates={memoryStates} api={memoryApi} openDetail={()=>{}} refresh={async()=>{}} watchCatalog={()=>{}} workbenchState={{subscribe:()=>()=>{},snapshot:()=>sidebarValue}} workbenchRemote={{}}/></aside></main>}
+return <main style={{display:'grid',gridTemplateColumns:'minmax(0,1fr) 340px',gap:24,padding:24,minHeight:'100vh'}}><div className='settings-host' style={{height:'calc(100vh - 220px)',overflowY:'auto',padding:12,minWidth:0}}><PresetSettings workbenchState={workbenchState} api={api} budgetApi={budgetApi} connectionApi={connectionApi} connectionSettings={connectionSettings} t={t}/></div><aside style={{height:760,border:'1px solid var(--sc-line)',minWidth:0}}><SuperCodeWorkspace t={t} useTabInfo={()=>({tab})} useSessions={selector=>selector(catalog)} sessionId='demo' workspaceStates={workspaceStates} treeStates={treeStates} memoryStates={memoryStates} api={memoryApi} openDetail={node=>{window.lastAgent=node.id}} refresh={async()=>{}} watchCatalog={()=>{}} workbenchState={{subscribe:()=>()=>{},snapshot:()=>sidebarValue}} workbenchRemote={{}}/></aside></main>}
 createRoot(document.getElementById('root')).render(<App/>);
 `;
 const app = await build({ stdin: { contents: fixture, loader: 'jsx', resolveDir: repo }, bundle: true, write: false, format: 'esm', platform: 'browser', loader: { '.css': 'text' }, plugins: [{ name: 'host-icons', setup(b) { b.onResolve({ filter: /^@deepseek-ai\/dsh-client-ui-primitives$/ }, () => ({ path: 'icons', namespace: 'host-stub' })); b.onLoad({ filter: /.*/, namespace: 'host-stub' }, () => ({ contents: 'module.exports={}', loader: 'js' })); } }] });
@@ -84,6 +85,31 @@ try {
           }
         }
       }
+    } finally { await page.close(); }
+  });
+  await test('从窄侧栏按名称打开已收起的 Agent，保留关系图的位置', async () => {
+    const page = await browser.newPage({viewport:{width:1100,height:900}});
+    try {
+      await page.goto('http://127.0.0.1:'+server.address().port+'/?agents');
+      const sidebar=page.locator('main>aside');
+      await sidebar.getByRole('button',{name:'协作执行',exact:true}).click();
+      const finder=sidebar.getByRole('button',{name:'查找 Agent'});
+      assert.equal(await sidebar.locator('[data-agent-id="worker-0"]').count(),0);
+      await sidebar.getByRole('button',{name:'放大节点图'}).click();
+      const graph=sidebar.locator('.dsh-super-code-graph');
+      const camera=await graph.evaluate(el=>el.style.transform);
+      await finder.click();
+      const search=sidebar.getByRole('searchbox',{name:'按名称查找 Agent'});
+      await search.fill('不存在');
+      await sidebar.getByText('没有找到这个 Agent').waitFor();
+      await search.fill('核对');
+      await capture(page,'协作执行-查找已收起的Agent',sidebar);
+      await search.press('Enter');
+      await page.waitForFunction(()=>window.lastAgent==='worker-0');
+      await search.press('Escape');
+      assert.ok(await finder.evaluate(el=>el===document.activeElement));
+      assert.equal(await graph.evaluate(el=>el.style.transform),camera);
+      assert.ok(await sidebar.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
     } finally { await page.close(); }
   });
   await test('侧栏记忆搜索、清除筛选和详情返回保留焦点',async()=>{

@@ -270,8 +270,16 @@ try {
       await toolbar.waitFor({ state: 'hidden' });
       assert.equal(await toolbar.evaluate(node => node.inert), true);
       const collapsedTop = await editorTop();
+      const topEdge = await area.evaluate(node => {
+        const { x, top, height } = node.getBoundingClientRect();
+        return { x, top, height };
+      });
+      assert.equal(topEdge.height, 0, '收起时浮动按钮不占行高');
+      assert.equal(collapsedTop, topEdge.top, '工作区紧贴浮动按钮所在的顶部');
+      assert.equal(collapsedTop, await workArea.evaluate(node => node.closest('.sc-wb-main').getBoundingClientRect().top));
+      assert.ok(await toggle.isVisible());
       await shot('toolbar-autohide-collapsed');
-      await area.hover({ position: { x: 80, y: 8 } });
+      await page.mouse.move(topEdge.x + 80, topEdge.top + 2);
       await toolbar.waitFor();
       const inMotion = await reveal.evaluate(node => {
         const animation = node.getAnimations().find(item => item.transitionProperty === 'grid-template-rows');
@@ -290,6 +298,14 @@ try {
       await settings.waitFor();
       await settings.getByRole('button', { name: '关闭', exact: true }).click();
       await page.mouse.move(450, 350);
+      await toolbar.waitFor({ state: 'hidden' });
+      assert.equal(await editorTop(), collapsedTop);
+      await toggle.click();
+      await page.mouse.move(580, 390);
+      await settle();
+      assert.equal(await editorTop(), expandedTop);
+      await toggle.click();
+      await page.mouse.move(580, 390);
       await toolbar.waitFor({ state: 'hidden' });
       assert.equal(await editorTop(), collapsedTop);
       await toggle.focus();
@@ -324,6 +340,7 @@ try {
         const touchArea = touch.locator('.sc-wb-body');
         await touchArea.waitFor();
         const initialTop = (await touchArea.boundingBox()).y;
+        assert.equal(await touch.locator('.sc-wb-toolbar-area').evaluate(node => node.getBoundingClientRect().height), 0);
         await touch.getByRole('button', { name: '展开并固定工具栏', exact: true }).tap();
         assert.ok((await touchArea.boundingBox()).y > initialTop);
         assert.equal(await touch.locator('.sc-wb-toolbar-reveal').evaluate(node => getComputedStyle(node).transitionDuration), '0s');

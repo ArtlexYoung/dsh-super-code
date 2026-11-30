@@ -1009,9 +1009,15 @@ body:not([data-ds-dark-theme]) :where(.sc-workbench[data-palette=idea-new]) .sc-
   background:var(--sc-bg,#fff)
 }
 body:not([data-ds-dark-theme]) :where(.sc-workbench[data-palette=idea-new]) .sc-wb-toolbar-fixed{background:transparent}
-.sc-wb-toolbar-area{display:flex;flex:none;flex-direction:column;align-items:stretch;min-width:0}
+/* Focusing a dialog must not scroll the shell past its floating toolbar control. */
+.sc-wb-main:has(>.sc-wb-window-content>.sc-wb-toolbar-area){overflow:clip}
+.sc-wb-toolbar-area{position:relative;display:flex;flex:none;flex-direction:column;align-items:stretch;min-width:0}
+/* Use the workspace inset as a hover target even when the toolbar has zero height. */
+@media(any-hover:hover){
+  .sc-wb-toolbar-area::before{content:'';position:absolute;inset:0 0 auto;height:var(--wb-panel-gap);z-index:3}
+}
 .sc-workbench .sc-wb-toolbar-area>.sc-wb-toolbar-toggle{
-  position:relative;align-self:center;justify-content:center;box-sizing:border-box;width:48px;height:22px;min-height:22px;padding:0;
+  position:absolute;top:0;left:50%;translate:-50% 0;z-index:4;justify-content:center;box-sizing:border-box;width:44px;height:16px;min-height:16px;padding:0;
   border:0;border-radius:8px;background:transparent;color:var(--wb-muted)
 }
 .sc-wb-toolbar-toggle::before{

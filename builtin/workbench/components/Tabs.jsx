@@ -35,6 +35,10 @@ export function Tabs({ snapshot, workbench, Button, t, onlyFile = false, seconda
   const container = useRef(null), gesture = useRef(null), suppressClick = useRef(false), [drop, setDrop] = useState(null);
   const [overflow, setOverflow] = useState(false);
   const directories = tabDirectories(snapshot.tabs);
+  useLayoutEffect(() => () => {
+    if (gesture.current?.frame != null) cancelAnimationFrame(gesture.current.frame);
+    gesture.current = null;
+  }, []);
   useLayoutEffect(() => {
     const nav = container.current;
     const reveal = () => {
@@ -67,46 +71,69 @@ export function Tabs({ snapshot, workbench, Button, t, onlyFile = false, seconda
   const isActive = item => !closeEditorView && snapshot.file === item.path && (snapshot.editorKind || 'file') === item.kind;
   const act = callback => () => { Promise.resolve().then(callback).catch(workbench.fail); };
   const close = item => { void workbench.closeFile(item.path, 'check', item.kind).catch(workbench.fail); };
-  const reset = () => { if (gesture.current?.moved) drag?.end(); gesture.current = null; setDrop(null); };
-  const targetAt = (event, hit) => {
+  const reset = event => {
+    const start = gesture.current;
+    if (start?.pointer !== event.pointerId) return;
+    if (start.frame !== null) cancelAnimationFrame(start.frame);
+    gesture.current = null;
+    if (start.moved) drag?.end();
+    if (event.type === 'pointercancel') suppressClick.current = false;
+    setDrop(null);
+  };
+  const targetAt = (nav, clientX, hit) => {
     const target = hit?.closest('[data-file-tab]');
-    if (!target || !event.currentTarget.contains(target)) return null;
+    if (!target || !nav.contains(target)) return null;
     const item = snapshot.tabs.find(item => item.id === target.dataset.tabId), source = snapshot.tabs.find(item => item.id === gesture.current?.id);
-    return item && source && item.pinned === source.pinned ? { id: item.id, after: event.clientX > target.getBoundingClientRect().left + target.offsetWidth / 2 } : null;
+    if (!item || !source || item.pinned !== source.pinned) return null;
+    const { left, width } = target.getBoundingClientRect();
+    return { id: item.id, after: clientX > left + width / 2 };
   };
   return <>
     <div className="sc-wb-tab-row">
     <nav ref={container} className="sc-wb-tabs" aria-label={t('files')} onClickCapture={event => {
       if (suppressClick.current) { event.preventDefault(); event.stopPropagation(); suppressClick.current = false; }
     }} onPointerDown={event => {
+      if (gesture.current?.target.isConnected) return;
       suppressClick.current = false;
       if (event.button === 1) { event.preventDefault(); return; }
       if (event.button !== 0 || event.target.closest('.sc-wb-tab-close')) return;
       const tab = event.target.closest('[data-file-tab]'); if (!tab) return;
-      gesture.current = { path: tab.dataset.fileTab, id: tab.dataset.tabId, kind: tab.dataset.kind, x: event.clientX, y: event.clientY, moved: false, pointer: event.pointerId };
+      const target = event.target.closest('button') || tab;
       // 从按下起捕获，快速移出标签栏也能收到后续移动；按钮仍保留正常点击。
-      (event.target.closest('button') || tab).setPointerCapture(event.pointerId);
+      target.setPointerCapture(event.pointerId);
+      gesture.current = { path: tab.dataset.fileTab, id: tab.dataset.tabId, kind: tab.dataset.kind, x: event.clientX, y: event.clientY, target, moved: false, pointer: event.pointerId, frame: null };
     }} onPointerMove={event => {
       const start = gesture.current; if (!start || start.pointer !== event.pointerId) return;
       if (!start.moved && Math.hypot(event.clientX - start.x, event.clientY - start.y) < 6) return;
       start.moved = true; suppressClick.current = true; event.preventDefault();
-      const hit = event.currentTarget.ownerDocument.elementFromPoint(event.clientX, event.clientY);
-      const local = event.currentTarget.contains(hit);
-      setDrop(targetAt(event, hit));
-      drag?.moved(local ? { type: 'tabs' } : drag.targetAt(event, hit));
-      const rect = event.currentTarget.getBoundingClientRect();
-      if (local && (event.clientX > rect.right - 24 || event.clientX < rect.left + 24)) event.currentTarget.scrollBy(event.clientX < rect.left + 24 ? -24 : 24, 0);
+      start.point = { clientX: event.clientX, clientY: event.clientY };
+      if (start.frame !== null) return;
+      const nav = event.currentTarget;
+      start.frame = requestAnimationFrame(() => {
+        if (gesture.current !== start) return;
+        start.frame = null;
+        const { clientX, clientY } = start.point;
+        const hit = nav.ownerDocument.elementFromPoint(clientX, clientY);
+        const local = nav.contains(hit);
+        const next = targetAt(nav, clientX, hit);
+        setDrop(previous => previous?.id === next?.id && previous?.after === next?.after ? previous : next);
+        drag?.moved(local ? { type: 'tabs' } : drag.targetAt(start.point, hit));
+        if (!local) return;
+        const { left, right } = nav.getBoundingClientRect();
+        if (clientX < left + 24) nav.scrollBy(-24, 0);
+        if (clientX > right - 24) nav.scrollBy(24, 0);
+      });
     }} onPointerUp={event => {
       const start = gesture.current;
       if (start?.pointer !== event.pointerId) return;
       if (start?.moved) {
         const hit = event.currentTarget.ownerDocument.elementFromPoint(event.clientX, event.clientY);
-        const target = targetAt(event, hit);
+        const target = targetAt(event.currentTarget, event.clientX, hit);
         if (target) workbench.moveTab(start.id, target.id, target.after);
         else if (!event.currentTarget.contains(hit) && drag) drag.drop(drag.targetAt(event, hit), start);
       }
-      reset();
-    }} onPointerCancel={() => { suppressClick.current = false; reset(); }} onLostPointerCapture={reset}>
+      reset(event);
+    }} onPointerCancel={reset} onLostPointerCapture={reset}>
       {snapshot.tabs.filter(item => !onlyFile || item.path === snapshot.file).map(item => <div key={item.id} data-file-tab={item.path} data-tab-id={item.id} data-kind={item.kind} data-active={isActive(item)}
         data-preview={item.preview} data-drop={drop?.id === item.id ? drop.after ? 'after' : 'before' : undefined} className="sc-wb-tab"
         onDoubleClick={() => workbench.keepTab(item.path)}

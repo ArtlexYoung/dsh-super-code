@@ -1027,6 +1027,44 @@ try {
       const output = process.env.SC_TEST_ARTIFACTS;
       if (output) { await mkdir(output, { recursive: true }); await page.screenshot({ path: join(output, `${process.env.SC_TEST_BROWSER || 'chromium'}-${name}.png`) }); }
     };
+    await t.test('标签拖动每帧计算一次落点，松手以实际位置排序', async () => {
+      const page = await newPage();
+      try {
+        await visit(page, 'a.ts');
+        const pane = group(page, 0), source = tab(pane, 'a.ts');
+        await source.dblclick();
+        await visit(page, 'b.ts');
+        await source.waitFor();
+        await source.evaluate(button => button.addEventListener('pointerdown', event => { button.testPointer = event.pointerId; }, { once: true }));
+        const bounds = await source.boundingBox();
+        await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+        await page.mouse.down();
+        const observed = await source.evaluate(async button => {
+          const document = button.ownerDocument, nav = button.closest('.sc-wb-tabs');
+          const destination = nav.querySelector('[data-file-tab="b.ts"]');
+          const { left, width, top, height } = destination.getBoundingClientRect();
+          const original = document.elementFromPoint;
+          let hitTests = 0;
+          document.elementFromPoint = (x, y) => { hitTests++; return original.call(document, x, y); };
+          const send = (type, clientX) => button.dispatchEvent(new PointerEvent(type, {
+            bubbles: true, pointerId: button.testPointer, clientX, clientY: top + height / 2, buttons: type === 'pointermove' ? 1 : 0,
+          }));
+          const snapshot = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+          try {
+            for (let i = 0; i < 24; i++) send('pointermove', left + width * .25 + i / 4);
+            const before = hitTests;
+            for (let frame = 0; frame < 10 && !destination.dataset.drop; frame++) await snapshot();
+            const marker = destination.dataset.drop, frame = hitTests;
+            send('pointerup', left + width * .75);
+            for (let frame = 0; frame < 10 && destination.dataset.drop; frame++) await snapshot();
+            const tabs = window.test.controller.snapshot().tabs.map(item => item.path);
+            return { before, frame, marker, released: hitTests, tabs, cleared: !destination.hasAttribute('data-drop') };
+          } finally { delete document.elementFromPoint; }
+        });
+        await page.mouse.up();
+        assert.deepEqual(observed, { before: 0, frame: 1, marker: 'before', released: 2, tabs: ['b.ts', 'a.ts'], cleared: true });
+      } finally { await page.close(); }
+    });
     await t.test('左右分栏独立保留标签和光标，共享草稿、保存和撤销', async () => {
       const page = await newPage();
       try {

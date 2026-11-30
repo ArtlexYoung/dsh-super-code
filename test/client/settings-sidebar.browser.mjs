@@ -49,7 +49,7 @@ const fileState = {preferences:{palette:'idea-light'},panel:null};
 const fileWorkbench = {changes,subscribe:()=>()=>{},snapshot:()=>fileState};
 function FileButton({title,...props}){return <button {...props} title={title} aria-label={props['aria-label']||title}/>}
 let sidebarLanguage='zh';
-function Changes({revision}){return <FileChanges workbench={fileWorkbench} Button={FileButton} Select={Select} t={key=>(sidebarLanguage==='zh'?workbenchZh:workbenchEn)[key]||key} revision={revision} standalone/>}
+function Changes({revision,expanded,toggle}){return <FileChanges workbench={fileWorkbench} Button={FileButton} Select={Select} t={key=>(sidebarLanguage==='zh'?workbenchZh:workbenchEn)[key]||key} revision={revision} expanded={expanded} toggle={toggle} standalone/>}
 const sidebarWorkbench = {ui:{Changes}};
 function App(){const [language,setLanguage]=useState('zh'),[records,setRecords]=useState([]),[available,setAvailable]=useState(true);const catalog={...state,byId:{...state.byId,demo:{...state.byId.demo,projectionValues:{...state.byId.demo.projectionValues,superCodeFeedback:{...state.byId.demo.projectionValues.superCodeFeedback,files:records}}}}};const sidebarValue=available?sidebarWorkbench:null;sidebarLanguage=language;window.test={locale:setLanguage,theme:dark=>document.body.toggleAttribute('data-ds-dark-theme',dark),configuration:()=>configuration,preference:()=>preferenceState,active:()=>workspaceStates.get(tab.signal)?.active,files:setRecords,workbench:setAvailable};const t=key=>(language==='zh'?zh:en)[key]||key;
 return <main style={{display:'grid',gridTemplateColumns:'minmax(0,1fr) 340px',gap:24,padding:24,minHeight:'100vh'}}><div className='settings-host' style={{height:'calc(100vh - 220px)',overflowY:'auto',padding:12,minWidth:0}}><PresetSettings workbenchState={workbenchState} api={api} budgetApi={budgetApi} connectionApi={connectionApi} connectionSettings={connectionSettings} t={t}/></div><aside style={{height:760,border:'1px solid var(--sc-line)',minWidth:0}}><SuperCodeWorkspace t={t} useTabInfo={()=>({tab})} useSessions={selector=>selector(catalog)} sessionId='demo' workspaceStates={workspaceStates} treeStates={treeStates} memoryStates={memoryStates} api={memoryApi} openDetail={()=>{}} refresh={async()=>{}} watchCatalog={()=>{}} workbenchState={{subscribe:()=>()=>{},snapshot:()=>sidebarValue}} workbenchRemote={{}}/></aside></main>}
@@ -91,6 +91,20 @@ try {
     await page.goto('http://127.0.0.1:'+server.address().port);
     await page.getByRole('button',{name:'首页',exact:true}).waitFor();
     await page.getByText('插件版本',{exact:true}).waitFor();
+    await t.test('矮侧栏内顶部导航和底部操作可见，方向键切页并保留焦点', async()=>{
+      const sidebar=page.locator('main>aside');
+      await sidebar.evaluate(el=>{el.style.height='300px';el.style.width='260px'});
+      const nav=sidebar.locator('.dsh-super-code-workspace-navigation');
+      await nav.locator('[aria-pressed=true]').focus();
+      for(const [key,section] of [['ArrowLeft','memory'],['Home','tasks'],['ArrowRight','tree'],['End','memory'],['ArrowRight','tasks']]){
+        await page.keyboard.press(key);
+        assert.equal(await nav.locator('button:focus').getAttribute('data-workspace-section'),section);
+        assert.equal(await nav.locator('button[tabindex="0"]').count(),1);
+      }
+      const box=await sidebar.boundingBox(), changes=await sidebar.locator('.sc-wb-changes').boundingBox();
+      assert.ok(changes.y+changes.height<=box.y+box.height+1);
+      await sidebar.evaluate(el=>{el.style.height='760px';el.style.width=''});
+    });
     await t.test('侧栏快速切换即时响应，减少动态效果后没有残留动画',async()=>{
       const nav=page.locator('.dsh-super-code-workspace-navigation');
       const result=await page.evaluate(()=>{
@@ -121,10 +135,16 @@ try {
       for(const section of ['memory','tree']){
         await nav.locator('[data-workspace-section='+section+']').click();
         assert.equal(await changes.isVisible(),false,section+' must not show project changes');
-        if(section==='memory')await capture(page,'07-侧栏-记忆独立页面',sidebar);
+        if(section==='tree')await capture(page,'08-侧栏-协作执行',sidebar);
+        if(section==='memory'){
+          await sidebar.locator('.dsh-super-code-memory-empty').waitFor();
+          assert.equal(await sidebar.locator('.dsh-super-code-memory-topic-index,.dsh-super-code-memory-list-heading').count(),0);
+          await capture(page,'07-侧栏-记忆独立页面',sidebar);
+        }
         assert.equal(await sidebar.locator('.dsh-super-code-workspace').evaluate(node=>node.scrollHeight<=node.clientHeight+1),true);
       }
       await nav.locator('[data-workspace-section=tasks]').click();
+      assert.equal(await changes.getByRole('button',{name:'修改文件',exact:true}).getAttribute('aria-expanded'),'true');
       await page.evaluate(()=>window.test.files([{path:'/project/src/agent.ts',operation:'edit',seq:2,tool:'edit'}]));
       await sidebar.getByRole('heading',{name:'对话中的文件操作 1',exact:true}).waitFor();
       assert.equal(await sidebar.getByRole('button',{name:'查看文件操作记录 /project/src/agent.ts'}).count(),1);
@@ -134,7 +154,7 @@ try {
       await page.evaluate(()=>{window.test.files([]);window.test.workbench(true)});
       await changes.waitFor();
       assert.equal(await sidebar.locator('.dsh-super-code-feedback-files-heading').count(),0);
-      await changes.getByRole('button',{name:'修改文件',exact:true}).click();
+      assert.equal(await changes.getByRole('button',{name:'修改文件',exact:true}).getAttribute('aria-expanded'),'true');
       await page.evaluate(()=>window.test.locale('en'));
       await changes.getByText('Uncommitted changes across the project, including other conversations and manual edits.',{exact:true}).waitFor();
       await page.evaluate(()=>window.test.locale('zh'));

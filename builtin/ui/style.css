@@ -309,15 +309,15 @@
 
 /* Compact horizontal navigation retains the Vetta colors and inline pane state. */
 .dsh-super-code-workspace{container:super-code-workspace / inline-size;height:100%;min-height:0;overflow:auto;background:var(--sc-surface)}
-.dsh-super-code-workspace-layout{display:flex;flex-direction:column;height:100%;min-height:368px;min-width:0}
-.dsh-super-code-workspace-navigation{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));flex:none;gap:4px;padding:6px 8px;background:var(--sc-chrome)}
-.dsh-super-code-workspace-navigation>button{display:flex;align-items:center;justify-content:center;min-width:0;gap:6px;border:0;border-radius:8px;padding:7px 8px;background:transparent;color:var(--sc-text);font-size:13px;font-weight:500;line-height:20px;white-space:nowrap}
+.dsh-super-code-workspace-layout{display:flex;flex-direction:column;height:100%;min-height:0;min-width:0}
+.dsh-super-code-workspace-navigation{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));flex:none;gap:2px;margin:7px 10px;padding:2px;border:1px solid var(--sc-line);border-radius:9px;background:var(--sc-chrome)}
+.dsh-super-code-workspace-navigation>button{display:flex;align-items:center;justify-content:center;min-width:0;gap:6px;border:0;border-radius:6px;padding:5px 6px;background:transparent;color:var(--sc-muted);font-size:13px;font-weight:500;line-height:20px;white-space:nowrap}
 .dsh-super-code-workspace-navigation>button>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .dsh-super-code-workspace-navigation>button[aria-pressed=true]{background:var(--sc-raised);color:var(--sc-accent-ink);box-shadow:inset 0 0 0 1px var(--sc-line),var(--sc-shadow-rest)}
 .dsh-super-code-workspace-navigation>button:hover:not([aria-pressed=true]){background:var(--sc-hover)}
 .dsh-super-code-workspace-navigation>button>.dsh-super-code-glyph{width:16px;height:16px;flex:none;color:inherit}
 @container super-code-workspace (max-width:280px){.dsh-super-code-workspace-navigation>button{gap:4px;padding-inline:4px}.dsh-super-code-workspace-navigation>button>.dsh-super-code-glyph{display:none}}
-.dsh-super-code-workspace-content{flex:1;min-height:280px;overflow:hidden;border-top:1px solid var(--sc-line);background:var(--sc-bg)}
+.dsh-super-code-workspace-content{flex:1;min-height:0;overflow:hidden;background:var(--sc-bg)}
 .dsh-super-code-workspace-content .dsh-super-code-section-toggle{background:none;cursor:default}
 .dsh-super-code-section-toggle{display:flex;align-items:center;gap:6px;flex:1;min-width:0;width:100%;min-height:34px;border:0;border-radius:8px;background:transparent;padding:7px 10px;text-align:left}
 .dsh-super-code-section-toggle>.dsh-super-code-tree-count{margin-left:auto}
@@ -328,6 +328,15 @@
 .dsh-super-code-section-toggle:hover{background:var(--sc-hover)}
 .dsh-super-code-section-toggle[aria-expanded=true]{background:var(--sc-selected)}
 
+
+.dsh-super-code-workspace-navigation>button:focus-visible{outline:2px solid var(--sc-accent);outline-offset:-2px}
+.dsh-super-code-workspace .dsh-super-code-feedback>header{padding:5px 12px;min-height:36px}
+.dsh-super-code-workspace .dsh-super-code-feedback>header>.dsh-super-code-icon-button{margin-inline-start:auto}
+.dsh-super-code-workspace .dsh-super-code-feedback-step{padding:4px 6px;margin:2px 0}
+.dsh-super-code-workspace .dsh-super-code-feedback-status:before{width:5px;height:5px;background:currentColor}
+.dsh-super-code-workspace .dsh-super-code-tree-header{padding:8px 12px}
+.dsh-super-code-workspace-content{border-top:1px solid var(--sc-line)}
+@container super-code-workspace (max-width:280px){.dsh-super-code-workspace-navigation{margin-inline:6px}}
 
 /* Read-only journal feedback, independent of the graph camera and model context. */
 .dsh-super-code-feedback{height:100%;min-height:0;min-width:0;display:flex;flex-direction:column}
@@ -419,6 +428,7 @@
 .dsh-super-code-memory-topic-index button small{font-size:11px;line-height:1.3;min-width:16px;text-align:center;padding:1px 4px;border-radius:4px;background:var(--sc-surface);font-variant-numeric:tabular-nums}
 .dsh-super-code-memory-topic-index button:hover{background:var(--sc-hover);color:var(--sc-text)}
 .dsh-super-code-memory-topic-index button[aria-pressed=true]{border-color:var(--sc-accent);background:var(--sc-selected);color:var(--sc-text)}
+.dsh-super-code-memory-results:only-child{grid-column:1/-1}
 .dsh-super-code-memory-results{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
 .dsh-super-code-memory-list-heading{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:12px 16px 8px;flex:none}
 .dsh-super-code-memory-list-heading strong{font-size:12px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

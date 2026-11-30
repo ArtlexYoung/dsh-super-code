@@ -56,11 +56,11 @@ function FileButton({title,...props}){return <button {...props} title={title} ar
 let sidebarLanguage='zh';
 function Changes({revision,expanded,toggle}){return <FileChanges workbench={fileWorkbench} Button={FileButton} Select={Select} t={key=>(sidebarLanguage==='zh'?workbenchZh:workbenchEn)[key]||key} revision={revision} expanded={expanded} toggle={toggle} standalone/>}
 const sidebarWorkbench = {ui:{Changes}};
-function App(){const [language,setLanguage]=useState('zh'),[records,setRecords]=useState([]),[available,setAvailable]=useState(true);const catalog={...state,byId:{...state.byId,demo:{...state.byId.demo,projectionValues:{...state.byId.demo.projectionValues,superCodeFeedback:{...state.byId.demo.projectionValues.superCodeFeedback,files:records}}}}};const [workerFile,setWorkerFile]=useState(null);
+function App(){const [language,setLanguage]=useState('zh'),[records,setRecords]=useState([]),[available,setAvailable]=useState(true),[tabVisible,setTabVisible]=useState(true);const catalog={...state,byId:{...state.byId,demo:{...state.byId.demo,projectionValues:{...state.byId.demo.projectionValues,superCodeFeedback:{...state.byId.demo.projectionValues.superCodeFeedback,files:records}}}}};const [workerFile,setWorkerFile]=useState(null);
 if(workerFile)catalog.byId.worker={id:'worker',projectionValues:{superCodeFeedback:{files:[workerFile]}}};
 window.editFile=(child,seq)=>{const path='file-'+seq;changedFiles=[...changedFiles,{path,head:1,worktree:2}];const fact={path,operation:'edit',seq,tool:'edit'};if(child)setWorkerFile(fact);else setRecords([fact])};
-const sidebarValue=available?sidebarWorkbench:null;sidebarLanguage=language;window.test={locale:setLanguage,theme:dark=>document.body.toggleAttribute('data-ds-dark-theme',dark),configuration:()=>configuration,preference:()=>preferenceState,active:()=>workspaceStates.get(tab.signal)?.active,files:setRecords,workbench:setAvailable};const t=key=>(language==='zh'?zh:en)[key]||key;
-return <main style={{display:'grid',gridTemplateColumns:'minmax(0,1fr) 340px',gap:24,padding:24,minHeight:'100vh'}}><div className='settings-host' style={{height:'calc(100vh - 220px)',overflowY:'auto',padding:12,minWidth:0}}><PresetSettings workbenchState={workbenchState} api={api} budgetApi={budgetApi} connectionApi={connectionApi} connectionSettings={connectionSettings} t={t}/></div><aside style={{height:760,border:'1px solid var(--sc-line)',minWidth:0}}><SuperCodeWorkspace t={t} useTabInfo={()=>({tab})} useSessions={selector=>selector(catalog)} sessionId='demo' workspaceStates={workspaceStates} treeStates={treeStates} memoryStates={memoryStates} api={memoryApi} openDetail={node=>{window.lastAgent=node.id}} refresh={async()=>{}} watchCatalog={()=>{}} workbenchState={{subscribe:()=>()=>{},snapshot:()=>sidebarValue}} workbenchRemote={{}}/></aside></main>}
+const sidebarValue=available?sidebarWorkbench:null;sidebarLanguage=language;window.test={locale:setLanguage,theme:dark=>document.body.toggleAttribute('data-ds-dark-theme',dark),configuration:()=>configuration,preference:()=>preferenceState,active:()=>workspaceStates.get(tab.signal)?.active,files:setRecords,workbench:setAvailable,sidebarVisible:setTabVisible};const t=key=>(language==='zh'?zh:en)[key]||key;
+return <main style={{display:'grid',gridTemplateColumns:'minmax(0,1fr) 340px',gap:24,padding:24,minHeight:'100vh'}}><div className='settings-host' style={{height:'calc(100vh - 220px)',overflowY:'auto',padding:12,minWidth:0}}><PresetSettings workbenchState={workbenchState} api={api} budgetApi={budgetApi} connectionApi={connectionApi} connectionSettings={connectionSettings} t={t}/></div><aside style={{height:760,border:'1px solid var(--sc-line)',minWidth:0}}><SuperCodeWorkspace t={t} useTabInfo={()=>({tab:{...tab,visible:tabVisible}})} useSessions={selector=>selector(catalog)} sessionId='demo' workspaceStates={workspaceStates} treeStates={treeStates} memoryStates={memoryStates} api={memoryApi} openDetail={node=>{window.lastAgent=node.id}} refresh={async()=>{}} watchCatalog={()=>{}} workbenchState={{subscribe:()=>()=>{},snapshot:()=>sidebarValue}} workbenchRemote={{}}/></aside></main>}
 createRoot(document.getElementById('root')).render(<App/>);
 `;
 const app = await build({ stdin: { contents: fixture, loader: 'jsx', resolveDir: repo }, bundle: true, write: false, format: 'esm', platform: 'browser', loader: { '.css': 'text' }, plugins: [{ name: 'host-icons', setup(b) { b.onResolve({ filter: /^@deepseek-ai\/dsh-client-ui-primitives$/ }, () => ({ path: 'icons', namespace: 'host-stub' })); b.onLoad({ filter: /.*/, namespace: 'host-stub' }, () => ({ contents: 'module.exports={}', loader: 'js' })); } }] });
@@ -193,6 +193,30 @@ try {
       assert.equal(await search.inputValue(),'');
     } finally { await page.close(); }
   });
+  await test('DSH 侧栏极光和 Agent 状态动画只在宿主标签可见且在视口内时流动', async () => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    const sidebar = page.locator('.dsh-super-code-workspace');
+    const waitForState = state => page.waitForFunction(state => {
+      const animations = document.getAnimations();
+      const aurora = animations.find(animation => animation.animationName === 'sc-wb-aurora-drift');
+      const agents = animations.filter(animation => animation.animationName?.startsWith('super-agent-'));
+      return aurora?.playState === state && agents.length > 0 && agents.every(animation => animation.playState === state);
+    }, state, { timeout: 1200 });
+    try {
+      await page.goto(`http://127.0.0.1:${server.address().port}/?agents`);
+      await sidebar.getByRole('button', { name: '协作执行', exact: true }).click();
+      await waitForState('running');
+      await page.evaluate(() => window.test.sidebarVisible(false));
+      await waitForState('paused');
+      await page.evaluate(() => window.test.sidebarVisible(true));
+      await waitForState('running');
+      await sidebar.evaluate(node => { node.parentElement.style.transform = 'translateX(100vw)'; });
+      await waitForState('paused');
+      await sidebar.evaluate(node => { node.parentElement.style.transform = ''; });
+      await waitForState('running');
+    } finally { await page.close(); }
+  });
+
   await test('插件设置与侧栏使用真实组件，并保留设置和页内切换', {timeout:45000}, async t => {
     const page = await browser.newPage({viewport:{width:1500,height:980}}), errors=[];
     page.on('pageerror',error=>errors.push(error.message)); page.setDefaultTimeout(5000);

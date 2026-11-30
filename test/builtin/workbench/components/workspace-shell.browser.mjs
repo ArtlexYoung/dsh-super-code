@@ -468,6 +468,74 @@ try {
     } finally { await page.close(); }
   });
 
+  await test('IDEA New 极光在离屏及窗口隐藏时停在原位置，返回继续', async () => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 850 } });
+    const getAurora = () => page.evaluate(() => document.getAnimations().filter(animation => animation.animationName?.startsWith('sc-wb-aurora-'))
+      .map(animation => [animation.animationName, animation.playState, animation.currentTime]).sort());
+    const waitForState = state => page.waitForFunction(state => {
+      const animations = document.getAnimations().filter(animation => animation.animationName?.startsWith('sc-wb-aurora-'));
+      return animations.length === 2 && animations.every(animation => animation.playState === state);
+    }, state, { timeout: 1200 });
+    try {
+      await page.goto(`http://127.0.0.1:${server.address().port}/`);
+      await page.locator('.sc-wb-start-content').waitFor();
+      await page.evaluate(() => window.test.theme('idea-new', false));
+      await waitForState('running');
+      await page.locator('#root').evaluate(node => { node.style.transform = 'translateY(200vh)'; });
+      await waitForState('paused');
+      const paused = await getAurora();
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+      assert.deepEqual(await getAurora(), paused);
+      await page.locator('#root').evaluate(node => { node.style.transform = ''; });
+      await waitForState('running');
+      await page.evaluate(() => {
+        Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      await waitForState('paused');
+      await page.evaluate(() => { delete document.hidden; document.dispatchEvent(new Event('visibilitychange')); });
+      await waitForState('running');
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      assert.deepEqual(await getAurora(), []);
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      await waitForState('running');
+    } finally { await page.close(); }
+  });
+
+  await test('后台打开文件时不播放编辑区淡入，返回后可正常切换', async () => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 850 } });
+    const editor = page.locator('.sc-wb-editor-area');
+    const visit = file => page.evaluate(file => window.test.controller.visit({ file }), file);
+    const visibility = hidden => page.evaluate(hidden => {
+      if (hidden) Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+      if (!hidden) delete document.hidden;
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, hidden);
+    const fadeCount = () => editor.evaluate(node => node.getAnimations().filter(animation => !animation.animationName && !animation.transitionProperty).length);
+    try {
+      await page.goto(`http://127.0.0.1:${server.address().port}/`);
+      await editor.evaluate(node => node.style.setProperty('--sc-duration-content', '10000ms'));
+      await visit('a.ts');
+      await page.locator('.sc-wb-tab[data-file-tab="a.ts"][data-active=true]').waitFor();
+      assert.equal(await fadeCount(), 1);
+      await visibility(true);
+      assert.equal(await fadeCount(), 0);
+      await visit('b.ts');
+      await page.locator('.sc-wb-tab[data-file-tab="b.ts"][data-active=true]').waitFor();
+      assert.equal(await fadeCount(), 0);
+      await visibility(false);
+      assert.equal(await fadeCount(), 0);
+      await visit('a.ts');
+      await page.locator('.sc-wb-tab[data-file-tab="a.ts"][data-active=true]').waitFor();
+      assert.equal(await fadeCount(), 1);
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.waitForFunction(() => !document.querySelector('.sc-wb-editor-area').getAnimations().length);
+      await visit('b.ts');
+      await page.locator('.sc-wb-tab[data-file-tab="b.ts"][data-active=true]').waitFor();
+      assert.equal(await fadeCount(), 0);
+    } finally { await page.close(); }
+  });
+
   await test('快速拖动侧栏时每帧最多更新一次，松手保存最后位置', async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     page.setDefaultTimeout(5000);

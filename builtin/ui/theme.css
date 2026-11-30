@@ -40,6 +40,7 @@ body[data-ds-dark-theme] :is(.sc-wb-main[data-palette=idea-new],.dsh-super-code-
   --wb-canvas:linear-gradient(135deg,#28374d,#202630 53%,#23262e);
   --wb-aurora-blue:#526cd9;--wb-aurora-teal:#208b83;--wb-aurora-sky:#367ab7
 }
+[data-ambient-motion]{--sc-ambient-motion:running}
 @keyframes sc-wb-aurora-drift{
   50%{transform:translate(8%,-3%) rotate(-22deg) scale(1.06)}
   to{transform:translate(-5%,5%) rotate(-5deg) scale(1.08);opacity:.79}

@@ -39,7 +39,7 @@ export function EditorPane({ pane, rect, groups, active, hidden, drop, drag, spl
   const [previews, setPreviews] = useState(() => pane.previews || new Set(initialPreview ? [initialPreview] : []));
   const [picker, setPicker] = useState(null), closePicker = useCallback(() => setPicker(null), []);
   useLayoutEffect(closePicker, [snapshot.file, hidden, closePicker]);
-  const contentMotion = useContentMotion(snapshot.file);
+  const contentMotion = useContentMotion(!hidden && !children ? snapshot.file : '');
   const browser = snapshot.editorKind === 'browser';
   const markdown = snapshot.editorKind === 'markdown';
   const file = snapshot.file, parts = !browser && file?.split('/') || [], name = parts.pop();

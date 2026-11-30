@@ -1,5 +1,6 @@
 import { ActionButton, Glyph } from '../ui/controls.js'
 import { featureView } from '../ui/boundary.js'
+import { useAmbientMotion } from '../ui/motion.js'
 import { text } from '../ui/locale.js'
 import React, { useMemo, useState, useRef, useLayoutEffect, useSyncExternalStore } from '../ui/react.js'
 import { MemoryLibrary, memoryLibraryTarget } from './memory.js'
@@ -26,7 +27,8 @@ function SuperCodeWorkspace(props) {
     return value
   }, [props.workspaceStates, tab.signal])
   const [active, setActive] = useState(saved.active)
-  const layout = useRef(null), focusSection = useRef('')
+  const surface = useRef(null), layout = useRef(null), focusSection = useRef('')
+  useAmbientMotion(surface, tab.visible)
   const toggle = section => {
     if (active === section) return
     saved.active = section; focusSection.current = section; setActive(section)
@@ -41,7 +43,7 @@ function SuperCodeWorkspace(props) {
     layout.current.querySelector(`[data-workspace-section="${focusSection.current}"]`)?.focus({ preventScroll: true })
     focusSection.current = ''
   }, [active])
-  return React.createElement('section', { className: 'dsh-super-code-workspace', 'aria-label': text(props.t, 'workspace.title') },
+  return React.createElement('section', { ref: surface, className: 'dsh-super-code-workspace', 'aria-label': text(props.t, 'workspace.title') },
     React.createElement('div', { className: 'dsh-super-code-workspace-aurora', 'aria-hidden': true }),
     React.createElement('div', { ref: layout, className: 'dsh-super-code-workspace-layout', 'data-active-section': active },
       React.createElement('nav', { className: 'dsh-super-code-workspace-navigation', 'aria-label': text(props.t, 'workspace.title') },

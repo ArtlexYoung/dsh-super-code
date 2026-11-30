@@ -1,5 +1,6 @@
 import { BrowserDraftBridge } from '../browser/Notes.jsx';
 import { WorkspaceFrame } from '../../ui/WorkspaceFrame.jsx';
+import { useAmbientMotion } from '../../ui/motion.js';
 import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { navigationPointer, workbenchKeydown } from '../editor/input.js';
 import { Floating, FloatingBoundary, useDialogKeyboard } from './Floating.jsx';
@@ -65,6 +66,7 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
   const sidebarId = useId();
   const explorerOpen = layout.explorerOpen && (explorerSections || layout.filesOpen || layout.outlineOpen), rightVisible = Object.values(rightOpen).some(Boolean);
   const fileOnly = ['file', 'browser'].includes(presentation.kind), panelOnly = presentation.kind === 'panel', selectionOnly = presentation.kind === 'selection', closeOnly = presentation.kind === 'closeFile', focused = fileOnly || panelOnly || selectionOnly || closeOnly;
+  useAmbientMotion(container, snapshot.preferences.palette === 'idea-new' && !focused);
   const secondLevel = focused || Boolean(primary.external);
   const autoHideToolbar = Boolean(theme.collapsibleToolbar && snapshot.preferences.autoHideToolbar);
   const searchInSidebar = !focused && theme.panels.search === 'sidebar';

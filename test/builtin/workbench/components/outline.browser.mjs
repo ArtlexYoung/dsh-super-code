@@ -23,7 +23,8 @@ read:async path=>{calls.read++;return{path,text:texts[path],version:'v1'}},proje
 let language='zh';const t=k=>(language==='zh'?zh:en)[k]||k,c=createWorkbench(api,t),root=createRoot(document.getElementById('root'));
 function Button({children,...p}){return <button type='button' {...p}>{children}</button>}
 function Select(){return null}function Conversation(){return null}
-function render(){root.render(<Workbench workbench={c} Button={Button} Select={Select} Conversation={Conversation} sessionId='outline' t={t}/>)}render();
+const translateChinese=k=>zh[k]||k,translateEnglish=k=>en[k]||k;
+function render(){root.render(<Workbench workbench={c} Button={Button} Select={Select} Conversation={Conversation} sessionId='outline' t={language==='zh'?translateChinese:translateEnglish}/>)}render();
 window.test={c,texts,calls,language:value=>{language=value;render()},theme:async(palette,dark)=>{document.body.toggleAttribute('data-ds-dark-theme',dark);await c.settings({...c.snapshot().preferences,palette})}};`;
 const bundle = await build({ stdin: { contents: fixture, loader: 'jsx', resolveDir: repo }, bundle: true, write: false, platform: 'browser', format: 'esm', loader: { '.css': 'text', '.woff2': 'dataurl' } });
 const server = createServer((req, res) => {
@@ -130,7 +131,7 @@ try {
       await page.evaluate(() => window.test.c.settings({ ...window.test.c.snapshot().preferences, readerMode: true }));
       const rows = [];
       try {
-        for (const palette of ['idea', 'vscode']) for (const dark of [false, true]) {
+        for (const palette of ['idea', 'idea-new', 'vscode']) for (const dark of [false, true]) {
           await page.evaluate(({ palette, dark }) => window.test.theme(palette, dark), { palette, dark });
           await capture(`reader-${palette}-${dark ? 'dark' : 'light'}`);
           rows.push(await options.evaluateAll(nodes => nodes.map(row => ({
@@ -168,9 +169,9 @@ try {
         await page.evaluate(() => window.test.c.settings({ ...window.test.c.snapshot().preferences, readerMode: false }));
       }
     });
-    await t.test('四主题、窄栏和两倍缩放布局不溢出，中英按钮有名称', async () => {
+    await t.test('三套主题明暗模式、窄栏和两倍缩放布局不溢出，中英按钮有名称', async () => {
       await visit('source.ts'); await query('load');
-      for (const palette of ['idea', 'vscode']) for (const dark of [false, true]) {
+      for (const palette of ['idea', 'idea-new', 'vscode']) for (const dark of [false, true]) {
         await page.evaluate(({ palette, dark }) => window.test.theme(palette, dark), { palette, dark });
         await capture(`symbols-${palette}-${dark ? 'dark' : 'light'}`);
         assert.ok(await source.evaluate(node => node.scrollWidth <= node.clientWidth));
@@ -180,6 +181,7 @@ try {
       assert.ok(await source.evaluate(node => node.scrollWidth <= node.clientWidth));
       await page.evaluate(() => { window.test.c.layout.change({ explorerOpen: true, panes: { conversation: false } }); document.body.style.zoom = '2'; }); await capture('symbols-zoom');
       assert.ok(await source.evaluate(node => node.scrollWidth <= node.clientWidth));
+      await page.setViewportSize({ width: 1000, height: 850 });
       await page.evaluate(() => { document.body.style.zoom = ''; window.test.language('en'); });
       await source.getByRole('button', { name: 'Functions only', exact: true }).waitFor();
       await source.getByRole('combobox', { name: 'Search symbols', exact: true }).waitFor();

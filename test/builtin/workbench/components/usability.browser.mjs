@@ -116,7 +116,7 @@ try {
     const visit = file => page.evaluate(file => window.test.controller.visit({ file }), file);
     const rail = page.locator('.sc-wb-side-rail-right');
     const capture = async name => { if (evidence) { await mkdir(evidence, { recursive: true }); await page.screenshot({ path: join(evidence, name + '.png'), animations:'disabled' }); } };
-    await t.test('四种主题的标签、列表、主按钮和错误文字保留各自状态', async () => {
+    await t.test('三套主题明暗模式的标签、列表、主按钮和错误文字保留各自状态', async () => {
       await reload();
       await visit('a.ts');
       await page.evaluate(() => window.test.controller.keepTab('a.ts'));
@@ -129,7 +129,7 @@ try {
       const activeTab = page.locator('.sc-wb-tab[data-file-tab="b.ts"] button[aria-current=page]');
       const otherClose = page.locator('.sc-wb-tab[data-file-tab="a.ts"] .sc-wb-tab-close');
       const selectedFile = page.locator('.sc-wb-explorer-files .sc-wb-file[aria-current=page]');
-      for (const [palette, dark] of [['idea', false], ['idea', true], ['vscode', false], ['vscode', true]]) {
+      for (const palette of ['idea', 'idea-new', 'vscode']) for (const dark of [false, true]) {
         await page.evaluate(([palette, dark]) => window.test.theme(palette, dark), [palette, dark]);
         await page.mouse.move(720, 820);
         const original = await controlColors(primary);
@@ -151,7 +151,6 @@ try {
         assert.ok([original, hovered, errorColors, file, tab].every(item => item.text >= 4.5), JSON.stringify({ palette, dark, original, hovered, errorColors, file, tab }));
         const tool = await controlColors(rail.getByRole('button', { name: '学习', exact: true }));
         assert.ok(tool.text >= 4.5, JSON.stringify({ palette, dark, tool }));
-        if (palette === 'idea' && dark) assert.equal(tool.background, 'rgb(41, 46, 58)');
         await capture(`control-states-${palette}-${dark ? 'dark' : 'light'}`);
         await page.evaluate(() => window.test.controller.panel({ kind: 'navigate' }));
         const option = page.locator('.sc-wb-navigator [role=option][aria-selected=true]');
@@ -181,17 +180,17 @@ try {
         } finally { await target.close(); }
       }
     });
-    await t.test('只显示已开启的区域，左右都无关闭区域的标题占位', async () => {
-      await reload();
+    await t.test('关闭文件结构和对话后收起内容，其他区域仍可使用', async () => {
+      await reload(); await page.evaluate(() => window.test.theme('idea', false));
       await page.locator('.sc-wb-side-rail:not(.sc-wb-side-rail-right)').getByRole('button', {name:'文件结构',exact:true}).click();
-      assert.equal(await page.locator('.sc-wb-explorer-outline').isVisible(), false);
+      assert.equal(await page.locator('#sc-wb-outline').isVisible(), false);
       assert.deepEqual(await page.locator('.sc-wb-right-pane:visible').evaluateAll(nodes => nodes.map(n => n.dataset.pane)), ['conversation']);
       await rail.getByRole('button', { name: '快速对话', exact: true }).click();
       await rail.getByRole('button', { name: '对话', exact: true }).click();
       assert.deepEqual(await page.locator('.sc-wb-right-pane:visible').evaluateAll(nodes => nodes.map(n => n.dataset.pane)), ['quick']);
     });
     await t.test('紧凑布局可保存，右栏临时放大保留其他面板、比例及未保存文字', async () => {
-      await reload(); await visit('a.ts');
+      await reload(); await page.evaluate(() => window.test.theme('idea', false)); await visit('a.ts');
       const tabs = page.locator('.sc-wb-editor-group:visible .sc-wb-tabs');
       const comfortable = (await tabs.boundingBox()).height;
       await page.locator('[data-toolbar-action=settings]').click();
@@ -234,12 +233,13 @@ try {
     await t.test('IDEA 两侧图标下显示竖排文字，可即时关闭并恢复；VS Code 保持图标栏', async () => {
       await reload(); await visit('a.ts');
       assert.equal(await page.evaluate(() => window.test.controller.snapshot().preferences.showToolNames), true);
-      for (const palette of ['idea', 'vscode']) for (const dark of [false, true]) {
+      for (const palette of ['idea', 'idea-new', 'vscode']) for (const dark of [false, true]) {
         await page.evaluate(({ palette, dark }) => window.test.theme(palette, dark), { palette, dark });
         for (const shown of [true, false]) {
           await page.evaluate(() => window.test.controller.panel({ kind: 'settings' }));
           await page.getByRole('checkbox', { name: '显示工具文字', exact: true }).setChecked(shown);
-          await page.locator('.sc-wb-dialog-heading').getByRole('button', { name: '关闭', exact: true }).click();
+          const close = palette === 'vscode' ? page.locator('.sc-wb-tool-tab .sc-wb-tab-close') : page.locator('.sc-wb-dialog-heading').getByRole('button', { name: '关闭', exact: true });
+          await close.click();
           await page.locator('.sc-wb-side-rail button').evaluateAll(async nodes => {
             nodes.forEach(node => getComputedStyle(node).color);
             await Promise.all(nodes.flatMap(node => node.getAnimations().map(animation => animation.finished.catch(() => {}))));
@@ -255,10 +255,12 @@ try {
               characters,
               icon: { width: icon.width, height: icon.height }, width: box.width, height: box.height };
           }));
-          assert.deepEqual(buttons.map(button => button.name), ['文件', '文件结构', '对话', '快速对话', '修改文件', '学习']);
+          assert.deepEqual(buttons.map(button => button.name), palette === 'vscode'
+            ? ['文件', '全局搜索', '修改文件', '对话', '快速对话', '学习']
+            : ['文件', '文件结构', '对话', '快速对话', '修改文件', '学习']);
           for (const button of buttons) {
             assert.equal(button.icon.width, button.icon.height);
-            if (palette === 'idea' && shown) {
+            if (palette !== 'vscode' && shown) {
               assert.equal(button.writing, 'horizontal-tb'); assert.equal(button.clip, 'none');
               assert.ok(button.below && button.contained, JSON.stringify(button));
               assert.ok(Math.abs(button.textOffset) < 1 && Math.abs(button.iconOffset) < 1, JSON.stringify(button));
@@ -314,7 +316,7 @@ try {
     });
     await t.test('单行拖选、双击扩选有主题选区高亮，四种配色均可见', async () => {
       await reload(); await visit('a.ts');
-      for (const palette of ['idea', 'vscode']) for (const dark of [false, true]) {
+      for (const palette of ['idea', 'idea-new', 'vscode']) for (const dark of [false, true]) {
         await page.evaluate(({palette,dark})=>window.test.theme(palette,dark), {palette,dark});
         const point = await page.evaluate(() => { const v=window.test.controller.view(),at=v.state.doc.toString().indexOf('value:');const c=v.coordsAtPos(at);return {x:c.left+2,y:(c.top+c.bottom)/2}; });
         await page.mouse.move(point.x,point.y);await page.mouse.down();await page.mouse.move(point.x+28,point.y,{steps:8});await page.mouse.up();
@@ -615,7 +617,7 @@ try {
       } finally {const closed=peer.waitForEvent('close');await peer.getByRole('button',{name:'返回 DSH',exact:true}).click();await closed;}
     });
     await t.test('完整独立窗口继承并实时同步六项侧栏，不使用临时来源的默认布局', async () => {
-      await reload(); await visit('a.ts');
+      await reload(); await page.evaluate(() => window.test.theme('idea', false)); await visit('a.ts');
       const peers=[];
       const left = target => target.locator('.sc-wb-side-rail:not(.sc-wb-side-rail-right)');
       const right = target => target.locator('.sc-wb-side-rail-right');
@@ -631,8 +633,8 @@ try {
           const buttons=[...document.querySelectorAll('.sc-wb-side-rail button')];
           return buttons.length===6&&buttons.every(n=>n.getAttribute('aria-pressed')===String(labels.includes(n.textContent.trim())));
         },labels);
-        assert.equal(await target.locator('.sc-wb-explorer-files').isVisible(),labels.includes('文件'));
-        assert.equal(await target.locator('.sc-wb-explorer-outline').isVisible(),labels.includes('文件结构'));
+        assert.equal(await target.locator('#sc-wb-file-list').isVisible(),labels.includes('文件'));
+        assert.equal(await target.locator('#sc-wb-outline').isVisible(),labels.includes('文件结构'));
         assert.equal(await target.locator('.sc-wb-right').isVisible(),labels.some(v=>['对话','快速对话','修改文件','学习'].includes(v)));
         for(const [key,label]of Object.entries({conversation:'对话',quick:'快速对话',changes:'修改文件',learning:'学习'})){
           assert.equal(await target.locator(`[data-pane=${key}]`).isVisible(),labels.includes(label));
@@ -699,7 +701,7 @@ try {
     });
     await t.test('切换文件和缩窄工作台后，当前标签保持可见', async () => {
       await reload();
-      for (const palette of ['idea', 'vscode']) {
+      for (const palette of ['idea', 'idea-new', 'vscode']) {
         await page.setViewportSize({ width: 1440, height: 940 });
         await page.evaluate(palette => window.test.theme(palette, false), palette);
         for (const file of ['a.ts', 'b.ts', 'folder/test.py']) {
@@ -718,7 +720,7 @@ try {
     });
     await t.test('选区提问有足够空间时显示在代码下方，不遮住所选代码', async () => {
       await reload(); await visit('a.ts');
-      for (const palette of ['idea', 'vscode']) for (const dark of [false, true]) {
+      for (const palette of ['idea', 'idea-new', 'vscode']) for (const dark of [false, true]) {
         await page.evaluate(async ({ palette, dark }) => {
           await window.test.theme(palette, dark);
           const c = window.test.controller, v = c.view(), line = v.state.doc.line(2);
@@ -746,9 +748,9 @@ try {
       assert.equal(await page.evaluate(() => window.test.controller.view().state.selection.main.to), 6);
       await page.evaluate(() => window.test.controller.assistant.close()); await actions.waitFor();
     });
-    await t.test('四种主题的设置分组可导航，修改保留，窄窗口仍可操作', async () => {
+    await t.test('三套主题明暗模式的设置分组可导航，修改保留，窄窗口仍可操作', async () => {
       await reload();
-      for (const palette of ['idea', 'vscode']) for (const dark of [false, true]) {
+      for (const palette of ['idea', 'idea-new', 'vscode']) for (const dark of [false, true]) {
         await page.setViewportSize({ width: 1440, height: 940 });
         await page.evaluate(async ({ palette, dark }) => { await window.test.theme(palette, dark); window.test.controller.panel({ kind: 'settings' }); }, { palette, dark });
         const nav = page.locator('.sc-wb-settings-nav'), content = page.locator('.sc-wb-settings-content');
@@ -762,6 +764,7 @@ try {
         await shortcut.click(); assert.equal(await shortcut.textContent(), '按下组合键…');
         assert.equal(await shortcut.evaluate(node => node === document.activeElement), true, '录制按钮必须接收后续按键');
         await page.keyboard.press('Escape');
+        assert.notEqual(await shortcut.textContent(), '按下组合键…');
         await nav.getByRole('button', { name: '外观与布局', exact: true }).click();
         await page.getByRole('combobox', { name: '工作台主题', exact: true }).waitFor();
         assert.ok(await content.evaluate(node => node.scrollWidth <= node.clientWidth + 1));
@@ -769,9 +772,11 @@ try {
         await nav.getByRole('button', { name: '快速对话与翻译', exact: true }).click();
         await page.getByRole('combobox', { name: '快速对话模型', exact: true }).waitFor();
         assert.ok(await content.evaluate(node => node.scrollWidth <= node.clientWidth + 1));
-        const close = page.locator('.sc-wb-dialog-heading').getByRole('button', { name: '关闭', exact: true }), rect = await close.boundingBox();
-        assert.ok(rect.width >= 32 && rect.height >= 32 && rect.x + rect.width <= 520);
-        await close.click(); assert.equal(await page.locator('.sc-wb-dialog').count(), 0);
+        const close = palette === 'vscode' ? page.locator('.sc-wb-tool-tab .sc-wb-tab-close') : page.locator('.sc-wb-dialog-heading').getByRole('button', { name: '关闭', exact: true });
+        const rect = await close.boundingBox();
+        assert.ok(rect.x + rect.width <= 520);
+        if (palette !== 'vscode') assert.ok(rect.width >= 32 && rect.height >= 32);
+        await close.click(); assert.equal(await page.locator('.sc-wb-settings').count(), 0);
       }
       await page.setViewportSize({ width: 1440, height: 940 });
     });

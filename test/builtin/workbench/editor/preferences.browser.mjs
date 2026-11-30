@@ -87,9 +87,10 @@ try {
         const control = document.querySelector('.cm-reader-source'), card = control.closest('.cm-reader-document');
         const sticky = editor.view.dom.querySelector('.cm-sticky'), theme = editor.view.themeClasses;
         control.focus();
-        editor.preferences({ ...preferences, palette: 'vscode', keymap: 'vscode' });
+        const next = { ...preferences, palette: preferences.palette === 'vscode' ? 'idea' : 'vscode', keymap: 'vscode' };
+        editor.preferences(next);
         const themed = { reader: card.isConnected, sticky: sticky.isConnected, focused: document.activeElement === control, themeChanged: editor.view.themeClasses !== theme };
-        editor.preferences({ ...preferences, palette: 'vscode', keymap: 'vscode', stickyScroll: false });
+        editor.preferences({ ...next, stickyScroll: false });
         const disabled = { reader: card.isConnected, sticky: sticky.isConnected, focused: document.activeElement === control };
         editor.preferences(preferences);
         return { themed, disabled, restored: !!editor.view.dom.querySelector('.cm-sticky') };

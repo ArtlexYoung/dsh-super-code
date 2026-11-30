@@ -28,7 +28,7 @@ import { restoreDraft } from './editing/drafts.js';
 import { BROWSER_TAB, createTabs, createClosedTabs, tabsToClose } from './tabs.js';
 import { createEditorGroups } from './editor/groups.js';
 import { createWindowRoute } from './windows/route.js';
-import { createWindowView } from './windows/view.js';
+import { createPanelWindowView, createWindowView } from './windows/view.js';
 import { diffLines } from 'diff';
 import { compareText, MAX_DIFF_LINES } from '../../src/workbench/git/text-diff.ts';
 import { uniqueId } from './id.js';
@@ -1032,7 +1032,10 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
   if (!pane) controller.groups = createEditorGroups(controller);
   const recovery = session && !pane ? createWorkspaceRecovery(controller, session, patch => publish(patch), t) : null;
   controller.recovery = recovery;
-  const windowRoute = createWindowRoute(controller, api.windows, t, presentation => presentation.kind === 'closeFile' ? { workbench: controller, dispose() {} } : createWindowView(
-    createWorkbench(api, t, { projects, translationLanguage, settings: preference, layout, sharedIndex: index, historyOwner: owner, sharedBrowser: browser, draftRecovery: drafts, studyScope }), controller, presentation));
+  const windowRoute = createWindowRoute(controller, api.windows, t, presentation => {
+    if (presentation.kind === 'closeFile') return { workbench: controller, dispose() {} };
+    if (presentation.kind === 'panel') return createPanelWindowView(controller);
+    return createWindowView(createWorkbench(api, t, { projects, translationLanguage, settings: preference, layout, sharedIndex: index, historyOwner: owner, sharedBrowser: browser, draftRecovery: drafts, studyScope }), controller, presentation);
+  });
   return controller;
 }

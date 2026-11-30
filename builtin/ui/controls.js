@@ -200,7 +200,14 @@ const ActionButton = React.forwardRef(function ActionButton({ as: Tag = 'button'
     bubble.id = id
     bubble.className = 'dsh-super-code-tooltip'
     const workbench = anchor.closest('.sc-workbench')
-    if (workbench) { bubble.classList.add('sc-workbench'); bubble.dataset.palette = workbench.dataset.palette }
+    if (workbench) {
+      bubble.classList.add('sc-workbench')
+      bubble.dataset.palette = workbench.dataset.palette
+      const appearance = getComputedStyle(anchor)
+      for (const variable of ['--wb-bg', '--wb-text', '--wb-line', '--wb-popup-radius']) {
+        bubble.style.setProperty(variable, appearance.getPropertyValue(variable))
+      }
+    }
     bubble.setAttribute('role', 'tooltip')
     bubble.textContent = name
     bubble.style.visibility = 'hidden'

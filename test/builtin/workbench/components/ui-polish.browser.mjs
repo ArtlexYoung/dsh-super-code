@@ -36,8 +36,10 @@ try {
         await capture(page, 'start-light');
         await start.getByRole('button', { name: '全局搜索', exact: true }).click();
         await page.waitForFunction(() => window.test.controller.snapshot().panel?.kind === 'search');
-        assert.equal(await page.locator('[role=dialog]').count(), 1);
-        await page.keyboard.press('Escape');
+        const projectQuery = page.getByRole('combobox', { name: '全局搜索', exact: true });
+        await projectQuery.waitFor();
+        assert.equal(await page.locator('[role=dialog], .sc-wb-search-sidebar').count(), 1);
+        await projectQuery.press('Escape');
         await start.getByRole('button', { name: '快速打开文件', exact: true }).click();
         const search = page.getByRole('combobox', { name: '快速导航', exact: true });
         await search.fill('a.ts');
@@ -92,15 +94,16 @@ try {
         await page.evaluate(saved => window.test.controller.layout.change(saved), saved);
         await page.emulateMedia({ reducedMotion: 'no-preference' });
       });
-      await t.test('左右工具共用圆角外框，标题横线与代码标签对齐', async () => {
+      await t.test('三套主题的工具标题线与编辑标签对齐，只有 IDEA New 使用圆角外框', async () => {
         const saved = await page.evaluate(() => window.test.controller.layout.snapshot());
-        for (const palette of ['idea', 'vscode']) for (const dark of [false, true]) {
+        for (const palette of ['idea', 'idea-new', 'vscode']) for (const dark of [false, true]) {
           await page.evaluate(async ({ palette, dark }) => {
             await window.test.theme(palette, dark);
             window.test.controller.layout.change({ explorerOpen: true, filesOpen: true, outlineOpen: false,
               panes: { conversation: true, quick: false, changes: false, learning: false } });
           }, { palette, dark });
-          for (const pane of ['conversation', 'quick', 'changes', 'learning']) {
+          const panes = palette === 'vscode' ? ['conversation', 'quick', 'learning'] : ['conversation', 'quick', 'changes', 'learning'];
+          for (const pane of panes) {
             await page.evaluate(pane => window.test.controller.layout.change({ panes: Object.fromEntries(['conversation', 'quick', 'changes', 'learning'].map(key => [key, key === pane])) }), pane);
             const header = page.locator(`.sc-wb-right-pane[data-pane=${pane}] .sc-wb-section`).first();
             await header.waitFor();
@@ -110,11 +113,6 @@ try {
             }, pane);
             assert.ok(Math.max(...lines) - Math.min(...lines) < 1, JSON.stringify({ palette, dark, pane, lines }));
           }
-          assert.equal(await page.locator('.sc-wb-main').evaluate(node => getComputedStyle(node).getPropertyValue('--wb-accent').trim()), dark ? '#8bb4ff' : '#2d62cd');
-          if (palette === 'idea') {
-            const editor = await page.locator('.cm-editor').first().evaluate(node => ({ background: getComputedStyle(node).backgroundColor, text: getComputedStyle(node).color, opacity: getComputedStyle(node).opacity }));
-            assert.deepEqual(editor, dark ? { background: 'rgb(25, 27, 32)', text: 'rgb(229, 233, 242)', opacity: '1' } : { background: 'rgb(255, 255, 255)', text: 'rgb(32, 36, 44)', opacity: '1' });
-          }
           const groups = await page.locator('.sc-wb-tools').evaluateAll(nodes => nodes.map(node => {
             const rail = node.querySelector('.sc-wb-side-rail'), panel = node.querySelector('aside');
             const outer = node.getBoundingClientRect(), bar = rail.getBoundingClientRect(), content = panel.getBoundingClientRect();
@@ -123,13 +121,19 @@ try {
               top: Math.abs(bar.top - content.top), outer: outer.height, rail: bar.height, panel: content.height };
           }));
           for (const group of groups) {
-            assert.ok(group.radius > 0); assert.match(group.railShadow, /inset/); assert.equal(group.panelBorder, '0px');
-            assert.ok(group.adjacent < 1 && group.top < 1 && Math.abs(group.outer - group.panel - 2) < 1, JSON.stringify(group));
+            assert.equal(group.radius > 0, palette === 'idea-new');
+            assert.match(group.railShadow, /inset/); assert.equal(group.panelBorder, '0px');
+            const outerBorder = palette === 'idea-new' ? 2 : 0;
+            assert.ok(group.adjacent < 1 && group.top < 1 && Math.abs(group.outer - group.panel - outerBorder) < 1, JSON.stringify(group));
           }
           await capture(page, `unified-tools-${palette}-${dark ? 'dark' : 'light'}`);
         }
-        await page.evaluate(() => window.test.controller.layout.change({ explorerOpen: false, panes: { conversation: false, quick: false, changes: false, learning: false } }));
-        assert.deepEqual(await page.locator('.sc-wb-side-rail').evaluateAll(nodes => nodes.map(node => getComputedStyle(node).boxShadow)), ['none', 'none']);
+        await page.evaluate(async () => {
+          await window.test.theme('idea', false);
+          window.test.controller.layout.change({ explorerOpen: false, panes: { conversation: false, quick: false, changes: false, learning: false } });
+        });
+        await page.locator('.sc-wb-main[data-palette=idea]').waitFor();
+        for (const shadow of await page.locator('.sc-wb-side-rail').evaluateAll(nodes => nodes.map(node => getComputedStyle(node).boxShadow))) assert.match(shadow, /inset/);
         await page.evaluate(async saved => { window.test.controller.layout.change(saved); await window.test.theme('idea', false); }, saved);
       });
       await t.test('窄屏展开工具时继续共用外框，返回编辑器后恢复按钮栏', async () => {

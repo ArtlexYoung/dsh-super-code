@@ -372,7 +372,8 @@ try {
       }));
       assert.ok(bounds.width<=48,JSON.stringify(bounds));
       assert.equal(new Set(layout.map(button=>button.x)).size,1);
-      assert.equal(new Set(layout.map(button=>button.y)).size,4);
+      const isVscode = await page.locator('.sc-wb-main').getAttribute('data-palette') === 'vscode';
+      assert.equal(new Set(layout.map(button=>button.y)).size, isVscode ? 3 : 4);
       assert.ok((await panel.boundingBox()).x+(await panel.boundingBox()).width<=bounds.x+1);
       await nav.getByRole('button', { name: '对话', exact: true }).click();
       assert.equal(await panel.isVisible(), false);
@@ -395,7 +396,8 @@ try {
       const windowButtons = await page.locator('.sc-wb-dialog-heading>nav>button').evaluateAll(buttons => buttons.map(button => ({
         label: button.getAttribute('aria-label'), width: button.offsetWidth, height: button.offsetHeight, top: button.offsetTop,
       })));
-      assert.ok(windowButtons.length >= 4);
+      const isVscode = await page.locator('.sc-wb-main').getAttribute('data-palette') === 'vscode';
+      assert.ok(isVscode ? windowButtons.length === 0 : windowButtons.length >= 4);
       for (const button of windowButtons) {
         assert.deepEqual([button.width, button.height, button.top], [32, 32, windowButtons[0].top], button.label);
       }
@@ -408,7 +410,8 @@ try {
       assert.ok(Math.abs(alignment.title-alignment.group)<1,JSON.stringify(alignment));
       assert.ok(Math.abs(alignment.label-alignment.group-17)<1,JSON.stringify(alignment));
       await capture(page, 'workspace-settings');
-      await page.locator('.sc-wb-dialog-heading').getByRole('button', { name: '关闭', exact: true }).click();
+      const close = isVscode ? page.locator('.sc-wb-tool-tab .sc-wb-tab-close') : page.locator('.sc-wb-dialog-heading').getByRole('button', { name: '关闭', exact: true });
+      await close.click();
       assert.equal(await page.evaluate(() => window.test.controller.snapshot().file), 'a.ts');
     });
     await t.test('布局随实际容器宽度收缩，覆盖中英文与明暗主题', async () => {

@@ -130,7 +130,7 @@ try {
 
     await check('独立窗口共享勾选和审阅目标，只替换选中的文件', async () => {
       await scan(); await choose(page, 'b.ts').uncheck(); await inspect(page, 'a.ts');
-      const opened = page.waitForEvent('popup'); await page.locator('.sc-wb-dialog-heading').getByRole('button', { name: '独立窗口', exact: true }).click(); const popup = await opened;
+      const opened = page.waitForEvent('popup'); await page.locator('.sc-wb-dialog-heading, .sc-wb-search-sidebar .sc-wb-view-heading').getByRole('button', { name: '独立窗口', exact: true }).click(); const popup = await opened;
       popup.on('pageerror', error => errors.push(error.message));
       try {
         await panel(popup).getByRole('textbox', { name: '修改后 a.ts', exact: true }).waitFor();
@@ -147,7 +147,7 @@ try {
 
     await check('独立窗口停止时等待当前写入完成，成功文件不再进入重试范围', async () => {
       await scan('old new');
-      const opened = page.waitForEvent('popup'); await page.locator('.sc-wb-dialog-heading').getByRole('button', { name: '独立窗口', exact: true }).click(); const popup = await opened;
+      const opened = page.waitForEvent('popup'); await page.locator('.sc-wb-dialog-heading, .sc-wb-search-sidebar .sc-wb-view-heading').getByRole('button', { name: '独立窗口', exact: true }).click(); const popup = await opened;
       popup.setDefaultTimeout(5000);
       popup.on('pageerror', error => errors.push(error.message));
       try {
@@ -165,7 +165,7 @@ try {
 
     await check('独立窗口写入中关闭后，主页面仍能继续剩余文件', async () => {
       await scan('old new');
-      const opened = page.waitForEvent('popup'); await page.locator('.sc-wb-dialog-heading').getByRole('button', { name: '独立窗口', exact: true }).click(); const popup = await opened;
+      const opened = page.waitForEvent('popup'); await page.locator('.sc-wb-dialog-heading, .sc-wb-search-sidebar .sc-wb-view-heading').getByRole('button', { name: '独立窗口', exact: true }).click(); const popup = await opened;
       popup.setDefaultTimeout(5000); popup.on('pageerror', error => errors.push(error.message));
       try {
         await choose(popup, 'b.ts').waitFor(); await page.evaluate(() => window.test.holdSave());

@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { createPanelWindowView } from '../../../../builtin/workbench/windows/view.js'
 import { createWindowProxy } from '../../../../builtin/workbench/windows/proxy.js'
 import { projectSearchDefaults } from '../../../../src/workbench/search-query.js'
 
@@ -141,4 +142,19 @@ test('独立窗口快速输入搜索范围时保留最新输入，旧回执不�
     await proxy.accept({ kind: 'result', id: sent[1].id }); await second
     assert.equal(proxy.snapshot().searchQuery.directory, 'src')
   } finally { proxy.dispose() }
+})
+
+
+test('草稿窗口可切到保存冲突，已换工具的旧窗口不能关闭新面板', () => {
+  type Panel = { id: string; kind: string }
+  let state: { panel: Panel | null } = { panel: { id: 'drafts', kind: 'drafts' } }
+  const source = { snapshot: () => state, panel: (panel: Panel | null) => { state = { panel } } }
+  const { workbench } = createPanelWindowView(source)
+  assert.equal(workbench.snapshot().panel?.kind, 'drafts')
+  workbench.panel({ id: 'conflict', kind: 'saveConflict' })
+  assert.equal(workbench.snapshot().panel?.kind, 'saveConflict')
+  source.panel({ id: 'search', kind: 'search' })
+  assert.equal(workbench.snapshot().panel, null)
+  workbench.panel(null)
+  assert.equal(source.snapshot().panel?.kind, 'search')
 })

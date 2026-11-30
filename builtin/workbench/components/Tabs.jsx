@@ -31,7 +31,7 @@ export function CloseFile({ path, workbench, snapshot, Button, t, inline }) {
     className="sc-wb-close-file" initialSize={{ width: 530, height: 240 }}>{content}</Floating>;
 }
 
-export function Tabs({ snapshot, workbench, Button, t, onlyFile = false, secondary = false, drag, editorViewTitle, closeEditorView }) {
+export function Tabs({ snapshot, workbench, Button, t, onlyFile = false, secondary = false, drag, editorViewTitle, closeEditorView, openEditorView }) {
   const container = useRef(null), gesture = useRef(null), suppressClick = useRef(false), [drop, setDrop] = useState(null);
   const directories = tabDirectories(snapshot.tabs);
   useLayoutEffect(() => {
@@ -100,6 +100,7 @@ export function Tabs({ snapshot, workbench, Button, t, onlyFile = false, seconda
       </div>)}
       {closeEditorView && <div className="sc-wb-tab sc-wb-tool-tab" data-active="true">
         <span aria-current="page" className="sc-wb-tab-name">{editorViewTitle}</span>
+        {openEditorView && <Button className="sc-wb-tab-window" title={t('windowOpen')} aria-label={t('windowOpen')} onClick={openEditorView}><Icon name="window" /></Button>}
         <Button className="sc-wb-tab-close" title={t('closeTab')} aria-label={message(t, 'tabCloseLabel', { path: editorViewTitle })} onClick={closeEditorView}><Icon name="close" /></Button>
       </div>}
     </nav>

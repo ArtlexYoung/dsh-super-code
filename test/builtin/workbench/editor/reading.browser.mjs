@@ -627,7 +627,7 @@ try {
       await settings({ readerMode: true });
       const layout = await page.evaluate(() => {
         const { c } = window.test;
-        document.getElementById('root').style.width = '540px';
+        document.getElementById('root').style.width = '480px';
         c.layout.change({ explorerOpen: true, filesOpen: true, outlineOpen: true, panes: { conversation: true } });
         window.test.select(1, 6);
         return c.layout.snapshot();
@@ -647,7 +647,7 @@ try {
           await page.locator('.cm-reader-document[data-compact]').waitFor();
           await button.press('Space');
           assert.equal(await button.getAttribute('aria-pressed'), 'true');
-          assert.ok(await width() >= 535);
+          assert.ok(await width() >= 475);
           assert.equal(await page.locator('.sc-wb-side-rail:visible').count(), 0);
           await page.locator('.cm-reader-document:not([data-compact])').waitFor();
           assert.deepEqual(await source(), original);

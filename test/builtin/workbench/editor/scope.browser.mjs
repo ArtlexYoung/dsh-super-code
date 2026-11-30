@@ -133,13 +133,16 @@ try {
       assert.deepEqual(await names(), ['run']);
       assert.equal(await page.locator('.cm-line').filter({hasText:/^plain$/}).getAttribute('data-active-indent'),null);
     });
-    await t.test('顶层、空文件和词法模式保持固定一行，不显示虚构的类和函数', async () => {
+    await t.test('顶层、空文件和词法模式按主题显示，不显示虚构的类和函数', async () => {
+      const inline = await page.locator('.sc-wb-main').getAttribute('data-palette') === 'vscode';
       for (const file of ['empty.txt', 'legacy.sh', 'tasks.ts']) {
         await visit(file);
         await page.evaluate(() => {const v=window.test.c.view();v.dispatch({selection:{anchor:0}})});
         assert.deepEqual(await names(), []);
-        assert.equal(await page.locator('.sc-wb-scope-path').innerText(), '文件顶层');
-        assert.equal((await page.locator('.sc-wb-scope-path').boundingBox()).height, 24);
+        const scope = page.getByRole('navigation', { name: '当前作用域', exact: true });
+        if (inline) { await scope.waitFor({ state: 'detached' }); continue; }
+        assert.equal(await scope.innerText(), '文件顶层');
+        assert.equal((await scope.boundingBox()).height, 24);
       }
     });
     await t.test('修改函数名和撤销后立即更新，不改动文件的其他内容', async () => {
@@ -176,12 +179,15 @@ try {
       assert.equal(await page.evaluate(() => window.test.c.view().state.doc.toString()), text);
       await page.evaluate(() => window.test.settings({readerMode:false}));
     });
-    await t.test('四主题的作用域位置、图标、气泡与活动线匹配，窗口缩小时保留当前名称', async () => {
+    await t.test('三套主题明暗模式的作用域位置、图标、气泡与活动线匹配，窗口缩小时保留当前名称', async () => {
+      await page.emulateMedia({ reducedMotion: 'reduce' });
       await select('const result40');
       const nav = page.getByRole('navigation', {name:'当前作用域', exact:true});
       const current = nav.getByRole('button', {name:'跳转到 normalize', exact:true});
-      for (const palette of ['idea','vscode']) for (const dark of [false,true]) {
+      for (const palette of ['idea','idea-new','vscode']) for (const dark of [false,true]) {
         await page.evaluate(({palette,dark})=>window.test.theme(palette,dark),{palette,dark});
+        await page.locator(`.sc-wb-main[data-palette="${palette}"]`).waitFor();
+        await page.mouse.move(0, 0);
         await current.hover();
         const tip = page.getByRole('tooltip').filter({ hasText: '跳转到 normalize' });
         await tip.waitFor();
@@ -191,7 +197,7 @@ try {
           const probe = document.createElement('span'); node.append(probe);
           probe.style.backgroundColor='var(--wb-bg)'; probe.style.color='var(--wb-text)';
           const icons = [...node.querySelectorAll('button:not(.sc-wb-crumb-arrow) [data-icon]')].map(svg => ({
-            kind:svg.dataset.icon, shown:getComputedStyle(svg.querySelector('[data-icon-theme=' + palette + ']')).display !== 'none',
+            kind:svg.dataset.icon, shown:getComputedStyle(svg.querySelector('[data-icon-theme=' + (palette === 'vscode' ? 'vscode' : 'idea') + ']')).display !== 'none',
           }));
           const value = { inline:Boolean(node.closest('.sc-wb-path')), icons, tipColor:getComputedStyle(tip).color,
             tipBackground:getComputedStyle(tip).backgroundColor, color:getComputedStyle(probe).color, background:getComputedStyle(probe).backgroundColor,

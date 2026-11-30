@@ -85,6 +85,7 @@ try {
     const visit = file => page.evaluate(file => window.test.controller.visit({ file }), file);
     const closePanel = () => controller(() => window.test.controller.panel(null));
     const leftRail = page.locator('.sc-wb-side-rail:not(.sc-wb-side-rail-right)'), rightRail = page.locator('.sc-wb-side-rail-right');
+    const standalone = () => page.locator('.sc-wb-dialog-heading, .sc-wb-search-sidebar .sc-wb-view-heading, .sc-wb-tool-tab').getByRole('button', { name: '独立窗口', exact: true });
     const popup = async click => {
       const opened = page.waitForEvent('popup'); await click(); const peer = await opened;
       peer.on('pageerror', error => errors.push(error.message));
@@ -100,6 +101,9 @@ try {
     try {
       await page.goto(`http://127.0.0.1:${server.address().port}/`);
       await page.waitForFunction(() => window.test && !window.test.controller.snapshot().indexing);
+      const initialPalette = await controller(() => window.test.controller.snapshot().preferences.palette);
+      const changePalette = palette => page.evaluate(palette => { const controller = window.test.controller; return controller.settings({ ...controller.snapshot().preferences, palette }); }, palette);
+      if (initialPalette === 'vscode') await changePalette('idea');
       await t.test('左右竖栏逐项提供六个入口，顶栏保留常用操作和所有操作入口', async () => {
         assert.deepEqual(await leftRail.getByRole('button').allTextContents(), ['文件', '文件结构']);
         assert.deepEqual(await rightRail.getByRole('button').allTextContents(), ['对话', '快速对话', '修改文件', '学习']);
@@ -206,6 +210,7 @@ try {
           });
           await legacy.goto(`http://127.0.0.1:${server.address().port}/`);
           await legacy.waitForFunction(() => window.test && !window.test.controller.snapshot().indexing);
+          await legacy.evaluate(() => { const c = window.test.controller; c.settings({ ...c.snapshot().preferences, palette: 'idea' }); });
           assert.equal(await legacy.locator('.sc-wb-explorer').isVisible(), false);
           assert.equal(await legacy.locator('.sc-wb-right').isVisible(), false);
           await legacy.locator('.sc-wb-side-rail').getByRole('button', { name: '文件结构', exact: true }).click();
@@ -218,6 +223,7 @@ try {
           await legacy.locator('.sc-wb-side-rail-right').getByRole('button', { name: '学习', exact: true }).click();
           await legacy.reload();
           await legacy.waitForFunction(() => window.test && !window.test.controller.snapshot().indexing);
+          await legacy.evaluate(() => { const controller = window.test.controller; return controller.settings({ ...controller.snapshot().preferences, palette: 'idea' }); });
           assert.equal(await legacy.locator('.sc-wb-right').isVisible(), false);
           assert.equal(await legacy.locator('.sc-wb-explorer-files').getAttribute('data-open'), 'false');
           assert.equal(await legacy.locator('.sc-wb-explorer-outline').getAttribute('data-open'), 'true');
@@ -228,6 +234,7 @@ try {
           assert.deepEqual(stored.right, { conversation: 4, quick: 3, changes: 2, learning: 6 });
         } finally { await legacy.evaluate(() => window.test?.dispose()).catch(() => {}); await legacy.close(); }
       });
+      if (initialPalette === 'vscode') await changePalette(initialPalette);
       await t.test('全局搜索可独立打开且保留查询，窗口只展示搜索结果', async currentTest => {
         let peer;
         currentTest.after(async () => { if (peer && !peer.isClosed()) await back(peer); await closePanel(); });
@@ -235,14 +242,16 @@ try {
         await controller(() => window.test.controller.panel({ kind: 'search' }));
         const search = page.getByRole('combobox', { name: '全局搜索', exact: true });
         await search.fill('function'); await page.locator('.sc-wb-results [aria-selected=true]').waitFor();
-        await search.press('ArrowDown');
-        assert.equal(await page.getByRole('listbox', { name: '定位结果' }).getByRole('option', { selected: true }).getAttribute('title'), 'src/nested/end.ts:1');
-        for (const palette of ['idea', 'idea-new']) for (const dark of [false, true]) {
+        for (const palette of ['idea', 'idea-new', 'vscode']) for (const dark of [false, true]) {
           await page.evaluate(({ palette, dark }) => { const c=window.test.controller; c.settings({ ...c.snapshot().preferences, palette }); document.body.toggleAttribute('data-ds-dark-theme', dark); }, { palette, dark });
           await capture('search-' + palette + (dark ? '-dark' : '-light'));
         }
-        await page.evaluate(() => { const c=window.test.controller; c.settings({ ...c.snapshot().preferences, palette: 'idea' }); document.body.removeAttribute('data-ds-dark-theme'); });
-        peer = await popup(() => page.locator('.sc-wb-dialog').getByRole('button', { name: '独立窗口', exact: true }).click());
+        await changePalette(initialPalette);
+        await page.evaluate(() => document.body.removeAttribute('data-ds-dark-theme'));
+        await page.locator('.sc-wb-results [aria-selected=true]').waitFor();
+        await search.press('ArrowDown');
+        assert.equal(await page.getByRole('listbox', { name: '定位结果' }).getByRole('option', { selected: true }).getAttribute('title'), 'src/nested/end.ts:1');
+        peer = await popup(() => standalone().click());
         assert.equal(await peer.getByRole('combobox', { name: '全局搜索', exact: true }).inputValue(), 'function');
         assert.equal(await peer.locator('.sc-wb-toolbar').count(), 0); assert.equal(await peer.locator('.sc-wb-right').count(), 0);
         assert.equal(await peer.locator('.sc-wb-body').isVisible(), false);
@@ -287,7 +296,7 @@ try {
         await page.getByRole('textbox', { name: '替换为', exact: true }).fill('amount');
         const boxes = await page.locator('.sc-wb-search-row>:is(input,textarea)').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().left));
         assert.equal(boxes[0], boxes[1]); await capture('replace');
-        const peer = await popup(() => page.locator('.sc-wb-dialog').getByRole('button', { name: '独立窗口', exact: true }).click());
+        const peer = await popup(() => standalone().click());
         assert.equal(await peer.getByRole('textbox', { name: '查找文本', exact: true }).inputValue(), 'value');
         assert.equal(await peer.getByRole('textbox', { name: '替换为', exact: true }).inputValue(), 'amount');
         await back(peer); await closePanel();
@@ -299,7 +308,7 @@ try {
         await page.getByRole('textbox', { name: '作者邮箱', exact: true }).fill('editor@example.invalid');
         await page.getByRole('button', { name: '分支', exact: true }).click();
         await page.getByRole('textbox', { name: '新分支名称', exact: true }).fill('demo-branch');
-        const peer = await popup(() => page.locator('.sc-wb-dialog').getByRole('button', { name: '独立窗口', exact: true }).click());
+        const peer = await popup(() => standalone().click());
         assert.equal(await peer.getByRole('button', { name: '分支', exact: true }).getAttribute('aria-pressed'), 'true');
         assert.equal(await peer.locator('.sc-wb-body').isVisible(), false); assert.equal(await peer.locator('.sc-wb-git').isVisible(), true);
         assert.equal(await peer.getByRole('textbox', { name: '新分支名称', exact: true }).inputValue(), 'demo-branch');
@@ -310,19 +319,22 @@ try {
         await back(peer);
         await page.getByRole('button', { name: '远程', exact: true }).click();
         await page.getByRole('textbox', { name: '远程地址', exact: true }).fill('https://example.invalid/demo.git');
-        const remote = await popup(() => page.locator('.sc-wb-dialog').getByRole('button', { name: '独立窗口', exact: true }).click());
+        const remote = await popup(() => standalone().click());
         assert.equal(await remote.getByRole('textbox', { name: '远程地址', exact: true }).inputValue(), 'https://example.invalid/demo.git');
         await back(remote); await closePanel();
       });
       await t.test('文本差异独立窗口展示前后代码和变更块，不展示完整工作台', async () => {
-        await controller(() => window.test.controller.panel({ kind: 'diff', path: 'a.ts', exists: true, diff: window.test.difference() }));
-        const peer = await popup(() => page.locator('.sc-wb-dialog').getByRole('button', { name: '独立窗口', exact: true }).click());
+        if (initialPalette === 'vscode') await leftRail.getByRole('button', { name: '修改文件', exact: true }).click();
+        await page.evaluate(palette => window.test.controller.panel({ kind: 'diff', path: 'a.ts', origin: palette === 'vscode' ? 'workbench' : undefined, exists: true, diff: window.test.difference() }), initialPalette);
+        if (initialPalette === 'vscode') await page.locator('.sc-wb-diff-editor').waitFor();
+        const peer = await popup(() => standalone().click());
         assert.equal(await peer.locator('.sc-wb-git-compare .cm-content').count(), 2);
         await peer.locator('.sc-wb-git-removed').filter({ hasText: 'return value;' }).waitFor();
         await peer.locator('.sc-wb-git-added').filter({ hasText: 'return value + 1;' }).waitFor();
         assert.equal(await peer.locator('.sc-wb-toolbar,.sc-wb-explorer,.sc-wb-right').count(), 0);
         await peer.locator('.sc-wb-git-diff button[data-tooltip-name="下一处差异"]').click();
         await back(peer); await closePanel();
+        if (initialPalette === 'vscode') await leftRail.getByRole('button', { name: '修改文件', exact: true }).click();
       });
       await t.test('目录树右键对比允许不同后缀，使用未保存内容并保留独立窗口状态', async () => {
         await visit('a.ts');
@@ -335,7 +347,7 @@ try {
         assert.equal(await controller(() => window.test.controller.snapshot().file), 'a.ts');
         assert.equal(await page.locator('.sc-wb-file-compare .sc-wb-git-compare label').nth(1).textContent(), 'docs/guide.md');
         await capture('file-compare');
-        const peer = await popup(() => page.locator('.sc-wb-dialog').getByRole('button', { name: '独立窗口', exact: true }).click());
+        const peer = await popup(() => standalone().click());
         assert.equal(await peer.getByRole('textbox', { name: '搜索文件或输入相对路径', exact: true }).inputValue(), 'docs/guide.md');
         await peer.locator('.sc-wb-file-compare .cm-content').nth(1).getByText('# 阅读指南', { exact: true }).waitFor();
         assert.equal(await peer.locator('.sc-wb-toolbar,.sc-wb-explorer,.sc-wb-right').count(), 0);
@@ -361,23 +373,24 @@ try {
         assert.equal(await page.getByRole('menuitem', { name: '对比', exact: true }).isDisabled(), true);
         await page.keyboard.press('Escape');
       });
-      await t.test('内嵌窗口关闭按钮至少32像素，明暗主题和窄窗口边缘均可点击', async () => {
+      await t.test('内嵌窗口关闭按钮至少32像素，明暗主题和窄窗口边缘均可点击', async currentTest => {
+        currentTest.after(async () => { await page.setViewportSize({ width: 1440, height: 940 }); await page.evaluate(() => document.body.removeAttribute('data-ds-dark-theme')); await closePanel(); });
+        const button = page.locator('.sc-wb-window-close');
+        const size = () => button.evaluate(node => [node.offsetWidth, node.offsetHeight]);
         for (const dark of [false, true]) {
           await page.evaluate(dark => document.body.toggleAttribute('data-ds-dark-theme', dark), dark);
           await controller(() => window.test.controller.panel({ kind: 'fileCompare', path: 'a.ts', title: '对比' }));
-          const button = page.locator('.sc-wb-window-close'), bounds = await button.boundingBox();
-          assert.ok(bounds.width >= 32 && bounds.height >= 32);
+          assert.ok((await size()).every(dimension => dimension >= 32));
           await button.click({ position: { x: 3, y: 3 } });
           assert.equal(await page.locator('.sc-wb-dialog').count(), 0);
         }
         await page.setViewportSize({ width: 700, height: 760 });
         await controller(() => window.test.controller.panel({ kind: 'fileCompare', path: 'a.ts', title: '对比' }));
-        const button = page.locator('.sc-wb-window-close'), bounds = await button.boundingBox();
-        assert.ok(bounds.width >= 32 && bounds.height >= 32 && bounds.x + bounds.width <= 700, JSON.stringify(bounds));
-        await button.click({ position: { x: bounds.width - 3, y: bounds.height - 3 } });
+        const [width, height] = await size();
+        const bounds = await button.boundingBox();
+        assert.ok(width >= 32 && height >= 32 && bounds.x + bounds.width <= 700, JSON.stringify(bounds));
+        await button.click({ position: { x: width - 3, y: height - 3 } });
         assert.equal(await page.locator('.sc-wb-dialog').count(), 0);
-        await page.setViewportSize({ width: 1440, height: 940 });
-        await page.evaluate(() => document.body.removeAttribute('data-ds-dark-theme'));
       });
       await t.test('三栏冲突在独立窗口往返时保留中间编辑草稿，保存由主控制器执行', async () => {
         await controller(async () => { window.test.conflict(true); await window.test.controller.changes.refresh(); window.test.controller.panel({ kind: 'git', title: 'Git' }); });
@@ -385,7 +398,7 @@ try {
         await page.getByRole('button', { name: '采用当前段', exact: true }).click();
         let final = page.getByRole('textbox', { name: '最终结果', exact: true });
         await final.click(); await page.keyboard.press('ControlOrMeta+End'); await page.keyboard.type('retained draft');
-        const peer = await popup(() => page.locator('.sc-wb-dialog').getByRole('button', { name: '独立窗口', exact: true }).click());
+        const peer = await popup(() => standalone().click());
         final = peer.getByRole('textbox', { name: '最终结果', exact: true });
         await final.getByText('retained draft', { exact: true }).waitFor();
         assert.deepEqual(await peer.locator('.sc-wb-conflict-columns>section>header>span').allTextContents(), ['当前版本（旧）', '最终结果', '传入版本（新）']);
@@ -400,7 +413,7 @@ try {
       await t.test('函数历史独立窗口可加载记录、查看差异和刷新，返回保留原面板', async () => {
         await controller(() => window.test.controller.panel({ kind: 'lineHistory', title: '函数历史', target: { path: 'a.ts', start: 1, end: 1 }, text: window.test.texts.get('a.ts') }));
         await page.locator('.sc-wb-code-history-list button').first().waitFor();
-        const peer = await popup(() => page.locator('.sc-wb-dialog').getByRole('button', { name: '独立窗口', exact: true }).click());
+        const peer = await popup(() => standalone().click());
         await peer.locator('.sc-wb-code-history-list button').first().click();
         await peer.locator('.sc-wb-git-added').filter({ hasText: 'return value + 1;' }).waitFor();
         assert.equal(await peer.locator('.sc-wb-toolbar,.sc-wb-explorer,.sc-wb-right').count(), 0);
@@ -418,7 +431,7 @@ try {
         for (const panel of panels) {
           if (panel.kind === 'locations') await visit('b.ts');
           await page.evaluate(panel => window.test.controller.panel(panel), panel);
-          const peer = await popup(() => page.locator('.sc-wb-dialog').getByRole('button', { name: '独立窗口', exact: true }).click());
+          const peer = await popup(() => standalone().click());
           assert.equal(await peer.locator('.sc-wb-focused-panel').isVisible(), true);
           assert.equal(await peer.locator('.sc-wb-dialog,.sc-wb-explorer,.sc-wb-right').count(), 0);
           if (panel.kind === 'fileAction') assert.equal(await peer.getByRole('textbox', { name: '名称', exact: true }).inputValue(), 'demo.ts');
@@ -487,7 +500,7 @@ try {
       await t.test('独立窗口失败保留内部弹窗、查询及代码', async () => {
         await controller(() => { window.test.blocked(true); window.test.controller.panel({ kind: 'search' }); });
         await page.getByRole('combobox', { name: '全局搜索', exact: true }).fill('add');
-        await page.locator('.sc-wb-dialog').getByRole('button', { name: '独立窗口', exact: true }).click();
+        await standalone().click();
         await page.waitForFunction(() => !window.test.controller.snapshot().window && !!window.test.controller.snapshot().error);
         assert.equal(await page.getByRole('combobox', { name: '全局搜索', exact: true }).inputValue(), 'add');
         await controller(() => window.test.blocked(false)); await closePanel();
@@ -1183,7 +1196,7 @@ try {
       await page.getByRole('combobox', { name: 'Quick navigation', exact: true }).fill('>settings');
 
       await page.keyboard.press('Enter');
-      await page.getByRole('dialog', { name: 'Editor settings', exact: true }).waitFor();
+      await page.locator('.sc-wb-settings').waitFor();
     } finally { await page.close(); }
   });
 } finally { await browser.close(); windows.dispose(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }

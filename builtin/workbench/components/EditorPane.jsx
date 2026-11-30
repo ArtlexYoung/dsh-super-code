@@ -22,7 +22,7 @@ export async function openGroupTab(pane, item) {
   return true;
 }
 
-export function EditorPane({ pane, rect, groups, active, hidden, drop, drag, split, Button, t, fileOnly, closeOnly, secondary, focus, toggleFocus, viewportLayout, cwd, list, revealDirectory, initialPreview, revealConversation, editorViewTitle, closeEditorView, children }) {
+export function EditorPane({ pane, rect, groups, active, hidden, drop, drag, split, Button, t, fileOnly, closeOnly, secondary, focus, toggleFocus, viewportLayout, cwd, list, revealDirectory, initialPreview, revealConversation, editorViewTitle, closeEditorView, openEditorView, children }) {
   const workbench = pane.workbench;
   const snapshot = useSyncExternalStore(workbench.subscribe, workbench.snapshot);
   const currentTab = useRef(null);
@@ -76,7 +76,7 @@ export function EditorPane({ pane, rect, groups, active, hidden, drop, drag, spl
     cwd={cwd} workbench={workbench} list={list} revealDirectory={revealDirectory} t={t} />;
   return <section className="sc-wb-editor-group" data-editor-group={pane.id} data-group-active={active} style={groupRect(rect)} hidden={hidden}
     onFocusCapture={() => groups.activate(pane)} onPointerDownCapture={() => groups.activate(pane)}>
-    {!closeOnly && <Tabs snapshot={snapshot} workbench={workbench} Button={Button} t={t} onlyFile={fileOnly} secondary={secondary} drag={drag} editorViewTitle={editorViewTitle} closeEditorView={children ? closeEditorView : undefined} />}
+    {!closeOnly && <Tabs snapshot={snapshot} workbench={workbench} Button={Button} t={t} onlyFile={fileOnly} secondary={secondary} drag={drag} editorViewTitle={editorViewTitle} closeEditorView={children ? closeEditorView : undefined} openEditorView={openEditorView} />}
     {!children && !browser && Boolean(name) && <div className="sc-wb-path">
       <div className="sc-wb-path-row">
         <div className="sc-wb-path-location">

@@ -173,13 +173,14 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
     setSourceControl(!sourceControlOpen);
     if (compact) setCompactPane('editor');
   };
+  const openPanelWindow = !secondLevel && workbench.openWindow ? () => workbench.openWindow({ kind: 'panel' }).catch(workbench.fail) : undefined;
   const searchTitle = t(panel?.kind === 'projectReplace' ? 'projectReplace' : 'search');
   const statusError = snapshot.error || base.studyError;
   const action = callback => () => { Promise.resolve().then(callback).catch(workbench.fail); };
   return <WorkspaceFrame focused={focused || Boolean(primary.external)} language={t('languageTag').startsWith('en') ? 'en' : 'zh'}><section ref={container} className="sc-workbench sc-wb-main" lang={t('languageTag')} tabIndex={-1} data-conversation-composer-overlay="" data-palette={snapshot.preferences.palette} data-density={snapshot.preferences.density} data-search-docked={searchDocked} data-tool-names={snapshot.preferences.showToolNames} aria-label={t('title')}
     style={{ '--wb-explorer-width': `${layout.explorer}px`, '--wb-reading-width': `${layout.reading}px`, '--wb-files-height': `${layout.files}px` }}
     onKeyDownCapture={event => {
-      if (event.defaultPrevented || event.nativeEvent.isComposing || event.target.closest('.sc-wb-conversation,[data-workbench-dialog]')) return;
+      if (event.defaultPrevented || event.nativeEvent.isComposing || event.target.closest('.sc-wb-conversation,[data-workbench-dialog],.sc-wb-shortcut [aria-pressed=true]')) return;
       if (event.target.closest('.sc-wb-search-sidebar,.sc-wb-settings-editor,.sc-wb-diff-editor') && matchesShortcut(event, keyOf(snapshot.preferences, 'close'))) {
         event.preventDefault(); event.stopPropagation(); closeWorkbenchPanel(); return;
       }
@@ -228,6 +229,7 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
       <aside className="sc-wb-explorer" hidden={!leftOpen} data-files-open={!leftViewOpen && layout.filesOpen} data-outline-open={!leftViewOpen && layout.outlineOpen}>
       {sidebarSearchOpen ? <section className="sc-wb-search-sidebar" aria-label={searchTitle}>
         <header className="sc-wb-view-heading"><strong>{searchTitle}</strong><nav>
+          {openPanelWindow && <Button aria-label={t('windowOpen')} title={t('windowOpen')} onClick={openPanelWindow}><Icon name="window" /></Button>}
           <Button disabled={panel.busy} aria-label={t(panel.kind === 'search' ? 'projectReplace' : 'search')} title={t(panel.kind === 'search' ? 'projectReplace' : 'search')} onClick={() => workbench.panel({ kind: panel.kind === 'search' ? 'projectReplace' : 'search' })}><Icon name={panel.kind === 'search' ? 'replace' : 'find'} /></Button>
           <Button disabled={panel.busy} aria-label={t('close')} title={t('close')} onClick={closeWorkbenchPanel}><Icon name="close" /></Button>
         </nav></header>
@@ -251,7 +253,7 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
     </aside></div>}{!focused && leftOpen && <Splitter panel="explorer" label={t('resizeExplorer')} value={layout.explorer} ratio={.3}
       change={value => changeLayout({ explorer: value })} commit={persistLayout} />}<EditorGroups groups={groups} layout={groupLayout} tabLayout={tabLayout} canSplit={canSplit} Button={Button} t={t}
       fileOnly={fileOnly} closeOnly={closeOnly} secondary={secondLevel} focus={readingFocusActive} toggleFocus={!focused ? toggleFocus : undefined}
-      viewportLayout={layout} editorViewTitle={settingsInEditor ? t('settings') : diffInEditor ? panel.path : undefined} closeEditorView={panelInEditor ? closeWorkbenchPanel : undefined} cwd={fileContext?.()?.cwd} list={primary.list} revealDirectory={revealDirectory}
+      viewportLayout={layout} editorViewTitle={settingsInEditor ? t('settings') : diffInEditor ? panel.path : undefined} closeEditorView={panelInEditor ? closeWorkbenchPanel : undefined} openEditorView={panelInEditor ? openPanelWindow : undefined} cwd={fileContext?.()?.cwd} list={primary.list} revealDirectory={revealDirectory}
       initialPreview={presentation.markdownSplit ? presentation.file : undefined} revealConversation={() => { changeLayout({ panes: { conversation: true } }); if (compact) setCompactPane('conversation'); }}>
       {panelInEditor && <section className={settingsInEditor ? 'sc-wb-settings-editor' : 'sc-wb-diff-editor'} aria-label={settingsInEditor ? t('settings') : panel.path}>
         <PanelContent key={panel.id} panel={panel} workbench={workbench} Button={Button} Select={Select} t={t} />

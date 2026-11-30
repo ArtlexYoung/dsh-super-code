@@ -36,6 +36,107 @@ const browser = await (process.env.SC_TEST_BROWSER === 'webkit' ? webkit : chrom
 const evidence = process.env.SC_TEST_ARTIFACTS;
 const capture = async (page, name) => { if (evidence) { await mkdir(evidence, { recursive: true }); await page.mouse.move(0, 0); await page.screenshot({ path: join(evidence, name + '.png'), animations: 'disabled' }); } };
 try {
+  await test('工作台圆角面板保持四周等距并保留侧栏内部分隔线', { timeout: 30000 }, async t => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    page.setDefaultTimeout(5000);
+    try {
+      await page.goto(`http://127.0.0.1:${server.address().port}/`);
+      await page.locator('.sc-wb-body').waitFor();
+      await t.test('接管对话区域时去掉宿主的2px预留并在退出后恢复', async () => {
+        await page.evaluate(() => {
+          const style = document.createElement('style');
+          style.textContent = '[data-test-conversation-root]{display:flex;height:100%}[data-conversation-scroll]{display:flex;flex:1;flex-direction:column;min-width:0;min-height:0;margin-right:2px;overflow-y:auto;scrollbar-gutter:stable}';
+          document.head.append(style);
+          const host = document.createElement('div'), scroll = document.createElement('div');
+          host.dataset.testConversationRoot = ''; scroll.dataset.conversationScroll = '';
+          document.body.append(host); host.append(scroll); scroll.append(document.getElementById('root'));
+        });
+        const measured = await page.locator('[data-conversation-scroll]').evaluate(node => ({
+          edge: node.parentElement.getBoundingClientRect().right - node.getBoundingClientRect().right,
+          gutter: node.offsetWidth - node.clientWidth,
+          scrollbarGutter: getComputedStyle(node).scrollbarGutter,
+        }));
+        assert.equal(measured.edge, 0, JSON.stringify(measured));
+        assert.equal(measured.gutter, 0, JSON.stringify(measured));
+        assert.equal(measured.scrollbarGutter, 'auto');
+        const restored = await page.evaluate(() => {
+          const root = document.getElementById('root'), scroll = root.parentElement;
+          document.body.append(root);
+          const style = getComputedStyle(scroll), result = { margin: style.marginRight, gutter: style.scrollbarGutter };
+          scroll.parentElement.remove();
+          return result;
+        });
+        assert.deepEqual(restored, { margin: '2px', gutter: 'stable' });
+      });
+      await page.evaluate(() => window.test.controller.visit({ file: 'a.ts' }));
+      await page.locator('.cm-editor:visible').waitFor();
+      const geometry = () => page.locator('.sc-wb-body').evaluate(body => {
+        const rect = node => { const { left, right, top, bottom } = node.getBoundingClientRect(), zoom = Number(getComputedStyle(document.documentElement).zoom); return { left: left / zoom, right: right / zoom, top: top / zoom, bottom: bottom / zoom }; };
+        const compact = Boolean(body.dataset.compactView), view = body.dataset.compactView;
+        const left = body.querySelector(compact && view !== 'explorer' ? '.sc-wb-tools-left>.sc-wb-side-rail' : '.sc-wb-tools-left');
+        const right = body.querySelector(compact && view !== 'conversation' ? '.sc-wb-tools-right>.sc-wb-side-rail' : '.sc-wb-tools-right');
+        const panels = [left, body.querySelector('.sc-wb-code'), right].filter(node => node.getBoundingClientRect().width > 0).map(rect);
+        const bounds = rect(body);
+        return {
+          edges: [panels[0].left - bounds.left, bounds.right - panels.at(-1).right, panels[0].top - bounds.top, bounds.bottom - panels[0].bottom],
+          gaps: panels.slice(1).map((panel, index) => panel.left - panels[index].right),
+          dividers: [...body.querySelectorAll('.sc-wb-side-rail')].map(node => getComputedStyle(node).boxShadow),
+          overflow: body.scrollWidth > body.clientWidth || body.scrollHeight > body.clientHeight,
+        };
+      });
+      const verify = async (name, open) => {
+        const measured = await geometry();
+        assert.ok(measured.edges.every(value => Math.abs(value - 4) < .1), `${name}: ${JSON.stringify(measured)}`);
+        assert.ok(measured.gaps.every(value => Math.abs(value - 4) < .1), `${name}: ${JSON.stringify(measured)}`);
+        assert.equal(measured.overflow, false, name);
+        if (open) assert.deepEqual(measured.dividers.map(value => value !== 'none'), open, name);
+      };
+      for (const language of ['zh', 'en']) {
+        if (language === 'en') await page.evaluate(() => window.test.locale());
+        for (const dark of [false, true]) {
+          await page.evaluate(dark => window.test.theme('idea', dark), dark);
+          await t.test(`${language}-${dark ? 'dark' : 'light'}：四种侧栏组合`, async () => {
+            for (const [left, right] of [[true, true], [false, true], [false, false], [true, false]]) {
+              for (const [selector, open] of [['.sc-wb-tools-left', left], ['.sc-wb-tools-right', right]]) {
+                const rail = page.locator(`${selector}>.sc-wb-side-rail`);
+                for (const button of await rail.locator('button').all()) if (await button.getAttribute('aria-pressed') === 'true') await button.click();
+                if (open) await rail.locator('button').first().click();
+              }
+              await verify(`${language}/${dark}/${left}/${right}`, [left, right]);
+              if (language === 'zh' && !left && !right) await capture(page, `workspace-spacing-closed-${dark ? 'dark' : 'light'}`);
+            }
+            await page.locator('.sc-wb-tools-right>.sc-wb-side-rail button').first().click();
+            await verify(`${language}/${dark}/both open`, [true, true]);
+            await capture(page, `workspace-spacing-${language}-${dark ? 'dark' : 'light'}`);
+          });
+        }
+      }
+      await t.test('窄屏在编辑器、文件与对话之间切换仍保留间距', async () => {
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.locator('.sc-wb-body[data-compact-view=editor]').waitFor();
+        await verify('compact editor');
+        for (const [selector, view] of [['.sc-wb-tools-left', 'explorer'], ['.sc-wb-tools-right', 'conversation']]) {
+          const button = page.locator(`${selector}>.sc-wb-side-rail button`).first();
+          await button.click();
+          await page.locator(`.sc-wb-body[data-compact-view=${view}]`).waitFor();
+          await verify(`compact ${view}`);
+          await capture(page, `workspace-spacing-compact-${view}`);
+          await button.click();
+          await page.locator('.sc-wb-body[data-compact-view=editor]').waitFor();
+        }
+      });
+      await t.test('窄容器与放大模式不产生外层溢出', async () => {
+        await page.setViewportSize({ width: 1280, height: 900 });
+        await page.evaluate(() => { document.getElementById('root').style.width = '900px'; });
+        await page.locator('.sc-wb-body:not([data-compact-view])').waitFor();
+        await verify('900px container');
+        await page.evaluate(() => { document.getElementById('root').style.width = ''; document.documentElement.style.zoom = '2'; });
+        await page.locator('.sc-wb-body[data-compact-view=editor]').waitFor();
+        await verify('200% zoom');
+        assert.equal(await page.locator('.sc-workspace-frame').evaluate(node => node.scrollWidth <= node.clientWidth), true);
+      });
+    } finally { await page.close(); }
+  });
   await test('顶部标签内的工作台与二级窗口使用真实组件', { timeout: 60000 }, async t => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 960 } }), errors = [];
     page.setDefaultTimeout(5000); page.on('pageerror', error => errors.push(error.message));

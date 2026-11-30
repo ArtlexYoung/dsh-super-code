@@ -3,6 +3,7 @@ import { useContentMotion } from '../../ui/motion.js';
 import React, { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { BrowserPanel } from '../browser/Browser.jsx';
+import { useTabSwitcher } from './TabSwitcher.jsx';
 import { Tabs } from './Tabs.jsx';
 import { Icon } from './Icon.jsx';
 import { FileIcon } from './FileIcon.jsx';
@@ -33,6 +34,7 @@ export function EditorPane({ pane, rect, groups, active, hidden, drop, drag, spl
     currentTab.current = { file, editorKind };
     if (previous && (file !== previous.file || editorKind !== previous.editorKind)) closeEditorView?.();
   }, [snapshot.file, snapshot.editorKind]);
+  const switcher = useTabSwitcher(snapshot, workbench, active && !hidden && !children && !fileOnly && !closeOnly && !snapshot.closingFile && !snapshot.fileMenu, t);
   const editor = useRef(null), tooltips = useRef(null), opened = useRef(false);
   const [previews, setPreviews] = useState(() => pane.previews || new Set(initialPreview ? [initialPreview] : []));
   const [picker, setPicker] = useState(null), closePicker = useCallback(() => setPicker(null), []);
@@ -76,7 +78,7 @@ export function EditorPane({ pane, rect, groups, active, hidden, drop, drag, spl
   const preview = name && (markdown || showBoth) && <MarkdownPreview key={file} document={workbench.view()?.state.doc} file={file}
     cwd={cwd} workbench={workbench} list={list} revealDirectory={revealDirectory} t={t} />;
   return <section className="sc-wb-editor-group" data-editor-group={pane.id} data-group-active={active} style={groupRect(rect)} hidden={hidden}
-    onFocusCapture={() => groups.activate(pane)} onPointerDownCapture={() => groups.activate(pane)}>
+    onKeyDownCapture={switcher.keydown} onFocusCapture={() => groups.activate(pane)} onPointerDownCapture={() => groups.activate(pane)}>
     {!closeOnly && <Tabs snapshot={snapshot} workbench={workbench} Button={Button} t={t} onlyFile={fileOnly} secondary={secondary} drag={drag} editorViewTitle={editorViewTitle} closeEditorView={children ? closeEditorView : undefined} openEditorView={openEditorView} />}
     {!children && !browser && Boolean(name) && <div className="sc-wb-path">
       <div className="sc-wb-path-row">
@@ -120,6 +122,7 @@ export function EditorPane({ pane, rect, groups, active, hidden, drop, drag, spl
       </div>}
     </div>
     {children}
+    {switcher.overlay}
     {!children && !inlineScope && scope}
     {createPortal(<div ref={tooltips} className="sc-workbench sc-wb-tooltips" data-palette={snapshot.preferences.palette} data-overlay-open={!active || Boolean(fileMenu || panel || closingFile || assistant?.visible)} />, document.body)}
   </section>;

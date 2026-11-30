@@ -57,6 +57,29 @@ try {
     t.afterEach(async () => { await page.evaluate(() => window.test?.dispose()); await page.close(); assert.deepEqual(errors, []); });
 
     for (const palette of ['vscode', 'idea', 'idea-new']) {
+      await t.test(`${palette} 按访问顺序切回文件并可取消`, async () => {
+        await page.evaluate(palette => window.test.theme(palette, false), palette);
+        await open(['a.ts', 'b.ts', 'folder/test.py', 'a.ts']);
+        const switcher = page.getByRole('listbox', { name: '切换已打开的标签' });
+        const selected = switcher.getByRole('option', { selected: true });
+        await page.keyboard.down('Control');
+        await page.keyboard.press('Tab');
+        assert.match(await selected.textContent(), /test.py/);
+        await capture(page, `switcher-${palette}`);
+        await page.keyboard.press('Tab');
+        assert.match(await selected.textContent(), /b.ts/);
+        await page.keyboard.press('Shift+Tab');
+        await page.keyboard.up('Control');
+        await page.waitForFunction(() => window.test.controller.snapshot().file === 'folder/test.py');
+        await page.keyboard.down('Control');
+        await page.keyboard.press('Tab');
+        assert.match(await selected.textContent(), /a.ts/);
+        await page.keyboard.press('Escape');
+        await page.keyboard.up('Control');
+        assert.equal(await switcher.count(), 0);
+        assert.equal(await page.evaluate(() => window.test.controller.snapshot().file), 'folder/test.py');
+        assert.equal(await page.locator('.cm-content:focus').count(), 1);
+      });
       await t.test(`${palette} 标签溢出时可直接切换文件`, async () => {
         await page.evaluate(palette => window.test.theme(palette, false), palette);
         await open(['a.ts']);

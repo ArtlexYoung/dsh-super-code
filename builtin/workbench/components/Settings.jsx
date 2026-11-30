@@ -52,7 +52,7 @@ export function Settings({ workbench, preferences, Button, Select, t, general = 
     {!general && <h1 className="sc-wb-settings-page-title">{t('settings')}</h1>}
     {!visible.length && <p className="sc-wb-setting-note">{t('settingsEmpty')}</p>}
     <SettingGroup id="appearanceSettings">
-    <Setting id="palette"><Select label={t('palette')} value={preferences.palette} choices={themeChoices} onChange={palette => apply({ ...preferences, palette })} /></Setting>
+    <Setting id="palette"><Select label={t('palette')} value={preferences.palette} choices={themeChoices} onChange={palette => apply({ ...preferences, palette, unavailablePalette: undefined })} /></Setting>
     <Setting id="keymap"><Select label={t('keymap')} value={preferences.keymap} choices={[["idea", 'IntelliJ IDEA'], ['vscode', 'VS Code']]} onChange={keymap => apply({ ...preferences, keymap })} /></Setting>
     <Setting id="density"><Select label={t('density')} value={preferences.density} choices={layoutDensities.map(value => [value, t(`density_${value}`)])} onChange={density => apply({ ...preferences, density })} /></Setting>
     {['showToolbarShortcuts', 'showToolNames'].map(key => <Setting id={key} key={key}><span className="sc-wb-setting-toggle"><input aria-label={t(key)} type="checkbox" checked={preferences[key]} onChange={event => apply({ ...preferences, [key]: event.target.checked })} /></span></Setting>)}

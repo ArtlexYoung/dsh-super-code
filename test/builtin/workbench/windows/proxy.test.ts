@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createPanelWindowView } from '../../../../builtin/workbench/windows/view.js'
 import { createWindowProxy } from '../../../../builtin/workbench/windows/proxy.js'
+import { defaults as editorDefaults } from '../../../../builtin/workbench/editor/preferences.js'
 import { projectSearchDefaults } from '../../../../src/workbench/search-query.js'
 
 test('独立窗口表单连续输入立即显示，延迟的宿主状态不能覆盖较新的输入', async () => {
@@ -157,4 +158,17 @@ test('草稿窗口可切到保存冲突，已换工具的旧窗口不能关闭�
   assert.equal(workbench.snapshot().panel, null)
   workbench.panel(null)
   assert.equal(source.snapshot().panel?.kind, 'search')
+})
+
+
+test('独立窗口收到未知主题时仍显示共享工具与其他编辑设置', async () => {
+  const proxy = createWindowProxy(async () => {}, (key: string) => key)
+  try {
+    const panel = { kind: 'search', id: 'search', query: 'needle' }
+    const preferences = { ...editorDefaults(), palette: 'future-theme', fontSize: 18 }
+    await proxy.accept({ kind: 'state', patch: { snapshot: { file: null, preferences, panel } } })
+    assert.equal(proxy.snapshot().preferences.palette, 'idea')
+    assert.equal(proxy.snapshot().preferences.fontSize, 18)
+    assert.deepEqual(proxy.snapshot().panel, panel)
+  } finally { proxy.dispose() }
 })

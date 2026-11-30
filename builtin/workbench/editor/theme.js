@@ -3,11 +3,13 @@ import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
 import { appearanceDefaults, editorAppearance } from './appearance.js';
 import { readerStructure } from './reader-structure.js';
+import { workbenchTheme } from './themes.js';
 
 export function editorTheme(palette, appearance = appearanceDefaults) {
-  const idea = palette !== 'vscode';
+  const presentation = workbenchTheme(palette);
+  const idea = presentation.basePalette === 'idea';
   const codeInset = 'var(--wb-code-inset,6px)';
-  return [appearance.readerMode ? [EditorView.lineWrapping, readerStructure(palette)] : [], EditorView.theme({
+  return [appearance.readerMode ? [EditorView.lineWrapping, readerStructure(presentation.reader)] : [], EditorView.theme({
     '&': { height: '100%', color: 'var(--wb-text)', backgroundColor: 'var(--wb-bg)', isolation: 'isolate', '--wb-code-inset': idea ? '8px' : '10px', ...editorAppearance(appearance) },
     '&.cm-focused': { outline: 'none' },
     '.cm-scroller': { fontFamily: 'inherit', lineHeight: 'inherit', overflow: 'auto', containerType: appearance.readerMode ? 'inline-size' : 'normal' },

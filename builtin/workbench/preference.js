@@ -1,9 +1,22 @@
 import { defaults, readPreferences } from './editor/preferences.js';
+import { hasTheme, workbenchTheme } from './editor/themes.js';
 
 const KEY = 'dsh-super-code-workbench-enabled';
 const OPEN_FILES_KEY = 'dsh-super-code-workbench-open-files';
 const LEGACY_READING_KEY = 'dsh-super-code-reading-enabled';
 const EDITOR_KEY = 'dsh-super-code-workbench';
+
+function readStoredPreferences(saved) {
+  if (!saved || typeof saved !== 'object' || Array.isArray(saved) || typeof saved.theme !== 'string' || !saved.theme) return readPreferences(saved);
+  if (hasTheme(saved.theme)) return readPreferences({ ...saved, palette: saved.theme });
+  return readPreferences({ ...saved, unavailablePalette: saved.theme });
+}
+
+function storedTheme({ palette: selected, unavailablePalette }) {
+  // Older builds validate palette against just idea and vscode and ignore extra fields.
+  const palette = workbenchTheme(selected).basePalette;
+  return { palette, theme: unavailablePalette || (selected === palette ? undefined : selected) };
+}
 
 /** 全部会话和两个设置入口共用；保存失败不发布尚未持久化的值。 */
 export function createEditorPreference(storage) {
@@ -15,12 +28,18 @@ export function createEditorPreference(storage) {
   };
   function refresh(event = { key: EDITOR_KEY }) {
     if (event.key !== null && event.key !== EDITOR_KEY) return;
-    let next;
+    let saved, preferences;
     try {
-      const saved = storage.getItem(EDITOR_KEY);
-      next = { preferences: saved ? readPreferences(JSON.parse(saved)) : defaults(), invalid: false };
-    } catch { next = { ...state, invalid: true }; }
-    update(next);
+      const text = storage.getItem(EDITOR_KEY);
+      saved = text ? JSON.parse(text) : undefined;
+      preferences = text ? readStoredPreferences(saved) : defaults();
+    } catch { update({ ...state, invalid: true }); return; }
+    if (typeof saved?.palette === 'string' && saved.palette !== 'idea' && saved.palette !== 'vscode') {
+      // Migrate an existing selection at startup so downgrades work even without an explicit save.
+      try { storage.setItem(EDITOR_KEY, JSON.stringify({ ...saved, ...storedTheme(preferences) })); }
+      catch { /* Read-only storage can still use the resolved settings. */ }
+    }
+    update({ preferences, invalid: false });
   }
   refresh();
   return {
@@ -28,7 +47,8 @@ export function createEditorPreference(storage) {
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
     save(value) {
       const preferences = readPreferences(value);
-      try { storage.setItem(EDITOR_KEY, JSON.stringify(preferences)); }
+      const { unavailablePalette, ...settings } = preferences;
+      try { storage.setItem(EDITOR_KEY, JSON.stringify({ ...settings, ...storedTheme(preferences) })); }
       catch (cause) { throw new Error('WORKBENCH_SETTINGS_WRITE', { cause }); }
       update({ preferences, invalid: false });
     },

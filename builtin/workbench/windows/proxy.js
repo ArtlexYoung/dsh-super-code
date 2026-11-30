@@ -6,7 +6,7 @@ import { readingScopeHead } from '../editor/scope.js';
 import { createRequests } from './protocol.js';
 import { createEditPeer } from './edits.js';
 import { refreshMarks } from '../assistant/selection-extension.js';
-import { readPreferences } from '../editor/preferences.js';
+import { readPreferences, themePreference } from '../editor/preferences.js';
 import { uniqueId } from '../id.js';
 import { createEditorGroups } from '../editor/groups.js';
 
@@ -204,7 +204,9 @@ export function createWindowProxy(send, t, { child, initial, canSplit = false } 
         };
         if (pendingPanel && patch.snapshot) patch.snapshot = { ...patch.snapshot, panel: pendingPanel.value };
         if (patch.snapshot) {
-          confirmedPreferences = patch.snapshot.preferences;
+          const { palette, unavailablePalette, ...preferences } = patch.snapshot.preferences;
+          confirmedPreferences = { ...preferences, ...themePreference({ palette, unavailablePalette }) };
+          patch.snapshot = { ...patch.snapshot, preferences: confirmedPreferences };
           confirmedSearch = patch.snapshot.searchQuery;
           if (pendingSettings) patch.snapshot = { ...patch.snapshot, preferences: pendingSettings.preferences };
           if (pendingSearch) patch.snapshot = { ...patch.snapshot, searchQuery: pendingSearch.value };

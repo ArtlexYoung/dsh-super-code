@@ -324,7 +324,8 @@ try {
         await back(remote); await closePanel();
       });
       await t.test('文本差异独立窗口展示前后代码和变更块，不展示完整工作台', async () => {
-        if (initialPalette === 'vscode') await leftRail.getByRole('button', { name: '修改文件', exact: true }).click();
+        const changes = leftRail.getByRole('button', { name: '修改文件', exact: true });
+        if (initialPalette === 'vscode' && await changes.getAttribute('aria-pressed') === 'false') await changes.click();
         await page.evaluate(palette => window.test.controller.panel({ kind: 'diff', path: 'a.ts', origin: palette === 'vscode' ? 'workbench' : undefined, exists: true, diff: window.test.difference() }), initialPalette);
         if (initialPalette === 'vscode') await page.locator('.sc-wb-diff-editor').waitFor();
         const peer = await popup(() => standalone().click());
@@ -334,7 +335,7 @@ try {
         assert.equal(await peer.locator('.sc-wb-toolbar,.sc-wb-explorer,.sc-wb-right').count(), 0);
         await peer.locator('.sc-wb-git-diff button[data-tooltip-name="下一处差异"]').click();
         await back(peer); await closePanel();
-        if (initialPalette === 'vscode') await leftRail.getByRole('button', { name: '修改文件', exact: true }).click();
+        if (initialPalette === 'vscode') await changes.click();
       });
       await t.test('目录树右键对比允许不同后缀，使用未保存内容并保留独立窗口状态', async () => {
         await visit('a.ts');

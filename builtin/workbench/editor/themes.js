@@ -1,7 +1,16 @@
-export const workbenchThemes = {
-  idea: { label: 'IntelliJ IDEA', projectSearch: 'dialog', quickInput: 'dialog', settings: 'dialog', sourceControl: 'right' },
-  'idea-new': { label: 'Intellij IDEA New', projectSearch: 'dialog', quickInput: 'dialog', settings: 'dialog', sourceControl: 'right' },
-  vscode: { label: 'VS Code', projectSearch: 'sidebar', quickInput: 'top', settings: 'editor', sourceControl: 'left' },
+const ideaLayout = { panels: {}, explorer: 'tools', changes: 'right', scope: 'bottom', reader: 'declarations', basePalette: 'idea' };
+const vscodeLayout = {
+  panels: { search: 'sidebar', projectReplace: 'sidebar', navigate: 'top', commands: 'top', settings: 'editor' },
+  explorer: 'sections', changes: 'left', scope: 'top', reader: 'brackets', basePalette: 'vscode',
 };
 
-export const themeChoices = Object.entries(workbenchThemes).map(([id, theme]) => [id, theme.label]);
+const themes = {
+  idea: { label: 'IntelliJ IDEA', ...ideaLayout },
+  'idea-new': { label: 'Intellij IDEA New', ...ideaLayout },
+  vscode: { label: 'VS Code', ...vscodeLayout },
+};
+
+export const defaultPalette = 'idea';
+export const hasTheme = id => typeof id === 'string' && Object.hasOwn(themes, id);
+export const workbenchTheme = id => themes[hasTheme(id) ? id : defaultPalette];
+export const themeChoices = Object.entries(themes).map(([id, theme]) => [id, theme.label]);

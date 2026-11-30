@@ -69,6 +69,27 @@ try {
         await capture(page, `theme-${theme}-dark`);
         await switchTheme(theme);
       }
+      await t.test('实时切换主题保留文件、查询和对话宽度，搜索换到对应位置', async () => {
+        await switchTheme('idea');
+        await toolbar('project').click();
+        await dialog.locator('[role=combobox]').fill('Another add');
+        const pane = page.locator('.sc-wb-right');
+        const conversation = page.locator('.sc-wb-conversation');
+        await conversation.waitFor();
+        const originalWidth = (await pane.boundingBox()).width;
+        for (const theme of ['idea-new', 'vscode', 'idea']) {
+          await switchTheme(theme);
+          const searchPanel = theme === 'vscode' ? page.locator('.sc-wb-search-sidebar') : dialog;
+          assert.equal(await searchPanel.locator('[role=combobox]').inputValue(), 'Another add');
+          assert.equal(await page.evaluate(() => window.test.controller.snapshot().file), 'a.ts');
+          assert.equal(await conversation.isVisible(), true);
+          assert.ok(Math.abs((await pane.boundingBox()).width - originalWidth) <= 1);
+          const log = await conversation.locator('.dsh-super-code-detail-log').evaluate(node => [node.clientWidth, node.scrollWidth]);
+          assert.ok(log[1] <= log[0] + 1, `${theme}: ${log}`);
+          assert.equal(await toolbar('project').getAttribute('aria-haspopup'), theme === 'vscode' ? null : 'dialog');
+        }
+        await toolbar('project').click();
+      });
       await t.test('经典 IDEA 在侧栏收起和展开时都保留分隔线', async () => {
         const sidebar = page.locator('.sc-wb-side-rail-right');
         for (const dark of [false, true]) {
@@ -150,6 +171,13 @@ try {
         assert.equal(await dialog.count(), 0);
         assert.equal(await page.locator('.sc-wb-tool-tab [aria-current=page]').innerText(), 'a.ts');
         await capture(page, 'theme-vscode-source-control');
+        for (const theme of ['idea', 'idea-new', 'vscode']) {
+          await switchTheme(theme);
+          const changes = theme === 'vscode' ? left : page.locator('.sc-wb-side-rail-right');
+          assert.equal(await changes.getByRole('button', { name: '修改文件', exact: true }).getAttribute('aria-pressed'), 'true');
+          const diff = theme === 'vscode' ? page.locator('.sc-wb-diff-editor') : dialog;
+          await diff.getByText('return value + 1;', { exact: false }).first().waitFor();
+        }
         await toolbar('settings').click();
         const tab = page.locator('.sc-wb-tool-tab');
         const settings = page.locator('.sc-wb-settings-editor');

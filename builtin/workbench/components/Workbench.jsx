@@ -16,7 +16,8 @@ import { Sidebar, rightPanels } from './Sidebar.jsx';
 import { FileChanges } from '../git/Changes.jsx';
 import { Icon } from './Icon.jsx';
 import { actions, keyOf, matchesShortcut } from '../editor/preferences.js';
-import { workbenchThemes } from '../editor/themes.js';
+import { workbenchTheme } from '../editor/themes.js';
+import { panelPlacement } from '../presentation.js';
 import { workbenchCommands } from '../commands.js';
 import { fileTarget, WORKBENCH_VIEW } from '../file-links.js';
 import { Toolbar } from './Toolbar.jsx';
@@ -34,7 +35,7 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
   }, [primary, active]);
   const base = useSyncExternalStore(primary.subscribe, primary.snapshot), currentView = useSyncExternalStore(workbench.subscribe, workbench.snapshot);
   const snapshot = workbench === primary ? base : { ...currentView, directories: base.directories, indexed: base.indexed, indexing: base.indexing };
-  const panel = snapshot.panel, theme = workbenchThemes[snapshot.preferences.palette];
+  const panel = snapshot.panel, theme = workbenchTheme(snapshot.preferences.palette);
   const storedLayout = useSyncExternalStore(primary.layout.subscribe, primary.layout.snapshot);
   const container = useRef(null), [compact, setCompact] = useState(false), [compactPane, setCompactPane] = useState('editor');
   useLayoutEffect(() => {
@@ -50,30 +51,30 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
     return () => observer.disconnect();
   }, []);
   const compactExplorer = ['filesOpen', 'outlineOpen'].includes(compactPane);
-  const explorerSections = theme.projectSearch === 'sidebar';
+  const explorerSections = theme.explorer === 'sections';
   const layout = compact ? { ...storedLayout, explorerOpen: compactExplorer,
     filesOpen: explorerSections ? storedLayout.filesOpen : compactPane === 'filesOpen',
     outlineOpen: explorerSections ? storedLayout.outlineOpen : compactPane === 'outlineOpen',
     panes: Object.fromEntries(Object.keys(storedLayout.panes).map(key => [key, compactPane === key])) } : storedLayout;
-  const sourceControlOnLeft = theme.sourceControl === 'left';
+  const sourceControlOnLeft = theme.changes === 'left';
   const rightTools = sourceControlOnLeft ? rightPanels.filter(item => item.key !== 'changes') : rightPanels;
   const rightOpen = sourceControlOnLeft ? { ...layout.panes, changes: false } : layout.panes;
   const [readingFocus, setReadingFocus] = useState(false), [directory, setDirectory] = useState(null);
   const [expandedTool, setExpandedTool] = useState(null);
-  const [sourceControl, setSourceControl] = useState(false);
   const expandedPane = rightOpen[expandedTool] ? expandedTool : null;
   const sidebarId = useId();
   const explorerOpen = layout.explorerOpen && (explorerSections || layout.filesOpen || layout.outlineOpen), rightVisible = Object.values(rightOpen).some(Boolean);
   const fileOnly = ['file', 'browser'].includes(presentation.kind), panelOnly = presentation.kind === 'panel', selectionOnly = presentation.kind === 'selection', closeOnly = presentation.kind === 'closeFile', focused = fileOnly || panelOnly || selectionOnly || closeOnly;
   const secondLevel = focused || Boolean(primary.external);
-  const searchInSidebar = !focused && theme.projectSearch === 'sidebar';
-  const sidebarSearchOpen = searchInSidebar && ['search', 'projectReplace'].includes(panel?.kind);
-  const sourceControlOpen = !focused && sourceControlOnLeft && sourceControl && !sidebarSearchOpen;
-  const settingsInEditor = !focused && theme.settings === 'editor' && panel?.kind === 'settings';
-  const diffInEditor = sourceControlOpen && panel?.kind === 'diff' && panel.origin === 'workbench';
-  const panelInEditor = settingsInEditor || diffInEditor;
-  const quickInput = !focused && theme.quickInput === 'top' && ['navigate', 'commands'].includes(panel?.kind);
-  const inlinePanel = secondLevel && Boolean(panelOnly || panel) && !sidebarSearchOpen && !panelInEditor && !quickInput;
+  const searchInSidebar = !focused && theme.panels.search === 'sidebar';
+  const sidebarSearchOpen = !focused && panelPlacement(theme, panel) === 'sidebar';
+  const sourceControlOpen = !focused && sourceControlOnLeft && layout.panes.changes && !sidebarSearchOpen;
+  const placement = panelPlacement(theme, panel, { focused, secondLevel, changesVisible: sourceControlOpen, external: workbench.external });
+  const panelInEditor = placement === 'editor';
+  const settingsInEditor = panelInEditor && panel.kind === 'settings';
+  const diffInEditor = panelInEditor && panel.kind === 'diff';
+  const quickInput = placement === 'top';
+  const inlinePanel = panelOnly || placement === 'inline';
   const closingConflict = closeOnly && snapshot.panel?.kind === 'saveConflict';
   const canSplit = !focused && Boolean(primary.createPane);
   const openTabWindow = primary.external ? undefined : primary.openFileWindow || primary.openWindow;
@@ -121,11 +122,15 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
   useEffect(() => { if (fileOnly) setDirectory(null); }, [fileOnly, snapshot.file]);
   const readingFocusActive = Boolean(snapshot.file && !focused && readingFocus && !sidebarSearchOpen && !sourceControlOpen);
   const toggleFocus = useCallback(() => setReadingFocus(value => !value), []);
+  const closeLeftChanges = () => {
+    if (compact || !sourceControlOnLeft || !layout.panes.changes) return;
+    changeLayout({ panes: { changes: false } }); persistLayout();
+  };
   const toggleExplorer = key => {
     if (explorerSections) {
       if (panel?.busy) return;
       if (sidebarSearchOpen || diffInEditor) workbench.panel(null);
-      setSourceControl(false);
+      closeLeftChanges();
       const open = leftViewOpen || !explorerOpen;
       if (compact) { setCompactPane(open ? 'filesOpen' : 'editor'); return; }
       changeLayout({ explorerOpen: open }); persistLayout();
@@ -134,7 +139,7 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
     if (sidebarSearchOpen || sourceControlOpen) {
       if (panel?.busy) return;
       if (sidebarSearchOpen || diffInEditor) workbench.panel(null);
-      setSourceControl(false);
+      closeLeftChanges();
       if (compact) setCompactPane(key);
       else if (!explorerOpen || !layout[key]) { changeLayout({ [key]: true, explorerOpen: true }); persistLayout(); }
       return;
@@ -153,9 +158,8 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
     if (compact) {
       if (sidebarSearchOpen && panel.busy) return;
       if (sidebarSearchOpen || diffInEditor) workbench.panel(null);
-      setSourceControl(false);
+      setCompactPane(current => current === key ? 'editor' : key); return;
     }
-    if (compact) { setCompactPane(current => current === key ? 'editor' : key); return; }
     if (expandedPane && rightOpen[key]) return;
     changeLayout({ panes: { [key]: !rightOpen[key] } }); persistLayout();
   };
@@ -170,8 +174,8 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
   const toggleSourceControl = () => {
     if (sidebarSearchOpen && panel.busy) return;
     if (sidebarSearchOpen || diffInEditor) closeWorkbenchPanel();
-    setSourceControl(!sourceControlOpen);
-    if (compact) setCompactPane('editor');
+    if (compact) { setCompactPane(sourceControlOpen ? 'editor' : 'changes'); return; }
+    changeLayout({ panes: { changes: !sourceControlOpen } }); persistLayout();
   };
   const openPanelWindow = !secondLevel && workbench.openWindow ? () => workbench.openWindow({ kind: 'panel' }).catch(workbench.fail) : undefined;
   const searchTitle = t(panel?.kind === 'projectReplace' ? 'projectReplace' : 'search');
@@ -216,7 +220,7 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
       {fileOnly && inlinePanel && <Button disabled={panel?.busy} onClick={() => { workbench.panel(null); workbench.view()?.focus(); }}><Icon name="back" />{t('editorReturn')}</Button>}
       {fileOnly && !inlinePanel && <Button disabled={!current?.dirty} onClick={action(() => workbench.save())}><Icon name="save" />{t('save')}</Button>}
       <Button onClick={workbench.returnToHost}><Icon name="back" />{t('windowReturn')}</Button></nav></header>
-      : <Toolbar workbench={workbench} snapshot={snapshot} current={current} Button={Button} t={t} toggleFocus={toggleFocus} />}
+      : <Toolbar workbench={workbench} snapshot={snapshot} current={current} secondLevel={secondLevel} Button={Button} t={t} toggleFocus={toggleFocus} />}
     <RecoveryNotice workbench={primary} state={base.recovery} Button={Button} t={t} />
     {compact && !focused && !leftViewOpen && compactPane !== 'editor' && <div className="sc-wb-compact-return"><Button onClick={() => setCompactPane('editor')}><Icon name="back" />{t('editorReturn')}</Button></div>}
     {primary.browser && useInput && inputActions && <BrowserDraftBridge api={primary.browser} useInput={useInput} inputActions={inputActions} revealConversation={() => { changeLayout({ panes: { conversation: true } }); if (compact) setCompactPane('conversation'); }} />}
@@ -233,7 +237,7 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
           <Button disabled={panel.busy} aria-label={t(panel.kind === 'search' ? 'projectReplace' : 'search')} title={t(panel.kind === 'search' ? 'projectReplace' : 'search')} onClick={() => workbench.panel({ kind: panel.kind === 'search' ? 'projectReplace' : 'search' })}><Icon name={panel.kind === 'search' ? 'replace' : 'find'} /></Button>
           <Button disabled={panel.busy} aria-label={t('close')} title={t('close')} onClick={closeWorkbenchPanel}><Icon name="close" /></Button>
         </nav></header>
-        <PanelContent key={panel.id} panel={panel} workbench={workbench} Button={Button} Select={Select} t={t} sidebar onVisit={compact ? () => { setCompactPane('editor'); setSourceControl(false); closeWorkbenchPanel(); } : undefined} />
+        <PanelContent key={panel.id} panel={panel} workbench={workbench} Button={Button} Select={Select} t={t} sidebar onVisit={compact ? () => { setCompactPane('editor'); closeWorkbenchPanel(); } : undefined} />
       </section> : null}
       {sourceControlOnLeft && <div className="sc-wb-source-control" hidden={!sourceControlOpen}>
         <FileChanges workbench={workbench} Button={Button} Select={Select} t={t} expanded={sourceControlOpen} toggle={toggleSourceControl} />
@@ -275,7 +279,7 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
       {(snapshot.unsaved?.length > 0 || snapshot.drafts?.candidates.length > 0 || snapshot.drafts?.error) && <Button onClick={() => workbench.panel({ kind: 'drafts' })}>{message(t, 'draftCount', { count: snapshot.unsaved?.length || 0 })}{snapshot.drafts?.error ? ' !' : snapshot.drafts?.candidates.length ? ` · ${t('draftAvailable')}` : ''}</Button>}
       {snapshot.saveConflict && <Button className="sc-wb-conflict-link" onClick={() => workbench.panel({ kind: 'saveConflict', path: snapshot.saveConflict })}>{t('saveConflict')}</Button>}
       {snapshot.cursor && <span>{message(t, 'position', { line: snapshot.cursor.line + 1, column: snapshot.cursor.character + 1 })}{snapshot.cursor.length > 0 && ` · ${message(t, 'selected', { count: snapshot.cursor.length })}`}</span>}</footer>
-    {panel && (!secondLevel || quickInput) && !sidebarSearchOpen && !panelInEditor && !(panel.kind === 'diff' && panel.origin === 'sidebar' && !workbench.external) && <Floating key={panel.id || panel.kind} openWindow={workbench.openWindow ? () => workbench.openWindow({ kind: 'panel' }) : undefined} title={panel.title || panel.path || t(panel.kind)} close={() => { if (panel.busy) return; workbench.panel(null); if (panel.kind === 'navigate' || quickInput) workbench.view()?.focus(); }} t={t} Button={Button} palette={snapshot.preferences.palette} quickInput={quickInput}
+    {(placement === 'dialog' || quickInput) && <Floating key={panel.id || panel.kind} openWindow={workbench.openWindow ? () => workbench.openWindow({ kind: 'panel' }) : undefined} title={panel.title || panel.path || t(panel.kind)} close={() => { if (panel.busy) return; workbench.panel(null); if (panel.kind === 'navigate' || quickInput) workbench.view()?.focus(); }} t={t} Button={Button} palette={snapshot.preferences.palette} quickInput={quickInput}
       docked={searchDocked} toggleDock={!focused && panel.kind === 'search' ? () => workbench.panel({ ...panel, docked: !searchDocked }) : undefined}
       className={['git', 'diff', 'lineHistory', 'fileCompare', 'saveConflict'].includes(panel.kind) ? 'sc-wb-git-window' : panel.kind === 'fileAction' ? 'sc-wb-file-dialog' : ''}
       initialSize={quickInput ? { width: 620, height: 360 } : ['git', 'diff', 'lineHistory', 'fileCompare', 'saveConflict'].includes(panel.kind) ? { width: 1180, height: 720 } : panel.kind === 'settings' ? { width: 920, height: 680 } : panel.kind === 'fileAction' ? { width: 470, height: 260 } : undefined}>

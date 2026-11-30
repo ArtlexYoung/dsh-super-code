@@ -1,9 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createWorkbenchPreference } from '../../../builtin/workbench/preference.js'
+import { createEditorPreference, createWorkbenchPreference } from '../../../builtin/workbench/preference.js'
 import { readPreferences, defaults, bindingsOf, conflict, keyOf, matchesShortcut } from '../../../builtin/workbench/editor/preferences.js'
 import { selectionThread, hasMark, applyReplacement, selectionSnapshot, mapThread } from '../../../builtin/workbench/assistant/selection-state.js'
 import { EditorState, ChangeSet } from '@codemirror/state'
+import { resetPreference } from '../../../builtin/workbench/settings.js'
 
 test('代码工作台默认开启，关闭后即时生效并在重载后保留', () => {
   const data = new Map<string, string>(), storage = { getItem: (key: string) => data.get(key), setItem: (key: string, value: string) => data.set(key, value) }
@@ -52,6 +53,41 @@ test('编辑器默认 IDEA，支持独立配色、VS Code 绑定及无冲突的�
   assert.ok(conflict(preferences, 'find', 'Mod-b'))
   assert.throws(() => readPreferences({ ...preferences, shortcuts: { find: 'Mod-b' } }))
   assert.throws(() => readPreferences({ ...preferences, shortcuts: { invalid: 'Mod-k' } }))
+})
+
+test('主题单独回退并保留其他设置，保存的新主题带有旧版可识别的配色', () => {
+  let saved = JSON.stringify({ ...defaults(), palette: 'idea-new', fontSize: 18, keymap: 'vscode' })
+  const storage = { getItem: () => saved, setItem: (_key: string, value: string) => { saved = value } }
+  const store = createEditorPreference(storage)
+  assert.equal(store.snapshot().preferences.palette, 'idea-new', '原来已保存的 IDEA New 仍可读取')
+  assert.equal(JSON.parse(saved).palette, 'idea', '仅启动新版也会迁移已保存的主题')
+  assert.equal(JSON.parse(saved).theme, 'idea-new')
+  assert.equal(createEditorPreference(storage).snapshot().preferences.palette, 'idea-new')
+  store.save({ ...store.snapshot().preferences, density: 'compact' })
+  assert.equal(JSON.parse(saved).theme, 'idea-new')
+
+  saved = JSON.stringify({ ...JSON.parse(saved), palette: 'vscode', theme: 'future-vscode' })
+  store.refresh()
+  const { preferences, invalid } = store.snapshot()
+  assert.equal(invalid, false)
+  assert.equal(preferences.palette, 'vscode')
+  assert.equal(preferences.fontSize, 18)
+  assert.equal(preferences.keymap, 'vscode')
+  store.save({ ...preferences, density: 'comfortable' })
+  assert.equal(JSON.parse(saved).theme, 'future-vscode')
+  store.save(resetPreference(store.snapshot().preferences, 'palette'))
+  assert.equal(JSON.parse(saved).palette, 'idea')
+  assert.equal(Object.hasOwn(JSON.parse(saved), 'theme'), false)
+
+  saved = JSON.stringify({ ...JSON.parse(saved), palette: 'constructor', fontSize: 20 })
+  store.refresh()
+  assert.equal(store.snapshot().invalid, false)
+  assert.equal(store.snapshot().preferences.palette, 'idea')
+  assert.equal(store.snapshot().preferences.fontSize, 20)
+  saved = JSON.stringify({ ...JSON.parse(saved), palette: null })
+  store.refresh()
+  assert.equal(store.snapshot().invalid, false)
+  assert.equal(store.snapshot().preferences.palette, 'idea')
 })
 
 test('新增多光标与扩词动作可配置，Ctrl+/ 保留单行注释绑定', () => {

@@ -315,7 +315,7 @@ body[data-ds-dark-theme] .sc-workbench[data-palette=vscode]{
 .sc-wb-conversation .dsh-super-code-detail-content table{display:block;width:100%;max-width:100%;overflow-x:auto;overscroll-behavior-x:contain;table-layout:auto;border-collapse:collapse}
 .sc-wb-conversation .dsh-super-code-detail-content :is(th,td){box-sizing:content-box;min-width:3em;max-width:none;white-space:normal;overflow-wrap:anywhere;padding:6px;vertical-align:top}
 .sc-wb-conversation .dsh-super-code-detail-content :is(a,:not(pre)>code,:not(pre)>code>button){white-space:normal;overflow-wrap:anywhere;word-break:normal}
-.sc-wb-conversation .dsh-super-code-detail-content pre{display:block;min-width:0;overflow:auto}
+.sc-wb-conversation .dsh-super-code-detail-content pre{display:block;min-width:0;max-width:100%;overflow:auto}
 .sc-wb-conversation .dsh-super-code-detail-content :is(pre,pre code,pre code *){white-space:pre-wrap!important;overflow-wrap:anywhere;word-break:normal}
 .sc-wb-conversation .dsh-super-code-detail-content :not(pre)>code>button{display:inline;font:inherit;line-height:inherit;min-height:0;height:auto;margin:0;padding:0;border:0;border-radius:0;background:none;color:var(--wb-accent);vertical-align:baseline}
 .sc-wb-conversation .dsh-super-code-detail-content a svg,.sc-wb-conversation .dsh-super-code-detail-content :not(pre)>code>button svg{width:1em;height:1em;vertical-align:-.15em;margin-right:3px}
@@ -326,7 +326,6 @@ body[data-ds-dark-theme] .sc-workbench[data-palette=vscode]{
 .sc-wb-code-history-list button>span,.sc-wb-code-history-list small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sc-wb-code-history-list small{color:var(--wb-muted);font-size:11px}
 .sc-wb-code-history .sc-wb-git-notice{flex:none;margin:0;display:flex;align-items:center;gap:8px}
-.sc-wb-conversation .dsh-super-code-detail-content :is(pre,table){max-width:100%;overflow:auto}
 .sc-wb-conversation .dsh-super-code-detail-message summary .dsh-super-code-detail-entry-label{font-size:10px}
 .sc-wb-question-nav{display:flex;align-items:center;gap:6px;flex:none;min-width:0;padding:5px 9px;border-bottom:1px solid var(--wb-line);background:var(--wb-chrome)}
 .sc-wb-question-nav>.dsh-super-code-select{flex:1;min-width:0}

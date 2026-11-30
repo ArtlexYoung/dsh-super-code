@@ -1,3 +1,4 @@
+import { workbenchTheme } from '../editor/themes.js';
 import { useContentMotion } from '../../ui/motion.js';
 import React, { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
@@ -68,7 +69,7 @@ export function EditorPane({ pane, rect, groups, active, hidden, drop, drag, spl
   }, [groups, pane, hidden, snapshot.tabs.length]);
   useLayoutEffect(() => { workbench.view()?.requestMeasure(); }, [workbench, rect.width, rect.height, focus, viewportLayout, showBoth]);
 
-  const inlineScope = snapshot.preferences.palette === 'vscode';
+  const inlineScope = workbenchTheme(snapshot.preferences.palette).scope === 'top';
   const view = name && !markdown && !browser && workbench.view();
   const scope = view && <ScopePath view={view} file={file} workbench={workbench} inline={inlineScope} pick={setPicker} Button={Button} t={t} />;
   const act = callback => () => { Promise.resolve().then(callback).catch(workbench.fail); };

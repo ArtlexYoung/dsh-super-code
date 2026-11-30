@@ -15,7 +15,7 @@ const hints = { undoLimit: 'undoHint', readerMode: 'readerModeHint', quickModel:
 export function settingEntries(preferences, paths = {}) {
   const original = defaults(), toolbar = readToolbar();
   return [
-    ...Object.entries(fields).flatMap(([group, keys]) => keys.map(id => ({ id, group, label: labels[id] || id, hint: hints[id], modified: preferences[id] !== original[id] }))),
+    ...Object.entries(fields).flatMap(([group, keys]) => keys.map(id => ({ id, group, label: labels[id] || id, hint: hints[id], modified: preferences[id] !== original[id] || id === 'palette' && Boolean(preferences.unavailablePalette) }))),
     ...environmentLanguages.map(([language, name]) => ({ id: `environment.${language}`, group: 'languageSettings', label: 'environmentPath', detail: name, hint: 'environmentHint', modified: !!paths[language] })),
     { id: 'toolbarOrder', group: 'toolbar', label: 'toolbarOrder', modified: toolbar.some((item, index) => preferences.toolbar[index].id !== item.id) },
     ...toolbar.map(item => ({ id: `toolbar.${item.id}`, group: 'toolbar', label: toolbarActions.find(action => action.id === item.id).label, modified: preferences.toolbar.find(value => value.id === item.id).visible !== item.visible })),
@@ -41,6 +41,7 @@ export function resetPreference(preferences, id) {
   if (id === 'toolbarOrder') {
     next.toolbar = readToolbar().map(original => preferences.toolbar.find(item => item.id === original.id)); return next;
   }
+  if (id === 'palette') delete next.unavailablePalette;
   const value = defaults()[id];
   if (value === undefined) { delete next[id]; return next; }
   next[id] = value; return next;

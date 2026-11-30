@@ -4,6 +4,7 @@ import { FileChanges } from '../git/Changes.jsx';
 import { QuickConversations } from './QuickConversations.jsx';
 import { Icon } from './Icon.jsx';
 import { message } from '../locales.js';
+import { usePointerDrag } from './usePointerDrag.js';
 
 export const rightPanels = [
   { key: 'conversation', label: 'conversation', icon: 'conversation' },
@@ -13,20 +14,13 @@ export const rightPanels = [
 ];
 
 export function Sidebar({ workbench, Button, Select, t, layout, changeLayout, persistLayout, conversation, learning, open, toggle, expandedPane, expand, items, hidden, id, tools = rightPanels }) {
-  const root = useRef(null), gesture = useRef(null);
+  const root = useRef(null), drag = usePointerDrag();
   const keys = tools.map(panel => panel.key), active = keys.filter(key => open[key]);
   const labels = Object.fromEntries(tools.map(panel => [panel.key, t(panel.label)]));
   const geometry = (first, second) => ({
     before: root.current.querySelector(`[data-pane="${first}"]`).getBoundingClientRect().height,
     after: root.current.querySelector(`[data-pane="${second}"]`).getBoundingClientRect().height,
   });
-  const resize = (first, second, value, sizes = layout.right) => changeLayout({ right: resizeSidebar(sizes, first, second, value) });
-  const finish = event => {
-    if (!gesture.current) return;
-    gesture.current = null;
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
-    persistLayout();
-  };
   return <aside ref={root} className="sc-wb-right" hidden={hidden} style={{ '--wb-pane-min-height': `${sidebarMinimum}px` }}>{keys.map(key => {
     const next = !expandedPane && open[key] ? active[active.indexOf(key) + 1] : null;
     const enlarged = expandedPane === key;
@@ -45,17 +39,22 @@ export function Sidebar({ workbench, Button, Select, t, layout, changeLayout, pe
       onPointerDown={event => {
         if (event.button !== 0) return;
         event.preventDefault();
-        gesture.current = { position: event.clientY, ...geometry(key, next), sizes: layout.right };
-        event.currentTarget.setPointerCapture(event.pointerId);
-      }} onPointerMove={event => {
-        const start = gesture.current;
-        if (start) resize(key, next, { ...start, delta: event.clientY - start.position }, start.sizes);
-      }} onPointerUp={finish} onPointerCancel={finish} onLostPointerCapture={finish}
+        const position = event.clientY, pair = geometry(key, next), sizes = layout.right;
+        const target = event.currentTarget;
+        let previous = sizes;
+        if (drag.start(event, (_, y) => {
+          const right = resizeSidebar(sizes, key, next, { ...pair, delta: y - position });
+          if (right[key] === previous[key] && right[next] === previous[next]) return;
+          previous = right;
+          changeLayout({ right });
+        }, () => { delete target.dataset.dragging; persistLayout(); })) target.dataset.dragging = '';
+      }} {...drag.events}
       onKeyDown={event => {
         if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
         event.preventDefault(); event.stopPropagation();
         const pair = geometry(key, next);
-        resize(key, next, { ...pair, delta: event.key === 'Home' ? -pair.before : event.key === 'End' ? pair.after : event.key === 'ArrowUp' ? -10 : 10 });
+        const right = resizeSidebar(layout.right, key, next, { ...pair, delta: event.key === 'Home' ? -pair.before : event.key === 'End' ? pair.after : event.key === 'ArrowUp' ? -10 : 10 });
+        changeLayout({ right });
         persistLayout();
       }} />}</React.Fragment>;
   })}</aside>;

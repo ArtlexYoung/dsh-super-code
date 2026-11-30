@@ -21,7 +21,7 @@ export function Toolbar({ workbench, snapshot, current, secondLevel, autoHide, B
   useLayoutEffect(() => {
     if (!autoHide || pinned) return;
     const area = toolbarArea.current, owner = area.ownerDocument.defaultView;
-    let timer;
+    let timer, measurementFrame, bounds;
     const cancel = () => { owner.clearTimeout(timer); timer = undefined; };
     const schedule = next => {
       if (next === hovered) { cancel(); return; }
@@ -29,9 +29,13 @@ export function Toolbar({ workbench, snapshot, current, secondLevel, autoHide, B
     };
     const move = event => {
       if (event.pointerType !== 'mouse') return;
-      const { left, right, top } = area.getBoundingClientRect();
-      const bottom = expanded ? toolbar.current.getBoundingClientRect().bottom + TOOLBAR_COLLAPSE_BUFFER : top + TOOLBAR_REVEAL_EDGE;
-      schedule(event.clientX >= left && event.clientX < right && event.clientY >= top && event.clientY < bottom);
+      if (!bounds) {
+        const { left, right, top } = area.getBoundingClientRect();
+        const bottom = expanded ? toolbar.current.getBoundingClientRect().bottom + TOOLBAR_COLLAPSE_BUFFER : top + TOOLBAR_REVEAL_EDGE;
+        bounds = { left, right, top, bottom };
+        measurementFrame = owner.requestAnimationFrame(() => { bounds = undefined; measurementFrame = undefined; });
+      }
+      schedule(event.clientX >= bounds.left && event.clientX < bounds.right && event.clientY >= bounds.top && event.clientY < bounds.bottom);
     };
     const leave = event => {
       if (event.pointerType === 'mouse' && (!expanded || !event.relatedTarget)) schedule(false);
@@ -46,6 +50,7 @@ export function Toolbar({ workbench, snapshot, current, secondLevel, autoHide, B
     owner.addEventListener('blur', leaveWindow);
     return () => {
       cancel();
+      if (measurementFrame !== undefined) owner.cancelAnimationFrame(measurementFrame);
       target.removeEventListener('pointermove', move, true);
       area.removeEventListener('pointerenter', move);
       target.removeEventListener(exitEvent, leave);

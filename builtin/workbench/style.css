@@ -186,8 +186,8 @@ body[data-ds-dark-theme] .sc-workbench[data-palette=vscode]{
 .sc-wb-splitter{position:relative;z-index:1;cursor:col-resize;touch-action:none;background:transparent;border:0;outline:none}
 .sc-wb-splitter:before{content:'';position:absolute;inset:0 -2px}
 .sc-wb-splitter:after{content:'';position:absolute;inset:12px 1px;border-radius:2px;background:var(--wb-muted);opacity:0;pointer-events:none;transition:opacity var(--sc-duration-fast)}
-.sc-wb-splitter:hover:after,.sc-wb-splitter:focus-visible:after,.sc-wb-splitter:active:after{opacity:.55}
-.sc-wb-splitter:focus-visible:after,.sc-wb-splitter:active:after{background:var(--wb-accent);opacity:1}
+.sc-wb-splitter:hover:after,.sc-wb-splitter:focus-visible:after,.sc-wb-splitter[data-dragging]:after{opacity:.55}
+.sc-wb-splitter:focus-visible:after,.sc-wb-splitter[data-dragging]:after{background:var(--wb-accent);opacity:1}
 .sc-wb-section{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;color:var(--wb-muted);font-size:11px;letter-spacing:.02em;flex:none}
 .sc-wb-section strong{font-weight:600}
 .sc-wb-section small{font-variant-numeric:tabular-nums}
@@ -388,7 +388,7 @@ body[data-ds-dark-theme] .sc-workbench:is([data-palette=idea],[data-palette=idea
 .sc-wb-editor-divider[data-vertical=true]{cursor:row-resize}
 .sc-wb-editor-divider::before{content:"";position:absolute;inset:0 -3px}
 .sc-wb-editor-divider[data-vertical=true]::before{inset:-3px 0}
-.sc-wb-editor-divider:is(:hover,:focus-visible){outline:2px solid var(--wb-accent);outline-offset:-1px}
+.sc-wb-editor-divider:is(:hover,:focus-visible,[data-dragging]){outline:2px solid var(--wb-accent);outline-offset:-1px}
 .sc-wb-editor-area{position:relative;display:flex;flex:1;min-width:0;min-height:0}
 .sc-wb-editor-area>.sc-wb-empty{position:absolute;inset:0;pointer-events:none}
 .sc-wb-editor-area[data-markdown-split=true]>.sc-wb-editor,.sc-wb-editor-area[data-markdown-split=true]>.sc-wb-markdown{box-sizing:border-box;flex:1 1 0;min-width:0}
@@ -599,6 +599,7 @@ body[data-ds-dark-theme] .sc-workbench:is([data-palette=idea],[data-palette=idea
 .sc-wb-dialog[data-pinned=true]>.sc-wb-dialog-heading{box-shadow:inset 0 2px var(--wb-accent)}
 .sc-wb-dialog-heading,.sc-wb-assistant>header{box-sizing:border-box;height:42px;min-height:42px;display:flex;align-items:center;gap:8px;justify-content:space-between;padding:5px 10px 5px 16px;border-bottom:1px solid var(--wb-line);border-radius:var(--wb-popup-radius) var(--wb-popup-radius) 0 0;background:var(--wb-surface);user-select:none}
 .sc-wb-dialog-heading{cursor:grab;touch-action:none}
+.sc-wb-dialog[data-gesture=move]>.sc-wb-dialog-heading{cursor:grabbing}
 .sc-wb-dialog-heading>strong,.sc-wb-assistant>header>strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
 .sc-wb-dialog nav,.sc-wb-assistant nav{display:flex;gap:2px;flex:none}
 .sc-wb-dialog nav button,.sc-wb-assistant nav button{font-size:11px;padding:4px 6px}
@@ -974,7 +975,7 @@ body[data-ds-dark-theme] .sc-workbench:is([data-palette=idea],[data-palette=idea
 .sc-workbench[data-palette=idea] .sc-wb-tools-left>.sc-wb-side-rail{box-shadow:inset -1px 0 var(--wb-line)}
 .sc-workbench[data-palette=idea] .sc-wb-tools-right>.sc-wb-side-rail{box-shadow:inset 1px 0 var(--wb-line)}
 .sc-workbench[data-palette=idea] :is(.sc-wb-splitter-explorer,.sc-wb-splitter-reading){background:var(--wb-chrome);border-inline-start:1px solid var(--wb-line)}
-.sc-workbench[data-palette=idea] :is(.sc-wb-splitter-explorer,.sc-wb-splitter-reading):is(:hover,:focus-visible,:active){background:var(--wb-accent);border-color:var(--wb-accent)}
+.sc-workbench[data-palette=idea] :is(.sc-wb-splitter-explorer,.sc-wb-splitter-reading):is(:hover,:focus-visible,[data-dragging]){background:var(--wb-accent);border-color:var(--wb-accent)}
 .sc-workbench[data-palette=idea] :is(.sc-wb-splitter-explorer,.sc-wb-splitter-reading):after{content:none}
 :where(.sc-workbench[data-palette=idea]) .sc-wb-toolbar{min-height:48px;padding:6px 12px;gap:8px;box-shadow:var(--sc-shadow-rest)}
 :where(.sc-workbench[data-palette=idea]) .sc-wb-toolbar button{min-height:32px;padding:5px 8px}

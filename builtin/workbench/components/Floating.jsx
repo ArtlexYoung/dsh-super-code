@@ -4,6 +4,7 @@ import { centerRect, fitRect, moveRect, resizeRect } from '../editor/geometry.js
 import { defaults, keyOf, matchesShortcut } from '../editor/preferences.js';
 import { useWindowMode } from '../windows/presentation.js';
 import { Icon } from './Icon.jsx';
+import { usePointerDrag } from './usePointerDrag.js';
 
 const Boundary = createContext(null), dialogs = new Set();
 let sequence = 0;
@@ -30,7 +31,7 @@ export function FloatingBoundary({ children, preferences }) {
 
 export function Floating({ title, children, close, t, Button, anchor, className = '', initialSize, palette, openWindow, preferences, docked = false, toggleDock, quickInput = false }) {
   const boundary = useContext(Boundary), container = boundary?.element || document.body;
-  const panel = useRef(null), gesture = useRef(null), minimizedFrom = useRef('normal');
+  const panel = useRef(null), drag = usePointerDrag(), minimizedFrom = useRef('normal');
   const detach = quickInput ? undefined : openWindow;
   useWindowMode(detach, (preferences || boundary?.preferences)?.windowMode);
   const viewport = () => container === document.body ? { width: window.innerWidth, height: window.innerHeight } : { width: container.clientWidth, height: container.clientHeight };
@@ -68,20 +69,24 @@ export function Floating({ title, children, close, t, Button, anchor, className 
     const edge = event.target.closest('[data-resize]')?.dataset.resize;
     if (docked || event.button !== 0 || mode !== 'normal') return;
     if (!edge && (!event.target.closest('.sc-wb-dialog-heading') || event.target.closest('button'))) return;
-    event.preventDefault(); panel.current.setPointerCapture(event.pointerId);
-    gesture.current = { edge, x: event.clientX, y: event.clientY, rect };
+    event.preventDefault();
+    const { clientX, clientY, currentTarget: target } = event;
+    let previous = rect;
+    if (drag.start(event, (x, y) => {
+      const delta = { x: x - clientX, y: y - clientY };
+      const bounds = viewport();
+      const next = edge ? resizeRect(rect, delta, edge, bounds) : moveRect(rect, delta, bounds);
+      if (next.x === previous.x && next.y === previous.y && next.width === previous.width && next.height === previous.height) return;
+      previous = next;
+      setRect(next);
+    }, () => { delete target.dataset.gesture; })) target.dataset.gesture = edge ? 'resize' : 'move';
   }
-  const end = () => { gesture.current = null; };
   if (boundary && !boundary.element) return null;
   return createPortal(<section ref={panel} role="dialog" tabIndex={-1} aria-label={title} data-workbench-dialog data-palette={palette}
     className={`sc-workbench sc-wb-dialog ${className}`} data-mode={docked ? 'docked' : mode} data-pinned={pinned} data-quick-input={quickInput || undefined}
     style={docked ? { zIndex: 1 } : { left: shown.x, top: quickInput ? 8 : shown.y, width: shown.width, height: quickInput ? undefined : mode === 'minimized' ? 42 : shown.height, zIndex: rank(entry) }}
     onPointerDownCapture={() => { const next = ++sequence; entry.order = next; setOrder(next); }}
-    onPointerDown={quickInput ? undefined : pointerDown} onPointerMove={event => {
-      const start = gesture.current; if (!start) return;
-      const delta = { x: event.clientX - start.x, y: event.clientY - start.y };
-      setRect(start.edge ? resizeRect(start.rect, delta, start.edge, viewport()) : moveRect(start.rect, delta, viewport()));
-    }} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end}>
+    onPointerDown={quickInput ? undefined : pointerDown} {...drag.events}>
     <header className="sc-wb-dialog-heading" onDoubleClick={event => { if (!quickInput && !docked && !event.target.closest('button')) setMode(mode === 'maximized' ? 'normal' : 'maximized'); }}>
       <strong>{title}</strong><nav>
         {!quickInput && detach && <Button title={t('windowOpen')} aria-label={t('windowOpen')} onClick={() => { void detach(); }}><Icon name="window" /></Button>}

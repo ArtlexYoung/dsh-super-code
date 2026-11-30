@@ -266,7 +266,7 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
           onClick={() => toggleExplorerSection('outlineOpen')}><Icon name="chevron" /><strong>{t('symbols')}</strong></Button>
         {layout.outlineOpen && <Outline key={snapshot.file} symbols={snapshot.symbols} readerMode={snapshot.preferences.readerMode} workbench={workbench} Button={Button} t={t} />}
       </section>
-    </aside></div>}{!focused && leftOpen && <Splitter panel="explorer" label={t('resizeExplorer')} value={layout.explorer} ratio={.3}
+    </aside></div>}{!focused && leftOpen && <Splitter panel="explorer" label={t('resizeExplorer')} value={layout.explorer} ratio={.3} contentSelector=".sc-wb-explorer"
       change={value => changeLayout({ explorer: value })} commit={persistLayout} />}<EditorGroups groups={groups} layout={groupLayout} tabLayout={tabLayout} canSplit={canSplit} Button={Button} t={t}
       fileOnly={fileOnly} closeOnly={closeOnly} secondary={secondLevel} focus={readingFocusActive} toggleFocus={!focused ? toggleFocus : undefined}
       viewportLayout={layout} editorViewTitle={settingsInEditor ? t('settings') : diffInEditor ? panel.path : undefined} closeEditorView={panelInEditor ? closeWorkbenchPanel : undefined} openEditorView={panelInEditor ? openPanelWindow : undefined} cwd={fileContext?.()?.cwd} list={primary.list} revealDirectory={revealDirectory}
@@ -274,7 +274,7 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
       {panelInEditor && <section className={settingsInEditor ? 'sc-wb-settings-editor' : 'sc-wb-diff-editor'} aria-label={settingsInEditor ? t('settings') : panel.path}>
         <PanelContent key={panel.id} panel={panel} workbench={workbench} Button={Button} Select={Select} t={t} />
       </section>}
-    </EditorGroups>{!focused && rightVisible && <Splitter panel="reading" label={t('resizeReading')} value={layout.reading} ratio={.48}
+    </EditorGroups>{!focused && rightVisible && <Splitter panel="reading" label={t('resizeReading')} value={layout.reading} ratio={.48} contentSelector=".sc-wb-right"
       change={value => changeLayout({ reading: value })} commit={persistLayout} />}{!focused && <div className="sc-wb-tools sc-wb-tools-right"><Sidebar key={sessionId} hidden={!rightVisible} id={sidebarId}
       workbench={workbench} Button={Button} Select={Select} t={t} layout={layout} changeLayout={changeLayout} persistLayout={persistLayout}
       tools={rightTools} open={rightOpen} toggle={toggleRight} expandedPane={expandedPane} expand={setExpandedTool} items={snapshot.assistant?.conversations}

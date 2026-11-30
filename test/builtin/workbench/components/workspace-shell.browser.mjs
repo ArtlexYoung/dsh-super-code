@@ -306,6 +306,22 @@ try {
       assert.ok(inMotion > collapsedTop && inMotion < expandedTop, '展开途中工作区应位于收起和展开位置之间');
       assert.equal(await toolbar.evaluate(node => node.inert), false);
       assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
+      const reads = await area.evaluate(node => {
+        const toolbar = node.querySelector('.sc-wb-toolbar');
+        const measureArea = node.getBoundingClientRect.bind(node), measureToolbar = toolbar.getBoundingClientRect.bind(toolbar);
+        const { left, top } = measureArea();
+        const calls = { area: 0, toolbar: 0 };
+        node.getBoundingClientRect = () => { calls.area++; return measureArea(); };
+        toolbar.getBoundingClientRect = () => { calls.toolbar++; return measureToolbar(); };
+        try {
+          for (let i = 0; i < 24; i++) window.dispatchEvent(new PointerEvent('pointermove', { pointerType: 'mouse', clientX: left + 80 + i, clientY: top + 5 }));
+          return calls;
+        } finally {
+          delete node.getBoundingClientRect;
+          delete toolbar.getBoundingClientRect;
+        }
+      });
+      assert.deepEqual(reads, { area: 1, toolbar: 1 });
       await shot('toolbar-autohide-hover');
       await page.mouse.move(topEdge.x + 80, expandedTop + 15);
       assert.equal(await toggle.getAttribute('aria-expanded'), 'true', '离开工具栏十五像素时保持展开');
@@ -452,6 +468,115 @@ try {
     } finally { await page.close(); }
   });
 
+  await test('快速拖动侧栏时每帧最多更新一次，松手保存最后位置', async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    page.setDefaultTimeout(5000);
+    try {
+      await page.goto(`http://127.0.0.1:${server.address().port}/`);
+      const splitter = page.locator('.sc-wb-splitter-explorer');
+      await splitter.waitFor();
+      await splitter.evaluate(node => node.addEventListener('pointerdown', event => { node.testPointer = event.pointerId; }, { once: true }));
+      const { x, y, width, height } = await splitter.boundingBox();
+      await page.mouse.move(x + width / 2, y + height / 2);
+      await page.mouse.down();
+      const observed = await splitter.evaluate(async (node, { x, y }) => {
+        const layout = window.test.controller.layout;
+        const initial = layout.snapshot().explorer;
+        const minimum = Number(node.getAttribute('aria-valuemin'));
+        const pointer = (type, delta, pointerId = node.testPointer) => node.dispatchEvent(new PointerEvent(type, {
+          bubbles: true, pointerId, clientX: x + delta, clientY: y, buttons: type === 'pointermove' ? 1 : 0,
+        }));
+        const nextFrame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+        const widths = [];
+        const unsubscribe = layout.subscribe(() => widths.push(layout.snapshot().explorer));
+        try {
+          for (let delta = 1; delta <= 24; delta++) pointer('pointermove', delta);
+          pointer('pointermove', 52, node.testPointer + 1);
+          const beforeFrame = widths.length;
+          await nextFrame();
+          const firstFrame = widths.splice(0);
+          for (let delta = -101; delta >= -124; delta--) pointer('pointermove', delta);
+          await nextFrame();
+          const boundaryFrame = widths.splice(0);
+          pointer('pointermove', -150);
+          await nextFrame();
+          const repeatedBoundary = widths.splice(0);
+          pointer('pointermove', 31);
+          pointer('pointerup', 41);
+          await Promise.resolve();
+          const saved = JSON.parse(localStorage.getItem('dsh-super-code-workbench-layout'))?.explorer;
+          await nextFrame();
+          return { initial, minimum, beforeFrame, firstFrame, boundaryFrame, repeatedBoundary, saved, release: widths };
+        } finally { unsubscribe(); }
+      }, { x: x + width / 2, y: y + height / 2 });
+      await page.mouse.up();
+      const { initial, minimum } = observed;
+      assert.deepEqual(observed, { initial, minimum, beforeFrame: 0, firstFrame: [initial + 24], boundaryFrame: [minimum], repeatedBoundary: [], saved: initial + 41, release: [initial + 41] });
+
+      // A platform cancellation can report (0, 0). Keep the last usable move
+      // and leave the next gesture free to capture the pointer.
+      await splitter.evaluate(node => node.addEventListener('pointerdown', event => { node.testPointer = event.pointerId; }, { once: true }));
+      await splitter.hover();
+      await page.mouse.down();
+      const canceled = await splitter.evaluate(async node => {
+        const layout = window.test.controller.layout;
+        const start = layout.snapshot().explorer;
+        const { left, top, width, height } = node.getBoundingClientRect();
+        const clientX = left + width / 2 + 19, clientY = top + height / 2;
+        node.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: node.testPointer, clientX, clientY, buttons: 1 }));
+        node.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, pointerId: node.testPointer }));
+        await new Promise(resolve => requestAnimationFrame(() => resolve()));
+        return { delta: layout.snapshot().explorer - start, dragging: node.hasAttribute('data-dragging'), captured: node.hasPointerCapture(node.testPointer) };
+      });
+      await page.mouse.up();
+      assert.deepEqual(canceled, { delta: 19, dragging: false, captured: false });
+      await splitter.press('ArrowRight');
+      assert.equal(await page.evaluate(() => window.test.controller.layout.snapshot().explorer), initial + 41 + 19 + 10);
+    } finally { await page.close(); }
+  });
+  await test('右侧区域高度、搜索浮窗位置与大小随指针调整', async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+    page.setDefaultTimeout(5000);
+    async function drag(handle, deltaX, deltaY, active, done) {
+      const { x, y, width, height } = await handle.boundingBox();
+      const start = { x: x + width / 2, y: y + height / 2 };
+      await page.mouse.move(start.x, start.y);
+      await page.mouse.down();
+      try {
+        await active?.();
+        await page.mouse.move(start.x + deltaX, start.y + deltaY, { steps: 3 });
+      } finally { await page.mouse.up(); }
+      await done?.();
+    }
+    try {
+      await page.goto(`http://127.0.0.1:${server.address().port}/`);
+      await page.locator('.sc-wb-main').waitFor();
+      await page.locator('.sc-wb-side-rail-right').getByRole('button', { name: '快速对话', exact: true }).click();
+      const separator = page.getByRole('separator', { name: '调整区域高度 · 对话' });
+      const height = Number(await separator.getAttribute('aria-valuenow'));
+      await drag(separator, 0, -45, async () => assert.notEqual(await separator.getAttribute('data-dragging'), null), async () => {
+        assert.equal(await separator.getAttribute('data-dragging'), null);
+        assert.ok(Number(await separator.getAttribute('aria-valuenow')) < height);
+        const { value, saved } = await page.evaluate(() => ({ value: window.test.controller.layout.snapshot().right, saved: JSON.parse(localStorage.getItem('dsh-super-code-workbench-layout')).right }));
+        assert.deepEqual(value, saved);
+      });
+      await page.evaluate(() => window.test.theme('idea', false));
+      await page.locator('[data-toolbar-action=project]').click();
+      const dialog = page.locator('.sc-wb-dialog');
+      const heading = dialog.locator('.sc-wb-dialog-heading strong');
+      const first = await dialog.boundingBox();
+      await drag(heading, 38, 27, async () => assert.equal(await dialog.getAttribute('data-gesture'), 'move'));
+      const moved = await dialog.boundingBox();
+      assert.ok(Math.abs(moved.x - first.x - 38) <= 1 && Math.abs(moved.y - first.y - 27) <= 1);
+      await drag(dialog.locator('[data-resize=se]'), -45, -36, async () => assert.equal(await dialog.getAttribute('data-gesture'), 'resize'));
+      const resized = await dialog.boundingBox();
+      assert.ok(Math.abs(resized.width - moved.width + 45) <= 1 && Math.abs(resized.height - moved.height + 36) <= 1);
+      assert.equal(await dialog.getAttribute('data-gesture'), null);
+      await dialog.getByRole('combobox').fill('add');
+      await dialog.getByRole('combobox').press('Escape');
+      await dialog.waitFor({ state: 'hidden' });
+    } finally { await page.close(); }
+  });
   await test('工作台圆角面板保持四周等距并保留侧栏内部分隔线', { timeout: 30000 }, async t => {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     page.setDefaultTimeout(5000);

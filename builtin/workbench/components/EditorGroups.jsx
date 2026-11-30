@@ -1,6 +1,7 @@
-import React, { useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { EditorPane, openGroupTab } from './EditorPane.jsx';
 import { groupRect } from '../editor/groups.js';
+import { usePointerDrag } from './usePointerDrag.js';
 
 const DROP_EDGE = .2, DIVIDER_STEP = .05;
 
@@ -72,10 +73,9 @@ export function useTabLayout(groups, openWindow, canSplit) {
 }
 
 function Divider({ node, rect, resize, t }) {
-  const gesture = useRef(null), vertical = node.vertical;
+  const drag = usePointerDrag(), vertical = node.vertical;
   const position = (vertical ? rect.top : rect.left) + (vertical ? rect.height : rect.width) * node.ratio;
   const box = groupRect(vertical ? { ...rect, top: position, height: 0 } : { ...rect, left: position, width: 0 });
-  const coordinate = vertical ? 'clientY' : 'clientX';
   return <div className="sc-wb-editor-divider" data-vertical={vertical} style={box} role="separator" tabIndex={0}
     aria-label={t(vertical ? 'resizeEditorHeight' : 'resizeEditorWidth')} aria-orientation={vertical ? 'horizontal' : 'vertical'}
     aria-valuemin={20} aria-valuemax={80} aria-valuenow={Math.round(node.ratio * 100)}
@@ -83,12 +83,13 @@ function Divider({ node, rect, resize, t }) {
       if (event.button !== 0) return;
       event.preventDefault();
       const parent = event.currentTarget.parentElement.getBoundingClientRect();
-      gesture.current = { coordinate: event[coordinate], ratio: node.ratio, length: vertical ? parent.height * rect.height : parent.width * rect.width };
-      event.currentTarget.setPointerCapture(event.pointerId);
-    }} onPointerMove={event => {
-      const start = gesture.current;
-      if (start?.length) resize(node, start.ratio + (event[coordinate] - start.coordinate) / start.length);
-    }} onLostPointerCapture={() => { gesture.current = null; }}
+      const length = vertical ? parent.height * rect.height : parent.width * rect.width;
+      if (!length) return;
+      const start = vertical ? event.clientY : event.clientX, ratio = node.ratio;
+      const target = event.currentTarget;
+      if (drag.start(event, (x, y) => resize(node, ratio + ((vertical ? y : x) - start) / length),
+        () => { delete target.dataset.dragging; })) target.dataset.dragging = '';
+    }} {...drag.events}
     onDoubleClick={() => resize(node, .5)} onKeyDown={event => {
       const keys = vertical ? ['ArrowUp', 'ArrowDown'] : ['ArrowLeft', 'ArrowRight'];
       if (!keys.includes(event.key)) return;

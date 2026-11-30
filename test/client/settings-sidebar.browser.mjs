@@ -161,6 +161,29 @@ try {
       assert.ok(changes.y+changes.height<=box.y+box.height+1);
       await sidebar.evaluate(el=>{el.style.height='760px';el.style.width=''});
     });
+    await t.test('极光画布在调整宽度时保持尺寸，选中药丸与三个标签对齐',async()=>{
+      const sidebar=page.locator('main>aside'), nav=sidebar.locator('nav').first();
+      await page.emulateMedia({reducedMotion:'reduce'});
+      let original;
+      for(const width of [260,420]){
+        await sidebar.evaluate((el,w)=>el.style.width=w+'px',width);
+        const art=await sidebar.locator('.dsh-super-code-workspace-aurora').evaluate(el=>{
+          const css=getComputedStyle(el,'::before');return [css.width,css.height,css.transform,css.backgroundImage,css.animationName];
+        });
+        assert.match(art[3],/radial-gradient/);assert.equal(art[4],'none');
+        if(original)assert.deepEqual(art,original);original=art;
+        for(const section of ['tree','memory','tasks']){
+          await nav.locator(`[data-workspace-section=${section}]`).click();
+          const offset=await nav.evaluate(el=>{
+            const pill=getComputedStyle(el,'::before'),button=el.querySelector('[aria-pressed=true]').getBoundingClientRect();
+            const left=el.getBoundingClientRect().left+el.clientLeft+parseFloat(pill.left)+new DOMMatrix(pill.transform).m41;
+            return Math.max(Math.abs(left-button.left),Math.abs(parseFloat(pill.width)-button.width));
+          });
+          assert.ok(offset<1,section+' at '+width);
+        }
+      }
+      await sidebar.evaluate(el=>el.style.width='');await page.emulateMedia({reducedMotion:'no-preference'});
+    });
     await t.test('侧栏快速切换即时响应，减少动态效果后没有残留动画',async()=>{
       const nav=page.locator('.dsh-super-code-workspace-navigation');
       const result=await page.evaluate(()=>{

@@ -42,6 +42,7 @@ function SuperCodeWorkspace(props) {
     focusSection.current = ''
   }, [active])
   return React.createElement('section', { className: 'dsh-super-code-workspace', 'aria-label': text(props.t, 'workspace.title') },
+    React.createElement('div', { className: 'dsh-super-code-workspace-aurora', 'aria-hidden': true }),
     React.createElement('div', { ref: layout, className: 'dsh-super-code-workspace-layout', 'data-active-section': active },
       React.createElement('nav', { className: 'dsh-super-code-workspace-navigation', 'aria-label': text(props.t, 'workspace.title') },
         ...sections.map(section => React.createElement(ActionButton, { key: section, type: 'button',

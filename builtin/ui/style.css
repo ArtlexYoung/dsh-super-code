@@ -307,13 +307,18 @@
 .dsh-super-code-confirm-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
 .dsh-super-code-confirm .dsh-super-code-confirm-empty{padding:20px 16px;background:var(--sc-surface);border-radius:12px}
 
-/* Compact horizontal navigation retains the Vetta colors and inline pane state. */
-.dsh-super-code-workspace{container:super-code-workspace / inline-size;height:100%;min-height:0;overflow:auto;background:var(--sc-surface)}
-.dsh-super-code-workspace-layout{display:flex;flex-direction:column;height:100%;min-height:0;min-width:0}
-.dsh-super-code-workspace-navigation{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));flex:none;gap:2px;margin:7px 10px;padding:2px;border:1px solid var(--sc-line);border-radius:9px;background:var(--sc-chrome)}
-.dsh-super-code-workspace-navigation>button{display:flex;align-items:center;justify-content:center;min-width:0;gap:6px;border:0;border-radius:6px;padding:5px 6px;background:transparent;color:var(--sc-muted);font-size:13px;font-weight:500;line-height:20px;white-space:nowrap}
+/* Fixed-size aurora artwork is cropped by the host pane as its width changes. */
+.dsh-super-code-workspace{container:super-code-workspace / inline-size;position:relative;isolation:isolate;height:100%;min-height:0;overflow:clip;background:var(--wb-canvas)}
+.dsh-super-code-workspace-aurora{position:absolute;inset:0;z-index:-1;overflow:clip;pointer-events:none}
+.dsh-super-code-workspace-aurora::before{content:"";position:absolute;z-index:-1;pointer-events:none;width:1040px;height:1120px;left:-355px;top:-216px;background:var(--sc-aurora-field);opacity:.64;transform:rotate(-15deg);animation:sc-wb-aurora-drift var(--wb-aurora-period) ease-in-out infinite alternate}
+.dsh-super-code-workspace-layout{display:flex;flex-direction:column;height:100%;min-height:0;min-width:0;padding:8px;gap:8px}
+.dsh-super-code-workspace-navigation{position:relative;isolation:isolate;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));flex:none;padding:3px;border:1px solid color-mix(in srgb,var(--sc-bg) 70%,transparent);border-radius:13px;background:color-mix(in srgb,var(--sc-bg) 84%,transparent);box-shadow:var(--sc-shadow-rest)}
+.dsh-super-code-workspace-navigation::before{content:"";position:absolute;z-index:-1;pointer-events:none;inset:3px auto 3px 3px;width:calc((100% - 6px)/3);border-radius:100px;background:var(--sc-selected);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--sc-accent) 18%,transparent),0 1px 3px #21375e12;transform:translateX(var(--sc-pill-offset,0%));transition:transform 240ms cubic-bezier(.22,.85,.24,1)}
+.dsh-super-code-workspace-layout[data-active-section=tree]{--sc-pill-offset:100%}
+.dsh-super-code-workspace-layout[data-active-section=memory]{--sc-pill-offset:200%}
+.dsh-super-code-workspace-navigation>button{display:flex;align-items:center;justify-content:center;min-width:0;gap:6px;border:0;border-radius:100px;padding:5px 6px;background:transparent;color:var(--sc-muted);font-size:13px;font-weight:500;line-height:20px;white-space:nowrap}
 .dsh-super-code-workspace-navigation>button>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
-.dsh-super-code-workspace-navigation>button[aria-pressed=true]{background:var(--sc-raised);color:var(--sc-accent-ink);box-shadow:inset 0 0 0 1px var(--sc-line),var(--sc-shadow-rest)}
+.dsh-super-code-workspace-navigation>button[aria-pressed=true]{color:var(--sc-accent-ink)}
 .dsh-super-code-workspace-navigation>button:hover:not([aria-pressed=true]){background:var(--sc-hover)}
 .dsh-super-code-workspace-navigation>button>.dsh-super-code-glyph{width:16px;height:16px;flex:none;color:inherit}
 @container super-code-workspace (max-width:280px){.dsh-super-code-workspace-navigation>button{gap:4px;padding-inline:4px}.dsh-super-code-workspace-navigation>button>.dsh-super-code-glyph{display:none}}
@@ -335,8 +340,10 @@
 .dsh-super-code-workspace .dsh-super-code-feedback-step{padding:4px 6px;margin:2px 0}
 .dsh-super-code-workspace .dsh-super-code-feedback-status:before{width:5px;height:5px;background:currentColor}
 .dsh-super-code-workspace .dsh-super-code-tree-header{padding:8px 12px}
-.dsh-super-code-workspace-content{border-top:1px solid var(--sc-line)}
-@container super-code-workspace (max-width:280px){.dsh-super-code-workspace-navigation{margin-inline:6px}}
+.dsh-super-code-workspace-content,.dsh-super-code-workspace-layout>.sc-wb-changes{border:1px solid color-mix(in srgb,var(--sc-line) 58%,transparent);border-radius:12px;background:var(--sc-bg);box-shadow:var(--sc-shadow-panel);overflow:clip}
+.dsh-super-code-workspace .dsh-super-code-graph-scroll{background:var(--sc-bg)}
+@media(prefers-reduced-motion:reduce){.dsh-super-code-workspace-aurora::before{animation:none}.dsh-super-code-workspace-navigation::before{transition:none}}
+@container super-code-workspace (max-width:280px){.dsh-super-code-workspace-layout{padding:6px;gap:6px}}
 
 /* Read-only journal feedback, independent of the graph camera and model context. */
 .dsh-super-code-feedback{height:100%;min-height:0;min-width:0;display:flex;flex-direction:column}

@@ -56,6 +56,28 @@ try {
     });
     t.afterEach(async () => { await page.evaluate(() => window.test?.dispose()); await page.close(); assert.deepEqual(errors, []); });
 
+    for (const palette of ['vscode', 'idea', 'idea-new']) {
+      await t.test(`${palette} 标签溢出时可直接切换文件`, async () => {
+        await page.evaluate(palette => window.test.theme(palette, false), palette);
+        await open(['a.ts']);
+        const picker = page.getByRole('combobox', { name: '切换已打开的标签' });
+        assert.equal(await picker.count(), 0);
+        const files = Array.from({ length: 14 }, (_, i) => `folder-${i}/example.ts`);
+        await page.evaluate(files => files.forEach(path => window.test.external(path, path)), files);
+        await open(files);
+        await picker.selectOption({ label: files[0] });
+        await page.waitForFunction(file => window.test.controller.snapshot().file === file, files[0]);
+        const strip = page.locator('.sc-wb-tabs').first();
+        await strip.hover();
+        const before = await strip.evaluate(el => el.scrollLeft);
+        await page.mouse.wheel(0, 180);
+        await page.waitForFunction(before => document.querySelector('.sc-wb-tabs').scrollLeft > before, before);
+        await capture(page, `overflow-${palette}`);
+        await menu(page, files[1], '关闭其他标签');
+        await picker.waitFor({ state: 'detached' });
+      });
+    }
+
     await t.test('右键批量关闭保留固定项，逐个确认草稿，取消后快捷键恢复', async () => {
       await open(['a.ts', 'b.ts', 'folder/test.py']);
       await page.evaluate(async () => {

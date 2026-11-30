@@ -30,28 +30,34 @@ test('distribution includes official resources and excludes standalone oil updat
   assert.throws(() => adaptOil('## Changed layout'), /needs review/);
 });
 
-test('changed Skill licenses block the candidate and keep its installed files intact', async t => {
+test('only bundled or reviewed Skill licenses pass inspection', async t => {
   const root = await mkdtemp(join(tmpdir(), 'super-code-license-test-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const source = sources.find(candidate => candidate.id === 'openspec')!;
   const bundle = join(root, 'builtin/skills/openspec');
   const originalLicense = 'MIT License\nCopyright (c) OpenSpec Contributors\n';
+  const reviewedLicense = (await readFile(new URL('../../builtin/skills/openspec/LICENSE', import.meta.url), 'utf8'))
+    .replace('Copyright (c) 2024 OpenSpec Contributors', 'Copyright (c) 2025 FISSION AI INC');
   const revision = 'a'.repeat(40);
   await mkdir(bundle, { recursive: true });
   await writeFile(join(bundle, 'LICENSE'), originalLicense);
   await writeFile(join(bundle, 'distribution.json'), JSON.stringify({ version: '1.17.0', revision: 'b'.repeat(40) }));
   await writeFile(join(root, 'package.json'), JSON.stringify({ dependencies: { '@fission-ai/openspec': '1.17.0' } }));
-  const inspect = (license: string) => inspectSource(root, source, async (path: string) => {
+  const inspect = (license: string, version = '1.17.0') => inspectSource(root, source, async (path: string) => {
     if (path.endsWith('/commits/HEAD')) return { sha: revision };
-    if (path.endsWith(`/package.json?ref=${revision}`)) return JSON.stringify({ version: '1.17.0' });
+    if (path.endsWith(`/package.json?ref=${revision}`)) return JSON.stringify({ version });
     assert.ok(path.endsWith(`/LICENSE?ref=${revision}`), path);
     return license;
   });
   assert.equal((await inspect(originalLicense)).blocked, undefined);
-  for (const license of [originalLicense.replace('OpenSpec Contributors', 'FISSION AI INC'), 'Other license terms']) {
+  const reviewedUpdate = await inspect(reviewedLicense, '2.2.0');
+  assert.equal(reviewedUpdate.license, 'MIT');
+  assert.equal(reviewedUpdate.blocked, 'Major Skill update requires a compatibility review');
+  for (const license of [reviewedLicense + '\nAdditional terms', 'Other license terms']) {
     const candidate = await inspect(license);
     assert.equal(candidate.revision, revision);
     assert.equal(candidate.changed, true);
+    assert.equal(candidate.license, 'unreviewed');
     assert.match(candidate.blocked!, /review openspec/);
     assert.equal((await applyUpdates(root, { branch: 'chore/test-updates' }, { skills: [candidate], dependencies: [], failures: [] }, root, root)).status, 'blocked');
     assert.equal(await readFile(join(bundle, 'LICENSE'), 'utf8'), originalLicense);

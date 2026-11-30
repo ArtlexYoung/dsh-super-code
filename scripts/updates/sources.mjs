@@ -12,6 +12,11 @@ export const sources = [
   { id: 'oil-ui', repo: 'oil-oil/oil-ui', prefix: '', manifest: 'SKILL.md' },
   { id: 'openspec', repo: 'Fission-AI/OpenSpec', prefix: '', manifest: 'package.json' },
 ];
+const reviewedLicenseHashes = {
+  // OpenSpec v2.2.0 has the same MIT terms with an updated copyright notice.
+  // The release tag, npm tarball and revision d0ee451308f09992e6adbf1693c3d4f4c37424ed match.
+  openspec: '865a2539b5d201fc38a2cb8e87f39109e5c7d00744e180ae7fa820c52bc48acf',
+};
 export const hash = data => createHash('sha256').update(data).digest('hex');
 export const readJson = async path => JSON.parse(await readFile(path, 'utf8'));
 export async function command(file, args, cwd, options = {}) {
@@ -43,15 +48,15 @@ export async function inspectSource(root, source, get = github) {
   const version = metadata.version;
   if (typeof version !== 'string' || !/^\d+\.\d+\.\d+(?:[-+].+)?$/.test(version)) throw new Error(`Unrecognized version: ${source.id}`);
   const bundledLicense = (await readFile(join(root, 'builtin/skills', source.id, 'LICENSE'), 'utf8')).trim();
-  const recognizedLicense = license.includes('MIT License');
-  const licenseMatches = recognizedLicense && license === bundledLicense;
+  const licenseAccepted = license.includes('MIT License')
+    && (license === bundledLicense || hash(license) === reviewedLicenseHashes[source.id]);
   const changed = current.revision !== commit.sha;
-  const blocked = !licenseMatches ? `License text changed or is unrecognized; review ${source.id} before updating`
+  const blocked = !licenseAccepted ? `License text changed or is unrecognized; review ${source.id} before updating`
     : !changed ? undefined : source.id === 'pstack' ? 'PStack host adapter is pinned to its reviewed revision; review overrides before upgrading'
     : version.split('.')[0] !== current.version.split('.')[0] ? 'Major Skill update requires a compatibility review'
     : source.id === 'openspec' && version !== (await readJson(join(root, 'package.json'))).dependencies['@fission-ai/openspec'] ? 'OpenSpec Skills and bundled CLI must be upgraded together' : undefined;
   return { ...source, currentVersion: current.version, currentRevision: current.revision, version, revision: commit.sha,
-    license: licenseMatches ? 'MIT' : 'unreviewed', changed, ...(blocked ? { blocked } : {}) };
+    license: licenseAccepted ? 'MIT' : 'unreviewed', changed, ...(blocked ? { blocked } : {}) };
 }
 
 export const blobHash = content => createHash('sha1').update(`blob ${content.length}\0`).update(content).digest('hex');

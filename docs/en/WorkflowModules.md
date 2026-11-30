@@ -34,7 +34,7 @@ Render only the module’s content area. The outer page already provides its hea
 
 ## Theme and module styles
 
-Scope theme variables under `.sc-flows[data-page=your-module-id]` and give content classes a module-specific prefix. Do not change `body`, global buttons or another workflow’s selectors. Only the current module’s CSS is injected; switching pages removes it.
+Scope theme variables under `:is(.sc-flow-layout,.sc-flows)[data-page=your-module-id]` so the content area and side conversation share a palette. Keep content styles under `.sc-flows[data-page=your-module-id]` with module-specific class prefixes. Do not change `body`, global buttons or another workflow’s selectors. Only the current module’s CSS is injected; switching pages removes it.
 
 | Variables | Purpose |
 | --- | --- |
@@ -48,7 +48,9 @@ Scope theme variables under `.sc-flows[data-page=your-module-id]` and give conte
 
 Shared controls keep consistent action sizes, focus indicators, disabled feedback and layout rules. Modules may change colors, fonts, corners, backgrounds and content structure. Override a distinctive region in its module stylesheet instead of changing shared controls for one page.
 
-Provide dark tokens under `[data-ds-dark-theme] .sc-flows[data-page=your-module-id]` and respect reduced-motion preferences. The three bundled themes use local system fonts and do not download additional fonts.
+Shared styles map `--flow-*` to the existing conversation tokens. Backgrounds, inputs, buttons, focus indicators and the resize divider follow the module palette without separate conversation styles for each module.
+
+Provide dark tokens under `[data-ds-dark-theme] :is(.sc-flow-layout,.sc-flows)[data-page=your-module-id]` and respect reduced-motion preferences. The three bundled themes use local system fonts and do not download additional fonts.
 
 ## Validation
 

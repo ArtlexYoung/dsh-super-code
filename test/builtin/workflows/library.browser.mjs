@@ -14,7 +14,7 @@ const root = fileURLToPath(new URL('../../../', import.meta.url));
 const fixture = `import React,{useSyncExternalStore} from 'react';import{createRoot}from'react-dom/client';
 import{WorkflowLibrary}from'./builtin/workflows/Library.jsx';import{WorkflowWorkspace}from'./builtin/workflows/Workspace.jsx';import{zh,en}from'./builtin/workflows/locales.js';import catalog from './builtin/workflows/catalog.json';
 import workbenchStyle from './builtin/workbench/style.css';import uiStyle from './builtin/ui/style.css';for(const content of [uiStyle,workbenchStyle]){const style=document.createElement('style');style.textContent=content;document.head.appendChild(style)}import{AgentMessage,detailRecord}from'./builtin/sidebar/messages.js';import{icons}from'./builtin/ui/controls.js';import{zh as detailZh}from'./builtin/ui/locale.js';import{SafeMarkdown}from'./builtin/workbench/windows/markdown.jsx';icons.MarkdownText=SafeMarkdown;import{fixtureFileApi,specFixtureFiles}from'./test/builtin/workflows/fixture-files.js';const files={...specFixtureFiles},baseFilesApi=fixtureFileApi(files);let fileFailure=false;const filesApi={list:async(...args)=>{if(fileFailure)throw Error('offline');return baseFilesApi.list(...args)},read:async(...args)=>{if(fileFailure)throw Error('offline');return baseFilesApi.read(...args)}};
-const root=createRoot(document.getElementById('root'));let inline=false;let replyText='编号 007 保留为文本。金额按数值排序。',draftFailure=false;const replySaved={open:new Set()};function Conversation({useInput,inputActions,sessionId,agent,replyActions}){const input=useInput(value=>value);return <section className='sc-wb-conversation' data-conversation-agent={agent.id}><div className='dsh-super-code-detail-log'>{[17,18].map(seq=><AgentMessage key={seq} record={detailRecord({event:{type:'assistant/message',seq,time:1,data:{message:{content:[{type:'text',text:seq===17?replyText:'另外一条回复。'}]}}}})} saved={replySaved} t={key=>detailZh[key]||key} compact replyActions={replyActions}/>)}</div>{agent.id===sessionId&&<form onSubmit={event=>{event.preventDefault();window.sentDraft=input.draft;inputActions.setDraft('')}}><textarea aria-label='本页对话输入' value={input.draft} onChange={event=>inputActions.setDraft(event.target.value)}/><button type='submit'>发送</button></form>}</section>}let workflowPage=localStorage.getItem('fixture-page')||'mattpocock',enabled=['mattpocock','pstack','openspec','oil-ui'];const packageListeners=new Set();const packageState={snapshot:()=>enabled,subscribe:fn=>{packageListeners.add(fn);return()=>packageListeners.delete(fn)}};let language='zh',sessionId='sample',count=0,fail=false,failWrites=false,notify=()=>{},draft={draft:'修复订单金额',phase:'plain',attachmentIds:[],occurrences:[]};const listeners=new Set();
+const root=createRoot(document.getElementById('root'));let inline=false;let replyText='编号 007 保留为文本。金额按数值排序。',draftFailure=false;const replySaved={open:new Set()};function Conversation({useInput,inputActions,sessionId,agent,replyActions}){const input=useInput(value=>value);return <section className='sc-wb-conversation' data-conversation-agent={agent.id}><div className='dsh-super-code-detail-log'>{[17,18].map(seq=><AgentMessage key={seq} record={detailRecord({event:{type:'assistant/message',seq,time:1,data:{message:{content:[{type:'text',text:seq===17?replyText:'另外一条回复。'}]}}}})} saved={replySaved} t={key=>detailZh[key]||key} compact replyActions={replyActions}/>)}</div>{agent.id===sessionId&&<form className='sc-wb-conversation-input' onSubmit={event=>{event.preventDefault();window.sentDraft=input.draft;inputActions.setDraft('')}}><textarea aria-label='本页对话输入' value={input.draft} onChange={event=>inputActions.setDraft(event.target.value)}/><button type='submit'>发送</button></form>}</section>}let workflowPage=localStorage.getItem('fixture-page')||'mattpocock',enabled=['mattpocock','pstack','openspec','oil-ui'];const packageListeners=new Set();const packageState={snapshot:()=>enabled,subscribe:fn=>{packageListeners.add(fn);return()=>packageListeners.delete(fn)}};let language='zh',sessionId='sample',count=0,fail=false,failWrites=false,notify=()=>{},draft={draft:'修复订单金额',phase:'plain',attachmentIds:[],occurrences:[]};const listeners=new Set();
 const source=catalog.flatMap(pack=>pack.skills).filter(skill=>skill.id!=='pstack/tdd'&&skill.id!=='pstack/teach').map(skill=>({...skill,path:'/demo/builtin/skills/'+skill.path}));let skills=source;
 let holdNextList=false,releaseList=null;const api={async list(){count++;if(holdNextList){holdNextList=false;await new Promise(resolve=>{releaseList=resolve})}if(fail)throw Error('offline');return{ok:true,value:{skills}}}};const subscribe=fn=>{notify=fn;return()=>{notify=()=>{}}};
 const useInput=select=>select(useSyncExternalStore(fn=>{listeners.add(fn);return()=>listeners.delete(fn)},()=>draft));
@@ -32,6 +32,82 @@ await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const browser = await chromium.launch({ headless: true, ...(process.env.SC_TEST_EXECUTABLE ? { executablePath: process.env.SC_TEST_EXECUTABLE } : {}) });
 const artifacts = process.env.SC_TEST_ARTIFACTS;
 try {
+  await test('工作流侧边对话继承模块配色，明暗和放大模式保持一致', async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
+    page.setDefaultTimeout(7000);
+    const samples = [], errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    try {
+      await page.goto(`http://127.0.0.1:${server.address().port}`);
+      await page.evaluate(() => { window.fixture.inline(true); window.fixture.reply('已确认编号需要保留前导零。接下来检查导出结果。'); });
+      for (const author of ['mattpocock', 'pstack', 'openspec']) {
+        for (const language of ['zh', 'en']) {
+          for (const dark of [false, true]) {
+            await page.evaluate(({ author, language, dark }) => { document.body.toggleAttribute('data-ds-dark-theme', dark); window.fixture.locale(language); window.fixture.page(author); }, { author, language, dark });
+            await page.locator('.sc-flow-header-actions button[aria-expanded=false]').click();
+            const panel = page.locator('.sc-flow-chat-panel'); await panel.waitFor();
+            for (const width of [1440, 390]) {
+              await page.setViewportSize({ width, height: 1000 });
+              const colors = await page.locator('.sc-flow-layout').evaluate(layout => {
+                const flow = layout.querySelector('.sc-flows'), panel = layout.querySelector('.sc-flow-chat-panel');
+                const probe = document.createElement('span'); flow.append(probe);
+                const expected = name => { probe.style.color = `var(--flow-${name})`; return getComputedStyle(probe).color; };
+                const values = { background: expected('bg'), surface: expected('surface'), text: expected('text'), line: expected('line'), accent: expected('accent'), soft: expected('soft'), muted: expected('muted') };
+                const actual = selector => getComputedStyle(panel.querySelector(selector));
+                const observed = { panel: getComputedStyle(panel).backgroundColor, text: getComputedStyle(panel).color, border: actual('header').borderBottomColor, log: actual('.dsh-super-code-detail-log').backgroundColor, form: actual('form').backgroundColor, input: actual('textarea').backgroundColor, inputText: actual('textarea').color, message: actual('.dsh-super-code-detail-message').color, timestamp: actual('time').color, action: panel.querySelector('.sc-wb-reply-action') ? actual('.sc-wb-reply-action').color : null };
+                probe.remove(); return { expected: values, actual: observed };
+              });
+              samples.push({ author, language, dark, width, colors });
+              const { expected, actual } = colors;
+              assert.equal(actual.panel, expected.background, `${author} panel follows workflow background`);
+              assert.equal(actual.text, expected.text);
+              assert.equal(actual.border, expected.line);
+              assert.equal(actual.log, expected.background);
+              assert.equal(actual.form, expected.background);
+              assert.equal(actual.input, expected.surface);
+              assert.equal(actual.inputText, expected.text);
+              assert.equal(actual.message, expected.text);
+              assert.equal(actual.timestamp, expected.muted);
+              if (actual.action) assert.equal(actual.action, expected.accent);
+              const input = panel.locator('textarea'); await input.focus();
+              assert.equal(await input.evaluate(node => getComputedStyle(node).outlineColor), expected.accent);
+              assert.equal(await page.locator('.sc-workspace-frame').evaluate(node => node.scrollWidth <= node.clientWidth + 1), true);
+              assert.equal(await panel.evaluate(node => node.scrollWidth <= node.clientWidth + 1), true);
+              if (width === 1440) {
+                const separator = page.getByRole('separator');
+                assert.equal(await separator.evaluate(node => getComputedStyle(node).backgroundColor), expected.line);
+                await separator.hover();
+                assert.equal(await separator.evaluate(node => getComputedStyle(node).backgroundColor), expected.accent);
+              }
+            }
+            await page.setViewportSize({ width: 1440, height: 1000 });
+            for (const button of await panel.getByRole('button').all()) {
+              for (const state of ['default', 'hover', 'focus', 'active']) {
+                await page.mouse.move(0, 0);
+                if (state === 'hover' || state === 'active') await button.hover();
+                if (state === 'focus') { await button.focus(); await page.keyboard.press('Tab'); await page.keyboard.press('Shift+Tab'); }
+                if (state === 'active') await page.mouse.down();
+                const contrast = await button.evaluate(buttonContrast);
+                if (state === 'active') { await page.mouse.move(0, 0); await page.mouse.up(); }
+                assert.ok(contrast.text.every(item => item.ratio >= 4.5), `${author} ${language} ${dark} ${state}: ${JSON.stringify(contrast)}`);
+              }
+            }
+            if (artifacts && language === 'zh') {
+              await mkdir(artifacts, { recursive: true });
+              await page.mouse.move(0, 0);
+              await page.screenshot({ path: join(artifacts, `chat-${author}-${dark ? 'dark' : 'light'}.png`), animations: 'disabled' });
+            }
+            await panel.locator('.sc-flow-expand').click();
+            assert.equal(await panel.evaluate(node => getComputedStyle(node).backgroundColor), samples.at(-1).colors.expected.background);
+            await panel.locator('.sc-flow-expand').click();
+            await panel.locator('header>div>button').last().click();
+          }
+        }
+      }
+      assert.deepEqual(errors, []);
+      if (artifacts) await writeFile(join(artifacts, 'chat-theme.json'), JSON.stringify(samples, null, 2));
+    } finally { await page.close(); }
+  });
   await test('工作流进度只跟随真实执行，三个入口都携带简短进度要求', async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
     page.setDefaultTimeout(7000);

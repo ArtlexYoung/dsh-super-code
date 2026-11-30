@@ -90,7 +90,7 @@
 @container(max-width:550px){.sc-flow-board-heading{gap:12px}.sc-flow-board-toolbar{flex-wrap:wrap}.sc-flow-task-search{max-width:none}.sc-flow-steps,.sc-flow-board-sections,.sc-flow-inspector{grid-template-columns:1fr!important}.sc-flow-task-card .sc-flow-card-meta small{max-width:none}.sc-flow-card-meta{flex-wrap:nowrap}.sc-flow-step>strong{font-size:21px}.sc-flow-step{min-height:106px!important}.sc-flow-task-card footer button{min-height:36px}}
 
 /* Matt follows the supplied task-board reference with a single warm-paper / forest-ink palette. */
-.sc-flows[data-page=mattpocock]{--flow-bg:#f2efe5;--flow-text:#334438;--flow-muted:#626b5d;--flow-line:#d7ddcf;--flow-surface:#faf7ee;--flow-accent:#3c604a;--flow-soft:#e7eadb;--flow-ink:#faf8ef;--flow-good:#3c604a;--flow-warn:#8e513b;--note-accent:#3c604a;--flow-heading-font:Georgia,"Songti SC",STSong,serif;background-image:none}
+:is(.sc-flow-layout,.sc-flows)[data-page=mattpocock]{--flow-bg:#f2efe5;--flow-text:#334438;--flow-muted:#626b5d;--flow-line:#d7ddcf;--flow-surface:#faf7ee;--flow-accent:#3c604a;--flow-soft:#e7eadb;--flow-ink:#faf8ef;--flow-good:#3c604a;--flow-warn:#8e513b;--note-accent:#3c604a;--flow-heading-font:Georgia,"Songti SC",STSong,serif;background-image:none}
 :where(.sc-flows[data-page=mattpocock]) .sc-flow-detail{border-color:#c9d2c2;border-top-color:var(--flow-accent);background:var(--flow-surface)}
 :where(.sc-flows[data-page=mattpocock]) .sc-flow-task-card{--card-paper:#f5ecd1;--card-ink:#344233;--card-muted:#5f6753;--card-edge:#46523b;box-shadow:3px 3px 0 var(--card-edge)}
 :where(.sc-flows[data-page=mattpocock]) .sc-flow-task-card:has(.sc-flow-step[aria-pressed=true]){--card-paper:#f8efd8;box-shadow:4px 5px 0 var(--flow-accent);outline:1px solid var(--flow-accent);outline-offset:2px}
@@ -105,7 +105,7 @@
 :where(.sc-flows[data-page=mattpocock]) .sc-flow-task-card[data-state=blocked]{border-top-color:#8e513b}
 :where(.sc-flows[data-page=mattpocock]) .sc-flow-card-meta>span:first-child{border-color:var(--flow-line);background:var(--flow-soft);color:var(--flow-text)}
 :where(.sc-flows[data-page=mattpocock]) .sc-flow-add-task{box-shadow:2px 2px #354b36}
-[data-ds-dark-theme] .sc-flows[data-page=mattpocock]{--flow-bg:#252c25;--flow-text:#e8ecdf;--flow-muted:#b4bfac;--flow-line:#4b5847;--flow-surface:#303a2e;--flow-accent:#b3c7a2;--flow-soft:#3d4b36;--flow-ink:#25311f;--flow-good:#b3c7a2;--flow-warn:#e1b08a}
+[data-ds-dark-theme] :is(.sc-flow-layout,.sc-flows)[data-page=mattpocock]{--flow-bg:#252c25;--flow-text:#e8ecdf;--flow-muted:#b4bfac;--flow-line:#4b5847;--flow-surface:#303a2e;--flow-accent:#b3c7a2;--flow-soft:#3d4b36;--flow-ink:#25311f;--flow-good:#b3c7a2;--flow-warn:#e1b08a}
 [data-ds-dark-theme] :where(.sc-flows[data-page=mattpocock]) .sc-flow-detail{border-color:var(--flow-line);border-top-color:var(--flow-accent)}
 [data-ds-dark-theme] .sc-flows[data-page=mattpocock] .sc-flow-task-card{--card-paper:#333e30;--card-ink:#e8ecdf;--card-muted:#b4bfac;--card-edge:#5c6f52}
 [data-ds-dark-theme] .sc-flows[data-page=mattpocock] .sc-flow-task-card:has(.sc-flow-step[aria-pressed=true]){--card-paper:#3c4936}

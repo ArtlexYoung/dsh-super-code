@@ -97,11 +97,11 @@ function Divider({ node, rect, resize, t }) {
     }} />;
 }
 
-export function EditorGroups({ groups, layout, tabLayout, canSplit, t, ...props }) {
+export function EditorGroups({ groups, layout, tabLayout, canSplit, t, children, ...props }) {
   const { active, panes, dividers, parked } = layout;
   return <main className="sc-wb-code" data-split={panes.length > 1}>
     {(parked ? [parked, ...panes] : panes).map(({ pane, rect, hidden }) => <EditorPane key={pane.id} pane={pane} rect={rect} groups={groups} active={pane === active} hidden={hidden} t={t}
-      drag={tabLayout.drag(pane)} drop={tabLayout.drop?.pane === pane ? tabLayout.drop : null} split={canSplit} {...props} />)}
+      drag={tabLayout.drag(pane)} drop={tabLayout.drop?.pane === pane ? tabLayout.drop : null} split={canSplit} {...props}>{pane === active && children}</EditorPane>)}
     {dividers.map(({ node, rect }) => <Divider key={node.id} node={node} rect={rect} resize={groups.resize} t={t} />)}
   </main>;
 }

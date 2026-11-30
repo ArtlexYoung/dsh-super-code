@@ -1,3 +1,4 @@
+import { workbenchThemes } from '../editor/themes.js';
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { keyOf, keyLabel } from '../editor/preferences.js';
 import { toolbarActions } from '../toolbar.js';
@@ -28,8 +29,10 @@ export function Toolbar({ workbench, snapshot, current, Button, t, toggleFocus }
   }, []);
   const commands = workbenchCommands(workbench, snapshot, t, toggleFocus, current);
   const shift = direction => scroll.current.scrollBy({ left: direction * Math.max(160, scroll.current.clientWidth * .7), behavior: 'smooth' });
+  const theme = workbenchThemes[snapshot.preferences.palette];
+  const isInline = kind => kind === 'settings' ? theme.settings === 'editor' : ['search', 'projectReplace'].includes(kind) && theme.projectSearch === 'sidebar';
   const panelControls = Object.fromEntries(Object.entries(PANEL_ACTIONS).map(([id, kind]) => [id, {
-    'aria-expanded': snapshot.panel?.kind === kind, 'aria-haspopup': 'dialog', 'data-panel-toggle': kind,
+    'aria-expanded': snapshot.panel?.kind === kind, 'aria-haspopup': isInline(kind) ? undefined : 'dialog', 'data-panel-toggle': kind,
   }]));
   const renderAction = item => {
     const command = commands[item.id], label = item.id === 'window' && workbench.external ? 'windowReturn' : item.label;

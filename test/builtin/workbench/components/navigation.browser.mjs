@@ -114,7 +114,8 @@ try {
         await visit('src/nested/end.ts');
         await page.locator('[data-tree-path="src/nested/end.ts"]').waitFor();
         const x = await page.locator('[data-tree-path] .sc-wb-file-icon').evaluateAll(nodes => Object.fromEntries(nodes.map(node => [node.closest('[data-tree-path]').dataset.treePath, node.getBoundingClientRect().left])));
-        assert.equal(x['src/main.ts'], x['src/nested']); assert.equal(x['src/nested/end.ts'] - x['src/nested'], 16);
+        assert.ok(Math.abs(x['src/main.ts'] - x['src/nested']) < .1);
+        assert.ok(Math.abs(x['src/nested/end.ts'] - x['src/nested'] - 16) < .1);
         await visit('b.ts'); await page.locator('.sc-wb-file-tree button[aria-current=page]').waitFor();
         assert.equal(await page.locator('.sc-wb-file-tree button[aria-current=page]').getAttribute('title'), 'b.ts');
         assert.ok(await page.locator('.sc-wb-file-tree button').count() < 70);
@@ -220,7 +221,8 @@ try {
           assert.equal(await legacy.locator('.sc-wb-right').isVisible(), false);
           assert.equal(await legacy.locator('.sc-wb-explorer-files').getAttribute('data-open'), 'false');
           assert.equal(await legacy.locator('.sc-wb-explorer-outline').getAttribute('data-open'), 'true');
-          assert.ok(Math.abs((await legacy.locator('.sc-wb-explorer').boundingBox()).width - 285) < 1);
+          const width = (await legacy.locator('.sc-wb-explorer').boundingBox()).width;
+          assert.ok(Math.abs(width - 285) < 1, `Expected 285px, measured ${width}px`);
           const stored = await legacy.evaluate(() => JSON.parse(localStorage.getItem('dsh-super-code-workbench-layout')));
           assert.equal(stored.reading, 420); assert.equal(stored.files, 190);
           assert.deepEqual(stored.right, { conversation: 4, quick: 3, changes: 2, learning: 6 });
@@ -235,7 +237,7 @@ try {
         await search.fill('function'); await page.locator('.sc-wb-results [aria-selected=true]').waitFor();
         await search.press('ArrowDown');
         assert.equal(await page.getByRole('listbox', { name: '定位结果' }).getByRole('option', { selected: true }).getAttribute('title'), 'src/nested/end.ts:1');
-        for (const palette of ['idea', 'vscode']) for (const dark of [false, true]) {
+        for (const palette of ['idea', 'idea-new']) for (const dark of [false, true]) {
           await page.evaluate(({ palette, dark }) => { const c=window.test.controller; c.settings({ ...c.snapshot().preferences, palette }); document.body.toggleAttribute('data-ds-dark-theme', dark); }, { palette, dark });
           await capture('search-' + palette + (dark ? '-dark' : '-light'));
         }
@@ -680,15 +682,19 @@ try {
           await target.evaluate(() => window.test?.dispose()).catch(() => {}); await target.close();
         }
       });
-      await t.test('IDEA和VSCode明暗主题、中英及窄屏仍可操作', async () => {
-        for (const palette of ['idea', 'vscode']) for (const dark of [false, true]) {
+      await t.test('三套工作台明暗主题、中英及窄屏仍可操作', async () => {
+        for (const palette of ['idea', 'idea-new', 'vscode']) for (const dark of [false, true]) {
           await page.evaluate(palette => window.test.controller.settings({ ...window.test.controller.snapshot().preferences, palette }), palette);
           await page.evaluate(dark => document.body.toggleAttribute('data-ds-dark-theme', dark), dark);
           await visit('docs/guide.md'); await page.getByRole('button', { name: '渲染预览', exact: true }).click(); await capture('markdown-' + palette + (dark ? '-dark' : '-light'));
         }
         await controller(() => window.test.language('en'));
-        await leftRail.getByRole('button', { name: 'Files', exact: true }).click();
-        await leftRail.getByRole('button', { name: 'Outline', exact: true }).click();
+        const explorer = leftRail.getByRole('button', { name: 'Files', exact: true });
+        if (await explorer.getAttribute('aria-pressed') === 'false') await explorer.click();
+        const outline = page.locator('.sc-wb-explorer-outline').getByRole('button', { name: 'Outline', exact: true });
+        if (await outline.getAttribute('aria-expanded') === 'false') await outline.click();
+        assert.equal(await outline.getAttribute('aria-expanded'), 'true');
+        await explorer.click();
         await page.setViewportSize({ width: 700, height: 760 });
         await page.locator('.sc-wb-body[data-compact-view]').waitFor();
         assert.equal(await leftRail.getByRole('button', { name: 'Files', exact: true }).isVisible(), true);

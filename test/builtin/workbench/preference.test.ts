@@ -46,6 +46,8 @@ test('编辑器默认 IDEA，支持独立配色、VS Code 绑定及无冲突的�
   assert.equal(preferences.keymap, 'idea'); assert.equal(preferences.palette, 'idea')
   const updated = readPreferences({ ...preferences, palette: 'vscode', shortcuts: { definition: 'Ctrl-Shift-b' } })
   assert.equal(updated.keymap, 'idea')
+  const newTheme = readPreferences(JSON.parse(JSON.stringify({ ...updated, palette: 'idea-new', keymap: 'vscode' })))
+  assert.deepEqual([newTheme.palette, newTheme.keymap, newTheme.shortcuts.definition], ['idea-new', 'vscode', 'Ctrl-Shift-b'])
   assert.equal(bindingsOf(updated, {}).find(item => item.key === 'Ctrl-Shift-b') !== undefined, true)
   assert.ok(conflict(preferences, 'find', 'Mod-b'))
   assert.throws(() => readPreferences({ ...preferences, shortcuts: { find: 'Mod-b' } }))

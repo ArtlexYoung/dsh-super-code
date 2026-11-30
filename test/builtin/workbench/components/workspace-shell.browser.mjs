@@ -36,6 +36,169 @@ const browser = await (process.env.SC_TEST_BROWSER === 'webkit' ? webkit : chrom
 const evidence = process.env.SC_TEST_ARTIFACTS;
 const capture = async (page, name) => { if (evidence) { await mkdir(evidence, { recursive: true }); await page.mouse.move(0, 0); await page.screenshot({ path: join(evidence, name + '.png'), animations: 'disabled' }); } };
 try {
+  await test('三套工作台主题分别展示搜索、快速导航、设置与 Git 改动', { timeout: 40000 }, async t => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 850 } });
+    page.setDefaultTimeout(5000);
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    const toolbar = id => page.locator(`[data-toolbar-action=${id}]`);
+    const left = page.locator('.sc-wb-tools-left nav');
+    const search = () => page.getByRole('combobox', { name: '全局搜索', exact: true });
+    const dialog = page.locator('.sc-wb-dialog');
+    const switchTheme = async (theme, dark = false) => {
+      await page.evaluate(([theme, dark]) => window.test.theme(theme, dark), [theme, dark]);
+      await page.locator(`.sc-wb-main[data-palette=${theme}]`).waitFor();
+    };
+    try {
+      await page.goto(`http://127.0.0.1:${server.address().port}/?themeComparison`);
+      await page.waitForFunction(() => window.test);
+      await page.evaluate(() => window.test.controller.visit({ file: 'a.ts' }));
+      await page.locator('.cm-editor').waitFor();
+      for (const [theme, edge] of [['idea', 'bottom'], ['idea-new', 'bottom'], ['vscode', 'top']]) {
+        await switchTheme(theme);
+        const geometry = await page.locator('.sc-wb-body').evaluate(node => ({
+          padding: getComputedStyle(node).padding,
+          radius: getComputedStyle(node.querySelector('.sc-wb-code')).borderRadius,
+          mark: getComputedStyle(node.querySelector('.sc-wb-tab[data-active=true]'), '::before').top,
+        }));
+        assert.equal(geometry.padding, theme === 'idea-new' ? '4px' : '0px', theme);
+        assert.equal(geometry.radius === '0px', theme !== 'idea-new', theme);
+        assert.equal(geometry.mark === '0px', edge === 'top', theme);
+        await capture(page, `theme-${theme}-light`);
+        await switchTheme(theme, true);
+        await capture(page, `theme-${theme}-dark`);
+        await switchTheme(theme);
+      }
+      await t.test('经典 IDEA 在侧栏收起和展开时都保留分隔线', async () => {
+        const sidebar = page.locator('.sc-wb-side-rail-right');
+        for (const dark of [false, true]) {
+          await switchTheme('idea', dark);
+          for (const open of [true, false]) {
+            const toggle = sidebar.getByRole('button', { name: '对话', exact: true });
+            if ((await toggle.getAttribute('aria-pressed')) !== String(open)) await toggle.click();
+            const dividers = await page.locator('.sc-wb-body').evaluate(body => ({
+              rails: [...body.querySelectorAll('.sc-wb-side-rail')].map(rail => getComputedStyle(rail).boxShadow),
+              splitters: [...body.querySelectorAll(':scope>.sc-wb-splitter')].map(splitter => {
+                const css = getComputedStyle(splitter);
+                return [css.borderInlineStartWidth, css.borderInlineStartColor, css.getPropertyValue('--wb-line').trim()];
+              }),
+            }));
+            assert.match(dividers.rails[0], /-1px 0px 0px 0px inset/);
+            assert.match(dividers.rails[1], / 1px 0px 0px 0px inset/);
+            assert.equal(dividers.splitters.length, open ? 2 : 1);
+            for (const [width, color, token] of dividers.splitters) {
+              assert.equal(width, '1px');
+              assert.notEqual(color, 'rgba(0, 0, 0, 0)', token);
+            }
+            await capture(page, `theme-idea-dividers-${dark ? 'dark' : 'light'}-${open ? 'open' : 'closed'}`);
+          }
+        }
+        await sidebar.getByRole('button', { name: '对话', exact: true }).click();
+        await switchTheme('vscode');
+      });
+      await t.test('VS Code 将文件结构放在资源管理器里', async () => {
+        const outline = page.locator('.sc-wb-explorer-outline');
+        assert.equal(await left.getByRole('button', { name: '文件结构', exact: true }).count(), 0);
+        const toggle = outline.getByRole('button', { name: '文件结构', exact: true });
+        await toggle.click();
+        assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+        await toggle.click();
+        assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
+      });
+      await t.test('VS Code 侧栏搜索、替换和结果跳转', async () => {
+        await left.getByRole('button', { name: '全局搜索', exact: true }).click();
+        const side = page.locator('.sc-wb-search-sidebar');
+        await side.waitFor();
+        assert.equal(await search().evaluate(node => document.activeElement === node), true);
+        await search().fill('Another add');
+        await side.getByRole('option').first().click();
+        await page.waitForFunction(() => window.test.controller.snapshot().file === 'b.ts');
+        assert.equal(await side.isVisible(), true);
+        assert.equal(await dialog.count(), 0);
+        await capture(page, 'theme-vscode-search');
+        await side.getByRole('button', { name: '全局替换', exact: true }).click();
+        assert.equal(await side.getByRole('textbox', { name: '查找文本', exact: true }).inputValue(), 'Another add');
+        await side.getByRole('textbox', { name: '替换为', exact: true }).fill('An example');
+        await side.locator('button[type=submit]').click();
+        await side.locator('.sc-wb-replace-row').waitFor();
+        await capture(page, 'theme-vscode-replace');
+        await side.getByRole('button', { name: '关闭', exact: true }).click();
+      });
+      await t.test('VS Code 快速输入在顶部，文件与命令可从键盘使用', async () => {
+        await toolbar('navigateFiles').click();
+        const quick = dialog.locator('[aria-label="快速导航"][role=combobox]');
+        await quick.waitFor();
+        assert.equal(await quick.evaluate(node => document.activeElement === node), true);
+        assert.ok((await dialog.boundingBox()).y < 24);
+        assert.equal(await dialog.locator('header button').count(), 1);
+        await quick.fill('a.ts');
+        await dialog.getByRole('option').filter({ hasText: 'a.ts' }).first().waitFor();
+        await capture(page, 'theme-vscode-quick-input');
+        await quick.press('Enter');
+        await page.waitForFunction(() => window.test.controller.snapshot().file === 'a.ts');
+        await dialog.waitFor({ state: 'hidden' });
+        await toolbar('navigateFiles').click();
+        await quick.fill('>save');
+        await dialog.getByRole('option').first().waitFor();
+        await quick.press('Escape');
+        await dialog.waitFor({ state: 'hidden' });
+      });
+      await t.test('VS Code 用左侧查看 Git 变更，设置与差异使用编辑区标签', async () => {
+        await left.getByRole('button', { name: '修改文件', exact: true }).click();
+        await page.locator('.sc-wb-source-control .sc-wb-change').click();
+        await page.locator('.sc-wb-diff-editor').getByText('return value + 1;', { exact: false }).first().waitFor();
+        assert.equal(await dialog.count(), 0);
+        assert.equal(await page.locator('.sc-wb-tool-tab [aria-current=page]').innerText(), 'a.ts');
+        await capture(page, 'theme-vscode-source-control');
+        await toolbar('settings').click();
+        const tab = page.locator('.sc-wb-tool-tab');
+        const settings = page.locator('.sc-wb-settings-editor');
+        const theme = settings.getByRole('combobox', { name: '工作台主题', exact: true });
+        await theme.waitFor();
+        assert.match(await tab.innerText(), /编辑器设置/);
+        assert.equal(await dialog.count(), 0);
+        assert.deepEqual(await theme.locator('option').allTextContents(), ['IntelliJ IDEA', 'Intellij IDEA New', 'VS Code']);
+        await capture(page, 'theme-vscode-settings');
+        await page.locator('[data-file-tab="a.ts"]>button').first().click();
+        await settings.waitFor({ state: 'hidden' });
+        await toolbar('settings').click();
+        await theme.selectOption('idea');
+        await dialog.waitFor();
+        assert.equal(await dialog.getAttribute('data-palette'), 'idea');
+        await dialog.getByRole('button', { name: '关闭', exact: true }).click();
+      });
+      await t.test('两套 IDEA 保留项目搜索浮窗和并排结果', async () => {
+        for (const theme of ['idea', 'idea-new']) {
+          await switchTheme(theme);
+          await toolbar('project').click();
+          await dialog.waitFor();
+          assert.equal(await dialog.getAttribute('data-palette'), theme);
+          assert.equal(await left.getByRole('button', { name: '全局搜索', exact: true }).count(), 0);
+          await search().fill('add');
+          await dialog.locator('.sc-wb-result-files').waitFor();
+          assert.ok((await dialog.boundingBox()).y > 24);
+          await capture(page, `theme-${theme}-search`);
+          await search().press('Escape');
+          await dialog.waitFor({ state: 'hidden' });
+        }
+      });
+      await t.test('窄屏搜索结果打开文件后返回编辑区', async () => {
+        await switchTheme('vscode');
+        await page.setViewportSize({ width: 450, height: 760 });
+        await page.locator('.sc-wb-body[data-compact-view]').waitFor();
+        await left.getByRole('button', { name: '全局搜索', exact: true }).click();
+        await search().fill('Another add');
+        await page.locator('.sc-wb-search-sidebar').getByRole('option').filter({ hasText: 'Another add' }).click();
+        await page.waitForFunction(() => window.test.controller.snapshot().file === 'b.ts');
+        await page.locator('.sc-wb-body[data-compact-view=editor]').waitFor();
+        assert.equal(await page.evaluate(() => window.test.controller.snapshot().file), 'b.ts');
+      });
+    } finally {
+      await page.close();
+      assert.deepEqual(errors, []);
+    }
+  });
+
   await test('工作台圆角面板保持四周等距并保留侧栏内部分隔线', { timeout: 30000 }, async t => {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     page.setDefaultTimeout(5000);
@@ -94,16 +257,26 @@ try {
       for (const language of ['zh', 'en']) {
         if (language === 'en') await page.evaluate(() => window.test.locale());
         for (const dark of [false, true]) {
-          await page.evaluate(dark => window.test.theme('idea', dark), dark);
+          await page.evaluate(dark => window.test.theme('idea-new', dark), dark);
           if (!dark) {
-            const colors = await page.locator('.sc-wb-body').evaluate(body => ({
-              canvas: getComputedStyle(body).backgroundImage,
-              editor: getComputedStyle(body.querySelector('.sc-wb-editor-group')).backgroundColor,
-              tools: getComputedStyle(body.querySelector('.sc-wb-tools-left')).backgroundColor,
-            }));
-            assert.equal(colors.editor, 'rgb(214, 213, 218)', JSON.stringify(colors));
-            assert.equal(colors.tools, 'rgb(222, 221, 226)', JSON.stringify(colors));
-            assert.match(colors.canvas, /rgb\(214, 213, 218\)/, JSON.stringify(colors));
+            const colors = await page.locator('.sc-wb-window-content').evaluate(workspace => {
+              const toolbar = workspace.querySelector('.sc-wb-toolbar');
+              const { left, right, top, bottom } = toolbar.getBoundingClientRect();
+              const { left: workspaceLeft, right: workspaceRight, top: workspaceTop } = workspace.getBoundingClientRect();
+              return {
+                canvas: getComputedStyle(workspace).backgroundImage,
+                toolbar: getComputedStyle(toolbar).backgroundColor,
+                fixed: getComputedStyle(workspace.querySelector('.sc-wb-toolbar-fixed')).backgroundColor,
+                editor: getComputedStyle(workspace.querySelector('.sc-wb-editor-group')).backgroundColor,
+                code: getComputedStyle(workspace.querySelector('.cm-editor')).backgroundColor,
+                tools: getComputedStyle(workspace.querySelector('.sc-wb-tools-left')).backgroundColor,
+                margins: [left - workspaceLeft, workspaceRight - right, top - workspaceTop, workspace.querySelector('.sc-wb-code').getBoundingClientRect().top - bottom],
+              };
+            });
+            for (const surface of ['toolbar', 'editor', 'code', 'tools']) assert.equal(colors[surface], 'rgb(255, 255, 255)', surface);
+            assert.equal(colors.fixed, 'rgba(0, 0, 0, 0)');
+            assert.deepEqual(colors.margins, [4, 4, 4, 4]);
+            assert.match(colors.canvas, /^radial-gradient.*rgb\(117, 153, 200\).*radial-gradient.*rgb\(113, 166, 173\).*linear-gradient/);
           }
           await t.test(`${language}-${dark ? 'dark' : 'light'}：四种侧栏组合`, async () => {
             for (const [left, right] of [[true, true], [false, true], [false, false], [true, false]]) {
@@ -117,9 +290,41 @@ try {
             }
             await page.locator('.sc-wb-tools-right>.sc-wb-side-rail button').first().click();
             await verify(`${language}/${dark}/both open`, [true, true]);
+            if (!dark) {
+              const conversation = await page.locator('.sc-wb-conversation .dsh-super-code-detail-log').evaluate(log => getComputedStyle(log).backgroundColor);
+              assert.equal(conversation, 'rgb(255, 255, 255)');
+            }
             await capture(page, `workspace-spacing-${language}-${dark ? 'dark' : 'light'}`);
           });
         }
+      }
+      for (const [side, direction] of [['explorer', 1], ['reading', -1]]) {
+        await t.test(`${side}：拖动侧栏时分隔线跟随鼠标`, async () => {
+          const splitter = page.locator(`.sc-wb-splitter-${side}`);
+          for (const zoom of [1, 1.5]) {
+            await page.evaluate(zoom => { document.documentElement.style.zoom = zoom; }, zoom);
+            await page.setViewportSize({ width: 1280 * zoom, height: 900 });
+            const { x, y, width, height } = await splitter.boundingBox();
+            const start = x + width / 2, pointerY = y + height / 2;
+            await page.mouse.move(start, pointerY);
+            await page.mouse.down();
+            try {
+              for (const delta of [24, 12, -12]) {
+                const pointer = start + delta * direction;
+                await page.mouse.move(pointer, pointerY);
+                const divider = await splitter.evaluate(node => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => {
+                  const { left, width } = node.getBoundingClientRect();
+                  resolve(left + width / 2);
+                }))));
+                assert.ok(Math.abs(pointer - divider) <= 1.5, `${side} ${zoom}×: mouse ${pointer}, divider ${divider}`);
+              }
+            } finally {
+              await page.mouse.up();
+              await page.evaluate(() => { document.documentElement.style.zoom = ''; });
+              await page.setViewportSize({ width: 1280, height: 900 });
+            }
+          }
+        });
       }
       await t.test('窄屏在编辑器、文件与对话之间切换仍保留间距', async () => {
         await page.setViewportSize({ width: 390, height: 844 });
@@ -187,6 +392,13 @@ try {
     await t.test('设置修改可以保存，关闭后仍保留当前文件', async () => {
       await page.locator('[data-toolbar-action=settings]').click();
       await page.getByRole('searchbox', { name: '搜索设置', exact: true }).fill('代码字号');
+      const windowButtons = await page.locator('.sc-wb-dialog-heading>nav>button').evaluateAll(buttons => buttons.map(button => ({
+        label: button.getAttribute('aria-label'), width: button.offsetWidth, height: button.offsetHeight, top: button.offsetTop,
+      })));
+      assert.ok(windowButtons.length >= 4);
+      for (const button of windowButtons) {
+        assert.deepEqual([button.width, button.height, button.top], [32, 32, windowButtons[0].top], button.label);
+      }
       await page.getByRole('combobox', { name: '代码字号', exact: true }).selectOption('16');
       await page.waitForFunction(() => window.test.controller.snapshot().preferences.fontSize === 16);
       const alignment=await page.locator('.sc-wb-settings-content').evaluate(node=>{

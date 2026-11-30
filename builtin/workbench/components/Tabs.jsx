@@ -31,7 +31,7 @@ export function CloseFile({ path, workbench, snapshot, Button, t, inline }) {
     className="sc-wb-close-file" initialSize={{ width: 530, height: 240 }}>{content}</Floating>;
 }
 
-export function Tabs({ snapshot, workbench, Button, t, onlyFile = false, secondary = false, drag }) {
+export function Tabs({ snapshot, workbench, Button, t, onlyFile = false, secondary = false, drag, editorViewTitle, closeEditorView }) {
   const container = useRef(null), gesture = useRef(null), suppressClick = useRef(false), [drop, setDrop] = useState(null);
   const directories = tabDirectories(snapshot.tabs);
   useLayoutEffect(() => {
@@ -45,7 +45,8 @@ export function Tabs({ snapshot, workbench, Button, t, onlyFile = false, seconda
     reveal();
     const observer = new ResizeObserver(reveal); observer.observe(nav);
     return () => observer.disconnect();
-  }, [snapshot.file, snapshot.editorKind, snapshot.tabs.length]);
+  }, [snapshot.file, snapshot.editorKind, snapshot.tabs.length, Boolean(closeEditorView)]);
+  const isActive = item => !closeEditorView && snapshot.file === item.path && (snapshot.editorKind || 'file') === item.kind;
   const act = callback => () => { Promise.resolve().then(callback).catch(workbench.fail); };
   const close = item => { void workbench.closeFile(item.path, 'check', item.kind).catch(workbench.fail); };
   const reset = () => { if (gesture.current?.moved) drag?.end(); gesture.current = null; setDrop(null); };
@@ -87,16 +88,20 @@ export function Tabs({ snapshot, workbench, Button, t, onlyFile = false, seconda
       }
       reset();
     }} onPointerCancel={() => { suppressClick.current = false; reset(); }} onLostPointerCapture={reset}>
-      {snapshot.tabs.filter(item => !onlyFile || item.path === snapshot.file).map(item => <div key={item.id} data-file-tab={item.path} data-tab-id={item.id} data-kind={item.kind} data-active={snapshot.file === item.path && (snapshot.editorKind || 'file') === item.kind}
+      {snapshot.tabs.filter(item => !onlyFile || item.path === snapshot.file).map(item => <div key={item.id} data-file-tab={item.path} data-tab-id={item.id} data-kind={item.kind} data-active={isActive(item)}
         data-preview={item.preview} data-drop={drop?.id === item.id ? drop.after ? 'after' : 'before' : undefined} className="sc-wb-tab"
         onDoubleClick={() => workbench.keepTab(item.path)}
         onContextMenu={event => { event.preventDefault(); workbench.menu({ path: item.path, kind: item.kind, type: item.kind === 'browser' ? 'browser' : 'file', source: 'tab', x: event.clientX, y: event.clientY }); }}
         onAuxClick={event => { if (event.button === 1) { event.preventDefault(); close(item); } }}>
-        <Button aria-current={snapshot.file === item.path && (snapshot.editorKind || 'file') === item.kind ? 'page' : undefined} title={item.kind === 'browser' ? t('browserTitle') : item.kind === 'markdown' ? `${item.path} · ${t('markdownPreview')}` : item.path} onClick={act(() => workbench.visit({ file: item.path, kind: item.kind }))}>
+        <Button aria-current={isActive(item) ? 'page' : undefined} title={item.kind === 'browser' ? t('browserTitle') : item.kind === 'markdown' ? `${item.path} · ${t('markdownPreview')}` : item.path} onClick={act(() => { closeEditorView?.(); return workbench.visit({ file: item.path, kind: item.kind }); })}>
           <>{item.kind === 'browser' ? <Icon name="browser" /> : <FileIcon path={item.path} />}</><span className="sc-wb-tab-name">{item.kind === 'browser' ? t('browserTitle') : item.path.split('/').at(-1)}</span>{directories.has(item.path) && <small className="sc-wb-tab-directory">{directories.get(item.path)}</small>}{item.kind === 'markdown' && <small>{t('markdownPreview')}</small>}{item.pinned && <span aria-label={t('filePinned')}><FileIcon pinned /></span>}{item.dirty && <i aria-label={t('unsaved')}>•</i>}
         </Button>
         <Button className="sc-wb-tab-close" title={t('closeTab')} aria-label={message(t, 'tabCloseLabel', { path: item.kind === 'browser' ? t('browserTitle') : item.path })} onClick={event => { event.stopPropagation(); close(item); }}><Icon name="close" /></Button>
       </div>)}
+      {closeEditorView && <div className="sc-wb-tab sc-wb-tool-tab" data-active="true">
+        <span aria-current="page" className="sc-wb-tab-name">{editorViewTitle}</span>
+        <Button className="sc-wb-tab-close" title={t('closeTab')} aria-label={message(t, 'tabCloseLabel', { path: editorViewTitle })} onClick={closeEditorView}><Icon name="close" /></Button>
+      </div>}
     </nav>
     {snapshot.closingFile && <CloseFile key={snapshot.closingFile} path={snapshot.closingFile} workbench={workbench} snapshot={snapshot} Button={Button} t={t} inline={secondary} />}
   </>;

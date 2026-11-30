@@ -1,6 +1,7 @@
 import { saveDelays } from '../editing/autosave.js';
 import { readToolbar } from '../toolbar.js';
 import { appearanceDefaults, readAppearance } from './appearance.js';
+import { workbenchThemes } from './themes.js';
 
 export const actions = [
   { id: 'navigateFiles', idea: 'Mod-Shift-o', vscode: 'Mod-p', surface: true },
@@ -56,7 +57,7 @@ function identities(key) {
 
 export function readPreferences(value) {
   if (Object.prototype.toString.call(value) !== '[object Object]') throw new Error('WORKBENCH_PREFERENCES_INVALID');
-  if (![value.keymap, value.palette].every(profile => profiles.includes(profile))) throw new Error('WORKBENCH_PREFERENCES_INVALID');
+  if (!profiles.includes(value.keymap) || !Object.hasOwn(workbenchThemes, value.palette)) throw new Error('WORKBENCH_PREFERENCES_INVALID');
   if (Object.prototype.toString.call(value.shortcuts) !== '[object Object]') throw new Error('WORKBENCH_SHORTCUT_INVALID');
   // main 的旧命令入口与快速导航共用一个动作，保留用户已经保存的绑定。
   const shortcutEntries = new Map();

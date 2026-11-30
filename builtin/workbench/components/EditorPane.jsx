@@ -22,9 +22,16 @@ export async function openGroupTab(pane, item) {
   return true;
 }
 
-export function EditorPane({ pane, rect, groups, active, hidden, drop, drag, split, Button, t, fileOnly, closeOnly, secondary, focus, toggleFocus, viewportLayout, cwd, list, revealDirectory, initialPreview, revealConversation }) {
+export function EditorPane({ pane, rect, groups, active, hidden, drop, drag, split, Button, t, fileOnly, closeOnly, secondary, focus, toggleFocus, viewportLayout, cwd, list, revealDirectory, initialPreview, revealConversation, editorViewTitle, closeEditorView, children }) {
   const workbench = pane.workbench;
   const snapshot = useSyncExternalStore(workbench.subscribe, workbench.snapshot);
+  const currentTab = useRef(null);
+  useLayoutEffect(() => {
+    const { file, editorKind } = snapshot;
+    const previous = currentTab.current;
+    currentTab.current = { file, editorKind };
+    if (previous && (file !== previous.file || editorKind !== previous.editorKind)) closeEditorView?.();
+  }, [snapshot.file, snapshot.editorKind]);
   const editor = useRef(null), tooltips = useRef(null), opened = useRef(false);
   const [previews, setPreviews] = useState(() => pane.previews || new Set(initialPreview ? [initialPreview] : []));
   const [picker, setPicker] = useState(null), closePicker = useCallback(() => setPicker(null), []);
@@ -69,8 +76,8 @@ export function EditorPane({ pane, rect, groups, active, hidden, drop, drag, spl
     cwd={cwd} workbench={workbench} list={list} revealDirectory={revealDirectory} t={t} />;
   return <section className="sc-wb-editor-group" data-editor-group={pane.id} data-group-active={active} style={groupRect(rect)} hidden={hidden}
     onFocusCapture={() => groups.activate(pane)} onPointerDownCapture={() => groups.activate(pane)}>
-    {!closeOnly && <Tabs snapshot={snapshot} workbench={workbench} Button={Button} t={t} onlyFile={fileOnly} secondary={secondary} drag={drag} />}
-    {!browser && Boolean(name) && <div className="sc-wb-path">
+    {!closeOnly && <Tabs snapshot={snapshot} workbench={workbench} Button={Button} t={t} onlyFile={fileOnly} secondary={secondary} drag={drag} editorViewTitle={editorViewTitle} closeEditorView={children ? closeEditorView : undefined} />}
+    {!children && !browser && Boolean(name) && <div className="sc-wb-path">
       <div className="sc-wb-path-row">
         <div className="sc-wb-path-location">
           {parts.length > 0 && <span className="sc-wb-path-folders" title={parts.join('/')}>{parts.map((part, index) => <React.Fragment key={index}><Button aria-haspopup="listbox" aria-label={message(t, 'browseSiblings', { name: part })} onClick={event => setPicker({ file, anchor: event.currentTarget, directory: parts.slice(0, index).join('/') })}>{part}</Button><i className="sc-wb-path-separator" aria-hidden="true" /></React.Fragment>)}</span>}
@@ -97,11 +104,11 @@ export function EditorPane({ pane, rect, groups, active, hidden, drop, drag, spl
       </div>
     </div>
     }
-    {picker?.file === file && picker && <BreadcrumbPicker target={picker} close={closePicker} list={list} workbench={workbench} Button={Button} t={t} />}
-    <div ref={contentMotion} className="sc-wb-editor-area" data-markdown-split={showBoth}>
+    {!children && picker?.file === file && picker && <BreadcrumbPicker target={picker} close={closePicker} list={list} workbench={workbench} Button={Button} t={t} />}
+    <div ref={contentMotion} className="sc-wb-editor-area" hidden={!!children} data-markdown-split={showBoth}>
       <div ref={editor} className="sc-wb-editor" hidden={markdown || browser} />
       {snapshot.tabs.some(tab => tab.kind === 'browser') && <div className="sc-wb-browser-host" hidden={!browser || hidden}>
-        <BrowserPanel api={workbench.browser} active={browser && !hidden} resizing={active} Button={Button} t={t} revealConversation={revealConversation} />
+        <BrowserPanel api={workbench.browser} active={browser && !hidden && !children} resizing={active} Button={Button} t={t} revealConversation={revealConversation} />
       </div>}
       {preview}
       {!file && <EmptyWorkspace workbench={workbench} snapshot={snapshot} Button={Button} t={t} />}
@@ -111,7 +118,8 @@ export function EditorPane({ pane, rect, groups, active, hidden, drop, drag, spl
         {drop?.type === 'move' && <div className="sc-wb-editor-drop-preview" />}
       </div>}
     </div>
-    {!inlineScope && scope}
+    {children}
+    {!children && !inlineScope && scope}
     {createPortal(<div ref={tooltips} className="sc-workbench sc-wb-tooltips" data-palette={snapshot.preferences.palette} data-overlay-open={!active || Boolean(fileMenu || panel || closingFile || assistant?.visible)} />, document.body)}
   </section>;
 }

@@ -13,8 +13,10 @@ import { FileActions } from './FileActions.jsx';
 import { CloseFile } from './Tabs.jsx';
 import { EditorGroups, useTabLayout } from './EditorGroups.jsx';
 import { Sidebar, rightPanels } from './Sidebar.jsx';
+import { FileChanges } from '../git/Changes.jsx';
 import { Icon } from './Icon.jsx';
 import { actions, keyOf, matchesShortcut } from '../editor/preferences.js';
+import { workbenchThemes } from '../editor/themes.js';
 import { workbenchCommands } from '../commands.js';
 import { fileTarget, WORKBENCH_VIEW } from '../file-links.js';
 import { Toolbar } from './Toolbar.jsx';
@@ -32,6 +34,7 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
   }, [primary, active]);
   const base = useSyncExternalStore(primary.subscribe, primary.snapshot), currentView = useSyncExternalStore(workbench.subscribe, workbench.snapshot);
   const snapshot = workbench === primary ? base : { ...currentView, directories: base.directories, indexed: base.indexed, indexing: base.indexing };
+  const panel = snapshot.panel, theme = workbenchThemes[snapshot.preferences.palette];
   const storedLayout = useSyncExternalStore(primary.layout.subscribe, primary.layout.snapshot);
   const container = useRef(null), [compact, setCompact] = useState(false), [compactPane, setCompactPane] = useState('editor');
   useLayoutEffect(() => {
@@ -47,17 +50,30 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
     return () => observer.disconnect();
   }, []);
   const compactExplorer = ['filesOpen', 'outlineOpen'].includes(compactPane);
-  const layout = compact ? { ...storedLayout, explorerOpen: compactExplorer, filesOpen: compactPane === 'filesOpen', outlineOpen: compactPane === 'outlineOpen',
+  const explorerSections = theme.projectSearch === 'sidebar';
+  const layout = compact ? { ...storedLayout, explorerOpen: compactExplorer,
+    filesOpen: explorerSections ? storedLayout.filesOpen : compactPane === 'filesOpen',
+    outlineOpen: explorerSections ? storedLayout.outlineOpen : compactPane === 'outlineOpen',
     panes: Object.fromEntries(Object.keys(storedLayout.panes).map(key => [key, compactPane === key])) } : storedLayout;
-  const rightOpen = layout.panes;
+  const sourceControlOnLeft = theme.sourceControl === 'left';
+  const rightTools = sourceControlOnLeft ? rightPanels.filter(item => item.key !== 'changes') : rightPanels;
+  const rightOpen = sourceControlOnLeft ? { ...layout.panes, changes: false } : layout.panes;
   const [readingFocus, setReadingFocus] = useState(false), [directory, setDirectory] = useState(null);
   const [expandedTool, setExpandedTool] = useState(null);
+  const [sourceControl, setSourceControl] = useState(false);
   const expandedPane = rightOpen[expandedTool] ? expandedTool : null;
   const sidebarId = useId();
-  const explorerOpen = layout.explorerOpen && (layout.filesOpen || layout.outlineOpen), rightVisible = Object.values(rightOpen).some(Boolean);
+  const explorerOpen = layout.explorerOpen && (explorerSections || layout.filesOpen || layout.outlineOpen), rightVisible = Object.values(rightOpen).some(Boolean);
   const fileOnly = ['file', 'browser'].includes(presentation.kind), panelOnly = presentation.kind === 'panel', selectionOnly = presentation.kind === 'selection', closeOnly = presentation.kind === 'closeFile', focused = fileOnly || panelOnly || selectionOnly || closeOnly;
   const secondLevel = focused || Boolean(primary.external);
-  const inlinePanel = secondLevel && Boolean(panelOnly || snapshot.panel);
+  const searchInSidebar = !focused && theme.projectSearch === 'sidebar';
+  const sidebarSearchOpen = searchInSidebar && ['search', 'projectReplace'].includes(panel?.kind);
+  const sourceControlOpen = !focused && sourceControlOnLeft && sourceControl && !sidebarSearchOpen;
+  const settingsInEditor = !focused && theme.settings === 'editor' && panel?.kind === 'settings';
+  const diffInEditor = sourceControlOpen && panel?.kind === 'diff' && panel.origin === 'workbench';
+  const panelInEditor = settingsInEditor || diffInEditor;
+  const quickInput = !focused && theme.quickInput === 'top' && ['navigate', 'commands'].includes(panel?.kind);
+  const inlinePanel = secondLevel && Boolean(panelOnly || panel) && !sidebarSearchOpen && !panelInEditor && !quickInput;
   const closingConflict = closeOnly && snapshot.panel?.kind === 'saveConflict';
   const canSplit = !focused && Boolean(primary.createPane);
   const openTabWindow = primary.external ? undefined : primary.openFileWindow || primary.openWindow;
@@ -69,7 +85,7 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
     if (closeOnly && !closingConflict) workbench.cancelCloseFile(); else workbench.panel(null);
     void workbench.returnToHost().catch(workbench.fail);
   } });
-  useDialogKeyboard(dialog.current, secondLevel && Boolean(snapshot.panel || panelOnly || closeOnly));
+  useDialogKeyboard(dialog.current, secondLevel && Boolean(inlinePanel || panelOnly || closeOnly));
   const openFile = useCallback((file, options) => {
     const target = fileTarget(file, options, fileContext?.() || {});
     const pane = groups.snapshot().active;
@@ -101,29 +117,78 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
   }, [groups, viewRequest, completeViewRequest]);
   useEffect(() => { if (rightOpen.learning) void workbench.reading.verify(); }, [workbench, rightOpen.learning]);
   useEffect(() => setCompactPane('editor'), [snapshot.file]);
-  const current = snapshot.tabs.find(item => item.path === snapshot.file && item.kind === 'file'), panel = snapshot.panel;
+  const current = snapshot.tabs.find(item => item.path === snapshot.file && item.kind === 'file');
   useEffect(() => { if (fileOnly) setDirectory(null); }, [fileOnly, snapshot.file]);
-  const readingFocusActive = Boolean(snapshot.file && !focused && readingFocus);
+  const readingFocusActive = Boolean(snapshot.file && !focused && readingFocus && !sidebarSearchOpen && !sourceControlOpen);
   const toggleFocus = useCallback(() => setReadingFocus(value => !value), []);
   const toggleExplorer = key => {
+    if (explorerSections) {
+      if (panel?.busy) return;
+      if (sidebarSearchOpen || diffInEditor) workbench.panel(null);
+      setSourceControl(false);
+      const open = leftViewOpen || !explorerOpen;
+      if (compact) { setCompactPane(open ? 'filesOpen' : 'editor'); return; }
+      changeLayout({ explorerOpen: open }); persistLayout();
+      return;
+    }
+    if (sidebarSearchOpen || sourceControlOpen) {
+      if (panel?.busy) return;
+      if (sidebarSearchOpen || diffInEditor) workbench.panel(null);
+      setSourceControl(false);
+      if (compact) setCompactPane(key);
+      else if (!explorerOpen || !layout[key]) { changeLayout({ [key]: true, explorerOpen: true }); persistLayout(); }
+      return;
+    }
     if (compact) { setCompactPane(current => current === key ? 'editor' : key); return; }
     const next = { filesOpen: layout.explorerOpen && layout.filesOpen, outlineOpen: layout.explorerOpen && layout.outlineOpen };
     next[key] = !next[key];
     changeLayout({ ...next, explorerOpen: Object.values(next).some(Boolean) }); persistLayout();
   };
+  const toggleExplorerSection = key => {
+    if (!explorerSections) { toggleExplorer(key); return; }
+    changeLayout({ [key]: !layout[key] }); persistLayout();
+  };
   const toggleRight = key => {
     setExpandedTool(null);
+    if (compact) {
+      if (sidebarSearchOpen && panel.busy) return;
+      if (sidebarSearchOpen || diffInEditor) workbench.panel(null);
+      setSourceControl(false);
+    }
     if (compact) { setCompactPane(current => current === key ? 'editor' : key); return; }
     if (expandedPane && rightOpen[key]) return;
     changeLayout({ panes: { [key]: !rightOpen[key] } }); persistLayout();
   };
-  const searchDocked = !focused && panel?.kind === 'search' && !!panel.docked;
+  const searchDocked = !focused && !sidebarSearchOpen && panel?.kind === 'search' && !!panel.docked;
+  const leftViewOpen = sidebarSearchOpen || sourceControlOpen;
+  const leftOpen = explorerOpen || leftViewOpen;
+  const closeWorkbenchPanel = () => {
+    if (workbench.snapshot().panel?.busy) return;
+    workbench.panel(null);
+    requestAnimationFrame(() => { if (!workbench.snapshot().panel) workbench.view()?.focus(); });
+  };
+  const toggleSourceControl = () => {
+    if (sidebarSearchOpen && panel.busy) return;
+    if (sidebarSearchOpen || diffInEditor) closeWorkbenchPanel();
+    setSourceControl(!sourceControlOpen);
+    if (compact) setCompactPane('editor');
+  };
+  const searchTitle = t(panel?.kind === 'projectReplace' ? 'projectReplace' : 'search');
   const statusError = snapshot.error || base.studyError;
   const action = callback => () => { Promise.resolve().then(callback).catch(workbench.fail); };
   return <WorkspaceFrame focused={focused || Boolean(primary.external)} language={t('languageTag').startsWith('en') ? 'en' : 'zh'}><section ref={container} className="sc-workbench sc-wb-main" lang={t('languageTag')} tabIndex={-1} data-conversation-composer-overlay="" data-palette={snapshot.preferences.palette} data-density={snapshot.preferences.density} data-search-docked={searchDocked} data-tool-names={snapshot.preferences.showToolNames} aria-label={t('title')}
     style={{ '--wb-explorer-width': `${layout.explorer}px`, '--wb-reading-width': `${layout.reading}px`, '--wb-files-height': `${layout.files}px` }}
     onKeyDownCapture={event => {
       if (event.defaultPrevented || event.nativeEvent.isComposing || event.target.closest('.sc-wb-conversation,[data-workbench-dialog]')) return;
+      if (event.target.closest('.sc-wb-search-sidebar,.sc-wb-settings-editor,.sc-wb-diff-editor') && matchesShortcut(event, keyOf(snapshot.preferences, 'close'))) {
+        event.preventDefault(); event.stopPropagation(); closeWorkbenchPanel(); return;
+      }
+      if (sidebarSearchOpen && event.target.closest('.sc-wb-search-sidebar')) {
+        const id = ['project', 'projectReplace'].find(id => matchesShortcut(event, keyOf(snapshot.preferences, id)));
+        if (id) {
+          event.preventDefault(); event.stopPropagation(); if (!panel.busy) workbench.panel({ kind: id === 'project' ? 'search' : 'projectReplace' }); return;
+        }
+      }
       const action = actions.find(item => item.surface && matchesShortcut(event, keyOf(snapshot.preferences, item.id)));
       if (!action) return;
       const command = workbenchCommands(workbench, snapshot, t, !focused ? toggleFocus : undefined)[action.id];
@@ -152,36 +217,53 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
       <Button onClick={workbench.returnToHost}><Icon name="back" />{t('windowReturn')}</Button></nav></header>
       : <Toolbar workbench={workbench} snapshot={snapshot} current={current} Button={Button} t={t} toggleFocus={toggleFocus} />}
     <RecoveryNotice workbench={primary} state={base.recovery} Button={Button} t={t} />
-    {compact && !focused && compactPane !== 'editor' && <div className="sc-wb-compact-return"><Button onClick={() => setCompactPane('editor')}><Icon name="back" />{t('editorReturn')}</Button></div>}
+    {compact && !focused && !leftViewOpen && compactPane !== 'editor' && <div className="sc-wb-compact-return"><Button onClick={() => setCompactPane('editor')}><Icon name="back" />{t('editorReturn')}</Button></div>}
     {primary.browser && useInput && inputActions && <BrowserDraftBridge api={primary.browser} useInput={useInput} inputActions={inputActions} revealConversation={() => { changeLayout({ panes: { conversation: true } }); if (compact) setCompactPane('conversation'); }} />}
-    <div className="sc-wb-body" data-compact-view={compact ? compactExplorer ? 'explorer' : compactPane === 'editor' ? 'editor' : 'conversation' : undefined} data-focused={focused} data-reading-focus={readingFocusActive || searchDocked} data-left-open={explorerOpen} data-right-open={rightVisible} hidden={panelOnly || selectionOnly || closeOnly || inlinePanel}>
-      {!focused && <div className="sc-wb-tools sc-wb-tools-left"><nav className="sc-wb-side-rail" aria-label={t('explorerBar')}>{[{ key: 'filesOpen', label: 'files', icon: 'files' }, { key: 'outlineOpen', label: 'symbols', icon: 'outline' }].map(item =>
-        <Button key={item.key} aria-pressed={explorerOpen && layout[item.key]} title={t(item.label)} onClick={() => toggleExplorer(item.key)}><Icon name={item.icon} /><span>{t(item.label)}</span></Button>)}</nav>
-      <aside className="sc-wb-explorer" hidden={!explorerOpen} data-files-open={layout.filesOpen} data-outline-open={layout.outlineOpen}>
-      <section className="sc-wb-explorer-files" data-open={layout.filesOpen} hidden={!layout.filesOpen}>
+    <div className="sc-wb-body" data-compact-view={compact ? panelInEditor ? 'editor' : leftViewOpen ? 'explorer' : compactExplorer ? 'explorer' : compactPane === 'editor' ? 'editor' : 'conversation' : undefined} data-focused={focused} data-reading-focus={readingFocusActive || searchDocked} data-left-open={leftOpen} data-right-open={rightVisible} hidden={panelOnly || selectionOnly || closeOnly || inlinePanel}>
+      {!focused && <div className="sc-wb-tools sc-wb-tools-left"><nav className="sc-wb-side-rail" aria-label={t('explorerBar')}>{[{ key: 'filesOpen', label: 'files', icon: 'files' }, { key: 'outlineOpen', label: 'symbols', icon: 'outline' }].filter(item => !explorerSections || item.key === 'filesOpen').map(item =>
+        <Button key={item.key} aria-pressed={!leftViewOpen && explorerOpen && (explorerSections || layout[item.key])} title={t(item.label)} onClick={() => toggleExplorer(item.key)}><Icon name={item.icon} /><span>{t(item.label)}</span></Button>)}
+        {searchInSidebar && <Button aria-pressed={sidebarSearchOpen} title={t('search')} onClick={() => sidebarSearchOpen ? closeWorkbenchPanel() : workbench.panel({ kind: 'search' })}><Icon name="find" /><span>{t('search')}</span></Button>}
+        {sourceControlOnLeft && <Button aria-pressed={sourceControlOpen} title={t('changesTitle')} onClick={toggleSourceControl}><Icon name="changes" /><span>{t('changesTitle')}</span></Button>}
+      </nav>
+      <aside className="sc-wb-explorer" hidden={!leftOpen} data-files-open={!leftViewOpen && layout.filesOpen} data-outline-open={!leftViewOpen && layout.outlineOpen}>
+      {sidebarSearchOpen ? <section className="sc-wb-search-sidebar" aria-label={searchTitle}>
+        <header className="sc-wb-view-heading"><strong>{searchTitle}</strong><nav>
+          <Button disabled={panel.busy} aria-label={t(panel.kind === 'search' ? 'projectReplace' : 'search')} title={t(panel.kind === 'search' ? 'projectReplace' : 'search')} onClick={() => workbench.panel({ kind: panel.kind === 'search' ? 'projectReplace' : 'search' })}><Icon name={panel.kind === 'search' ? 'replace' : 'find'} /></Button>
+          <Button disabled={panel.busy} aria-label={t('close')} title={t('close')} onClick={closeWorkbenchPanel}><Icon name="close" /></Button>
+        </nav></header>
+        <PanelContent key={panel.id} panel={panel} workbench={workbench} Button={Button} Select={Select} t={t} sidebar onVisit={compact ? () => { setCompactPane('editor'); setSourceControl(false); closeWorkbenchPanel(); } : undefined} />
+      </section> : null}
+      {sourceControlOnLeft && <div className="sc-wb-source-control" hidden={!sourceControlOpen}>
+        <FileChanges workbench={workbench} Button={Button} Select={Select} t={t} expanded={sourceControlOpen} toggle={toggleSourceControl} />
+      </div>}
+      <section className="sc-wb-explorer-files" data-open={layout.filesOpen} hidden={leftViewOpen || (!explorerSections && !layout.filesOpen)}>
         <Button className="sc-wb-section" aria-expanded={layout.filesOpen} aria-controls="sc-wb-file-list" title={t('files')}
-          onClick={() => toggleExplorer('filesOpen')}><Icon name="chevron" /><strong>{t('files')}</strong><small>{snapshot.indexing ? t('indexing') : snapshot.indexed}</small></Button>
-        <div id="sc-wb-file-list" hidden={!layout.filesOpen} className="sc-wb-explorer-content"><Files snapshot={snapshot} workbench={workbench} Button={Button} t={t} visible={layout.filesOpen} directory={directory} /></div>
+          onClick={() => toggleExplorerSection('filesOpen')}><Icon name="chevron" /><strong>{t('files')}</strong><small>{snapshot.indexing ? t('indexing') : snapshot.indexed}</small></Button>
+        <div id="sc-wb-file-list" hidden={!layout.filesOpen} className="sc-wb-explorer-content"><Files snapshot={snapshot} workbench={workbench} Button={Button} t={t} visible={!leftViewOpen && layout.filesOpen} directory={directory} /></div>
       </section>
-      {layout.filesOpen && layout.outlineOpen && <Splitter panel="files" label={t('resizeFiles')} value={layout.files} ratio={.85}
+      {!leftViewOpen && layout.filesOpen && layout.outlineOpen && <Splitter panel="files" label={t('resizeFiles')} value={layout.files} ratio={.85}
         change={value => changeLayout({ files: value })} commit={persistLayout} />}
-      <section className="sc-wb-explorer-outline" data-open={layout.outlineOpen} hidden={!layout.outlineOpen}>
+      <section className="sc-wb-explorer-outline" data-open={layout.outlineOpen} hidden={leftViewOpen || (!explorerSections && !layout.outlineOpen)}>
         <Button className="sc-wb-section" aria-expanded={layout.outlineOpen} aria-controls="sc-wb-outline" title={t('symbols')}
-          onClick={() => toggleExplorer('outlineOpen')}><Icon name="chevron" /><strong>{t('symbols')}</strong></Button>
+          onClick={() => toggleExplorerSection('outlineOpen')}><Icon name="chevron" /><strong>{t('symbols')}</strong></Button>
         {layout.outlineOpen && <Outline key={snapshot.file} symbols={snapshot.symbols} readerMode={snapshot.preferences.readerMode} workbench={workbench} Button={Button} t={t} />}
       </section>
-    </aside></div>}{!focused && explorerOpen && <Splitter panel="explorer" label={t('resizeExplorer')} value={layout.explorer} ratio={.3}
+    </aside></div>}{!focused && leftOpen && <Splitter panel="explorer" label={t('resizeExplorer')} value={layout.explorer} ratio={.3}
       change={value => changeLayout({ explorer: value })} commit={persistLayout} />}<EditorGroups groups={groups} layout={groupLayout} tabLayout={tabLayout} canSplit={canSplit} Button={Button} t={t}
       fileOnly={fileOnly} closeOnly={closeOnly} secondary={secondLevel} focus={readingFocusActive} toggleFocus={!focused ? toggleFocus : undefined}
-      viewportLayout={layout} cwd={fileContext?.()?.cwd} list={primary.list} revealDirectory={revealDirectory}
-      initialPreview={presentation.markdownSplit ? presentation.file : undefined} revealConversation={() => { changeLayout({ panes: { conversation: true } }); if (compact) setCompactPane('conversation'); }} />{!focused && rightVisible && <Splitter panel="reading" label={t('resizeReading')} value={layout.reading} ratio={.48}
+      viewportLayout={layout} editorViewTitle={settingsInEditor ? t('settings') : diffInEditor ? panel.path : undefined} closeEditorView={panelInEditor ? closeWorkbenchPanel : undefined} cwd={fileContext?.()?.cwd} list={primary.list} revealDirectory={revealDirectory}
+      initialPreview={presentation.markdownSplit ? presentation.file : undefined} revealConversation={() => { changeLayout({ panes: { conversation: true } }); if (compact) setCompactPane('conversation'); }}>
+      {panelInEditor && <section className={settingsInEditor ? 'sc-wb-settings-editor' : 'sc-wb-diff-editor'} aria-label={settingsInEditor ? t('settings') : panel.path}>
+        <PanelContent key={panel.id} panel={panel} workbench={workbench} Button={Button} Select={Select} t={t} />
+      </section>}
+    </EditorGroups>{!focused && rightVisible && <Splitter panel="reading" label={t('resizeReading')} value={layout.reading} ratio={.48}
       change={value => changeLayout({ reading: value })} commit={persistLayout} />}{!focused && <div className="sc-wb-tools sc-wb-tools-right"><Sidebar key={sessionId} hidden={!rightVisible} id={sidebarId}
       workbench={workbench} Button={Button} Select={Select} t={t} layout={layout} changeLayout={changeLayout} persistLayout={persistLayout}
-      open={rightOpen} toggle={toggleRight} expandedPane={expandedPane} expand={setExpandedTool} items={snapshot.assistant?.conversations}
+      tools={rightTools} open={rightOpen} toggle={toggleRight} expandedPane={expandedPane} expand={setExpandedTool} items={snapshot.assistant?.conversations}
       learning={<ReadingPanel workbench={workbench} file={snapshot.file} Button={Button} MarkdownText={MarkdownText} t={t} />}
       conversation={<Conversation key={sessionId} sessionId={sessionId} visible={rightOpen.conversation && (!expandedPane || expandedPane === 'conversation')} useSessions={useSessions} useSessionStatus={useSessionStatus} useInput={useInput} inputActions={inputActions}
           remote={conversationRemote} detailT={conversationT} openView={openView} openFile={openFile} useChat={useChat} useConversation={useConversation} fileMentions={fileMentions} t={t} />} />
-      <nav className="sc-wb-side-rail sc-wb-side-rail-right" aria-label={t('conversationBar')}>{rightPanels.map(item =>
+      <nav className="sc-wb-side-rail sc-wb-side-rail-right" aria-label={t('conversationBar')}>{rightTools.map(item =>
         <Button key={item.key} aria-pressed={rightOpen[item.key]} aria-controls={`${sidebarId}-${item.key}`} title={t(item.label)} onClick={() => toggleRight(item.key)}><Icon name={item.icon} /><span>{t(item.label)}</span></Button>)}</nav></div>}
     </div>
     {inlinePanel && !focused && <header className="sc-wb-focused-toolbar"><strong>{panel?.title || panel?.path || t(panel?.kind || 'title')}</strong><Button disabled={panel?.busy} onClick={() => { workbench.panel(null); workbench.view()?.focus(); }}><Icon name="back" />{t('editorReturn')}</Button></header>}
@@ -191,10 +273,10 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
       {(snapshot.unsaved?.length > 0 || snapshot.drafts?.candidates.length > 0 || snapshot.drafts?.error) && <Button onClick={() => workbench.panel({ kind: 'drafts' })}>{message(t, 'draftCount', { count: snapshot.unsaved?.length || 0 })}{snapshot.drafts?.error ? ' !' : snapshot.drafts?.candidates.length ? ` · ${t('draftAvailable')}` : ''}</Button>}
       {snapshot.saveConflict && <Button className="sc-wb-conflict-link" onClick={() => workbench.panel({ kind: 'saveConflict', path: snapshot.saveConflict })}>{t('saveConflict')}</Button>}
       {snapshot.cursor && <span>{message(t, 'position', { line: snapshot.cursor.line + 1, column: snapshot.cursor.character + 1 })}{snapshot.cursor.length > 0 && ` · ${message(t, 'selected', { count: snapshot.cursor.length })}`}</span>}</footer>
-    {panel && !secondLevel && !(panel.kind === 'diff' && panel.origin === 'sidebar' && !workbench.external) && <Floating key={panel.id || panel.kind} openWindow={workbench.openWindow ? () => workbench.openWindow({ kind: 'panel' }) : undefined} title={panel.title || panel.path || t(panel.kind)} close={() => { if (panel.busy) return; workbench.panel(null); if (panel.kind === 'navigate') workbench.view()?.focus(); }} t={t} Button={Button} palette={snapshot.preferences.palette}
+    {panel && (!secondLevel || quickInput) && !sidebarSearchOpen && !panelInEditor && !(panel.kind === 'diff' && panel.origin === 'sidebar' && !workbench.external) && <Floating key={panel.id || panel.kind} openWindow={workbench.openWindow ? () => workbench.openWindow({ kind: 'panel' }) : undefined} title={panel.title || panel.path || t(panel.kind)} close={() => { if (panel.busy) return; workbench.panel(null); if (panel.kind === 'navigate' || quickInput) workbench.view()?.focus(); }} t={t} Button={Button} palette={snapshot.preferences.palette} quickInput={quickInput}
       docked={searchDocked} toggleDock={!focused && panel.kind === 'search' ? () => workbench.panel({ ...panel, docked: !searchDocked }) : undefined}
       className={['git', 'diff', 'lineHistory', 'fileCompare', 'saveConflict'].includes(panel.kind) ? 'sc-wb-git-window' : panel.kind === 'fileAction' ? 'sc-wb-file-dialog' : ''}
-      initialSize={['git', 'diff', 'lineHistory', 'fileCompare', 'saveConflict'].includes(panel.kind) ? { width: 1180, height: 720 } : panel.kind === 'settings' ? { width: 920, height: 680 } : panel.kind === 'fileAction' ? { width: 470, height: 260 } : undefined}>
+      initialSize={quickInput ? { width: 620, height: 360 } : ['git', 'diff', 'lineHistory', 'fileCompare', 'saveConflict'].includes(panel.kind) ? { width: 1180, height: 720 } : panel.kind === 'settings' ? { width: 920, height: 680 } : panel.kind === 'fileAction' ? { width: 470, height: 260 } : undefined}>
       <PanelContent panel={panel} workbench={workbench} Button={Button} Select={Select} t={t} toggleFocus={!focused ? toggleFocus : undefined} />
     </Floating>}
     {fileOnly && directory && <section className="sc-wb-inline-directory" aria-label={t('files')}><header><strong>{t('files')}</strong><Button onClick={() => setDirectory(null)}>{t('close')}</Button></header>

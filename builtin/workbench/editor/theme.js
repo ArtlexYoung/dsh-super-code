@@ -5,7 +5,7 @@ import { appearanceDefaults, editorAppearance } from './appearance.js';
 import { readerStructure } from './reader-structure.js';
 
 export function editorTheme(palette, appearance = appearanceDefaults) {
-  const idea = palette === 'idea';
+  const idea = palette !== 'vscode';
   const codeInset = 'var(--wb-code-inset,6px)';
   return [appearance.readerMode ? [EditorView.lineWrapping, readerStructure(palette)] : [], EditorView.theme({
     '&': { height: '100%', color: 'var(--wb-text)', backgroundColor: 'var(--wb-bg)', isolation: 'isolate', '--wb-code-inset': idea ? '8px' : '10px', ...editorAppearance(appearance) },

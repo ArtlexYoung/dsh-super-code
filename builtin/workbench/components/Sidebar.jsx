@@ -12,10 +12,10 @@ export const rightPanels = [
   { key: 'learning', label: 'readingTitle', icon: 'reading' },
 ];
 
-export function Sidebar({ workbench, Button, Select, t, layout, changeLayout, persistLayout, conversation, learning, open, toggle, expandedPane, expand, items, hidden, id }) {
+export function Sidebar({ workbench, Button, Select, t, layout, changeLayout, persistLayout, conversation, learning, open, toggle, expandedPane, expand, items, hidden, id, tools = rightPanels }) {
   const root = useRef(null), gesture = useRef(null);
-  const keys = rightPanels.map(panel => panel.key), active = keys.filter(key => open[key]);
-  const labels = Object.fromEntries(rightPanels.map(panel => [panel.key, t(panel.label)]));
+  const keys = tools.map(panel => panel.key), active = keys.filter(key => open[key]);
+  const labels = Object.fromEntries(tools.map(panel => [panel.key, t(panel.label)]));
   const geometry = (first, second) => ({
     before: root.current.querySelector(`[data-pane="${first}"]`).getBoundingClientRect().height,
     after: root.current.querySelector(`[data-pane="${second}"]`).getBoundingClientRect().height,

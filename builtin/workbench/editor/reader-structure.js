@@ -77,4 +77,4 @@ function readingStructure(collect) {
 const declarations = readingStructure(declarationMarks);
 // 括号标记需要位于语法高亮的内层，显示字符自己的层级颜色。
 const bracketPairs = Prec.highest(readingStructure(bracketMarks));
-export const readerStructure = palette => palette === 'idea' ? declarations : bracketPairs;
+export const readerStructure = palette => palette === 'vscode' ? bracketPairs : declarations;

@@ -20,7 +20,7 @@ import { Commands } from './Commands.jsx';
 
 const emptyResults = { matches: [] };
 
-export function Locations({ data, search, workbench, Button, t }) {
+export function Locations({ data, search, workbench, Button, t, onVisit, sidebar }) {
   const { searchQuery } = useSyncExternalStore(workbench.subscribe, workbench.snapshot);
   const text = searchQuery.search, setText = search => workbench.setSearchQuery({ search });
   const project = useProjectMatches(workbench, searchQuery, search);
@@ -45,7 +45,9 @@ export function Locations({ data, search, workbench, Button, t }) {
   const visit = item => {
     const panel = workbench.snapshot().panel;
     void workbench.visit(item).then(() => {
-      if (!search && workbench.snapshot().panel?.id === panel?.id) workbench.panel(null);
+      if (workbench.snapshot().panel?.id !== panel?.id) return;
+      if (onVisit) onVisit();
+      if (!search) workbench.panel(null);
     }).catch(workbench.fail);
   };
   function keydown(event) {
@@ -66,9 +68,9 @@ export function Locations({ data, search, workbench, Button, t }) {
         {(stopped || error) && <Button onClick={() => { project.retry(); input.current.focus(); }}>{t('retryOperation')}</Button>}
         <Button aria-pressed={context} onClick={() => setContext(!context)}>{t('searchContext')}</Button></div></div>}
     {error && <p role="alert">{error}</p>}
-    <div className="sc-wb-result-body">{search && grouped.groups.length > 0 && <ResultFiles {...grouped} active={active?.file} jump={jump} Button={Button} t={t} />}
+    <div className="sc-wb-result-body">{search && !sidebar && grouped.groups.length > 0 && <ResultFiles {...grouped} active={active?.file} jump={jump} Button={Button} t={t} />}
     <div ref={list} id={id} role="listbox" aria-label={t('locationResults')} aria-busy={busy} aria-activedescendant={activeId} tabIndex={0} className="sc-wb-location-list" onKeyDown={keydown}>
-    {!!rows.length && <FileList key={scope} className="sc-wb-results" items={rows} rowHeight={36} focusKey={active?.key} visible={setVisible}>{(item, row) => <Button id={`${id}-${row}`} role="option" aria-selected={row === index} aria-posinset={row + 1} aria-setsize={rows.length} tabIndex={-1}
+    {!!rows.length && <FileList key={scope} className="sc-wb-results" items={rows} rowHeight={sidebar ? 46 : 36} focusKey={active?.key} visible={setVisible}>{(item, row) => <Button id={`${id}-${row}`} role="option" aria-selected={row === index} aria-posinset={row + 1} aria-setsize={rows.length} tabIndex={-1}
       onClick={() => { choose(row); visit(item); }} title={`${item.file}:${item.line + 1}`}>
       <span className="sc-wb-result-path">{item.file}<small>{item.line + 1}</small></span><code>{search ? <MatchText item={item} /> : item.lineText || item.declaration || item.name}</code>
     </Button>}</FileList>}{!rows.length && !busy && !error && !stopped && <div className="sc-wb-location-empty" role="status"><span>{t(hits.length ? 'searchFilesFolded' : 'noResults')}</span>{!search && <small>{t('definitionEnvironmentHint')}</small>}</div>}</div>
@@ -81,7 +83,7 @@ export function Locations({ data, search, workbench, Button, t }) {
 
 const panelComponents = new Map([['drafts', Drafts], ['git', GitPanel], ['projectReplace', Replace], ['lineHistory', CodeHistory], ['fileCompare', FileCompare], ['saveConflict', SaveConflict], ['navigate', Navigator]]);
 
-export function PanelContent({ panel, workbench, Button, Select, t, toggleFocus }) {
+export function PanelContent({ panel, workbench, Button, Select, t, toggleFocus, onVisit, sidebar }) {
   const { preferences } = useSyncExternalStore(workbench.subscribe, workbench.snapshot);
   const props = { workbench, Button, Select, t, palette: preferences.palette };
   const Component = panelComponents.get(panel.kind);
@@ -92,6 +94,6 @@ export function PanelContent({ panel, workbench, Button, Select, t, toggleFocus 
     case 'library': return <LibrarySource target={panel.target} preferences={preferences} t={t} />;
     case 'fileAction': return <FileAction {...props} dialog={panel} />;
     case 'diff': return <Comparison {...props} comparison={panel} />;
-    default: return <Locations {...props} data={panel} search={panel.kind === 'search'} />;
+    default: return <Locations {...props} data={panel} search={panel.kind === 'search'} onVisit={onVisit} sidebar={sidebar} />;
   }
 }

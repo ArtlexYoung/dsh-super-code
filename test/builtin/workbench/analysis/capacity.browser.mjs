@@ -15,10 +15,10 @@ import {currentCompletions,completionStatus} from '@codemirror/autocomplete';
 import {locationBatches} from './src/workbench/search-query.ts';
 import {zh} from './builtin/workbench/locales.js';import stylesheet from './builtin/workbench/style.css';
 const style=document.createElement('style');style.textContent=stylesheet;document.head.append(style);
-const count=2205,files=Array.from({length:count},(_,i)=>'source-'+i+'.ts');let hold=false,waiting=[],reads=0,folder=false;
+const count=2205,files=Array.from({length:count},(_,i)=>'source-'+i+'.ts');let hold=false,waiting=[],reads=0,folder=false,failedPath=null;
 function source(path){if(path==='empty.ts')return '';if(path==='dense.ts')return Array.from({length:10000},(_,i)=>'export const value'+String(i).padStart(5,'0')+' = '+i+';').join('\\n')+'\\nval';if(path==='nested/inside.ts')return 'export function inside() {}';const i=files.indexOf(path);return '// '+'.'.repeat(8500)+'\\n'+(i===0?'/** 计算合计。\\n * @param value 输入金额\\n */\\n':'')+'export function compute'+i+'(value: number): number { return value + '+i+'; }\\n'+(i===count-1?'compute0(1); // unique last target\\n':'');}
 const api={list:async path=>({entries:path==='nested'?[{name:'inside.ts',path:'nested/inside.ts',type:'file'}]:[...(folder?[{name:'nested',path:'nested',type:'directory'}]:[]),...files.map(path=>({name:path,path,type:'file'}))],truncated:false}),project:async()=>({files,truncated:false}),
- async read(path,signal){reads++;signal?.throwIfAborted();if(hold)await new Promise(resolve=>waiting.push(resolve));signal?.throwIfAborted();return {path,text:source(path),version:'demo'}},
+ async read(path,signal){reads++;signal?.throwIfAborted();if(hold)await new Promise(resolve=>waiting.push(resolve));signal?.throwIfAborted();if(path===failedPath)throw new Error('fixture read failed');return {path,text:source(path),version:'demo'}},
  async *searchProject(query,signal){for(const path of files){const file=await api.read(path,signal);if(query.buffers?.includes(path))yield{kind:'matches',path,version:file.version,matches:[]};else for(const matches of locationBatches(file.text,query.search,query.caseSensitive)){signal.throwIfAborted();yield{kind:'matches',path,version:file.version,matches}}}yield{kind:'done',scanned:files.length,skipped:0}},
  fileOperation:async input=>({path:'/demo'}),models:async()=>[],git:async()=>({kind:'state',state:{exists:false,backend:'native',version:'demo',changes:[],history:[],branches:[],remotes:[]},sources:[]})};
 const controller=createWorkbench(api,key=>zh[key]||key),root=createRoot(document.getElementById('root'));
@@ -30,13 +30,50 @@ function Button({children,...props}){
 }
 function Select(){return null}function Conversation(){return <div/>}
 root.render(<Workbench workbench={controller} Button={Button} Select={Select} Conversation={Conversation} MarkdownText={({text})=><p>{text}</p>} sessionId='demo' fileContext={()=>({cwd:'/demo'})} t={key=>zh[key]||key}/>);
-window.test={controller,count,renders:()=>({...renders}),resetRenders:()=>{renders.fileRows=renders.toolbar=0},completions:()=>currentCompletions(controller.view().state),completionStatus:()=>completionStatus(controller.view().state),addFolder:async()=>{folder=true;await controller.list('')},reads:()=>reads,hold:value=>{hold=value},release:()=>{for(const resolve of waiting.splice(0))resolve()},pending:()=>waiting.length,visit:path=>controller.visit({file:path}),dispose:()=>{root.unmount();controller.dispose()}};`;
+window.test={controller,count,renders:()=>({...renders}),resetRenders:()=>{renders.fileRows=renders.toolbar=0},completions:()=>currentCompletions(controller.view().state),completionStatus:()=>completionStatus(controller.view().state),addFolder:async()=>{folder=true;await controller.list('')},reads:()=>reads,hold:value=>{hold=value},failRead:path=>{failedPath=path},release:()=>{for(const resolve of waiting.splice(0))resolve()},pending:()=>waiting.length,visit:path=>controller.visit({file:path}),dispose:()=>{root.unmount();controller.dispose()}};`;
 const worker = await build({ entryPoints: [join(repo, 'builtin/workbench/analysis/worker.js')], bundle: true, write: false, format: 'iife', platform: 'browser' });
 const built = await build({ stdin: { contents: fixture, loader: 'jsx', resolveDir: repo }, bundle: true, write: false, format: 'esm', platform: 'browser', loader: { '.css': 'text' }, define: { __WORKBENCH_ANALYSIS_WORKER__: JSON.stringify(worker.outputFiles[0].text) } });
 const server = createServer((req, res) => { res.setHeader('content-type', req.url === '/app.js' ? 'text/javascript' : 'text/html'); res.end(req.url === '/app.js' ? built.outputFiles[0].contents : '<!doctype html><meta charset="utf-8"><style>html,body,#root{height:100%;margin:0}</style><div id="root"></div><script type="module" src="/app.js"></script>'); });
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const browser = await (process.env.SC_TEST_BROWSER === 'webkit' ? webkit : chromium).launch({ headless: true, ...(process.env.SC_TEST_EXECUTABLE ? { executablePath: process.env.SC_TEST_EXECUTABLE } : {}) });
 try {
+  await test('读取文件时在编辑区和状态栏显示目标，晚到的请求不会覆盖最新打开的文件', async () => {
+    const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: 'reduce' });
+    const row = path => page.locator(`[data-tree-path="${path}"] button`);
+    const opening = page.locator('.sc-wb-file-opening');
+    try {
+      await page.goto(`http://127.0.0.1:${server.address().port}/`);
+      await page.waitForFunction(() => window.test?.controller.snapshot().indexed === window.test.count && !window.test.controller.snapshot().indexing);
+      await row('source-0.ts').click();
+      await page.locator('[data-file-tab="source-0.ts"][data-active=true]').waitFor();
+      await page.evaluate(() => window.test.hold(true));
+      await row('source-1.ts').click();
+      await opening.filter({ hasText: '正在打开 source-1.ts' }).waitFor({ timeout: 2000 });
+      assert.match(await page.locator('.sc-wb-status').innerText(), /正在打开 source-1\.ts/);
+      assert.equal(await page.locator('[data-file-tab="source-0.ts"][data-active=true]').count(), 1);
+      await row('source-2.ts').click();
+      await opening.filter({ hasText: '正在打开 source-2.ts' }).waitFor();
+      await page.waitForFunction(() => window.test.pending() === 2);
+      await page.evaluate(() => { window.test.hold(false); window.test.release(); });
+      await page.locator('[data-file-tab="source-2.ts"][data-active=true]').waitFor();
+      await opening.waitFor({ state: 'detached' });
+      assert.doesNotMatch(await page.locator('.sc-wb-status').innerText(), /正在打开/);
+      assert.equal(await page.locator('[data-file-tab="source-1.ts"]').count(), 0);
+      await page.evaluate(() => window.test.failRead('source-3.ts'));
+      await row('source-3.ts').click();
+      const status = page.locator('.sc-wb-status');
+      await status.getByText('fixture read failed').waitFor();
+      assert.equal(await opening.count(), 0);
+      assert.equal(await page.evaluate(() => window.test.controller.snapshot().status), '已保存');
+      await page.evaluate(() => window.test.failRead(null));
+      await row('source-3.ts').click();
+      await page.locator('[data-file-tab="source-3.ts"][data-active=true]').waitFor();
+      assert.equal(await status.getByText('fixture read failed').count(), 0);
+    } finally {
+      await page.evaluate(() => { window.test?.release(); window.test?.dispose(); }).catch(() => {});
+      await page.close();
+    }
+  });
   await test('拖动侧栏和继续编辑时跳过无关目录行和工具栏更新', async () => {
     const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
     try {

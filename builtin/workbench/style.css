@@ -391,6 +391,9 @@ body[data-ds-dark-theme] .sc-workbench:is([data-palette=idea],[data-palette=idea
 .sc-wb-editor-divider:is(:hover,:focus-visible,[data-dragging]){outline:2px solid var(--wb-accent);outline-offset:-1px}
 .sc-wb-editor-area{position:relative;display:flex;flex:1;min-width:0;min-height:0}
 .sc-wb-editor-area>.sc-wb-empty{position:absolute;inset:0;pointer-events:none}
+.sc-wb-file-opening{position:absolute;z-index:3;inset-block-start:8px;inset-inline-end:12px;max-inline-size:calc(100% - 24px);box-sizing:border-box;pointer-events:none;padding:5px 9px;background:var(--wb-panel);color:var(--wb-text);border:1px solid var(--wb-line);border-radius:var(--wb-popup-radius);font-size:12px}
+.sc-wb-file-opening>.sc-action-wait{max-inline-size:100%}
+.sc-wb-file-opening>.sc-action-wait>span{min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sc-wb-editor-area[data-markdown-split=true]>.sc-wb-editor,.sc-wb-editor-area[data-markdown-split=true]>.sc-wb-markdown{box-sizing:border-box;flex:1 1 0;min-width:0}
 .sc-wb-editor-area[data-markdown-split=true]>.sc-wb-markdown{border-inline-start:1px solid var(--wb-line)}
 .sc-wb-editor-drop-zones,.sc-wb-editor-drop-preview,.sc-wb-editor-drop-zones>i{position:absolute;inset:0;pointer-events:none}

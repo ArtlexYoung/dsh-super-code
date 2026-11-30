@@ -59,7 +59,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
       if (project !== target || paths !== target.environment.snapshot().paths) throw new DOMException('Workspace changed', 'AbortError');
       return result;
     } });
-  let editor, current = null, generation = 0, opening, scanning, timer, preferences = defaults(), disposed = false;
+  let editor, current = null, generation = 0, opening, loadingFile, scanning, timer, preferences = defaults(), disposed = false;
   let history = [], at = -1, moving = false, navigation = Promise.resolve(), binding = Promise.resolve(), requested = 0;
   let saving, operation, pendingClose;
   let projectPath, resuming;
@@ -72,7 +72,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
   // 同会话窗口共用撤销记录，编辑通知仍按视图区分，保证其他窗口收到修改。
   const owner = historyOwner || Symbol('workbench'), origin = Symbol('workbench-view');
   let project, unsubscribeProject = () => {}, synchronizing = false, receiving = false;
-  let snapshot = { searchQuery: { ...projectSearchDefaults }, file: null, editorKind: 'file', tabs: [], canReopenTab: Boolean(closedTabs.peek()), recentFiles: [], saveConflict: null, directories, symbols: [], cursor: null, status: t('ready'), error: '', preferences, environmentPaths: {}, panel: null, assistant: null, indexing: false, indexed: 0, back: false, forward: false, fileMenu: null, fileClipboard: null, closingFile: null };
+  let snapshot = { searchQuery: { ...projectSearchDefaults }, file: null, openingFile: null, editorKind: 'file', tabs: [], canReopenTab: Boolean(closedTabs.peek()), recentFiles: [], saveConflict: null, directories, symbols: [], cursor: null, status: t('ready'), error: '', preferences, environmentPaths: {}, panel: null, assistant: null, indexing: false, indexed: 0, back: false, forward: false, fileMenu: null, fileClipboard: null, closingFile: null };
   const publish = patch => { if (disposed) return; snapshot = { ...snapshot, unsaved: [...(project?.documents.values() || [])].filter(doc => doc.dirty).map(doc => ({ path: doc.path, review: doc.saveReview })), ...patch }; for (const listener of subscribers) listener(); };
   const unsubscribeIndex = index.subscribe(() => publish(index.snapshot()));
   snapshot = { ...snapshot, ...index.snapshot() };
@@ -184,32 +184,19 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
     try { return await Promise.race([work(), cancelled]); }
     finally { signal.removeEventListener('abort', cancel); }
   }
-  async function display(target) {
-    if (operation) throw new Error('WORKBENCH_FILE_BUSY');
-    const file = target.file;
-    if (target.kind === 'browser') {
-      if (!browser || file !== BROWSER_TAB) throw new Error('WORKBENCH_BROWSER_UNAVAILABLE');
-      rememberEditor(); assistant.switchFile(); current = null; editor?.dispose(); clearTimeout(timer);
-      fileTabs.browser();
-      publish({ file: BROWSER_TAB, editorKind: 'browser', tabs: tabs(), cursor: null, symbols: [], status: t('ready'), error: '' });
-      return true;
-    }
-    if (!editor) return false;
-    const cached = documents.get(file);
-    if (target.source && cached && cached.text === cached.original && cached.version !== target.source.version) {
-      acceptDisk(cached, target.source);
-      await updateIndex(file); reading.changed(file);
-    }
-    if (current !== file) {
-      const turn = ++generation;
-      opening?.controller.abort(); const abort = new AbortController(); opening = { file, controller: abort };
-      publish({ status: t('loading'), error: '' });
-      const targetProject = project;
+  async function loadFile(file, source) {
+    const turn = ++generation, abort = new AbortController();
+    const pending = { file, controller: abort }, loadingStatus = t('loading');
+    opening?.controller.abort();
+    opening = loadingFile = pending;
+    publish({ openingFile: file, status: loadingStatus, error: '' });
+    const targetProject = project;
+    try {
       let doc = documents.get(file) || targetProject.documents.get(file);
       const version = doc?.version;
       if (!doc || !doc.dirty) {
         let result;
-        try { result = target.source || await waitOpening(() => api.read(file, abort.signal), abort.signal); }
+        try { result = source || await waitOpening(() => api.read(file, abort.signal), abort.signal); }
         catch (error) { if (abort.signal.aborted) return false; throw error; }
         if (turn !== generation) return false;
         if (doc) { if (doc.version === version && !doc.dirty) acceptDisk(doc, result); }
@@ -236,13 +223,42 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
       }
       void updateIndex(file).catch(fail);
       if (turn !== generation || !editor) return false;
-      publish({ file, recentFiles: [file, ...snapshot.recentFiles.filter(path => path !== file)].slice(0, 50), tabs: tabs(), status: doc.dirty ? t('unsaved') : t('saved') });
+      publish({ file, openingFile: null, recentFiles: [file, ...snapshot.recentFiles.filter(path => path !== file)].slice(0, 50), tabs: tabs(), status: doc.dirty ? t('unsaved') : t('saved') });
+      return true;
+    } finally {
+      if (opening === pending) opening = undefined;
+      if (loadingFile === pending) {
+        loadingFile = undefined;
+        if (snapshot.openingFile) {
+          const status = !current ? 'ready' : documents.get(current)?.dirty ? 'unsaved' : 'saved';
+          publish({ openingFile: null, ...(snapshot.status === loadingStatus ? { status: t(status) } : {}) });
+        }
+      }
     }
+  }
+  async function display(target) {
+    if (operation) throw new Error('WORKBENCH_FILE_BUSY');
+    const file = target.file;
+    if (target.kind === 'browser') {
+      if (!browser || file !== BROWSER_TAB) throw new Error('WORKBENCH_BROWSER_UNAVAILABLE');
+      rememberEditor(); assistant.switchFile(); current = null; editor?.dispose(); clearTimeout(timer);
+      fileTabs.browser();
+      publish({ file: BROWSER_TAB, editorKind: 'browser', tabs: tabs(), cursor: null, symbols: [], status: t('ready'), error: '' });
+      return true;
+    }
+    if (!editor) return false;
+    const cached = documents.get(file);
+    if (target.source && cached && cached.text === cached.original && cached.version !== target.source.version) {
+      acceptDisk(cached, target.source);
+      await updateIndex(file); reading.changed(file);
+    }
+    if (current !== file && !await loadFile(file, target.source)) return false;
+    const view = editor?.view;
+    if (current !== file || !view) return false;
     const editorKind = target.kind === 'markdown' ? 'markdown' : 'file';
     if (editorKind === 'markdown') fileTabs.render(file);
     else if (fileTabs.isClosed(file)) fileTabs.open(file, preferences.previewTabs);
     publish({ editorKind, tabs: tabs(), status: documents.get(file).dirty ? t('unsaved') : t('saved') });
-    const view = editor.view;
     assistant.validateRestored(file, view.state);
     const thread = target.threadId && assistant.threads(file).find(item => item.id === target.threadId);
     const location = thread && !thread.stale ? { line: thread.line, character: thread.character, length: thread.to - thread.from } : target;
@@ -773,7 +789,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
       const paths = [...documents.keys()]; projectViews.get(previous)?.delete(documents); documents.clear(); collectBuffers(previous, paths);
       states.clear(); locations.clear(); fileTabs.clear(); closedTabs.clear(); pendingClose = null; directories.clear(); listings.clear(); current = null; history = []; at = -1; editor?.dispose();
       changes.reset();
-      publish({ file: null, searchQuery: { ...projectSearchDefaults }, recentFiles: [], tabs: [], symbols: [], cursor: null, closingFile: null, fileClipboard: null, fileMenu: null, panel: null, saveConflict: null, saveBatch: null, directories: new Map(directories), error: '', status: t('ready') });
+      publish({ file: null, openingFile: null, searchQuery: { ...projectSearchDefaults }, recentFiles: [], tabs: [], symbols: [], cursor: null, closingFile: null, fileClipboard: null, fileMenu: null, panel: null, saveConflict: null, saveBatch: null, directories: new Map(directories), error: '', status: t('ready') });
     }
     if (!projectViews.has(project)) projectViews.set(project, new Set());
     projectViews.get(project).add(documents);

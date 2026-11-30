@@ -114,6 +114,9 @@ export function EditorPane({ pane, rect, groups, active, hidden, drop, drag, spl
         <BrowserPanel api={workbench.browser} active={browser && !hidden && !children} resizing={active} Button={Button} t={t} revealConversation={revealConversation} />
       </div>}
       {preview}
+      {snapshot.openingFile && <div aria-hidden="true" className="sc-wb-file-opening"><span className="sc-action-wait">
+        <span>{message(t, 'openingFile', { file: snapshot.openingFile.split('/').at(-1) })}</span>
+      </span></div>}
       {!file && <EmptyWorkspace workbench={workbench} snapshot={snapshot} Button={Button} t={t} />}
       {split && drag?.dragging && <div className="sc-wb-editor-drop-zones" aria-hidden="true">
         {['left', 'right', 'up', 'down'].map(direction => <i key={direction} data-direction={direction} />)}

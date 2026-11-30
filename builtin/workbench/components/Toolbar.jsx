@@ -8,6 +8,7 @@ import { workbenchCommands } from '../commands.js';
 
 const WHEEL_LINE_PIXELS = 16;
 const TOOLBAR_REVEAL_EDGE = 6;
+const TOOLBAR_HOVER_DELAY_MS = 500;
 const TOOLBAR_COLLAPSE_BUFFER = 16;
 const PANEL_ACTIONS = { project: 'search', projectReplace: 'projectReplace', git: 'git', settings: 'settings', drafts: 'drafts' };
 
@@ -18,25 +19,39 @@ export function Toolbar({ workbench, snapshot, current, secondLevel, autoHide, B
   const expanded = !autoHide || pinned || hovered || keyboardFocus;
   useLayoutEffect(() => { toolbar.current.inert = !expanded; }, [expanded]);
   useLayoutEffect(() => {
-    if (!hovered) return;
-    const owner = toolbarArea.current.ownerDocument.defaultView;
-    // Track the pointer without placing a hit target over the editor or tabs.
-    const collapsePastToolbar = event => {
+    if (!autoHide || pinned) return;
+    const area = toolbarArea.current, owner = area.ownerDocument.defaultView;
+    let timer;
+    const cancel = () => { owner.clearTimeout(timer); timer = undefined; };
+    const schedule = next => {
+      if (next === hovered) { cancel(); return; }
+      if (timer === undefined) timer = owner.setTimeout(() => setHovered(next), TOOLBAR_HOVER_DELAY_MS);
+    };
+    const move = event => {
       if (event.pointerType !== 'mouse') return;
-      const { left, right, top } = toolbarArea.current.getBoundingClientRect();
-      const { bottom } = toolbar.current.getBoundingClientRect();
-      if (event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom + TOOLBAR_COLLAPSE_BUFFER) setHovered(false);
+      const { left, right, top } = area.getBoundingClientRect();
+      const bottom = expanded ? toolbar.current.getBoundingClientRect().bottom + TOOLBAR_COLLAPSE_BUFFER : top + TOOLBAR_REVEAL_EDGE;
+      schedule(event.clientX >= left && event.clientX < right && event.clientY >= top && event.clientY < bottom);
     };
-    const collapseOutsideWindow = event => {
-      if (event.pointerType === 'mouse' && !event.relatedTarget) setHovered(false);
+    const leave = event => {
+      if (event.pointerType === 'mouse' && (!expanded || !event.relatedTarget)) schedule(false);
     };
-    owner.addEventListener('pointermove', collapsePastToolbar, { capture: true, passive: true });
-    owner.addEventListener('pointerout', collapseOutsideWindow);
+    // Track the collapse buffer without covering any part of the editor.
+    const target = expanded ? owner : area;
+    const exitEvent = expanded ? 'pointerout' : 'pointerleave';
+    target.addEventListener('pointermove', move, { capture: true, passive: true });
+    if (!expanded) area.addEventListener('pointerenter', move);
+    target.addEventListener(exitEvent, leave);
+    const leaveWindow = () => schedule(false);
+    owner.addEventListener('blur', leaveWindow);
     return () => {
-      owner.removeEventListener('pointermove', collapsePastToolbar, true);
-      owner.removeEventListener('pointerout', collapseOutsideWindow);
+      cancel();
+      target.removeEventListener('pointermove', move, true);
+      area.removeEventListener('pointerenter', move);
+      target.removeEventListener(exitEvent, leave);
+      owner.removeEventListener('blur', leaveWindow);
     };
-  }, [hovered]);
+  }, [autoHide, pinned, hovered, expanded]);
   useLayoutEffect(() => {
     const element = scroll.current;
     const measure = () => setEdges({ overflow: element.scrollWidth > element.clientWidth + 1, start: element.scrollLeft <= 1, end: element.scrollLeft + element.clientWidth >= element.scrollWidth - 1 });
@@ -92,11 +107,7 @@ export function Toolbar({ workbench, snapshot, current, secondLevel, autoHide, B
   if (!autoHide) return content;
   const toggleLabel = t(pinned ? 'toolbarUnpin' : 'toolbarExpand');
   return <div ref={toolbarArea} className="sc-wb-toolbar-area" data-expanded={expanded} data-pinned={pinned}
-    style={{ '--wb-toolbar-reveal-edge': `${TOOLBAR_REVEAL_EDGE}px` }}
-    onPointerMove={event => {
-      if (event.pointerType !== 'mouse' || pinned || hovered) return;
-      if (keyboardFocus || event.clientY - event.currentTarget.getBoundingClientRect().top < TOOLBAR_REVEAL_EDGE) setHovered(true);
-    }}>
+    style={{ '--wb-toolbar-reveal-edge': `${TOOLBAR_REVEAL_EDGE}px` }}>
     <Button className="sc-wb-toolbar-toggle" aria-expanded={expanded} aria-controls={toolbarId} title={toggleLabel} aria-label={toggleLabel}
       onClick={() => { setPinned(!pinned); setHovered(false); setKeyboardFocus(false); }}>
       <Icon name="chevron" />

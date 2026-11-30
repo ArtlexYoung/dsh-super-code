@@ -284,7 +284,13 @@ try {
       await toggle.hover();
       assert.equal(await toggle.getAttribute('aria-expanded'), 'false', '经过按钮中间不触发自动展开');
       await page.mouse.move(topEdge.x + 80, topEdge.top + 5);
-      await toolbar.waitFor();
+      await page.waitForTimeout(250);
+      assert.equal(await toggle.getAttribute('aria-expanded'), 'false', '短暂停留不会展开');
+      await page.mouse.move(topEdge.x + 80, topEdge.top + 25);
+      await page.waitForTimeout(300);
+      assert.equal(await toggle.getAttribute('aria-expanded'), 'false', '移出后取消本次展开');
+      await page.mouse.move(topEdge.x + 80, topEdge.top + 5);
+      await page.waitForFunction(() => document.querySelector('.sc-wb-toolbar-area')?.dataset.expanded === 'true', undefined, { polling: 'raf' });
       const inMotion = await reveal.evaluate(node => {
         const animation = node.getAnimations().find(item => item.transitionProperty === 'grid-template-rows');
         if (!animation) return null;
@@ -301,6 +307,12 @@ try {
       await page.mouse.move(topEdge.x + 80, expandedTop + 15);
       assert.equal(await toggle.getAttribute('aria-expanded'), 'true', '离开工具栏十五像素时保持展开');
       assert.ok(await workArea.evaluate((node, { x, y }) => node.contains(document.elementFromPoint(x, y)), { x: topEdge.x + 80, y: expandedTop + 15 }), '缓冲区内仍可操作工作区');
+      await page.mouse.move(topEdge.x + 80, expandedTop + 17);
+      await page.waitForTimeout(250);
+      assert.equal(await toggle.getAttribute('aria-expanded'), 'true', '短暂移出不会收起');
+      await page.mouse.move(topEdge.x + 80, expandedTop + 12);
+      await page.waitForTimeout(300);
+      assert.equal(await toggle.getAttribute('aria-expanded'), 'true', '移回缓冲区会取消本次收起');
       await page.mouse.move(topEdge.x + 80, expandedTop + 17);
       await toolbar.waitFor({ state: 'hidden' });
       assert.equal(await editorTop(), collapsedTop);

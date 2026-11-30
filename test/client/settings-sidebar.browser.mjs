@@ -42,7 +42,8 @@ const api = { status:async()=>ok({state:'installed',id:'super-code',name:'Super 
 const workspaceStates = new Map(), treeStates = new Map(), memoryStates = new Map();
 const tab = {signal:new AbortController().signal,contentId:'',visible:true};
 const state = {current:'demo',byId:{demo:{id:'demo',title:'整理项目设置',projectionValues:{superCodeTasks:{current:{kind:'task',title:'统一侧栏与设置页面',goal:'采用同一套设置行、开关和导航样式',status:'active'}},superCodeFeedback:{todos:[{content:'核对设置与侧栏',status:'completed'},{content:'完成页面适配',status:'in_progress'},{content:'检查实际界面',status:'pending'}],files:[]}}}},subagentsByParent:{demo:{state:'ready',entries:[]}}};
-const memoryApi = {list:async()=>ok({items:[]})};
+const memories=[{id:'build',topic:'开发',summary:'提交之前先运行类型检查，并保留测试报告方便复查',kind:'constraint'},{id:'layout',topic:'界面',summary:'在窄侧栏里保留完整的操作名称',kind:'experience'}];
+const memoryApi = {list:async()=>ok({items:location.search==='?memories'?memories:[]}),read:async(session,scope,topic,id)=>ok({kind:'found',entry:{...memories.find(item=>item.id===id),detail:'通过后再提交。',source:{kind:'user',sessionId:session}}})};
 const changedFiles = [{path:'src/manual.ts',head:1,worktree:2},{path:'src/agent.ts',head:1,worktree:2}];
 const changes = createChanges(async input => input.action === 'stats' ? {kind:'stats',version:'one',stats:input.paths.map(path=>({path,added:2,removed:1}))} : {kind:'state',state:{version:'one',exists:true,changes:changedFiles},sources:[]}, error=>error.message);
 const fileState = {preferences:{palette:'idea-light'},panel:null};
@@ -83,6 +84,35 @@ try {
           }
         }
       }
+    } finally { await page.close(); }
+  });
+  await test('侧栏记忆搜索、清除筛选和详情返回保留焦点',async()=>{
+    const page=await browser.newPage({viewport:{width:1400,height:900}});
+    try {
+      await page.goto('http://127.0.0.1:'+server.address().port+'/?memories');
+      const sidebar=page.locator('main>aside');
+      await sidebar.evaluate(el=>{el.style.width='260px';el.style.height='490px'});
+      await sidebar.locator('[data-workspace-section=memory]').click();
+      const search=sidebar.getByRole('searchbox');
+      const row=sidebar.locator('[data-entry-id=build]');
+      await row.waitFor();
+      await capture(page,'记忆列表',sidebar);
+      await row.click();
+      const back=sidebar.locator('.dsh-super-code-memory-actions button').first();
+      assert.equal(await back.evaluate(el=>el===document.activeElement),true);
+      await back.press('Escape');
+      assert.equal(await row.evaluate(el=>el===document.activeElement),true);
+      await search.fill('类型检查'); await search.press('Enter');
+      await sidebar.getByText('通过后再提交。').waitFor();
+      await back.click();
+      assert.equal(await search.inputValue(),'类型检查');
+      assert.equal(await search.evaluate(el=>el===document.activeElement),true);
+      await search.press('Escape');
+      await sidebar.getByRole('combobox',{name:'知识主题'}).selectOption('开发');
+      await search.fill('不存在');
+      await sidebar.getByRole('button',{name:'清除筛选'}).click();
+      assert.equal(await sidebar.locator('[data-entry-id]').count(),2);
+      assert.equal(await search.inputValue(),'');
     } finally { await page.close(); }
   });
   await test('插件设置与侧栏使用真实组件，并保留设置和页内切换', {timeout:45000}, async t => {

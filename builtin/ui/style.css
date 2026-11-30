@@ -707,3 +707,15 @@
 :is(.dsh-super-code-settings,.dsh-super-code-confirm) .dsh-super-code-primary-button{box-shadow:var(--sc-shadow-rest);font-weight:600}
 .dsh-super-code-select-menu,.dsh-super-code-tooltip{box-shadow:var(--sc-shadow-float);animation:sc-surface-enter var(--sc-duration-enter) var(--sc-ease)}
 .dsh-super-code-settings :is(input,textarea):focus-visible{border-color:var(--sc-accent);outline:2px solid color-mix(in srgb,var(--sc-accent) 25%,transparent);outline-offset:1px}
+
+.dsh-super-code-memory-row strong{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere;line-height:17px}
+.dsh-super-code-memory-row-heading{width:100%;margin-top:3px}
+.dsh-super-code-memory-row-heading .dsh-super-code-memory-row-kind{margin-inline-start:auto;font-size:11px}
+.dsh-super-code-memory-empty>.dsh-super-code-memory-reset{display:block;margin-top:8px;padding:4px 8px;color:var(--sc-accent-ink);background:var(--sc-selected);border:0;border-radius:6px}
+
+.dsh-super-code-memory-topic-select{display:none}
+@container super-code-workspace (max-width:320px){
+  .dsh-super-code-memory-topic-index{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center}
+  .dsh-super-code-memory-topic-options,.dsh-super-code-memory-topic-label>span{display:none}
+  .dsh-super-code-memory-topic-select{display:block;min-width:0;width:100%;height:30px;border:1px solid var(--sc-line);border-radius:6px;padding-inline:6px;background:var(--sc-bg);color:var(--sc-text);font:inherit;font-size:12px}
+}

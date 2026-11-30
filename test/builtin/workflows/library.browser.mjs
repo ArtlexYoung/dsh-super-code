@@ -32,6 +32,40 @@ await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const browser = await chromium.launch({ headless: true, ...(process.env.SC_TEST_EXECUTABLE ? { executablePath: process.env.SC_TEST_EXECUTABLE } : {}) });
 const artifacts = process.env.SC_TEST_ARTIFACTS;
 try {
+  await test('三个工作流支持在当前目标中间用中文输入法修改原文', async () => {
+    const page = await browser.newPage();
+    const ime = await page.context().newCDPSession(page);
+    try {
+      for (const author of ['mattpocock', 'pstack', 'openspec']) {
+        await page.goto(`http://127.0.0.1:${server.address().port}`);
+        await page.evaluate(author => window.fixture.page(author), author);
+        const goal = page.locator('.sc-flow-goal'), input = goal.locator('textarea');
+        const original = '让订单导出保留编号前导零，并验证金额排序';
+        assert.equal(await goal.locator('h2').innerText(), original);
+        await goal.locator('summary').click();
+        assert.equal(await input.inputValue(), original);
+        await input.focus();
+        const start = original.indexOf('金额');
+        await input.evaluate((el, start) => el.setSelectionRange(start, start + 2), start);
+        await ime.send('Input.imeSetComposition', { text: 'riqi', selectionStart: 4, selectionEnd: 4 });
+        await ime.send('Input.insertText', { text: '日期' });
+        const revised = original.replace('金额', '日期');
+        assert.equal(await input.inputValue(), revised);
+        if (artifacts) {
+          await mkdir(artifacts, { recursive: true });
+          await goal.screenshot({ path: join(artifacts, `编辑原目标-${author}.png`), animations: 'disabled' });
+        }
+        await goal.locator('button[type=submit]').click();
+        await page.reload();
+        await page.evaluate(author => window.fixture.page(author), author);
+        await goal.locator('summary').click();
+        assert.equal(await input.inputValue(), revised);
+        await input.fill('');
+        assert.equal(await input.inputValue(), '');
+        assert.notEqual(await input.getAttribute('placeholder'), original);
+      }
+    } finally { await page.close(); }
+  });
   await test('最近操作各行留出间距，更多工具在中英工作流中使用一致名称', async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
     page.setDefaultTimeout(3000);

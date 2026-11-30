@@ -54,7 +54,7 @@ export function WorkflowLibrary({ api, subscribe, sessionId, useSessions, useInp
   const container = useRef(null), latestPreferences = useRef(preferences);
   usePageScroll(container, memory);
   const language = t('language'), persisted = savedRoute(preferences, sessionId, route.id), draft = drafts[route.id];
-  const run = { ...persisted, goal: draft?.goal ?? persisted.goal }, cards = cardsFor(route, persisted);
+  const run = { ...persisted, goal: draft?.goal ?? (persisted.goal || facts.goal) }, cards = cardsFor(route, persisted);
   useEffect(() => subscribePreferences(storage, () => {
     const next = initialPreferences(storage);
     if (next.error) { setError(t('storageFailed')); return; }
@@ -77,6 +77,7 @@ export function WorkflowLibrary({ api, subscribe, sessionId, useSessions, useInp
     } catch { setError(t('storageFailed')); return false; }
   };
   const commitRun = (next, field) => {
+    if (field === 'goal' && next.goal.length > 4000) { setError(t('goalTooLong')); return false; }
     if (!save(previous => recordProgress(previous, sessionId, route.id, next))) return false;
     setDrafts(previous => {
       const remaining = { ...previous[route.id] }; delete remaining[field];
@@ -125,7 +126,7 @@ export function WorkflowLibrary({ api, subscribe, sessionId, useSessions, useInp
     if (!hasWorkbench()) { setError(t('enableWorkbench')); return; }
     openView(WORKBENCH_VIEW, JSON.stringify(fileTarget(path, {}, { cwd: facts.cwd })));
   };
-  const contextFor = card => taskContext({ route, card, cards, run: persisted, goal: run.goal || facts.goal, language, t });
+  const contextFor = card => taskContext({ route, card, cards, run: persisted, goal: run.goal, language, t });
   const context = mission ? contextFor(step) : '';
   const recordUse = id => save(previous => ({ ...previous, recent: [id, ...previous.recent.filter(previousId => previousId !== id)].slice(0, 12) }));
   const nextIndex = nextStageIndex(route, persisted);
@@ -147,9 +148,9 @@ export function WorkflowLibrary({ api, subscribe, sessionId, useSessions, useInp
     {error && <p className="sc-flow-alert" role="alert">{error}</p>}{native.status !== 'ready' && <p className="sc-flow-alert" role={native.status === 'failed' ? 'alert' : 'status'}>{t(native.status)}</p>}
     {view === 'map' ? <div className="sc-flow-live-context">{conversationNavigation}<WorkflowProgress facts={facts} openChat={() => openView('chat', '')} t={t} /></div> : conversationNavigation}
     <main className="sc-flow-main">{view === 'map' ? <>
-      <WorkflowGoal value={run.goal} fallback={facts.goal} update={goal => setDrafts(previous => ({ ...previous, [route.id]: { ...previous[route.id], goal } }))} save={() => { if (commitRun(run, 'goal')) setNotice(t('recordSaved')); }} t={t} />
+      <WorkflowGoal value={run.goal} update={goal => setDrafts(previous => ({ ...previous, [route.id]: { ...previous[route.id], goal } }))} save={() => { if (commitRun(run, 'goal')) setNotice(t('recordSaved')); }} t={t} />
       <Module {...{ memory, cards, persisted, index, choose, availableSkills, native, api, sessionId, useInput, inputActions, openView, contextFor, saveRecord, recordUse, editing, setEditing, add, t, notice, saveCard, commitRun, detail, facts, openFile, inspectCall, mission, updateRecord, setNotice, setError, MarkdownText, filesApi, revision }}
-        recipe={route} route={route} run={persisted} goal={run.goal || facts.goal} skills={availableSkills} onUsed={recordUse} openChat={() => openView('chat', '')}
+        recipe={route} route={route} run={persisted} goal={run.goal} skills={availableSkills} onUsed={recordUse} openChat={() => openView('chat', '')}
         saveNotes={notes => save(previous => {
           const current = savedRoute(previous, sessionId, route.id), stages = { ...current.stages };
           for (const [id, note] of Object.entries(notes)) stages[id] = { ...(stages[id] || emptyStage()), result: note.result, files: note.files };

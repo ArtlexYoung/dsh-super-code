@@ -36,6 +36,8 @@
 .sc-flows .sc-flow-primary{background:var(--flow-accent);border-color:var(--flow-accent);color:var(--flow-ink);font-weight:650;padding:8px 14px}
 .sc-flows .sc-flow-primary:hover:where(:not(:disabled)){filter:brightness(.95)}
 .sc-flows .sc-flow-copy{border-color:transparent;font-size:12px}
+.sc-flow-copy-fallback{flex:1 0 100%;min-width:0;display:grid;gap:5px;font-size:12px}
+.sc-flow-copy-fallback textarea{box-sizing:border-box;width:100%;min-width:0;resize:vertical}
 .sc-flows .sc-flow-focus{font-size:12px}
 .sc-flow-record{padding-top:18px}
 .sc-flow-record-heading{display:flex;justify-content:space-between;gap:10px;align-items:center;margin-bottom:12px}

@@ -258,7 +258,7 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
       <section className="sc-wb-explorer-files" data-open={layout.filesOpen} hidden={leftViewOpen || (!explorerSections && !layout.filesOpen)}>
         <Button className="sc-wb-section" aria-expanded={layout.filesOpen} aria-controls="sc-wb-file-list" title={t('files')}
           onClick={() => toggleExplorerSection('filesOpen')}><Icon name="chevron" /><strong>{t('files')}</strong><small>{snapshot.indexing ? t('indexing') : snapshot.indexed}</small></Button>
-        <div id="sc-wb-file-list" hidden={!layout.filesOpen} className="sc-wb-explorer-content"><Files snapshot={snapshot} workbench={workbench} Button={Button} t={t} revealFile={revealFile} visible={leftOpen && !leftViewOpen && layout.filesOpen} directory={directory} /></div>
+        <div id="sc-wb-file-list" hidden={!layout.filesOpen} className="sc-wb-explorer-content"><Files snapshot={snapshot} workbench={workbench} listDirectory={primary.list} Button={Button} t={t} revealFile={revealFile} visible={leftOpen && !leftViewOpen && layout.filesOpen} directory={directory} /></div>
       </section>
       {!leftViewOpen && layout.filesOpen && layout.outlineOpen && <PanelSplitter layout={primary.layout} panel="files" label={t('resizeFiles')} ratio={.85} commit={persistLayout} />}
       <section className="sc-wb-explorer-outline" data-open={layout.outlineOpen} hidden={leftViewOpen || (!explorerSections && !layout.outlineOpen)}>

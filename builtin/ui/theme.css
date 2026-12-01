@@ -61,6 +61,11 @@ body[data-ds-dark-theme] :is(.sc-wb-main[data-palette=idea-new],.dsh-super-code-
   transition:background-color var(--sc-duration-fast) var(--sc-ease),border-color var(--sc-duration-fast) var(--sc-ease),color var(--sc-duration-fast) var(--sc-ease),transform var(--sc-duration-fast) var(--sc-ease);
 }
 :where(.sc-wb-toolbar,.sc-wb-dialog-heading,.sc-flow-header-actions,.dsh-super-code-settings-actions) button:active:not(:disabled){transform:translateY(1px)}
+.sc-action-wait{display:inline-flex;align-items:center;gap:.5em}
+.sc-action-announcement{position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.sc-action-wait::before{content:'';flex:none;inline-size:.78em;block-size:.78em;box-sizing:border-box;border:1.5px solid currentColor;border-inline-end-color:transparent;border-radius:50%;animation:sc-action-spin 720ms linear infinite}
+.sc-action-result{animation:sc-content-enter var(--sc-duration-fast) var(--sc-ease)}
+@keyframes sc-action-spin{to{transform:rotate(1turn)}}
 .sc-wb-tab{transition:background-color var(--sc-duration-fast) var(--sc-ease),color var(--sc-duration-fast) var(--sc-ease),box-shadow var(--sc-duration-fast) var(--sc-ease)}
 :where(.dsh-super-code-connection-track,.sc-wb-setting-toggle input[type=checkbox]){transition:background-color var(--sc-duration-fast) var(--sc-ease),border-color var(--sc-duration-fast) var(--sc-ease)}
 :where(.dsh-super-code-connection-track i,.sc-wb-setting-toggle input[type=checkbox]:after){transition:transform var(--sc-duration-fast) var(--sc-ease)}

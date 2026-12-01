@@ -13,26 +13,53 @@ function File({ path, current, workbench, Button, children, tree = false, ...pro
   </Button>;
 }
 
-function Directory({ currentFile, directories, workbench, Button, t, following, directory, filtering, children }) {
+function Directory({ currentFile, directories, workbench, listDirectory, Button, t, following, directory, filtering, children }) {
   const [open, setOpen] = useState(new Set(['']));
   const [focus, setFocus] = useState(null);
   const focusedRequest = useRef(null), keyboardTarget = useRef(null);
-  const isOpen = path => open.has(path) && directories.has(path);
+  const pending = useRef(new Map());
+  const [requests, setRequests] = useState(new Map());
+  const isOpen = path => open.has(path) && (directories.has(path) || requests.get(path)?.loading);
+  useEffect(() => {
+    const active = pending.current;
+    return () => active.clear();
+  }, [listDirectory]);
+  function updateRequest(path, state) {
+    setRequests(previous => {
+      const next = new Map(previous);
+      if (state) next.set(path, state);
+      else next.delete(path);
+      return next;
+    });
+  }
+  async function load(path) {
+    if (pending.current.has(path)) return;
+    const request = {};
+    pending.current.set(path, request);
+    updateRequest(path, { loading: true });
+    let failure;
+    try { await listDirectory(path); }
+    catch (error) { if (error.name !== 'AbortError') failure = { error }; }
+    if (pending.current.get(path) !== request) return;
+    pending.current.delete(path);
+    updateRequest(path, failure);
+    if (!path && failure) workbench.fail(failure.error);
+  }
   useEffect(() => {
     setFocus(following ? currentFile : null);
     if (!following) return;
     const folders = currentFile?.split('/').slice(0, -1).map((_name, i, parts) => parts.slice(0, i + 1).join('/')) || [];
     if (!folders.length) return;
     setOpen(previous => new Set([...previous, ...folders]));
-    for (const path of folders) if (!directories.has(path)) void workbench.list(path).catch(workbench.fail);
-  }, [currentFile, workbench, following]);
+    for (const path of folders) if (!directories.has(path)) void load(path);
+  }, [currentFile, listDirectory, following]);
   useEffect(() => {
     if (!directory) return;
     const folders = ['', ...directory.path.split('/').filter(Boolean).map((_name, i, parts) => parts.slice(0, i + 1).join('/'))];
     setOpen(previous => new Set([...previous, ...folders]));
     setFocus(directory.file || directory.path || null);
-    for (const path of folders) if (!directories.has(path)) void workbench.list(path).catch(workbench.fail);
-  }, [directory]);
+    for (const path of folders) if (!directories.has(path)) void load(path);
+  }, [directory, listDirectory]);
   const { rows, truncated } = useMemo(() => {
     const rows = [], stack = (directories.get('')?.entries || []).map(entry => ({ ...entry, depth: 0 })).reverse();
     let truncated = !!directories.get('')?.truncated;
@@ -44,10 +71,10 @@ function Directory({ currentFile, directories, workbench, Button, t, following, 
     }
     return { rows, truncated };
   }, [directories, open]);
-  function toggleDirectory(path) {
+  function toggleDirectory(path, retry = false) {
     const next = new Set(open);
-    if (isOpen(path)) next.delete(path);
-    else { next.add(path); void workbench.list(path).catch(workbench.fail); }
+    if (!retry && isOpen(path)) next.delete(path);
+    else { next.add(path); void load(path); }
     setOpen(next);
   }
   function navigateTree(event, entry, index) {
@@ -60,7 +87,8 @@ function Directory({ currentFile, directories, workbench, Button, t, following, 
       case 'End': target = rows.at(-1); break;
       case 'ArrowRight':
         if (entry.type === 'directory') {
-          if (!isOpen(entry.path)) toggleDirectory(entry.path);
+          const failure = requests.get(entry.path)?.error;
+          if (failure || !isOpen(entry.path)) toggleDirectory(entry.path, Boolean(failure));
           else if (rows[index + 1]?.depth > entry.depth) target = rows[index + 1];
         }
         break;
@@ -87,21 +115,31 @@ function Directory({ currentFile, directories, workbench, Button, t, following, 
   }
   return <><div className="sc-wb-file-tools">{children}
     {!filtering && <Button disabled={open.size <= 1} title={t('collapseFolders')} aria-label={t('collapseFolders')} onClick={collapseFolders}><Icon name="collapseFolders" /></Button>}
-  </div><div className="sc-wb-file-list" hidden={filtering}>{truncated && <small>{t('fileSearchLimit')}</small>}<FileList className="sc-wb-file-tree" items={rows} rowHeight={30} focusKey={focus} focusRequest={directory}>{(entry, index) => <div onKeyDown={event => navigateTree(event, entry, index)} ref={node => {
-    const reveal = directory?.file === entry.path && focusedRequest.current !== directory;
-    if (node && (reveal || keyboardTarget.current === entry.path) && node.getClientRects().length) {
-      if (reveal) focusedRequest.current = directory;
-      keyboardTarget.current = null;
-      node.querySelector('button')?.focus({ preventScroll: true });
-    }
-  }} data-tree-path={entry.path} data-depth={entry.depth} style={{ paddingLeft: entry.depth * 16 }}>
-    {entry.type === 'directory' ? <Button aria-expanded={isOpen(entry.path)} title={entry.path} className="sc-wb-file"
-      onContextMenu={event => { event.preventDefault(); event.stopPropagation(); workbench.menu({ path: entry.path, type: 'directory', x: event.clientX, y: event.clientY }); }} onClick={() => {
-        setFocus(null);
-        toggleDirectory(entry.path);
-      }}><Icon name="chevron" /><FileIcon path={entry.path} directory open={isOpen(entry.path)} /><span>{entry.name}</span></Button>
-      : <File path={entry.path} current={currentFile} workbench={workbench} Button={Button} tree><span>{entry.name}</span></File>}
-  </div>}</FileList></div></>;
+  </div><div className="sc-wb-file-list" hidden={filtering}>{truncated && <small>{t('fileSearchLimit')}</small>}<FileList className="sc-wb-file-tree" items={rows} rowHeight={30} focusKey={focus} focusRequest={directory}>{(entry, index) => {
+    const path = entry.path, expanded = Boolean(isOpen(path)), request = requests.get(path);
+    const loading = open.has(path) && request?.loading, empty = expanded && directories.get(path)?.entries.length === 0;
+    const error = request?.error && message(t, 'directoryReadFailed', { path, error: errorText(request.error, t) });
+    return <div onKeyDown={event => navigateTree(event, entry, index)} ref={node => {
+      const reveal = directory?.file === path && focusedRequest.current !== directory;
+      if (node && (reveal || keyboardTarget.current === path) && node.getClientRects().length) {
+        if (reveal) focusedRequest.current = directory;
+        keyboardTarget.current = null;
+        node.querySelector('button')?.focus({ preventScroll: true });
+      }
+    }} data-tree-path={path} data-depth={entry.depth} style={{ paddingLeft: entry.depth * 16 }}>
+      {entry.type === 'directory' ? <Button aria-expanded={expanded} aria-busy={loading || undefined} title={error || path} className="sc-wb-file"
+        onContextMenu={event => { event.preventDefault(); event.stopPropagation(); workbench.menu({ path, type: 'directory', x: event.clientX, y: event.clientY }); }} onClick={() => {
+          setFocus(null);
+          toggleDirectory(path, Boolean(error));
+        }}><Icon name="chevron" /><FileIcon path={path} directory open={expanded} /><span className="sc-wb-directory-name">{entry.name}</span>
+          {loading && <i className="sc-action-wait" aria-hidden="true" />}
+          {error && <small className="sc-wb-directory-state" data-error>{t('retryOperation')}</small>}
+          {empty && !loading && !error && <small className="sc-wb-directory-state">{t('directoryEmpty')}</small>}
+        </Button>
+        : <File path={path} current={currentFile} workbench={workbench} Button={Button} tree><span>{entry.name}</span></File>}
+      {(loading || error) && <span className="sc-action-announcement" role="status">{error || message(t, 'directoryLoading', { path })}</span>}
+    </div>;
+  }}</FileList></div></>;
 }
 
 export function Files({ snapshot, t, ...props }) {
@@ -109,7 +147,7 @@ export function Files({ snapshot, t, ...props }) {
     palette={snapshot.preferences.palette} editorKind={snapshot.editorKind} />;
 }
 
-const FileExplorer = memo(function FileExplorer({ currentFile, directories, followFile, palette, editorKind, workbench, Button, t, lang, visible, directory, revealFile }) {
+const FileExplorer = memo(function FileExplorer({ currentFile, directories, followFile, palette, editorKind, workbench, listDirectory = workbench.list, Button, t, lang, visible, directory, revealFile }) {
   const [text, setText] = useState(''), input = useRef(null), list = useRef(null), query = useDeferredValue(text), id = useId();
   const [selection, setSelection] = useState(null), [rendered, setRendered] = useState([]);
   const search = useSyncExternalStore(workbench.files.subscribe, workbench.files.snapshot);
@@ -142,7 +180,7 @@ const FileExplorer = memo(function FileExplorer({ currentFile, directories, foll
     if (event.target.closest('input')) return;
     event.preventDefault(); event.stopPropagation(); workbench.menu({ path: '', type: 'directory', x: event.clientX, y: event.clientY });
   }}>
-    <Directory currentFile={currentFile} directories={directories} workbench={workbench} Button={Button} t={t} directory={directory} following={followFile && visible && !filtering} filtering={filtering}>
+    <Directory currentFile={currentFile} directories={directories} workbench={workbench} listDirectory={listDirectory} Button={Button} t={t} directory={directory} following={followFile && visible && !filtering} filtering={filtering}>
     <div className="sc-wb-file-search">
       <Icon name="find" />
       <input ref={input} role="combobox" aria-expanded={filtering} aria-autocomplete="list" aria-controls={filtering ? id : undefined} aria-activedescendant={activeId}

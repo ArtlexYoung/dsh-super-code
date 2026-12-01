@@ -228,6 +228,9 @@ body[data-ds-dark-theme] .sc-workbench[data-palette=vscode]{
 .sc-wb-splitter-files:after,.sc-wb-splitter-rows:after{inset:1px 12px}
 .sc-workbench .sc-wb-file{display:flex;justify-content:flex-start;gap:6px;width:100%;border-radius:var(--wb-row-radius);min-height:26px;padding:2px 6px;text-align:left;font-size:12px}
 .sc-wb-tree-arrow{width:14px;height:14px;flex:none}
+.sc-wb-directory-name{flex:1;min-width:0;white-space:nowrap}
+.sc-wb-directory-state{flex:none;color:var(--wb-muted)}
+.sc-wb-directory-state[data-error]{color:var(--wb-error)}
 .sc-wb-file>span:last-of-type{overflow:hidden;text-overflow:ellipsis}
 .sc-workbench .sc-wb-file[aria-current=page]{background:var(--wb-selected);color:var(--wb-selected-text)}
 .sc-wb-file-icon{width:16px;height:16px;flex:none;vertical-align:middle;color:var(--wb-muted)}

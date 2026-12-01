@@ -31,6 +31,37 @@ function taskContext({ route, card, cards, run, goal, language, t }) {
   return `${route.playbook ? `${t('playbookContext')}${route.playbook}\n` : ''}${t('draftContext')}${localized(route.title, language)} / ${localized(card.title, language)}\n${t('questGoal')}：${localized(card.goal, language)}\n${t('questOutput')}：${localized(card.output, language)}${goal ? `\n${t('goal')}：${goal}` : ''}${inputs}\n${t('liveInstruction')}`;
 }
 
+function CopyCommand({ command, t }) {
+  const button = useRef(null), pending = useRef(false);
+  const [status, setStatus] = useState(''), [manual, setManual] = useState('');
+  const busy = status === 'copying';
+  async function copy() {
+    if (pending.current) return;
+    pending.current = true;
+    setStatus('copying');
+    setManual('');
+    try {
+      await navigator.clipboard.writeText(command);
+      setStatus('copied');
+    } catch {
+      setStatus('');
+      setManual(command);
+    } finally { pending.current = false; }
+  }
+  return <>
+    <button ref={button} type="button" className="sc-flow-copy" aria-busy={busy} aria-disabled={busy || undefined} onClick={copy}>
+      <span className={busy ? 'sc-action-wait' : status === 'copied' ? 'sc-action-result' : undefined}>{t(status || 'copy')}</span>
+    </button>
+    <span className="sc-action-announcement" role="status">{status && t(status)}</span>
+    {manual && <div className="sc-flow-copy-fallback">
+      <p role="alert">{t('copyFailed')}</p>
+      <textarea aria-label={t('copyManually')} rows={3} readOnly value={manual} ref={node => {
+        if (node && node.ownerDocument.activeElement === button.current) { node.focus({ preventScroll: true }); node.select(); }
+      }} onFocus={event => event.currentTarget.select()} />
+    </div>}
+  </>;
+}
+
 export function WorkflowLibrary({ api, subscribe, sessionId, useSessions, useInput, inputActions, openView, inspectCall, hasWorkbench, packageState, page, filesApi, MarkdownText, conversationAction, conversationNavigation, t, storage = localStorage }) {
   const enabled = useSyncExternalStore(packageState.subscribe, packageState.snapshot);
   const definition = workflows.find(workflow => workflow.id === page), module = workflowModules[page], Module = module?.Component;
@@ -44,7 +75,7 @@ export function WorkflowLibrary({ api, subscribe, sessionId, useSessions, useInp
     const visited = Object.keys(initial.value.runs[sessionId]?.routes || {}).reverse();
     return visited.map(id => recipes.find(item => item.id === id && item.pack === page)).find(Boolean) || recipes.find(item => item.pack === page) || recipes[0];
   });
-  const [pack, setPack] = useState(view === 'catalog' ? '' : route.pack), [notice, setNotice] = useState(''), [copied, setCopied] = useState(false), [drafts, setDrafts] = usePageState(memory, 'drafts', {}), [editing, setEditing] = useState(null);
+  const [pack, setPack] = useState(view === 'catalog' ? '' : route.pack), [notice, setNotice] = useState(''), [drafts, setDrafts] = usePageState(memory, 'drafts', {}), [editing, setEditing] = useState(null);
   const [selection, setSelection] = usePageState(memory, 'selection', () => {
     if (view === 'catalog') return null;
     const run = savedRoute(initial.value, sessionId, route.id), cards = cardsFor(route, run), next = nextStageIndex(route, run);
@@ -86,7 +117,7 @@ export function WorkflowLibrary({ api, subscribe, sessionId, useSessions, useInp
     return true;
   };
   const choose = (next, focus = true) => {
-    setSelection(next); setCopied(false); setEditing(null);
+    setSelection(next); setEditing(null);
     if (focus) requestAnimationFrame(() => {
       const detail = container.current?.querySelector('.sc-flow-detail');
       if (container.current?.clientWidth <= 860) detail?.scrollIntoView({ block: 'start' });
@@ -138,7 +169,7 @@ export function WorkflowLibrary({ api, subscribe, sessionId, useSessions, useInp
     compose={<>
       {useInput && inputActions && <Compose key={`${skill.id}-${selection.cardId}`} skill={skill} availability={skillAvailability(skill, native.skills)} api={api} sessionId={sessionId} useInput={useInput} inputActions={inputActions} openView={openView} context={context}
         beforeInsert={mission && mission.record.status !== 'completed' ? () => saveRecord('active') : undefined} onUsed={() => recordUse(skill.id)} t={t} />}
-      <button type="button" className="sc-flow-copy" onClick={() => { void navigator.clipboard.writeText(commandDraft(skill, '', context)).then(() => setCopied(true)).catch(() => setError(t('copyFailed'))); }}>{t(copied ? 'copied' : 'copy')}</button>
+      <CopyCommand command={commandDraft(skill, '', context)} t={t} />
       {mission && !['active', 'completed'].includes(mission.record.status) && <button type="button" className="sc-flow-focus" disabled={cardState(step, persisted) === 'waiting'} onClick={() => saveRecord('active')}>{t('focusStage')}</button>}
     </>} />;
   return <section ref={container} className="sc-flows" data-conversation-composer-overlay="" data-world={page} data-page={page} lang={language} aria-label={view === 'catalog' ? t('skills') : packTitles[page]}>

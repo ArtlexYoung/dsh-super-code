@@ -14,6 +14,8 @@ const root = fileURLToPath(new URL('../../../', import.meta.url));
 const fixture = `import React,{useSyncExternalStore} from 'react';import{createRoot}from'react-dom/client';
 import{WorkflowLibrary}from'./builtin/workflows/Library.jsx';import{WorkflowWorkspace}from'./builtin/workflows/Workspace.jsx';import{zh,en}from'./builtin/workflows/locales.js';import catalog from './builtin/workflows/catalog.json';
 import workbenchStyle from './builtin/workbench/style.css';import uiStyle from './builtin/ui/style.css';for(const content of [uiStyle,workbenchStyle]){const style=document.createElement('style');style.textContent=content;document.head.appendChild(style)}import{AgentMessage,detailRecord}from'./builtin/sidebar/messages.js';import{icons}from'./builtin/ui/controls.js';import{zh as detailZh}from'./builtin/ui/locale.js';import{SafeMarkdown}from'./builtin/workbench/windows/markdown.jsx';icons.MarkdownText=SafeMarkdown;import{fixtureFileApi,specFixtureFiles}from'./test/builtin/workflows/fixture-files.js';const files={...specFixtureFiles},baseFilesApi=fixtureFileApi(files);let fileFailure=false;const filesApi={list:async(...args)=>{if(fileFailure)throw Error('offline');return baseFilesApi.list(...args)},read:async(...args)=>{if(fileFailure)throw Error('offline');return baseFilesApi.read(...args)}};
+import themeStyle from './builtin/ui/theme.css';
+const theme=document.createElement('style');theme.textContent=themeStyle;document.head.appendChild(theme);
 const root=createRoot(document.getElementById('root'));let inline=false;let replyText='编号 007 保留为文本。金额按数值排序。',draftFailure=false;const replySaved={open:new Set()};function Conversation({useInput,inputActions,sessionId,agent,replyActions}){const input=useInput(value=>value);return <section className='sc-wb-conversation' data-conversation-agent={agent.id}><div className='dsh-super-code-detail-log'>{[17,18].map(seq=><AgentMessage key={seq} record={detailRecord({event:{type:'assistant/message',seq,time:1,data:{message:{content:[{type:'text',text:seq===17?replyText:'另外一条回复。'}]}}}})} saved={replySaved} t={key=>detailZh[key]||key} compact replyActions={replyActions}/>)}</div>{agent.id===sessionId&&<form className='sc-wb-conversation-input' onSubmit={event=>{event.preventDefault();window.sentDraft=input.draft;inputActions.setDraft('')}}><textarea aria-label='本页对话输入' value={input.draft} onChange={event=>inputActions.setDraft(event.target.value)}/><button type='submit'>发送</button></form>}</section>}let workflowPage=localStorage.getItem('fixture-page')||'mattpocock',enabled=['mattpocock','pstack','openspec','oil-ui'];const packageListeners=new Set();const packageState={snapshot:()=>enabled,subscribe:fn=>{packageListeners.add(fn);return()=>packageListeners.delete(fn)}};let language='zh',sessionId='sample',count=0,fail=false,failWrites=false,notify=()=>{},draft={draft:'修复订单金额',phase:'plain',attachmentIds:[],occurrences:[]};const listeners=new Set();
 const source=catalog.flatMap(pack=>pack.skills).filter(skill=>skill.id!=='pstack/tdd'&&skill.id!=='pstack/teach').map(skill=>({...skill,path:'/demo/builtin/skills/'+skill.path}));let skills=source;
 let holdNextList=false,releaseList=null;const api={async list(){count++;if(holdNextList){holdNextList=false;await new Promise(resolve=>{releaseList=resolve})}if(fail)throw Error('offline');return{ok:true,value:{skills}}}};const subscribe=fn=>{notify=fn;return()=>{notify=()=>{}}};
@@ -32,6 +34,43 @@ await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const browser = await chromium.launch({ headless: true, ...(process.env.SC_TEST_EXECUTABLE ? { executablePath: process.env.SC_TEST_EXECUTABLE } : {}) });
 const artifacts = process.env.SC_TEST_ARTIFACTS;
 try {
+  await test('复制命令显示等待和结果，失败可直接选中完整内容', async () => {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(5000);
+    try {
+      await page.addInitScript(() => {
+        document.copyProbe = [];
+        Object.defineProperty(navigator, 'clipboard', { value: { writeText(text) {
+          return new Promise((resolve, reject) => document.copyProbe.push({ text, resolve, reject }));
+        } } });
+      });
+      await page.goto(`http://127.0.0.1:${server.address().port}`);
+      const copy = page.locator('.sc-flow-copy');
+      await copy.click();
+      assert.equal(await copy.getAttribute('aria-busy'), 'true');
+      const loading = copy.locator('.sc-action-wait');
+      assert.equal(await loading.evaluate(node => getComputedStyle(node, '::before').animationName), 'sc-action-spin');
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      assert.equal(await loading.evaluate(node => getComputedStyle(node, '::before').animationName), 'none');
+      assert.equal(await loading.innerText(), '正在复制…');
+      await copy.press('Enter');
+      assert.equal(await page.evaluate(() => document.copyProbe.length), 1);
+      await page.evaluate(() => document.copyProbe[0].reject(new Error('Clipboard denied')));
+      const fallback = page.getByRole('textbox', { name: '手动复制命令' });
+      await fallback.waitFor();
+      assert.equal(await fallback.inputValue(), await page.evaluate(() => document.copyProbe[0].text));
+      assert.equal(await fallback.evaluate(node => node === document.activeElement && node.selectionStart === 0 && node.selectionEnd === node.value.length), true);
+      await copy.click();
+      await page.evaluate(() => document.copyProbe[1].resolve());
+      await copy.getByText('已复制命令').waitFor();
+      assert.equal(await fallback.count(), 0);
+      await copy.click();
+      await page.locator('.sc-flow-step').nth(1).click();
+      await page.evaluate(() => document.copyProbe[2].reject(new Error('Old request')));
+      await copy.getByText('复制命令', { exact: true }).waitFor();
+      assert.equal(await fallback.count(), 0);
+    } finally { await page.close(); }
+  });
   await test('三个工作流支持在当前目标中间用中文输入法修改原文', async () => {
     const page = await browser.newPage();
     const ime = await page.context().newCDPSession(page);

@@ -12,6 +12,7 @@ import { mergeHead, conflictPaths, mergeBranch, abortMerge, clearMerge } from '.
 import { detectGit, NativeGit } from './native.js'
 import type { ConfineGit } from './native.js'
 import { updateFileVersions } from './version.js'
+import { resetBuiltinIndex } from './index-reset.js'
 import { builtinHistory, type HistoryReader } from './history-reader.js'
 import { lineHistory, lineHistoryDiff } from './history.js'
 import { builtinConflict, repositoryMode, stageText, workingText, writeWorkingText } from './edits.js'
@@ -31,6 +32,11 @@ async function hasGitDirectory(options: Options): Promise<boolean> {
   return !!dotgit
 }
 
+async function builtinHead(options: Options): Promise<string | null> {
+  try { return await git.resolveRef({ ...options, ref: 'HEAD' }) }
+  catch (error) { if (error instanceof git.Errors.NotFoundError) return null; throw error }
+}
+
 async function snapshot(options: Options, writable: boolean, signal: AbortSignal, details = true): Promise<GitState> {
   const state: GitState = { exists: await hasGitDirectory(options), version: '', branch: null, head: null, writable, changes: [], branches: [], remotes: [], history: [], author: { name: '', email: '' }, backend: 'builtin', merging: false, remoteBranches: [] }
   const hash = createHash('sha256')
@@ -38,8 +44,7 @@ async function snapshot(options: Options, writable: boolean, signal: AbortSignal
     const rows = await git.statusMatrix({ ...options, refresh: false })
     state.changes = rows.filter(([, head, worktree, stage]) => head !== worktree || head !== stage).map(([path, head, worktree, stage]) => ({ path, head, worktree, stage }))
     state.branch = await git.currentBranch(options) || null
-    try { state.head = await git.resolveRef({ ...options, ref: 'HEAD' }) }
-    catch (error) { if (!(error instanceof git.Errors.NotFoundError)) throw error }
+    state.head = await builtinHead(options)
     state.branches = await git.listBranches(options)
     state.merging = !!await mergeHead(options)
     if (state.merging) {
@@ -91,7 +96,7 @@ export class GitRepository {
   private pending: Promise<unknown> = Promise.resolve()
   private readonly readers = new Set<Promise<unknown>>()
   private readonly nativeAvailable: Promise<boolean>
-  private readonly cache: object = {}
+  private cache: object = {}
   constructor(private readonly root: string, private readonly executable: string = 'git', private readonly confine: ConfineGit | undefined = undefined) { this.nativeAvailable = detectGit(executable) }
 
   async execute(input: unknown, policy: SandboxExecutionPolicy | undefined, signal: AbortSignal): Promise<GitResult> {
@@ -188,7 +193,28 @@ export class GitRepository {
       signal.throwIfAborted()
       validateVersion(state, request.version)
       validatePaths(state, request)
-      await this.mutate(request, options, state, signal)
+      if (request.action !== 'unstage') {
+        await this.mutate(request, options, state, signal)
+        return
+      }
+      const indexPath = join(options.dir, '.git/index')
+      const changed = await resetBuiltinIndex(options, state.head, request.paths, signal, async contents => {
+        const original = await options.fs.promises.lstat(indexPath).catch((error: NodeJS.ErrnoException) => {
+          if (error.code === 'ENOENT') return null
+          throw error
+        })
+        if (original) await lock.chmod(original.mode & 0o777)
+        await lock.writeFile(contents, { signal })
+      })
+      if (!changed) return
+      if (await builtinHead(options) !== state.head) throw new Error('WORKBENCH_GIT_STALE')
+      // Publish only the complete batch. Closing the lock first also permits rename on Windows.
+      await lock.close()
+      const current = await native.lstat(lockPath)
+      if (current.dev !== identity.dev || current.ino !== identity.ino) throw new Error('WORKBENCH_GIT_BUSY')
+      signal.throwIfAborted()
+      await native.rename(lockPath, indexPath)
+      options.cache = this.cache = {}
     } finally {
       await lock.close()
       const current = await native.lstat(lockPath).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error })
@@ -240,10 +266,6 @@ export class GitRepository {
         if (added.length) await git.add({ ...options, filepath: added })
         return
       }
-      case 'unstage':
-        if (!state.head) await git.remove({ ...options, filepath: request.paths })
-        else for (const path of request.paths) await git.resetIndex({ ...options, filepath: path })
-        return
       case 'commit': {
         if (!state.merging && !state.changes.some(file => file.head !== file.stage)) throw new Error('WORKBENCH_GIT_EMPTY_COMMIT')
         if (state.changes.some(file => file.conflict)) throw new Error('WORKBENCH_GIT_CONFLICT')

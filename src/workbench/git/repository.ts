@@ -165,7 +165,7 @@ export class GitRepository {
     }
     if (request.action === 'commitFiles' || request.action === 'historyDiff') {
       if (!state.history.some(item => item.oid === request.oid)) throw new Error('WORKBENCH_GIT_STALE')
-      const files = engine ? await engine.commitFiles(request.oid) : await commitFiles(options, request.oid)
+      const files = engine ? await engine.commitFiles(request.oid) : await commitFiles(options, request.oid, request.action === 'historyDiff' ? request.path : undefined)
       if (request.action === 'commitFiles') return { kind: 'commitFiles', oid: request.oid, files }
       if (!files.includes(request.path)) throw new Error('WORKBENCH_GIT_PATH')
       return { kind: 'diff', diff: engine ? await engine.commitDiff(request.oid, request.path) : await commitDiff(options, request.oid, request.path) }

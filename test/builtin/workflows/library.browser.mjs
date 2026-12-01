@@ -16,6 +16,18 @@ import{WorkflowLibrary}from'./builtin/workflows/Library.jsx';import{WorkflowWork
 import workbenchStyle from './builtin/workbench/style.css';import uiStyle from './builtin/ui/style.css';for(const content of [uiStyle,workbenchStyle]){const style=document.createElement('style');style.textContent=content;document.head.appendChild(style)}import{AgentMessage,detailRecord}from'./builtin/sidebar/messages.js';import{icons}from'./builtin/ui/controls.js';import{zh as detailZh}from'./builtin/ui/locale.js';import{SafeMarkdown}from'./builtin/workbench/windows/markdown.jsx';icons.MarkdownText=SafeMarkdown;import{fixtureFileApi,specFixtureFiles}from'./test/builtin/workflows/fixture-files.js';const files={...specFixtureFiles},baseFilesApi=fixtureFileApi(files);let fileFailure=false;const filesApi={list:async(...args)=>{if(fileFailure)throw Error('offline');return baseFilesApi.list(...args)},read:async(...args)=>{if(fileFailure)throw Error('offline');return baseFilesApi.read(...args)}};
 import themeStyle from './builtin/ui/theme.css';
 const theme=document.createElement('style');theme.textContent=themeStyle;document.head.appendChild(theme);
+const readSpecDocument = filesApi.read;
+let documentGate;
+filesApi.read = async (path, signal) => {
+  if (documentGate?.path === path) await documentGate.promise;
+  return readSpecDocument(path, signal);
+};
+window.holdSpecDocument = path => {
+  let release;
+  const promise = new Promise(resolve => { release = resolve; });
+  documentGate = { path, promise };
+  window.releaseSpecDocument = () => { documentGate = null; release(); };
+};
 const root=createRoot(document.getElementById('root'));let inline=false;let replyText='编号 007 保留为文本。金额按数值排序。',draftFailure=false;const replySaved={open:new Set()};function Conversation({useInput,inputActions,sessionId,agent,replyActions}){const input=useInput(value=>value);return <section className='sc-wb-conversation' data-conversation-agent={agent.id}><div className='dsh-super-code-detail-log'>{[17,18].map(seq=><AgentMessage key={seq} record={detailRecord({event:{type:'assistant/message',seq,time:1,data:{message:{content:[{type:'text',text:seq===17?replyText:'另外一条回复。'}]}}}})} saved={replySaved} t={key=>detailZh[key]||key} compact replyActions={replyActions}/>)}</div>{agent.id===sessionId&&<form className='sc-wb-conversation-input' onSubmit={event=>{event.preventDefault();window.sentDraft=input.draft;inputActions.setDraft('')}}><textarea aria-label='本页对话输入' value={input.draft} onChange={event=>inputActions.setDraft(event.target.value)}/><button type='submit'>发送</button></form>}</section>}let workflowPage=localStorage.getItem('fixture-page')||'mattpocock',enabled=['mattpocock','pstack','openspec','oil-ui'];const packageListeners=new Set();const packageState={snapshot:()=>enabled,subscribe:fn=>{packageListeners.add(fn);return()=>packageListeners.delete(fn)}};let language='zh',sessionId='sample',count=0,fail=false,failWrites=false,notify=()=>{},draft={draft:'修复订单金额',phase:'plain',attachmentIds:[],occurrences:[]};const listeners=new Set();
 const source=catalog.flatMap(pack=>pack.skills).filter(skill=>skill.id!=='pstack/tdd'&&skill.id!=='pstack/teach').map(skill=>({...skill,path:'/demo/builtin/skills/'+skill.path}));let skills=source;
 let holdNextList=false,releaseList=null;const api={async list(){count++;if(holdNextList){holdNextList=false;await new Promise(resolve=>{releaseList=resolve})}if(fail)throw Error('offline');return{ok:true,value:{skills}}}};const subscribe=fn=>{notify=fn;return()=>{notify=()=>{}}};
@@ -34,6 +46,34 @@ await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const browser = await chromium.launch({ headless: true, ...(process.env.SC_TEST_EXECUTABLE ? { executablePath: process.env.SC_TEST_EXECUTABLE } : {}) });
 const artifacts = process.env.SC_TEST_ARTIFACTS;
 try {
+  await test('OpenSpec 文档读取失败后可以在原处重试', async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    page.setDefaultTimeout(5000);
+    try {
+      await page.goto(`http://127.0.0.1:${server.address().port}`);
+      await page.evaluate(() => window.fixture.page('openspec'));
+      await page.getByRole('heading', { name: '保存项目搜索条件', exact: true }).waitFor();
+      const design = page.getByRole('button', { name: 'design.md', exact: true });
+      await page.evaluate(() => window.fixture.filesFail(true));
+      await design.click();
+      const document = page.locator('.sc-spec-document');
+      await document.getByRole('alert').waitFor();
+      const retry = document.getByRole('button', { name: '重试读取', exact: true });
+      await page.evaluate(() => {
+        window.fixture.filesFail(false);
+        window.holdSpecDocument('openspec/changes/saved-search/design.md');
+      });
+      try {
+        await retry.press('Enter');
+        await document.getByRole('status').filter({ hasText: '正在读取文档' }).waitFor();
+        assert.equal(await design.getAttribute('aria-pressed'), 'true');
+        assert.equal(await document.evaluate(node => node === node.ownerDocument.activeElement), true);
+        assert.equal(await page.getByRole('button', { name: /刷新变更文件/ }).isDisabled(), false);
+      } finally { await page.evaluate(() => window.releaseSpecDocument()); }
+      await document.getByRole('heading', { name: '设计', exact: true }).waitFor();
+      assert.equal(await document.getByRole('alert').count(), 0);
+    } finally { await page.close(); }
+  });
   await test('复制命令显示等待和结果，失败可直接选中完整内容', async () => {
     const page = await browser.newPage();
     page.setDefaultTimeout(5000);

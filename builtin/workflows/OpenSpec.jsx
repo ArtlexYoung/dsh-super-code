@@ -15,16 +15,18 @@ const actions = [
 
 function Document({ api, path, revision, openFile, text, MarkdownText }) {
   const [state, setState] = useState({ path: '', status: 'loading' });
+  const [attempt, retry] = useState(0);
   useEffect(() => {
     const abort = new AbortController(); setState({ path, status: 'loading' });
     void api.read(path, abort.signal).then(file => { if (!abort.signal.aborted) setState({ path, status: 'ready', file }); })
       .catch(() => { if (!abort.signal.aborted) setState({ path, status: 'error' }); });
     return () => abort.abort();
-  }, [api, path, revision]);
+  }, [api, path, revision, attempt]);
   const motion = useContentMotion(state.path === path && state.status === 'ready' ? path : '');
-  return <article ref={motion} className="sc-spec-document"><header><code>{path}</code><button type="button" onClick={() => openFile(path)}>{text('在工作台打开', 'Open in workbench')} ↗</button></header>
-    {state.path !== path || state.status === 'loading' ? <p role="status">{text('正在读取文档…', 'Reading document…')}</p>
-      : state.status === 'error' ? <p role="alert">{text('未能读取文档，请刷新重试。', 'Could not read the document. Refresh to retry.')}</p>
+  return <article ref={motion} className="sc-spec-document" tabIndex={-1} aria-label={path}><header><code>{path}</code><button type="button" onClick={() => openFile(path)}>{text('在工作台打开', 'Open in workbench')} ↗</button></header>
+    {state.path !== path || state.status === 'loading' ? <p className="sc-action-wait" role="status">{text('正在读取文档…', 'Reading document…')}</p>
+      : state.status === 'error' ? <p><span role="alert">{text('未能读取文档。', 'Could not read the document.')}</span>{' '}
+        <button type="button" onClick={() => { motion.current.focus({ preventScroll: true }); retry(value => value + 1); }}>{text('重试读取', 'Retry reading')}</button></p>
       : <div className="sc-spec-reading" onClickCapture={event => {
         const link = event.target.closest('a[href]');
         if (!link) return;

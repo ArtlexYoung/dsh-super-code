@@ -11,8 +11,8 @@ test('main 的所有操作按钮迁入固定工具栏，保留其他按钮的顺
 
 test('原有编辑设置自动补齐工具栏，固定操作不参与显示隐藏和排序', () => {
   const value = readPreferences({ keymap: 'idea', palette: 'idea', shortcuts: {} })
-  assert.deepEqual(value.toolbar.map((item: { id: string }) => item.id), ['back', 'forward', 'navigateFiles', 'find', 'replace', 'project', 'projectReplace', 'definition', 'complete', 'parameters', 'codeHistory', 'saveAll', 'drafts', 'undo', 'redo', 'navigateSymbols', 'readingFocus', 'saveConflict', 'reopenTab', 'navigateProjectSymbols'])
-  assert.deepEqual(value.toolbar.filter((item: { visible: boolean }) => item.visible).map((item: { id: string }) => item.id), ['back', 'forward', 'navigateFiles', 'find', 'project'])
+  assert.deepEqual(value.toolbar.map((item: { id: string }) => item.id), ['back', 'forward', 'navigateFiles', 'find', 'replace', 'browser', 'project', 'projectReplace', 'definition', 'complete', 'parameters', 'codeHistory', 'saveAll', 'drafts', 'undo', 'redo', 'goToLine', 'navigateSymbols', 'readingFocus', 'saveConflict', 'reopenTab', 'navigateProjectSymbols'])
+  assert.deepEqual(value.toolbar.filter((item: { visible: boolean }) => item.visible).map((item: { id: string }) => item.id), ['back', 'forward', 'navigateFiles', 'find', 'browser', 'project'])
   for (const id of ['refresh', 'window', 'save', 'git', 'reading', 'settings']) assert.equal(value.toolbar.some((item: any) => item.id === id), false)
 })
 
@@ -24,10 +24,10 @@ test('工具栏顺序、隐藏和空显示状态可保存恢复，不影响快�
   assert.deepEqual(restored.toolbar, toolbar)
   assert.deepEqual(restored.shortcuts, original.shortcuts)
   assert.equal(restored.palette, original.palette)
-  assert.deepEqual(original.toolbar.slice(3, 6).map((item: { id: string }) => item.id), ['find', 'replace', 'project'])
-  assert.deepEqual(restored.toolbar.slice(3, 6).map((item: { id: string }) => item.id), ['find', 'project', 'replace'])
+  assert.deepEqual(original.toolbar.slice(3, 7).map((item: { id: string }) => item.id), ['find', 'replace', 'browser', 'project'])
+  assert.deepEqual(restored.toolbar.slice(3, 7).map((item: { id: string }) => item.id), ['find', 'replace', 'project', 'browser'])
   assert.equal(readToolbar(toolbar.map((item: any) => ({ ...item, visible: false }))).some((item: any) => item.visible), false)
-  assert.equal(readToolbar().filter((item: { visible: boolean }) => item.visible).length, 5)
+  assert.equal(readToolbar().filter((item: { visible: boolean }) => item.visible).length, 6)
 })
 
 test('排序保留动作和隐藏状态，越界移动不丢失项目', () => {

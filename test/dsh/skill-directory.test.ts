@@ -205,7 +205,16 @@ test('unmarked and symlinked roots cannot be adopted or write into another direc
 
 test('rapid switches serialize copies and teardown prevents further writes', async t => {
   const f = await fixture(t)
-  await Promise.all([f.change({ openspecSkills: true }), f.change({ grillMeSkill: true }), f.change({ oilUiSkill: false })])
+  const completedSelections: boolean[] = []
+  t.after(f.service.subscribe(() => completedSelections.push(f.service.available('mattpocock'))))
+  const first = f.change({ openspecSkills: true })
+  await Promise.resolve()
+  const newer = [f.change({ grillMeSkill: true }), f.change({ oilUiSkill: false })]
+  await first
+  assert.equal(f.service.status().state, 'syncing', 'an older completion must not report the newest selection as ready')
+  await Promise.all(newer)
+  assert.equal(f.service.status().state, 'ready')
+  assert.deepEqual(completedSelections, [false, false], 'the superseded selection never copies its Skill package')
   assert.deepEqual(await f.registry.list(), [])
   assert.deepEqual((await readdir(f.directory)).filter(name => !name.startsWith('.')), [])
   await f.service.close()

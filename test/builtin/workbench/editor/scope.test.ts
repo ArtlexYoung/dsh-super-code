@@ -113,7 +113,11 @@ test('延后解析不误报文件顶层，语法树推进后更新为真实作�
   assert.equal(state.field(scopeContext).ready, false)
   const symbols = [{ name: 'item20000', kind: 'variable', offset: head }]
   assert.equal(outlineScopes(state, symbols).has(head), false)
-  ensureSyntaxTree(state, head + 100, 1000)
+  const deadline = Date.now() + 10000
+  while (!ensureSyntaxTree(state, head + 100, 50)) {
+    assert.ok(Date.now() < deadline, 'The syntax tree did not reach the cursor')
+    await new Promise<void>(resolve => setImmediate(resolve))
+  }
   state = state.update({}).state
   assert.equal(state.field(scopeContext).ready, true)
   assert.deepEqual(pathOf(state), ['Store', 'run'])

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, writeFile, readFile, stat, symlink, rm } from 'node:fs/promises'
+import { chmod, mkdtemp, mkdir, writeFile, readFile, stat, symlink, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
@@ -46,6 +46,35 @@ test('复制二进制、大文件与嵌套目录，不读取为文本，不覆�
   await assert.rejects(run({ action: 'copy', path: 'src', destination: 'src' }), /WORKBENCH_COPY_SELF/)
   await assert.rejects(run({ action: 'copy', path: 'copy.bin', destination: '副本/nested/data.bin' }), /WORKBENCH_FILE_EXISTS/)
   assert.deepEqual(await readFile(join(root, '副本/nested/data.bin')), content)
+})
+
+test('目录粘贴保留嵌套权限，链接导致部分复制后可在新目标重试', async t => {
+  const { root, run } = await fixture(t)
+  const source = join(root, 'source'), nested = join(source, '嵌套目录'), empty = join(nested, 'empty')
+  await mkdir(empty, { recursive: true })
+  await writeFile(join(nested, 'script.sh'), '#!/bin/sh\n')
+  if (process.platform !== 'win32') {
+    await chmod(empty, 0o750)
+    await chmod(join(nested, 'script.sh'), 0o751)
+  }
+  await symlink(join(nested, 'script.sh'), join(nested, 'alias.sh'), 'file')
+  await assert.rejects(run({ action: 'copy', path: 'source', destination: 'partial' }), /WORKBENCH_COPY_PARTIAL/)
+  await assert.rejects(stat(join(root, 'partial/嵌套目录/alias.sh')), { code: 'ENOENT' })
+  if (process.platform !== 'win32') assert.equal((await stat(join(root, 'partial/嵌套目录'))).mode & 0o077, 0)
+  await rm(join(nested, 'alias.sh'))
+  await assert.rejects(run({ action: 'copy', path: 'source', destination: 'partial' }), /WORKBENCH_FILE_EXISTS/)
+  const input = { action: 'copy', path: 'source', destination: '再复制' }
+  const attempts = await Promise.allSettled([run(input), run(input)])
+  assert.equal(attempts.filter(result => result.status === 'fulfilled').length, 1)
+  const refused = attempts.find(result => result.status === 'rejected')
+  assert.match(String(refused?.reason), /WORKBENCH_FILE_EXISTS/)
+  const copy = join(root, '再复制/嵌套目录')
+  assert.equal(await readFile(join(copy, 'script.sh'), 'utf8'), '#!/bin/sh\n')
+  assert.equal((await stat(join(copy, 'empty'))).isDirectory(), true)
+  if (process.platform !== 'win32') {
+    assert.equal((await stat(join(copy, 'empty'))).mode & 0o777, 0o750)
+    assert.equal((await stat(join(copy, 'script.sh'))).mode & 0o777, 0o751)
+  }
 })
 
 test('路径、操作和只读策略在入口校验，不能变更项目之外的内容或删除根目录', async t => {

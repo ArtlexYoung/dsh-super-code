@@ -1,6 +1,8 @@
-import React, { useRef, useState } from 'react';
+import { useWindowLaunch } from './WindowLaunch.jsx';
+import React, { useState } from 'react';
 import { EditorPane, openGroupTab } from './EditorPane.jsx';
 import { groupRect } from '../editor/groups.js';
+import { usePointerDrag } from './usePointerDrag.js';
 
 const DROP_EDGE = .2, DIVIDER_STEP = .05;
 
@@ -19,7 +21,7 @@ function edgeAt(area, x, y) {
 }
 
 export function useTabLayout(groups, openWindow, canSplit) {
-  const [drop, setDrop] = useState(null);
+  const [drop, setDrop] = useState(null), windowLaunch = useWindowLaunch(openWindow);
   function targetAt(origin, event, hit) {
     if (!canSplit) return { type: 'window' };
     const element = hit?.closest('[data-editor-group]');
@@ -33,13 +35,14 @@ export function useTabLayout(groups, openWindow, canSplit) {
     return { type: 'window' };
   }
   function detach(pane, item) {
-    openWindow?.({ kind: 'file', file: item.path, editorKind: item.kind, markdownSplit: !!pane.previews?.has(item.path) });
+    if (!openWindow) return;
+    const presentation = { kind: item.kind === 'browser' ? 'browser' : 'file', file: item.path, editorKind: item.kind, markdownSplit: item.markdownMode === 'split' };
+    void windowLaunch.launch(() => openWindow(presentation), item.kind === 'browser' ? undefined : item.path, `${item.kind}:${item.path}`);
   }
   function split(origin, item, direction, destination = origin, moving = false) {
     const { file, editorKind, cursor, tabs } = origin.workbench.snapshot();
     groups.split(destination, direction, {
       item: { ...item, cursor: file === item.path && editorKind === item.kind ? cursor : undefined },
-      preview: !!origin.previews?.has(item.path),
       async opened(pane) {
         if (moving && (origin !== destination || tabs.length > 1)) await origin.workbench.closeFile(item.path, 'move', item.kind);
         groups.activate(pane);
@@ -49,7 +52,7 @@ export function useTabLayout(groups, openWindow, canSplit) {
     });
   }
   return {
-    drop, split, detach,
+    drop, split, detach, windowLaunch,
     drag(pane) {
       return {
         dragging: !!drop,
@@ -72,10 +75,9 @@ export function useTabLayout(groups, openWindow, canSplit) {
 }
 
 function Divider({ node, rect, resize, t }) {
-  const gesture = useRef(null), vertical = node.vertical;
+  const drag = usePointerDrag(), vertical = node.vertical;
   const position = (vertical ? rect.top : rect.left) + (vertical ? rect.height : rect.width) * node.ratio;
   const box = groupRect(vertical ? { ...rect, top: position, height: 0 } : { ...rect, left: position, width: 0 });
-  const coordinate = vertical ? 'clientY' : 'clientX';
   return <div className="sc-wb-editor-divider" data-vertical={vertical} style={box} role="separator" tabIndex={0}
     aria-label={t(vertical ? 'resizeEditorHeight' : 'resizeEditorWidth')} aria-orientation={vertical ? 'horizontal' : 'vertical'}
     aria-valuemin={20} aria-valuemax={80} aria-valuenow={Math.round(node.ratio * 100)}
@@ -83,12 +85,13 @@ function Divider({ node, rect, resize, t }) {
       if (event.button !== 0) return;
       event.preventDefault();
       const parent = event.currentTarget.parentElement.getBoundingClientRect();
-      gesture.current = { coordinate: event[coordinate], ratio: node.ratio, length: vertical ? parent.height * rect.height : parent.width * rect.width };
-      event.currentTarget.setPointerCapture(event.pointerId);
-    }} onPointerMove={event => {
-      const start = gesture.current;
-      if (start?.length) resize(node, start.ratio + (event[coordinate] - start.coordinate) / start.length);
-    }} onLostPointerCapture={() => { gesture.current = null; }}
+      const length = vertical ? parent.height * rect.height : parent.width * rect.width;
+      if (!length) return;
+      const start = vertical ? event.clientY : event.clientX, ratio = node.ratio;
+      const target = event.currentTarget;
+      if (drag.start(event, (x, y) => resize(node, ratio + ((vertical ? y : x) - start) / length),
+        () => { delete target.dataset.dragging; })) target.dataset.dragging = '';
+    }} {...drag.events}
     onDoubleClick={() => resize(node, .5)} onKeyDown={event => {
       const keys = vertical ? ['ArrowUp', 'ArrowDown'] : ['ArrowLeft', 'ArrowRight'];
       if (!keys.includes(event.key)) return;
@@ -97,11 +100,11 @@ function Divider({ node, rect, resize, t }) {
     }} />;
 }
 
-export function EditorGroups({ groups, layout, tabLayout, canSplit, t, ...props }) {
+export function EditorGroups({ groups, layout, tabLayout, canSplit, t, children, ...props }) {
   const { active, panes, dividers, parked } = layout;
   return <main className="sc-wb-code" data-split={panes.length > 1}>
     {(parked ? [parked, ...panes] : panes).map(({ pane, rect, hidden }) => <EditorPane key={pane.id} pane={pane} rect={rect} groups={groups} active={pane === active} hidden={hidden} t={t}
-      drag={tabLayout.drag(pane)} drop={tabLayout.drop?.pane === pane ? tabLayout.drop : null} split={canSplit} {...props} />)}
+      drag={tabLayout.drag(pane)} drop={tabLayout.drop?.pane === pane ? tabLayout.drop : null} split={canSplit} {...props}>{pane === active && children}</EditorPane>)}
     {dividers.map(({ node, rect }) => <Divider key={node.id} node={node} rect={rect} resize={groups.resize} t={t} />)}
   </main>;
 }

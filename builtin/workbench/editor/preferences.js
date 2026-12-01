@@ -1,8 +1,10 @@
 import { saveDelays } from '../editing/autosave.js';
 import { readToolbar } from '../toolbar.js';
 import { appearanceDefaults, readAppearance } from './appearance.js';
+import { defaultPalette, hasTheme } from './themes.js';
 
 export const actions = [
+  { id: 'goToLine', idea: 'Ctrl-g', vscode: 'Ctrl-g', surface: true },
   { id: 'navigateFiles', idea: 'Mod-Shift-o', vscode: 'Mod-p', surface: true },
   { id: 'navigateSymbols', idea: 'Mod-F12', vscode: 'Mod-Shift-o', surface: true },
   { id: 'navigateProjectSymbols', idea: 'Mod-Alt-o', vscode: 'Mod-t', surface: true },
@@ -34,8 +36,21 @@ export const actions = [
   { id: 'wordRight', idea: 'Ctrl-ArrowRight', vscode: 'Ctrl-ArrowRight' },
   { id: 'deleteLine', idea: 'Mod-y', vscode: 'Mod-Shift-k' },
 ];
+export const markdownOpenModes = ['recent', 'edit', 'split', 'preview'];
+export const tabRowChoices = [1, 2];
+export const tabLimitChoices = [5, 10, 15, 20, 30, 50];
+export const rightMarginChoices = [0, 80, 100, 120, 140, 160, 180, 200, 240];
+export const jsonStyles = ['idea', 'twoSpaces', 'fourSpaces', 'tabs', 'compact'];
+const editorOptions = {
+  markdownOpen: ['recent', markdownOpenModes], lastMarkdownMode: ['edit', ['edit', 'split', 'preview']],
+  tabRows: [2, tabRowChoices], tabLimit: [10, tabLimitChoices], closeUnusedTabs: [false, [false, true]],
+  rightMargin: [0, rightMarginChoices], methodSeparators: [false, [false, true]], jsonStyle: ['idea', jsonStyles],
+};
+const editorDefaults = Object.fromEntries(Object.entries(editorOptions).map(([key, [initial]]) => [key, initial]));
 export const layoutDensities = ['comfortable', 'compact'];
-export const defaults = () => ({ keymap: 'idea', palette: 'idea', density: 'comfortable', shortcuts: {}, autoSave: 'manual', undoLimit: 1000, toolbar: readToolbar(), showToolbarShortcuts: false, showToolNames: true, windowMode: 'internal', followFile: true, previewTabs: true, quickReasoning: 'off', translationReasoning: 'off', ...appearanceDefaults });
+export const toolbarHoverDelays = [0, 200, 300, 500, 750, 1000, 1500, 2000];
+const defaultToolbarHoverDelay = 500;
+export const defaults = () => ({ keymap: 'idea', palette: defaultPalette, density: 'comfortable', shortcuts: {}, autoSave: 'manual', undoLimit: 1000, toolbar: readToolbar(), showToolbarShortcuts: false, autoHideToolbar: false, toolbarHoverDelay: defaultToolbarHoverDelay, showToolNames: true, windowMode: 'internal', followFile: true, previewTabs: true, quickReasoning: 'off', translationReasoning: 'off', ...appearanceDefaults, ...editorDefaults });
 const profiles = ['idea', 'vscode'];
 const knownKeys = /^((?:(?:Mod|Ctrl|Meta|Alt|Shift)-)*)([a-z0-9]|[\[\]\\/.,;='`-]|Space|Tab|Enter|Escape|Backspace|Delete|Home|End|PageUp|PageDown|ArrowLeft|ArrowRight|ArrowUp|ArrowDown|F(?:[1-9]|1\d|2[0-4]))$/;
 const modifierOrder = ['Mod', 'Ctrl', 'Meta', 'Alt', 'Shift'];
@@ -54,9 +69,17 @@ function identities(key) {
   return ['Ctrl', 'Meta'].map(modifier => normalize(normalized.replace(/^Mod-/, `${modifier}-`)));
 }
 
+export function themePreference({ palette, unavailablePalette }) {
+  if (hasTheme(palette)) {
+    return typeof unavailablePalette === 'string' && unavailablePalette && !hasTheme(unavailablePalette)
+      ? { palette, unavailablePalette } : { palette };
+  }
+  return typeof palette === 'string' && palette ? { palette: defaultPalette, unavailablePalette: palette } : { palette: defaultPalette };
+}
+
 export function readPreferences(value) {
   if (Object.prototype.toString.call(value) !== '[object Object]') throw new Error('WORKBENCH_PREFERENCES_INVALID');
-  if (![value.keymap, value.palette].every(profile => profiles.includes(profile))) throw new Error('WORKBENCH_PREFERENCES_INVALID');
+  if (!profiles.includes(value.keymap)) throw new Error('WORKBENCH_PREFERENCES_INVALID');
   if (Object.prototype.toString.call(value.shortcuts) !== '[object Object]') throw new Error('WORKBENCH_SHORTCUT_INVALID');
   // main 的旧命令入口与快速导航共用一个动作，保留用户已经保存的绑定。
   const shortcutEntries = new Map();
@@ -73,13 +96,21 @@ export function readPreferences(value) {
   const autoSave = value.autoSave === undefined ? 'manual' : value.autoSave, undoLimit = value.undoLimit === undefined ? 1000 : value.undoLimit;
   if (!saveDelays.includes(autoSave) || !Number.isSafeInteger(undoLimit) || undoLimit < 1) throw new Error('WORKBENCH_PREFERENCES_INVALID');
   const showToolbarShortcuts = value.showToolbarShortcuts === undefined ? false : value.showToolbarShortcuts;
+  const autoHideToolbar = value.autoHideToolbar === undefined ? false : value.autoHideToolbar;
+  const toolbarHoverDelay = value.toolbarHoverDelay === undefined ? defaultToolbarHoverDelay : value.toolbarHoverDelay;
+  if (!toolbarHoverDelays.includes(toolbarHoverDelay)) throw new Error('WORKBENCH_PREFERENCES_INVALID');
   const showToolNames = value.showToolNames === undefined ? true : value.showToolNames;
   const windowMode = value.windowMode === undefined ? 'internal' : value.windowMode;
   const density = value.density === undefined ? 'comfortable' : value.density;
   if (!layoutDensities.includes(density)) throw new Error('WORKBENCH_PREFERENCES_INVALID');
   const followFile = value.followFile === undefined ? true : value.followFile, previewTabs = value.previewTabs === undefined ? true : value.previewTabs;
-  if (![showToolbarShortcuts, showToolNames, followFile, previewTabs].every(item => typeof item === 'boolean') || !['internal', 'external'].includes(windowMode)) throw new Error('WORKBENCH_PREFERENCES_INVALID');
-  const result = { keymap: value.keymap, palette: value.palette, density, shortcuts: Object.fromEntries(shortcuts), autoSave, undoLimit, toolbar: readToolbar(value.toolbar), showToolbarShortcuts, showToolNames, windowMode, followFile, previewTabs, ...readAppearance(value) };
+  if (![showToolbarShortcuts, autoHideToolbar, showToolNames, followFile, previewTabs].every(item => typeof item === 'boolean') || !['internal', 'external'].includes(windowMode)) throw new Error('WORKBENCH_PREFERENCES_INVALID');
+  const result = { keymap: value.keymap, ...themePreference(value), density, shortcuts: Object.fromEntries(shortcuts), autoSave, undoLimit, toolbar: readToolbar(value.toolbar), showToolbarShortcuts, autoHideToolbar, toolbarHoverDelay, showToolNames, windowMode, followFile, previewTabs, ...readAppearance(value) };
+  for (const [key, [initial, choices]] of Object.entries(editorOptions)) {
+    const option = value[key] ?? initial;
+    if (!choices.includes(option)) throw new Error('WORKBENCH_PREFERENCES_INVALID');
+    result[key] = option;
+  }
   for (const key of ['quickReasoning', 'translationReasoning']) {
     const effort = value[key] === undefined ? 'off' : value[key];
     if (typeof effort !== 'string' || !effort.trim() || effort.length > 256) throw new Error('WORKBENCH_MODEL_SETTING');

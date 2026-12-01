@@ -14,6 +14,8 @@ const { WorkbenchWindows } = await tsImport('../../../../src/workbench/window.ts
 const windows = new WorkbenchWindows(undefined, () => readFile(join(repo, 'dist/window.js')));
 const moveFixture = fixture.replace('const controller=createWorkbench', `
 const moves=new Map();
+let releaseMove;
+const holdMove=new Promise(resolve=>{releaseMove=resolve});
 api.fileOperation=async input=>{
   if(input.action==='absolutePath')return{path:query.get('root')||'/demo'};
   if(input.action==='releaseHistory'){for(const token of input.tokens)moves.delete(token);return{path:''}}
@@ -24,6 +26,7 @@ api.fileOperation=async input=>{
   if(input.version&&input.version!==versionOf(from))throw Error('WORKBENCH_CONFLICT');
   if(!to||to.startsWith('/')||to.split('/').some(p=>!p||p==='.'||p==='..'))throw Error('WORKBENCH_PATH');
   if(to.includes('/')&&!to.startsWith('folder/'))throw Error('WORKBENCH_PATH');
+  if(to==='中文 新名.ts')await holdMove;
   const previousVersion=versionOf(from);
   texts[to]=texts[from];delete texts[from];versions[to]='v'+(++revision);delete versions[from];
   if(query.has('recovery')){const disk=JSON.parse(sessionStorage.getItem('recovery-test-disk')||'{}');disk[from]=null;disk[to]=texts[to];sessionStorage.setItem('recovery-test-disk',JSON.stringify(disk))}
@@ -31,7 +34,7 @@ api.fileOperation=async input=>{
   return{path:to,previousPath:from,previousVersion,version:versionOf(to),token};
 };
 api.list=async path=>{const prefix=path?path+'/':'',entries=new Map();for(const file of Object.keys(texts)){if(!file.startsWith(prefix))continue;const tail=file.slice(prefix.length),name=tail.split('/')[0];entries.set(name,{name,path:prefix+name,type:tail.includes('/')?'directory':'file'})}return{entries:[...entries.values()],truncated:false}};
-const controller=createWorkbench`).replace('window.test={controller', 'window.test={grammar:()=>syntaxTree(controller.view().state).type.name,controller');
+const controller=createWorkbench`).replace('window.test={controller', 'window.test={releaseMove,grammar:()=>syntaxTree(controller.view().state).type.name,controller');
 const app = await build({ stdin: { contents: "import {syntaxTree} from '@codemirror/language';\n" + moveFixture, loader: 'jsx', resolveDir: repo }, bundle: true, write: false, format: 'esm', platform: 'browser', loader: { '.css': 'text', '.woff2': 'dataurl' } });
 const server = createServer(async (req, res) => {
   try {
@@ -92,7 +95,10 @@ try {
       await page.getByRole('menuitem', { name: '重命名', exact: true }).click();
       assert.equal(await page.locator('.sc-wb-file-dialog input').inputValue(), 'b.ts');
       await capture(page, 'rename-light'); await confirm(page, '中文 新名.ts');
+      await page.getByRole('status').filter({ hasText: '正在重命名' }).waitFor();
+      await page.evaluate(() => window.test.releaseMove());
       await tab(page, '中文 新名.ts').waitFor();
+      await page.locator('.sc-wb-status').filter({ hasText: '已重命名为「中文 新名.ts」' }).waitFor();
       assert.deepEqual(await page.evaluate(() => { const c=window.test.controller; return {text:c.view().state.doc.toString(),from:c.view().state.selection.main.from}; }), before);
       assert.equal(await page.evaluate(() => window.test.controller.snapshot().tabs[0].pinned), true);
       assert.doesNotMatch(await page.evaluate(() => window.test.texts['中文 新名.ts']), /draft/);
@@ -108,6 +114,7 @@ try {
       await capture(page, 'move-dark-error');
       await confirm(page, '../outside.ts'); await page.locator('.sc-wb-file-dialog [role=alert]').filter({ hasText: '工作目录' }).waitFor();
       await confirm(page, 'folder/moved.ts'); await tab(page, 'folder/moved.ts').waitFor();
+      await page.locator('.sc-wb-status').filter({ hasText: '已移动到「folder/moved.ts」' }).waitFor();
       assert.equal(await page.evaluate(() => 'b.ts' in window.test.texts), false);
       await page.locator('[data-tree-path="folder/moved.ts"]').waitFor();
       await page.evaluate(() => window.test.controller.undo()); await tab(page, 'b.ts').waitFor();

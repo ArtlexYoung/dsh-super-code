@@ -49,6 +49,18 @@ export async function detectFonts({ host, signal, full = false, environment = { 
   return { families, complete: false, failed };
 }
 
+const spacingCache = new Map();
+function fontSpacing(name) {
+  if (spacingCache.has(name)) return spacingCache.get(name);
+  const context = globalThis.document?.createElement('canvas').getContext('2d');
+  if (!context) return 'fontSpacingUnknown';
+  context.font = `32px ${JSON.stringify(name)}`;
+  const widths = ['iiiiiiii', 'WWWWWWWW', '00000000', '........'].map(text => context.measureText(text).width);
+  const spacing = Math.max(...widths) - Math.min(...widths) < .1 ? 'fontMonospace' : 'fontProportional';
+  spacingCache.set(name, spacing);
+  return spacing;
+}
+
 export function fontChoices(families, selected, chinese, t) {
   const choices = chinese ? [['system', t('chineseFontSystem')]] : ['jetbrains', 'theme', 'system'].map(key => [key, t(`editorFont_${key}`)]);
   choices.push(...families.map(name => [chinese ? `local:${name}` : legacyKeys[name] || `local:${name}`, name]));
@@ -56,5 +68,10 @@ export function fontChoices(families, selected, chinese, t) {
     const name = localFontName(selected) || t(`editorFont_${selected}`);
     choices.push([selected, `${name} · ${t('fontUnavailable')}`]);
   }
-  return choices;
+  return choices.map(([value, label]) => {
+    const name = localFontName(value) || Object.keys(legacyKeys).find(name => legacyKeys[name] === value);
+    const spacing = name ? families.includes(name) ? fontSpacing(name) : 'fontSpacingUnavailable'
+      : chinese ? 'fontSpacingSystem' : 'fontMonospace';
+    return [value, label, t(spacing)];
+  });
 }

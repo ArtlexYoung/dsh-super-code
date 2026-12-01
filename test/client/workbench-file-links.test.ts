@@ -76,7 +76,9 @@ test('工作台区分对话输入锁定原因，锁定时拒绝提交并可返�
     const form = input.type(input.props)
     const textarea = findElement(form, element => element.type === 'textarea')
     const notice = findElement(form, element => element.props?.role === 'status')
-    assert.equal(textarea.props.disabled, !!scenario.reason)
+    const pending = scenario.phase === 'adjudicating' || scenario.phase === 'submitting'
+    assert.equal(textarea.props.disabled, !!scenario.reason && !pending)
+    assert.equal(textarea.props.readOnly, pending)
     assert.equal(notice?.props.children[0] ?? '', scenario.reason)
     form.props.onSubmit({ preventDefault() {} })
     textarea.props.onKeyDown({ key: 'Enter', nativeEvent: { isComposing: true }, preventDefault() {} })
@@ -85,6 +87,15 @@ test('工作台区分对话输入锁定原因，锁定时拒绝提交并可返�
     findElement(form, element => element.props?.children.includes('openConversation')).props.onClick()
     assert.deepEqual(opened, [['chat', '']])
   }
+})
+test('工作台根据宿主队列显示等待发送的消息数', () => {
+  const view = plugin.workbenchControls.Conversation({ sessionId: 'demo', remote: {}, t: (key: string) => key === 'conversationQueued' ? '{count} queued' : key,
+    useSessions: () => {}, useInput: (select: (value: unknown) => unknown) => select({ draft: '', phase: 'plain', queue: [{ id: 1 }, { id: 2 }] }),
+    inputActions: {},
+  })
+  const input = findElement(view, element => element.type?.name === 'WorkbenchInput')
+  const notice = findElement(input.type(input.props), element => element.props?.role === 'status')
+  assert.deepEqual(notice.props.children, ['2 queued'])
 })
 test('切换子 Agent 使用父子地址且隐藏主会话输入，返回后仍使用原输入动作', () => {
   const inputActions = { submit: () => assert.fail('Rendering must not send') };

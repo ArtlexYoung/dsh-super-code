@@ -1,5 +1,5 @@
 import { agentExecutionStatus, agentSessionState, buildAgentView, visibleAgentRows } from './agents.js'
-import React, { useRef, useState, useMemo, useLayoutEffect } from '../ui/react.js'
+import React, { useRef, useState, useMemo, useLayoutEffect, useSyncExternalStore } from '../ui/react.js'
 import { localeCode, text, zh } from '../ui/locale.js'
 import { ActionButton, Glyph, IconRefreshOutline16 } from '../ui/controls.js'
 import { AgentCatalogWatch, WorkspaceSectionToggle } from './controls.js'
@@ -14,7 +14,10 @@ function taskFeedbackRows(view) {
     const goal = recorded?.goal || (facts?.goal?.kind === 'recorded' ? facts.goal.text : '')
     const title = recorded?.title || goal || facts?.request || ''
     const todos = facts?.todos || projections.todos || []
-    return { ...row, node, facts, title, goal, source: recorded || facts?.goal?.kind === 'recorded' ? 'record' : facts?.request ? 'request' : 'none',
+    const requirement = facts?.latestRequest || goal || facts?.request || ''
+    const reply = facts?.result
+    const result = reply ? reply.replace(/\s+/g, ' ').split(/(?<=[。！？])|(?<=[.!?])\s+/u)[0] : ''
+    return { ...row, node, facts, title, goal, requirement, result, source: recorded || facts?.goal?.kind === 'recorded' ? 'record' : facts?.request ? 'request' : 'none',
       owner: node.title || node.displayTitle || '', todos, done: todos.filter(item => item.status === 'completed').length,
       total: todos.length, complete: !facts?.omittedTodos, taskStatus: recorded?.status || (facts?.goal?.kind === 'recorded' ? facts.goal.status : '') }
   })
@@ -65,11 +68,13 @@ function feedbackToolSummary(activities = []) {
 function FeedbackTools({ tools, t }) {
   return React.createElement('ul', { className: 'dsh-super-code-feedback-tools', 'aria-label': text(t, 'feedback.tools') },
     tools.map(row => {
-      const label = text(t, 'feedback.toolCount', { tool: row.tool, ok: row.succeeded, failed: row.failed })
+      const label = [row.tool, row.running && text(t, 'feedback.todo.in_progress'),
+        row.succeeded > 0 && text(t, 'feedback.toolSucceeded', { count: row.succeeded }),
+        row.failed > 0 && text(t, 'feedback.toolFailed', { count: row.failed })].filter(Boolean).join(' · ')
       return React.createElement('li', { key: row.tool, title: label, 'aria-label': label, 'data-running': row.running || undefined },
         React.createElement('span', { 'aria-hidden': true }, row.tool),
-        React.createElement('b', { className: 'dsh-super-code-tool-badge', 'data-tone': 'success', 'aria-hidden': true }, row.succeeded),
-        React.createElement('b', { className: 'dsh-super-code-tool-badge', 'data-tone': 'warning', 'data-zero': row.failed === 0 || undefined, 'aria-hidden': true }, row.failed))
+        row.succeeded > 0 && React.createElement('b', { className: 'dsh-super-code-tool-badge', 'data-tone': 'success', 'aria-hidden': true }, row.succeeded),
+        row.failed > 0 && React.createElement('b', { className: 'dsh-super-code-tool-badge', 'data-tone': 'warning', 'aria-hidden': true }, row.failed))
     }))
 }
 /** Flatten presentation rows only; tool calls fold into one per-task summary row. */
@@ -82,8 +87,10 @@ function feedbackListItems(model, root, partial) {
   for (const row of model.tasks) {
     const facts = row.facts
     add('task', [row.id, 'task'], {}, row)
-    if (row.goal && row.goal !== row.title) add('text', [row.id, 'goal'], { content: row.goal }, row)
-    if (facts?.latestRequest && (facts.latestRequest !== row.title || facts.history?.length)) add('request', [row.id, 'request'], { content: facts.latestRequest }, row)
+    add('open', [row.id, 'open'], { focusable: !row.node.unavailable }, row)
+    if (row.goal && row.goal !== row.title && row.goal !== row.requirement) add('text', [row.id, 'goal'], { content: row.goal }, row)
+    if (row.requirement) add('request', [row.id, 'request'], { content: row.requirement }, row)
+    if (row.requirement || row.result) add('result', [row.id, 'result'], { content: row.result }, row)
     row.todos.forEach((todo, index) => add('step', [row.id, 'step', index], { todo }, row))
     const tools = feedbackToolSummary(facts?.activities)
     if (tools.length) add('tools', [row.id, 'tools'], { tools }, row)
@@ -94,12 +101,10 @@ function feedbackListItems(model, root, partial) {
       previous.todos.forEach((todo, index) => add('step', [row.id, 'history', previous.seq, index], { todo, historical: true }, row))
     }
     if (facts?.omittedRequests || facts?.history?.some(previous => previous.omittedTodos)) add('note', [row.id, 'historyPartial'], { label: 'feedback.historyPartial' }, row)
-    add('open', [row.id, 'open'], { focusable: !row.node.unavailable }, row)
   }
-  if (root) {
+  if (root && model.files.length) {
     add('files', ['files'], { count: model.files.length })
     add('note', ['filesHint'], { label: 'feedback.filesHint' })
-    if (!model.files.length) add('note', ['filesEmpty'], { label: partial ? 'feedback.filesUnknown' : 'feedback.filesEmpty' })
     for (const file of model.files) add('file', ['file', file.path], { file, focusable: !file.sources[0].node.unavailable })
   }
   if (partial) add('note', ['partial'], { label: 'feedback.partial' })
@@ -108,7 +113,7 @@ function feedbackListItems(model, root, partial) {
 
 /** Prefix heights allow binary-search windows without mounting offscreen rows. */
 function feedbackListLayout(items, heights = new Map()) {
-  const estimates = { task: 64, text: 48, request: 70, step: 28, tools: 32, open: 34, files: 40, file: 30, note: 26 }
+  const estimates = { task: 70, text: 48, request: 70, result: 56, step: 28, tools: 32, open: 34, files: 40, file: 30, note: 26 }
   const offsets = [0], byKey = new Map()
   items.forEach((item, index) => {
     const measured = heights.get(item.key)
@@ -158,26 +163,43 @@ function FeedbackRowContent({ item, root, openDetail, t }) {
       label: item.historical ? text(t, 'feedback.historicalStatus', { status: text(t, 'feedback.todo.' + item.todo.status) }) : text(t, 'feedback.todo.' + item.todo.status) }),
     React.createElement('span', null, item.todo.content))
   if (item.kind === 'tools') return React.createElement(FeedbackTools, { tools: item.tools, t })
-  if (item.kind === 'open') return React.createElement(ActionButton, { type: 'button', className: 'dsh-super-code-feedback-open', disabled: !item.focusable,
-    title: text(t, 'feedback.open'), onClick: () => openDetail(row.node) }, text(t, 'feedback.open'), React.createElement(Glyph, { type: 'arrow' }))
+  if (item.kind === 'open' || item.kind === 'file') return React.createElement(FeedbackRecordButton, { item, openDetail, t })
   if (item.kind === 'files') return React.createElement('h3', { className: 'dsh-super-code-feedback-files-heading' }, text(t, 'feedback.files'), React.createElement('span', null, item.count))
-  if (item.kind === 'file') {
-    const file = item.file
-    return React.createElement(ActionButton, { type: 'button', className: 'dsh-super-code-feedback-file', title: file.path,
-      'aria-label': text(t, 'feedback.openFileRecord') + ' ' + file.path, disabled: !item.focusable, onClick: () => openDetail(file.sources[0].node) },
-      React.createElement(Glyph, { type: 'code' }), React.createElement('strong', null, file.name),
-      file.directory && React.createElement('small', null, file.directory),
-      React.createElement('span', { className: 'dsh-super-code-feedback-file-operation' }, [...file.operations].map(operation => text(t, 'feedback.file.' + operation)).join(' · ')))
-  }
-  if (item.label === 'tree.loadError') return React.createElement('p', { className: 'dsh-super-code-state', 'data-tone': 'error', role: 'alert' }, React.createElement(Glyph, { type: 'error' }), text(t, item.label))
   if (item.label === 'tree.empty') return React.createElement('p', { className: 'dsh-super-code-state', 'data-tone': 'empty' }, React.createElement(Glyph, { type: 'context' }), text(t, item.label))
+  if (item.kind === 'result') return React.createElement('p', { className: 'dsh-super-code-feedback-text' },
+    React.createElement('small', null, text(t, 'feedback.result')), item.content || text(t, 'feedback.noResult'))
   if (item.kind === 'note') return React.createElement('p', { className: 'dsh-super-code-feedback-muted' }, text(t, item.label))
   return React.createElement('p', { className: 'dsh-super-code-feedback-text' },
     item.kind === 'request' && React.createElement('small', null, text(t, item.historical ? 'feedback.previous' : 'feedback.latest')), item.content)
 }
 
 /** One measured, variable-height viewport for tasks, steps, activity and files. */
-function FeedbackVirtualList({ items, root, saved, openDetail, t, watchCatalog }) {
+function FeedbackRecordButton({ item, openDetail, t }) {
+  const [failed, setFailed] = useState(false)
+  const file = item.file
+  const label = text(t, failed ? 'feedback.retryOpen' : file ? 'feedback.openFileRecord' : 'feedback.open')
+  const open = () => {
+    try {
+      openDetail(file ? file.sources[0].node : item.row.node)
+      setFailed(false)
+    } catch {
+      setFailed(true)
+    }
+  }
+  return React.createElement(React.Fragment, null,
+    React.createElement(ActionButton, { type: 'button', className: file ? 'dsh-super-code-feedback-file' : 'dsh-super-code-feedback-open',
+      title: file ? file.path : label, 'aria-label': file ? `${label} ${file.path}` : label, disabled: !item.focusable,
+      'data-retry': failed || undefined, onClick: open },
+      file ? React.createElement(React.Fragment, null,
+        React.createElement(Glyph, { type: 'code' }), React.createElement('strong', null, file.name),
+        file.directory && React.createElement('small', null, file.directory),
+        React.createElement('span', { className: 'dsh-super-code-feedback-file-operation' }, failed ? text(t, 'feedback.retryFile')
+          : [...file.operations].map(operation => text(t, 'feedback.file.' + operation)).join(' · ')))
+        : React.createElement(React.Fragment, null, label, React.createElement(Glyph, { type: 'arrow' }))),
+    failed && React.createElement('p', { className: 'dsh-super-code-state sc-action-result', 'data-tone': 'error', role: 'alert' }, text(t, 'feedback.openError')))
+}
+
+function FeedbackVirtualList({ items, root, saved, openDetail, t, watchCatalog, label = 'feedback.title' }) {
   const viewport = useRef(null), list = useRef(null), previous = useRef(null), pendingFocus = useRef('')
   const language = localeCode(t)
   const [scroll, setScroll] = useState({ top: saved.feedbackTop || 0, height: 640, width: saved.feedbackWidth || 0 })
@@ -191,8 +213,8 @@ function FeedbackVirtualList({ items, root, saved, openDetail, t, watchCatalog }
   if (focusIndex !== undefined && !indices.includes(focusIndex)) indices.push(focusIndex)
   indices.sort((a, b) => a - b)
   const renderKey = indices.join(',')
-  const watched = new Set(root ? [root] : [])
-  for (const index of indices) if (items[index].row) watched.add(items[index].row.id)
+  const watched = new Set(root && watchCatalog ? [root] : [])
+  for (const index of indices) if (watchCatalog && items[index].row) watched.add(items[index].row.id)
   useLayoutEffect(() => {
     const element = viewport.current
     const measure = () => {
@@ -259,7 +281,7 @@ function FeedbackVirtualList({ items, root, saved, openDetail, t, watchCatalog }
       setScroll(value => ({ ...value, top })); return
     }
   }
-  return React.createElement('div', { ref: viewport, className: 'dsh-super-code-feedback-scroll', tabIndex: 0, 'aria-label': text(t, 'feedback.title'), onKeyDown: tab,
+  return React.createElement('div', { ref: viewport, className: 'dsh-super-code-feedback-scroll', tabIndex: 0, 'aria-label': text(t, label), onKeyDown: tab,
     onScroll: event => {
       const top = event.currentTarget.scrollTop; saved.feedbackTop = top
       if (previous.current) previous.current.top = top
@@ -267,7 +289,7 @@ function FeedbackVirtualList({ items, root, saved, openDetail, t, watchCatalog }
     }, onFocusCapture: event => setFocused(event.target.closest('[data-feedback-key]')?.dataset.feedbackKey || ''),
     onBlurCapture: event => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused('') } },
     [...watched].map(id => React.createElement(AgentCatalogWatch, { key: id, id, watchCatalog })),
-    React.createElement('ol', { ref: list, className: 'dsh-super-code-feedback-list', 'aria-label': text(t, 'feedback.title'), style: { height: layout.height }, 'data-feedback-total': items.length },
+    React.createElement('ol', { ref: list, className: 'dsh-super-code-feedback-list', 'aria-label': text(t, label), style: { height: layout.height }, 'data-feedback-total': items.length },
       indices.map(index => {
         const item = items[index], row = item.row, header = item.kind === 'task'
         const indent = row ? Math.min(Math.max(0, row.level - 1), 4) * 16 + (header ? 0 : 14) : 0
@@ -299,29 +321,58 @@ function TaskFeedback({ useSessions, useSessionStatus, sessionId, useTabInfo, tr
   const catalogs = state.subagentsByParent
   return React.createElement(TaskFeedbackBody, { key: view.root, view, catalogs, saved, openDetail, refresh, watchCatalog, onToggle, t })
 }
+function createTaskRefresh() {
+  let snapshot = { status: 'idle', failed: [] }
+  const listeners = new Set()
+  const publish = value => { snapshot = value; for (const listener of listeners) listener() }
+  return {
+    getSnapshot: () => snapshot,
+    subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener) },
+    async run(ids, refresh) {
+      if (!ids.length || snapshot.status === 'pending') return
+      publish({ status: 'pending', failed: [] })
+      const failed = []
+      for (let start = 0; start < ids.length; start += 20) {
+        const batch = ids.slice(start, start + 20)
+        const results = await Promise.allSettled(batch.map(async id => refresh(id)))
+        results.forEach((result, index) => {
+          if (result.status === 'rejected') failed.push(batch[index])
+        })
+      }
+      publish({ status: failed.length ? 'error' : 'ready', failed })
+    },
+  }
+}
+
 function TaskFeedbackBody({ view, catalogs, saved, openDetail, refresh, watchCatalog, onToggle, t }) {
-  const [busy, setBusy] = useState(false), [error, setError] = useState(false)
+  // The host unmounts this page when switching tabs. Keep the current refresh with its task list.
+  const refreshState = useMemo(() => saved.taskRefresh ||= createTaskRefresh(), [saved])
+  const operation = useSyncExternalStore(refreshState.subscribe, refreshState.getSnapshot, refreshState.getSnapshot)
+  const refreshButton = useRef(null)
+  const busy = operation.status === 'pending'
   const model = useMemo(() => taskFeedbackRows(view), [view])
   const partial = model.partial || [...view.nodes.keys()].some(id => catalogs?.[id]?.state === 'error')
   const items = useMemo(() => {
     const rows = feedbackListItems(model, view.root, partial)
     if (!view.root) rows.unshift({ kind: 'note', key: 'empty', label: 'tree.empty', signature: 'empty' })
-    if (error) rows.unshift({ kind: 'note', key: 'error', label: 'tree.loadError', signature: 'error' })
     return rows
-  }, [model, view.root, partial, error])
-  const reload = async () => {
-    setBusy(true); setError(false)
-    try {
-      const ids = [...view.nodes.keys()]
-      for (let start = 0; start < ids.length; start += 20) await Promise.all(ids.slice(start, start + 20).map(id => refresh(id)))
-    }
-    catch { setError(true) }
-    finally { setBusy(false) }
-  }
+  }, [model, view.root, partial])
+  const reload = (retry = false) => refreshState.run(retry ? operation.failed : [...view.nodes.keys()], refresh)
   return React.createElement('section', { className: 'dsh-super-code-feedback', 'data-task-feedback': true },
     React.createElement('header', null,
-      React.createElement(WorkspaceSectionToggle, { section: 'tasks', expanded: true, onToggle, t }),
-      React.createElement(ActionButton, { type: 'button', className: 'dsh-super-code-icon-button', title: text(t, 'feedback.refresh'), 'aria-label': text(t, 'feedback.refresh'), disabled: busy || !view.root, onClick: () => void reload() }, React.createElement(IconRefreshOutline16))),
+      onToggle ? React.createElement(WorkspaceSectionToggle, { section: 'tasks', expanded: true, onToggle, t })
+        : React.createElement('div', { className: 'dsh-super-code-title-line' }, React.createElement(Glyph, { type: 'context' }), React.createElement('h2', null, text(t, 'feedback.title'))),
+      React.createElement(ActionButton, { ref: refreshButton, type: 'button', className: 'dsh-super-code-icon-button', title: text(t, 'feedback.refresh'), 'aria-label': text(t, 'feedback.refresh'),
+        disabled: !view.root, 'aria-busy': busy, 'aria-disabled': busy, 'data-action-refresh': '', onClick: () => void reload() }, React.createElement(IconRefreshOutline16))),
+    React.createElement('div', { className: 'dsh-super-code-feedback-refresh', role: 'status' },
+      busy ? React.createElement('span', { className: 'sc-action-wait' }, text(t, 'feedback.refreshing'))
+        : operation.status === 'ready' && React.createElement('span', { className: 'sc-action-result' }, text(t, 'feedback.refreshed'))),
+    operation.status === 'error' && React.createElement('div', { className: 'dsh-super-code-feedback-refresh sc-action-result' },
+      React.createElement('span', { role: 'alert' }, text(t, 'feedback.refreshError', { count: operation.failed.length })),
+      React.createElement(ActionButton, { type: 'button', className: 'dsh-super-code-view-button', onClick: () => {
+        refreshButton.current?.focus({ preventScroll: true })
+        void reload(true)
+      } }, text(t, 'feedback.retryRefresh'))),
     React.createElement(FeedbackVirtualList, { items, root: view.root, saved, openDetail, t, watchCatalog }))
 }
 

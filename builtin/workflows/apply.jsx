@@ -1,20 +1,13 @@
 import React, { useMemo } from 'react';
 import { workspaceApi } from '../workbench/remote.js';
 import { NS, zh, en } from './locales.js';
+import { workflows, skillPackages, skillPage } from './definitions.js';
 import { featureView } from '../ui/boundary.js';
 import { conversationNavigation } from '../ui/navigation.js';
 import { watchAgentCatalog } from '../sidebar/catalog.js';
 
-const packages = {
-  mattpocock: 'mattpocockSkills', pstack: 'pstackSkills', openspec: 'openspecSkills', 'oil-ui': 'oilUiSkill',
-  'ui-ux-pro-max': 'uiUxProMaxSkill', 'taste-skill': 'tasteSkill', impeccable: 'impeccableSkill',
-};
-const pages = [
-  { id: 'mattpocock', label: 'Matt 工作流', en: 'Matt Workflows' },
-  { id: 'pstack', label: 'PStack 工作流', en: 'PStack Workflows' },
-  { id: 'openspec', label: 'OpenSpec', en: 'OpenSpec' },
-  { id: 'skills', label: 'Skill 目录', en: 'Skill Library' },
-];
+const packages = skillPackages;
+const pages = [...workflows, skillPage];
 
 function WorkflowPage({ filesRemote, ...props }) {
   const filesApi = useMemo(() => workspaceApi(filesRemote, props.sessionId), [filesRemote, props.sessionId]);
@@ -45,9 +38,9 @@ export function applyWorkflows(ctx, hasWorkbench, Conversation) {
           if (!visible) { registered.get(page.id)?.(); registered.delete(page.id); continue; }
           if (registered.has(page.id)) continue;
           registered.set(page.id, ready.slots.register({
-            name: 'conversation.view', id: `super-code-${page.id}`, order: 30 + pages.indexOf(page), locale: NS,
+            name: 'conversation.view', id: page.view, order: 30 + pages.indexOf(page), locale: NS,
             store: navigation.store,
-            label: () => ctx.locale.bind(NS)('language') === 'zh' ? page.label : page.en,
+            label: () => page.label[ctx.locale.bind(NS)('language') === 'zh' ? 0 : 1],
             inject: (sessionId, actions) => ({ ...navigation.inject(sessionId, actions), api: ready.remote.skills, subscribe, hasWorkbench, packageState, page: page.id, Conversation, conversationRemote: ready.remote, agentActions, detailT: ctx.locale.bind('dshSuperCode') }),
           }, props => <WorkflowPage {...props} key={`${page.id}-${props.sessionId}`} filesRemote={ready.remote.superCodeWorkbench} t={ctx.locale.bind(NS)} />));
         }

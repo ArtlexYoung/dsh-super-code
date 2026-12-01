@@ -2,12 +2,12 @@
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import { recordedToolResult } from '../core/host-messages.js'
 import { ConnectionError } from '../connection/types.js'
-import type { HistoryCursor, HistoryPage } from '../connection/types.js'
+import type { HistoryCursor, HistoryPage, HistoryEntry } from '../connection/types.js'
 
 export function publicMessageText(content: unknown): string {
   return Array.isArray(content) ? content.filter(block => block?.type === 'text' && typeof block.text === 'string').map(block => block.text).join('\n') : ''
 }
-function publicEvent(event: SessionEvent): { text: string; isError?: boolean } {
+function publicEvent(event: SessionEvent): Pick<HistoryEntry, 'text' | 'isError' | 'callId' | 'callId' | 'rootCallId' | 'parentCallId' | 'subCallId'> {
   const data = event.data as Record<string, any>, type: string = event.type
   switch (type) {
     case 'assistant/message': return { text: publicMessageText(data.message?.content ?? data.content) }
@@ -20,19 +20,22 @@ function publicEvent(event: SessionEvent): { text: string; isError?: boolean } {
         || source?.kind === 'plugin' && source.plugin === '@deepseek-ai/dsh-system-prompt') return { text: '' }
       return { text: publicMessageText(data.content ?? data.message?.content) }
     }
-    case 'tool/call': return { text: `${data.name ?? 'tool'}\n${typeof data.arguments === 'string' ? data.arguments : ''}` }
+    case 'tool/call': return { text: `${data.name ?? 'tool'}\n${typeof data.arguments === 'string' ? data.arguments : ''}`, ...publicCallIds(data) }
     // PTC records already contain decoded arguments and public outcome blocks.
-    case 'tool/ptc-dispatch-start': return { text: `${data.name}\n${JSON.stringify(data.arguments)}` }
-    case 'tool/ptc-dispatch': return { text: `${data.name}\n${publicMessageText(data.content)}`, isError: data.isError === true }
+    case 'tool/ptc-dispatch-start': return { text: `${data.name}\n${JSON.stringify(data.arguments)}`, ...publicCallIds(data) }
+    case 'tool/ptc-dispatch': return { text: `${data.name}\n${publicMessageText(data.content)}`, isError: data.isError === true, ...publicCallIds(data) }
     case 'tool/result': {
       const result = recordedToolResult(data.message)
-      return result.kind === 'record' ? { text: result.texts.join('\n'), isError: result.isError } : { text: '[Tool result layout unavailable]' }
+      return result.kind === 'record' ? { text: result.texts.join('\n'), isError: result.isError, callId: result.callId } : { text: '[Tool result layout unavailable]' }
     }
     case 'turn/end': return { text: JSON.stringify({ reason: data.reason?.kind ?? 'unknown', ...(typeof data.reason?.error?.code === 'string' ? { errorCode: data.reason.error.code.slice(0, 128) } : {}) }) }
     case 'approval/asked': return { text: 'User confirmation required in DSH.' }
     case 'approval/decided': return { text: 'DSH confirmation resolved.' }
     default: return { text: '' }
   }
+}
+function publicCallIds(data: Record<string, unknown>): Pick<HistoryEntry, 'callId' | 'rootCallId' | 'parentCallId' | 'subCallId'> {
+  return Object.fromEntries(['callId', 'rootCallId', 'parentCallId', 'subCallId'].flatMap(key => typeof data[key] === 'string' ? [[key, data[key]]] : []))
 }
 /** Host journals are ordered by seq; start skips inherited events without copying them. */
 export function connectionHistoryPage(events: readonly SessionEvent[], cursor: HistoryCursor, limit: number, start = 0): HistoryPage {
@@ -56,7 +59,7 @@ export function connectionHistoryPage(events: readonly SessionEvent[], cursor: H
     let end = Math.min(content.text.length, offset + Math.min(4000, 16000 - chars))
     if (end < content.text.length && /[\uD800-\uDBFF]/.test(content.text[end - 1]!)) end--
     if (content.text.length > offset) {
-      entries.push({ seq: event.seq, type: event.type, offset, totalChars: content.text.length, text: content.text.slice(offset, end), ...(content.isError === undefined ? {} : { isError: content.isError }) })
+      entries.push({ seq: event.seq, type: event.type, offset, totalChars: content.text.length, ...content, text: content.text.slice(offset, end) })
       chars += end - offset
     }
     nextCursor = end < content.text.length ? { seq: event.seq, offset: end } : { seq: event.seq + 1, offset: 0 }

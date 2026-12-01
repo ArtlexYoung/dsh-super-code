@@ -2,6 +2,39 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { workspaceApi } from '../../../builtin/workbench/remote.js'
 
+const missingOpenRoute = new Error('client api: superCodeWorkbench/openFile failed: transport failure for /api/superCodeWorkbench/openFile: HTTP 404')
+
+test('旧宿主未注册打开文件接口时，通过原有读取接口打开普通文件', async () => {
+  const signal = new AbortController().signal
+  const file = { path: '中文 文件.ts', text: 'const count = 1', version: 'test-version' }
+  const methods: string[] = []
+  const remote = {
+    async openFile() { methods.push('openFile'); throw missingOpenRoute },
+    async read(session: string, path: string, received: AbortSignal) {
+      methods.push('read')
+      assert.equal(session, 'session')
+      assert.equal(path, file.path)
+      assert.equal(received, signal)
+      return { ok: true, value: file }
+    },
+  }
+  assert.deepEqual(await workspaceApi(remote, 'session').openFile(file.path, signal), file)
+  assert.deepEqual(methods, ['openFile', 'read'])
+})
+
+test('打开文件优先使用分块接口，其他错误和取消不会回退到读取接口', async () => {
+  const large = { path: 'large.txt', version: 'test-version', large: { blockCount: 10 } }
+  const read = async () => { assert.fail('Unexpected fallback read') }
+  const api = workspaceApi({ async openFile() { return { ok: true, value: large } }, read }, 'session')
+  assert.equal(await api.openFile(large.path), large)
+  const failure = new Error('client api: superCodeWorkbench/openFile failed: transport failure for /api/superCodeWorkbench/openFile: HTTP 403')
+  const denied = workspaceApi({ async openFile() { throw failure }, read }, 'session')
+  await assert.rejects(denied.openFile(large.path), error => error === failure)
+  const abort = new AbortController()
+  const cancelled = workspaceApi({ async openFile() { abort.abort(); throw missingOpenRoute }, read }, 'session')
+  await assert.rejects(cancelled.openFile(large.path, abort.signal), error => error === abort.signal.reason)
+})
+
 test('字体目录是只读普通请求，支持全局设置并传递取消及错误', async () => {
   const signal = new AbortController().signal
   const remote = { async fonts(id: string, received: AbortSignal) { assert.equal(id, ''); assert.equal(received, signal); return { ok: true, value: ['Menlo', 'PingFang SC'] } } }

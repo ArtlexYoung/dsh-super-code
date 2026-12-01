@@ -40,12 +40,17 @@ try {
     let page, errors;
     const review = target => target.locator('.sc-wb-edit-review');
     const text = () => page.evaluate(() => window.test.controller.view().state.doc.toString());
-    const propose = async (replacement = 'count') => {
+    const askForEdit = async () => {
       await page.locator('.selection-actions').getByRole('button', { name: '提问 / 修改', exact: true }).click();
       const dialog = page.locator('.sc-wb-assistant');
       await dialog.getByRole('button', { name: '修改', exact: true }).click();
       await dialog.getByRole('textbox', { name: '输入问题或修改要求…', exact: true }).fill('将 value 改为 count');
       await dialog.getByRole('button', { name: '发送', exact: true }).click();
+      await page.waitForFunction(() => window.test.answerRequests.length === 1);
+      return dialog;
+    };
+    const propose = async (replacement = 'count') => {
+      await askForEdit();
       await page.evaluate(replacement => window.test.answer({ kind: 'edit', replacement }), replacement);
       await review(page).getByRole('button', { name: '应用修改', exact: true }).waitFor();
     };
@@ -57,6 +62,58 @@ try {
       await page.evaluate(async () => { const c = window.test.controller; window.test.external('review.ts', 'const value = 1;'); await c.visit({ file: 'review.ts' }); c.view().dispatch({ selection: { anchor: 6, head: 11 } }); });
     });
     t.afterEach(async () => { await page.evaluate(() => window.test.dispose()); await page.close(); assert.deepEqual(errors, []); });
+    await t.test('停止无响应的选区修改后立即恢复原要求，可重新发送且忽略迟到提案', async () => {
+      const dialog = await askForEdit();
+      const input = dialog.getByRole('textbox', { name: '输入问题或修改要求…', exact: true });
+      await dialog.getByRole('status').getByText('正在生成修改建议…', { exact: true }).waitFor();
+      assert.notEqual(await dialog.locator('.sc-wb-answer-spinner').evaluate(node => getComputedStyle(node).animationName), 'none');
+      await dialog.getByRole('button', { name: '停止', exact: true }).click();
+      await dialog.getByText('请求已停止，代码未修改', { exact: true }).waitFor();
+      assert.equal(await input.inputValue(), '将 value 改为 count');
+      assert.equal(await input.evaluate(node => document.activeElement === node), true);
+      assert.equal(await page.evaluate(() => window.test.answerRequests[0].signal.aborted), true);
+      assert.equal(await text(), 'const value = 1;');
+      await dialog.getByRole('button', { name: '发送', exact: true }).click();
+      await page.waitForFunction(() => window.test.answerRequests.length === 2);
+      assert.deepEqual(await page.evaluate(() => window.test.answerRequests[1].input.history), []);
+      assert.equal(await dialog.getByText('将 value 改为 count', { exact: true }).count(), 1);
+      await page.evaluate(() => window.test.answerRequests[0].resolve({ kind: 'edit', replacement: 'late' }));
+      await page.evaluate(() => window.test.answer({ kind: 'edit', replacement: 'count' }));
+      const result = review(page).getByRole('textbox', { name: '修改后 review.ts', exact: true });
+      await result.waitFor(); assert.equal(await result.innerText(), 'count');
+    });
+    await t.test('模型请求失败会显示原因并恢复要求，修改后按快捷键可重新发送', async () => {
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      const dialog = await askForEdit();
+      assert.equal(await dialog.locator('.sc-wb-answer-spinner').evaluate(node => getComputedStyle(node).animationName), 'none');
+      await page.evaluate(() => window.test.answerRequests[0].reject(new Error('模型连接暂时中断')));
+      await dialog.getByRole('alert').getByText('模型连接暂时中断', { exact: true }).waitFor();
+      const input = dialog.getByRole('textbox', { name: '输入问题或修改要求…', exact: true });
+      assert.equal(await input.inputValue(), '将 value 改为 count');
+      await input.fill('将 value 改为 total');
+      await input.press('Control+Enter');
+      await page.waitForFunction(() => window.test.answerRequests.length === 2);
+      assert.equal(await page.evaluate(() => window.test.answerRequests[1].input.instruction), '将 value 改为 total');
+      await page.evaluate(() => window.test.answer({ kind: 'edit', replacement: 'total' }));
+      await review(page).getByRole('button', { name: '应用修改', exact: true }).waitFor();
+      assert.equal(await text(), 'const value = 1;');
+    });
+    await t.test('独立窗口也能停止请求，返回后继续编辑同一份草稿', async () => {
+      const dialog = await askForEdit();
+      const opened = page.waitForEvent('popup'); await dialog.getByRole('button', { name: '独立窗口', exact: true }).click();
+      const popup = await opened;
+      popup.setDefaultTimeout(5000); popup.on('pageerror', error => errors.push(error.message));
+      try {
+        const detached = popup.locator('.sc-wb-assistant');
+        await detached.getByRole('button', { name: '停止', exact: true }).click();
+        await detached.getByText('请求已停止，代码未修改', { exact: true }).waitFor();
+        assert.equal(await detached.locator('textarea').inputValue(), '将 value 改为 count');
+        await popup.getByRole('button', { name: '返回 DSH', exact: true }).click();
+        await dialog.getByText('请求已停止，代码未修改', { exact: true }).waitFor();
+        assert.equal(await dialog.locator('textarea').inputValue(), '将 value 改为 count');
+        assert.equal(await dialog.getByRole('button', { name: '修改', exact: true }).getAttribute('aria-pressed'), 'true');
+      } finally { if (!popup.isClosed()) await popup.close(); }
+    });
     await t.test('收到提案不改正文也不自动保存，应用与撤回沿用已有自动保存策略', async () => {
       await page.evaluate(() => { const c = window.test.controller; return c.settings({ ...c.snapshot().preferences, autoSave: 'immediate' }); });
       await propose();

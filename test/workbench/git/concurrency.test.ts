@@ -1,7 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as fs from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
+import { execFileSync } from 'node:child_process'
+import { syncBuiltinESMExports } from 'node:module'
+import fsPromises from 'node:fs/promises'
 import { GitRepository } from '../../../src/workbench/git/repository.js'
 import { validationRoot } from '../../validation-root.js'
 
@@ -71,3 +74,43 @@ for (const backend of ['native', 'builtin'] as const) {
     assert.equal(staged.changes[0]?.stage, staged.changes[0]?.worktree)
   })
 }
+
+test('内置 Git 拒绝扫描期间替换的索引，并可并行读取更新后的暂存状态', async t => {
+  await fs.mkdir(validationRoot, { recursive: true })
+  const root = await fs.mkdtemp(join(validationRoot, 'git-index-revision-'))
+  t.after(() => fs.rm(root, { recursive: true, force: true }))
+  const git = (...args: string[]) => execFileSync('git', ['-C', root, ...args])
+  git('init', '-q', '-b', 'main')
+  await fs.writeFile(join(root, 'file'), 'first\n')
+  git('add', 'file')
+  await fs.writeFile(join(root, 'file'), 'second\n')
+  const repository = new GitRepository(root, join(root, 'no-git'))
+  const read = async (signal = new AbortController().signal) => {
+    const result = await repository.execute({ action: 'status' }, undefined, signal)
+    assert.equal(result.kind, 'state')
+    return result.state
+  }
+  const first = await read()
+  assert.equal(first.changes[0]?.stage, 3)
+
+  const file = join(await fs.realpath(root), 'file')
+  const lstat = fsPromises.lstat
+  const cancelled = new AbortController()
+  let duringScan: (() => void) | undefined = () => git('add', 'file')
+  const mock = t.mock.method(fsPromises, 'lstat', async (path: string) => {
+    const result = await lstat(path)
+    if (resolve(path) === file) duringScan?.()
+    return result
+  })
+  syncBuiltinESMExports()
+  t.after(() => { mock.mock.restore(); syncBuiltinESMExports() })
+  await assert.rejects(read(), /WORKBENCH_GIT_STALE/)
+  duringScan = () => cancelled.abort(new Error('cancel during status scan'))
+  await assert.rejects(read(cancelled.signal), /cancel during status scan/)
+  duringScan = undefined
+
+  const [left, right] = await Promise.all([read(), read()])
+  assert.notEqual(left.version, first.version)
+  assert.deepEqual(left, right)
+  assert.equal(left.changes[0]?.stage, 2)
+})

@@ -15,6 +15,7 @@ function RecoveryColumns({ recovery, update, busy, Button, t, palette }) {
 export function SaveConflict({ panel, workbench, Button, t, palette }) {
   const [recovery, setRecovery] = usePanelState(workbench, 'saveRecovery', null);
   const [error, setError] = useState(''), [confirmReload, setConfirmReload] = useState(false), request = useRef(null);
+  const [pending, setPending] = useState('');
   const entry = recovery?.entry, busy = panel.busy;
   const update = text => setRecovery({ ...recovery, text, reviewed: true });
   const setBusy = value => {
@@ -23,34 +24,37 @@ export function SaveConflict({ panel, workbench, Button, t, palette }) {
   };
   async function load() {
     request.current?.abort(); const abort = new AbortController(); request.current = abort;
-    setBusy(true); setError(''); setConfirmReload(false);
+    setBusy(true); setPending('conflictReading'); setError(''); setConfirmReload(false);
     try {
       const next = await workbench.readSaveConflict(panel.path, abort.signal);
       if (!abort.signal.aborted) setRecovery(previous => previous?.text === recovery?.text && previous?.entry?.disk.version === entry?.disk.version
         ? { entry: next, text: next.merged ?? next.draft, reviewed: next.merged !== null } : previous);
     } catch (failure) { if (!abort.signal.aborted) setError(errorText(failure, t)); }
-    finally { if (!abort.signal.aborted) setBusy(false); }
+    finally { if (!abort.signal.aborted) { setBusy(false); setPending(''); } }
   }
   useEffect(() => { if (!entry) void load(); return () => request.current?.abort(); }, [panel.id]);
   async function apply() {
-    setBusy(true); setError('');
+    if (workbench.snapshot().panel?.busy) return;
+    setBusy(true); setPending('conflictApplying'); setError('');
     try {
       await workbench.applySaveConflict(entry, recovery.text);
-      if (workbench.snapshot().panel?.state?.saveRecovery?.text !== recovery.text) { setError(t('conflictResultChanged')); return; }
-      await workbench.visit({ file: entry.path });
+      const current = workbench.snapshot().panel;
+      if (current?.id !== panel.id) return;
+      if (current.state?.saveRecovery?.text !== recovery.text) { setError(t('conflictResultChanged')); return; }
+      await workbench.visit({ file: entry.path, afterSaveConflict: true });
       if (workbench.snapshot().panel?.id === panel.id) workbench.panel(null);
     } catch (failure) { setError(errorText(failure, t)); }
-    finally { setBusy(false); }
+    finally { setBusy(false); setPending(''); }
   }
-  return <section className="sc-wb-conflict sc-wb-save-conflict" aria-label={t('saveConflict')} aria-busy={!!busy}>
-    <header><strong>{t('conflictHint')}</strong><Button disabled={busy} onClick={() => entry ? setConfirmReload(true) : void load()}>{t('conflictReload')}</Button></header>
+  return <section className="sc-wb-conflict sc-wb-save-conflict" aria-label={t('saveConflict')}>
+    <header><strong>{t('conflictHint')}</strong><Button disabled={busy || confirmReload} onClick={() => entry ? setConfirmReload(true) : void load()}>{t('conflictReload')}</Button></header>
     {confirmReload && <div className="sc-wb-conflict-actions"><span>{t('conflictReloadConfirm')}</span><Button onClick={() => setConfirmReload(false)}>{t('fileCancel')}</Button><Button onClick={() => { void load(); }}>{t('conflictReload')}</Button></div>}
     {error && <p role="alert" className="sc-wb-error">{error}</p>}
-    {!entry ? <p role="status">{t(busy ? 'loading' : 'conflictReload')}</p> : <>
-      <p className="sc-wb-conflict-summary" role="status">{t(entry.merged === null ? 'conflictManual' : 'conflictMerged')}</p>
+    <p className="sc-wb-conflict-summary" role="status">{pending ? <span className="sc-action-wait">{t(pending)}</span> : entry ? t(entry.merged === null ? 'conflictManual' : 'conflictMerged') : null}</p>
+    {entry && <>
       <details className="sc-wb-conflict-base"><summary>{t('conflictBase')}</summary><pre>{entry.base}</pre></details>
       <RecoveryColumns recovery={recovery} update={update} busy={busy} Button={Button} t={t} palette={palette} />
-      <footer><small>{t('conflictApplyHint')}</small><nav><Button disabled={busy} onClick={() => workbench.panel(null)}>{t('fileCancel')}</Button><Button className="sc-wb-primary" disabled={busy || !recovery.reviewed} onClick={() => { void apply(); }}>{t(busy ? 'working' : 'conflictApply')}</Button></nav></footer>
+      <footer><small>{t('conflictApplyHint')}</small><nav><Button disabled={busy} onClick={() => { workbench.panel(null); workbench.view()?.focus(); }}>{t('fileCancel')}</Button><Button className="sc-wb-primary" disabled={busy || confirmReload || !recovery.reviewed} onClick={() => { void apply(); }}>{t('conflictApply')}</Button></nav></footer>
     </>}
   </section>;
 }

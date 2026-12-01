@@ -35,7 +35,7 @@ test('工作台独立初始化、工作流随真实开关登记，并在卸载�
     },
   }
   runInNewContext(readFileSync(new URL('../../dist/client.js', import.meta.url), 'utf8'), {
-    URL, AbortController, localStorage, setTimeout, clearTimeout, console,
+    URL, AbortController, TextEncoder, TextDecoder, localStorage, setTimeout, clearTimeout, console,
     get navigator() { editorEnvironmentReads++; return { userAgent: '', vendor: '', platform: '' } },
     document: { documentElement: { style: {} }, createElement: () => ({ dataset: {}, style: {}, remove() {} }), head: { append() {}, appendChild() {} } },
     window: { addEventListener() {}, removeEventListener() {}, __ModuleLoader__: { load: ({ factory }: any) => { plugin = factory((id: string) => {
@@ -119,7 +119,7 @@ test('真实 Cordis 工作台初始化失败时释放已登记的资源，其他
   let plugin: any, workbenchStyles = 0, workbenchLocales = 0, failed = false
   const hostRequire = (id: string) => id.startsWith('@deepseek-ai/') ? {} : require(id)
   runInNewContext(readFileSync(new URL('../../dist/client.js', import.meta.url), 'utf8'), {
-    URL, AbortController, localStorage, setTimeout, clearTimeout, console,
+    URL, AbortController, TextEncoder, TextDecoder, localStorage, setTimeout, clearTimeout, console,
     document: { documentElement: { style: {} }, createElement: () => ({ dataset: {}, style: {}, remove() { if (this.dataset.superCodeWorkbench) workbenchStyles-- } }),
       head: { append(element: any) { if (element.dataset.superCodeWorkbench) workbenchStyles++ }, appendChild() {} } },
     window: { addEventListener() {}, removeEventListener() {}, __ModuleLoader__: { load: ({ factory }: any) => { plugin = factory(hostRequire) } } },

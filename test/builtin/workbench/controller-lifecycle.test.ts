@@ -18,7 +18,7 @@ function loadController() {
             let view;
             return {get view(){return view}, capture:()=>view.state, state:async (file,source)=>{await prepareState(file);const{text,saved}=source();return saved||EditorState.create({doc:text})},
               show(state){view={state,focus(){},dispatch(spec){const tr=this.state.update(spec);this.state=tr.state;changed({startState:tr.startState,state:this.state,docChanged:tr.docChanged,selectionSet:tr.selection!==undefined,changes:tr.changes,transactions:[tr]})}}},
-              dispose(){view=undefined}, preferences(){},readonly(){}};
+              dispose(){view=undefined}, preferences(){}, readonly(){}, fileFormat(){}};
           }`, resolveDir: new URL('../../../', import.meta.url).pathname }))
       } }],
     })
@@ -865,4 +865,59 @@ test('定义查询尚未完成时重新导航到当前文件，也取消旧查�
   finally { pending.resolve(); await completed }
   assert.equal(workbench.snapshot().panel, null); assert.equal(workbench.snapshot().error, '')
   assert.equal(workbench.snapshot().file, 'current.txt')
+})
+
+test('另一视图的文件写入优先于索引预读，失败和重新索引后能继续', { timeout: 5000 }, async t => {
+  const paths = Array.from({ length: 17 }, (_, index) => `source-${index}.ts`)
+  const reads: string[] = []
+  const firstReads = Promise.withResolvers<void>(), releaseReads = Promise.withResolvers<void>()
+  const writing = Promise.withResolvers<void>(), finishWrite = Promise.withResolvers<void>()
+  let listing: string[] = [], failWrite = true
+  const { workbench, api, projects } = await fixture(t, {
+    project: async () => ({ files: listing, truncated: false }),
+    read: async (path: string) => {
+      reads.push(path)
+      if (reads.length === 8) firstReads.resolve()
+      await releaseReads.promise
+      return { path, text: 'export const value = 1', version: 'v1' }
+    },
+    fileOperation: async (input: { action: string; destination?: string }) => {
+      if (input.action === 'absolutePath') return { path: '/project' }
+      writing.resolve()
+      await finishWrite.promise
+      if (failWrite) throw new Error('copy failed')
+      return { path: input.destination, token: 'copy-token' }
+    },
+  })
+  const peer = (await loadController())(api, (key: string) => key, { projects })
+  t.after(() => peer.dispose())
+  await peer.attach({}, {})
+  await new Promise(resolve => setImmediate(resolve))
+  listing = paths
+  const first = workbench.refresh()
+  try {
+    await firstReads.promise
+    const copy = { action: 'copy', path: 'original', destination: 'copy' }
+    const failed = assert.rejects(peer.fileOperation(copy), /copy failed/)
+    await writing.promise
+    releaseReads.resolve()
+    await new Promise(resolve => setImmediate(resolve))
+    assert.deepEqual(reads, paths.slice(0, 8))
+    assert.equal(workbench.snapshot().indexing, true)
+
+    const retryIndex = workbench.refresh()
+    await first
+    assert.deepEqual(reads, paths.slice(0, 8))
+    finishWrite.resolve()
+    await failed
+    await retryIndex
+    assert.deepEqual(reads, [...paths.slice(0, 8), ...paths])
+    assert.equal(workbench.snapshot().indexed, paths.length)
+    assert.equal(workbench.snapshot().indexing, false)
+    failWrite = false
+    assert.equal((await peer.fileOperation(copy)).path, 'copy')
+  } finally {
+    releaseReads.resolve(); finishWrite.resolve()
+    await first
+  }
 })

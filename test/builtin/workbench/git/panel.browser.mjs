@@ -104,6 +104,27 @@ try {
       assert.equal(await page.locator(".sc-wb-git-toolbar strong").textContent(), "newest");
       await page.locator('button[title="new.ts"]').waitFor();
     });
+    for (const [action, notice] of [['refresh', 'gitReadStopped'], ['gitStageAll', 'gitCancelled']]) {
+      await run(`停止 ${action} 后立即显示反馈，忽略旧请求的结果`, async (page) => {
+        await page.evaluate(() => window.test.gated());
+        await page.locator(`button[title="${action}"]`).click();
+        await page.waitForFunction(() => window.test.count() === 1);
+        await page.locator('button[title="stop"]').click();
+        const status = page.locator('.sc-wb-git-notice[role="status"]');
+        if (action === 'refresh') {
+          await status.filter({ hasText: notice }).waitFor();
+          assert.equal(await page.locator('button[title="refresh"]').isEnabled(), true);
+        } else {
+          await status.filter({ hasText: 'gitStopping' }).waitFor();
+          assert.equal(await page.locator('button[title="stop"]').getAttribute('aria-disabled'), 'true');
+        }
+        await page.evaluate(() => window.test.resolve(0, 'stopped', ['stale.ts']));
+        await status.filter({ hasText: notice }).waitFor();
+        assert.equal(await page.locator('.sc-wb-git-toolbar strong').textContent(), 'initial');
+        assert.equal(await page.getByRole('alert').count(), 0);
+        assert.equal(await page.locator('button[title="refresh"]').isEnabled(), true);
+      });
+    }
     await run("后台刷新失败不隐藏错误且保留用户填写的提交信息", async (page) => {
       await page.getByRole("textbox", { name: "gitCommitMessage" }).fill("Keep this draft");
       await page.getByRole("textbox", { name: "gitAuthor" }).fill("My author");

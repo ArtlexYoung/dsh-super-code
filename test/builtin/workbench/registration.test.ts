@@ -10,7 +10,7 @@ test('工作台页面随开关实时登记，官方和第三方预设共用同�
   const result = await build({ entryPoints: [new URL('../../../builtin/workbench/index.jsx', import.meta.url).pathname], bundle: true, write: false, format: 'cjs', platform: 'node', packages: 'external', loader: { '.css': 'text', '.woff2': 'dataurl' } })
   const module = { exports: {} as any }, require = createRequire(import.meta.url)
   const data = new Map(), storage = { getItem: (key: string) => data.get(key) || null, setItem: (key: string, value: string) => data.set(key, value) }
-  runInNewContext(`(function(require,module,exports){${result.outputFiles[0].text}\n})`, { localStorage: storage, setTimeout, clearTimeout, AbortController, document: { createElement: () => ({ dataset: {}, remove() {} }), head: { append() {} } }, window: { addEventListener() {}, removeEventListener() {} } })(require, module, module.exports)
+  runInNewContext(`(function(require,module,exports){${result.outputFiles[0].text}\n})`, { localStorage: storage, setTimeout, clearTimeout, AbortController, TextEncoder, TextDecoder, document: { createElement: () => ({ dataset: {}, remove() {} }), head: { append() {} } }, window: { addEventListener() {}, removeEventListener() {} } })(require, module, module.exports)
   for (const agentPreset of [undefined, 'minimal', 'standard', 'super-code', 'third-party/custom-preset']) {
     const active = new Map<string, any>(), disposers: (() => void)[] = [], preference = module.exports.createWorkbenchPreference(storage)
     preference.save({ enabled: false })
@@ -41,7 +41,7 @@ test('工作台对话通过真实 Cordis 声明会话接口，并随接口恢复
   const module = { exports: {} as { apply: (ctx: Context, options: object) => void; createWorkbenchPreference: (storage: object) => { save: (value: { enabled: boolean }) => void } } }
   const data = new Map<string, string>()
   const storage = { getItem: (key: string) => data.get(key) ?? null, setItem: (key: string, value: string) => data.set(key, value) }
-  runInNewContext(`(function(require,module,exports){${result.outputFiles[0].text}\n})`, { localStorage: storage, setTimeout, clearTimeout, AbortController, document: { createElement: () => ({ dataset: {}, remove() {} }), head: { append() {} }, addEventListener() {}, removeEventListener() {} }, window: { addEventListener() {}, removeEventListener() {} } })(createRequire(import.meta.url), module, module.exports)
+  runInNewContext(`(function(require,module,exports){${result.outputFiles[0].text}\n})`, { localStorage: storage, setTimeout, clearTimeout, AbortController, TextEncoder, TextDecoder, document: { createElement: () => ({ dataset: {}, remove() {} }), head: { append() {} }, addEventListener() {}, removeEventListener() {} }, window: { addEventListener() {}, removeEventListener() {} } })(createRequire(import.meta.url), module, module.exports)
   const ctx = new Context()
   t.after(() => ctx.fiber.dispose())
   type Contribution = { id: string; inject: (sessionId: string) => { conversationRemote: { session: { page: () => string } } } }

@@ -8,7 +8,7 @@ export function selectionThread(file, state, id, kind = 'code') {
   return { id,file,kind,line:line.number-1,character:range.from-line.from,from:range.from,to:range.to,original:state.sliceDoc(range.from,range.to),revision:0,version:0,stale:false,messages:[],draft:'',status:'idle',pinned:false };
 }
 
-export function hasMark(thread) { return thread.pinned || thread.messages.length > 0; }
+export function hasMark(thread) { return thread.pinned || thread.messages.length > 0 || (['stopped', 'error'].includes(thread.status) && !!thread.draft.trim()); }
 
 export function mapThread(thread, changes) {
   let touched = false;

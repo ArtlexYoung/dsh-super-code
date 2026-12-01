@@ -135,4 +135,6 @@ function DetailText({ text: value, format = 'text', fileMentions, t = key => zh[
     !full && value.length > 12000 && React.createElement(ActionButton, { type: 'button', onClick: () => setFull(true) }, text(t, 'detail.open')))
 }
 
-export { AgentMessage, detailRecord }
+const MessageRow = React.memo?.(AgentMessage) ?? AgentMessage
+
+export { MessageRow as AgentMessage, detailRecord }

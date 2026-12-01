@@ -22,17 +22,17 @@ gitState.state.changes.push({path:'staged.txt',head:1,stage:2,worktree:2});
 const hold=input=>new Promise((resolve,reject)=>requests.push({resolve,reject,input}));
 const conflict={path:'conflict.txt',version:'v1',base:'base\\n',ours:'ours\\n',theirs:'theirs\\n',result:'<<<<<<< ours\\nours\\n=======\\ntheirs\\n>>>>>>> theirs\\n'};
 const workbench={setSearchQuery(patch){state={...state,searchQuery:{...state.searchQuery,...patch}};for(const listener of listeners)listener()},snapshot:()=>state,subscribe:fn=>{listeners.add(fn);return()=>listeners.delete(fn)},panel(panel){state={...state,panel};for(const listener of listeners)listener()},
-list:async()=>({entries:[],truncated:false}),refresh:async()=>{refreshed++},changes:{snapshot:()=>gitState,subscribe:()=>()=>{},refresh:async()=>{},invalidate(){}},
-visit:async value=>{visited.push(value)},fail(error){throw error},
+list:async()=>({entries:mode==='compare'?['old.txt','new.txt'].map(path=>({path,name:path,type:'file'})):[],truncated:false}),refresh:async()=>{refreshed++},changes:{snapshot:()=>gitState,subscribe:()=>()=>{},refresh:async()=>{},invalidate(){}},
+visit:async value=>{visited.push(value);return true},fail(error){throw error},
 async *searchProject(query,signal){await hold(query);if(query.search!=='empty')for(let start=0;start<650;start+=256)yield{kind:'matches',path:query.search+'.txt',version:'v1',matches:Array.from({length:Math.min(256,650-start)},(_,i)=>({line:start+i,character:1,length:query.search.length,lineText:'('+query.search+')'}))};yield{kind:'done',scanned:1,skipped:0};if(query.search==='interrupted')throw new Error('stream ended')},
 async git(input){if(input.action==='status')return gitState;const revision=requests.length;await hold(input);if(['commit','resolveConflict','stage','restoreHunk','checkout'].includes(input.action))return{kind:'state',state:{...gitState.state,version:'v2'}};if(input.action==='conflict')return{kind:'conflict',conflict};if(input.action==='commitFiles')return{kind:'commitFiles',oid:input.oid,files:['old.txt','new.txt'],revision};if(input.action==='lineHistory')return{kind:'lineHistory',history:{entries:[{oid:'a'.repeat(40),parent:'b'.repeat(40),before:input.target,after:input.target,message:'history-entry',author:'Demo',timestamp:1}],warnings:[],uncommitted:false}};const path=input.path||input.entry?.after.path,after=path+' #'+revision+'\\n';return{kind:'diff',diff:compareText(path,'left\\n',after,diffLines('left\\n',after))}},
-async compareFiles(left,right){const after=right+' #'+requests.length+'\\n';await hold();return compareText(left,'left\\n',after,diffLines('left\\n',after))}};
+async compareFiles(left,right,signal){const after=right+' #'+requests.length+'\\n';await hold(signal);return compareText(left,'left\\n',after,diffLines('left\\n',after))}};
 function Button({children,...props}){return <button {...props}>{children}</button>}
 function Select({label,value,choices,onChange}){return <select aria-label={label} value={value} onChange={event=>onChange(event.target.value)}>{choices.map(([key,label])=><option key={key} value={key}>{label}</option>)}</select>}
 function History(){const snapshot=React.useSyncExternalStore(workbench.subscribe,workbench.snapshot);return <CodeHistory workbench={workbench} panel={snapshot.panel} Button={Button} t={t} palette="idea"/>}
 function LocationView(){const snapshot=React.useSyncExternalStore(workbench.subscribe,workbench.snapshot);if(!snapshot.panel)return null;return <Locations data={snapshot.panel} workbench={workbench} Button={Button} t={t}/>}
 function ConflictView(){const snapshot=React.useSyncExternalStore(workbench.subscribe,workbench.snapshot);return <Conflict workbench={workbench} path={snapshot.panel.conflictFile||'conflict.txt'} Button={Button} t={t} palette="idea" close={()=>{closed++}}/>}
-const t=key=>key,roots=['a','b'].map(id=>{const root=createRoot(document.getElementById(id));root.render(locationMode?<LocationView/>:mode==='history'?<History/>:mode==='search'?<Locations workbench={workbench} Button={Button} t={t} search/>:mode==='git'?<GitPanel workbench={workbench} Button={Button} Select={Select} t={t} palette="idea"/>:mode==='compare'?<FileCompare panel={state.panel} workbench={workbench} Button={Button} t={t} palette="idea"/>:<ConflictView/>);return root});
+const t=key=>key==='fileCompareReading'?'fileCompareReading {path}':key,roots=['a','b'].map(id=>{const root=createRoot(document.getElementById(id));root.render(locationMode?<LocationView/>:mode==='history'?<History/>:mode==='search'?<Locations data={state.panel} workbench={workbench} Button={Button} t={t} search/>:mode==='git'?<GitPanel workbench={workbench} Button={Button} Select={Select} t={t} palette="idea"/>:mode==='compare'?<FileCompare panel={state.panel} workbench={workbench} Button={Button} t={t} palette="idea"/>:<ConflictView/>);return root});
 window.test={visited,retargetLocations(matches){workbench.panel({id:'next-locations',kind:mode,matches})},count:()=>requests.length,closed:()=>closed,refreshed:()=>refreshed,input:index=>requests[index]?.input,release(index){requests[index]?.resolve()},fail(index){requests[index]?.reject(new Error('read failed'))},openSearch(){openSearchPanel(EditorView.findFromDOM(document.querySelector('#a .sc-wb-git-compare section:nth-child(2) .cm-editor')))},clone(){state=structuredClone(state);for(const listener of listeners)listener()},conflictPath(file){workbench.panel({...state.panel,conflictFile:file,state:{...state.panel.state,gitConflicts:{...state.panel.state?.gitConflicts,[file]:{...conflict,path:file,text:'ready\\n'}}}})},retarget(){workbench.panel({...state.panel,id:'next-history',target:{path:'next.txt',start:2,end:3},text:'next\\n'})},dispose(){requests.forEach(request=>request.resolve());roots.forEach(root=>root.unmount())},state:()=>state};`;
 const app = await build({ stdin: { contents: fixture, loader: 'jsx', resolveDir: repo }, bundle: true, write: false, format: 'esm', platform: 'browser' });
 const server = createServer((req, res) => { res.setHeader('content-type', req.url === '/app.js' ? 'text/javascript' : 'text/html'); res.end(req.url === '/app.js' ? app.outputFiles[0].contents : '<!doctype html><style>body{margin:0}#a,#b{min-height:450px}.cm-editor{height:120px}.sc-wb-results{height:220px;overflow:auto}</style><div id="a"></div><div id="b"></div><script type="module" src="/app.js"></script>'); });
@@ -97,6 +97,20 @@ try {
       await page.locator('#a .sc-wb-conflict > header strong').getByText('next.txt', { exact: true }).waitFor();
       assert.equal(await page.locator('[role=alert]').count(), 0);
       assert.equal((await result('a').textContent()).trim(), 'ready');
+    });
+    await t.test('对比时显示目标，仍可直接选择另一文件并取消上一次读取', async () => {
+      await open('compare');
+      const picker = page.locator('#a'), status = picker.getByRole('status');
+      await picker.getByRole('textbox', { name: 'fileCompareTarget' }).fill('.txt');
+      await picker.getByRole('button', { name: 'old.txt', exact: true }).click();
+      await status.getByText('fileCompareReading old.txt', { exact: true }).waitFor();
+      assert.equal(await picker.getByRole('button', { name: 'old.txt', exact: true }).isDisabled(), true);
+      await picker.getByRole('button', { name: 'new.txt', exact: true }).click();
+      await status.getByText('fileCompareReading new.txt', { exact: true }).waitFor();
+      assert.equal(await page.evaluate(() => window.test.input(0)?.aborted), true);
+      await release(1); await picker.locator('.sc-wb-git-diff').getByText('new.txt #1', { exact: true }).waitFor();
+      await release(0);
+      assert.equal(await picker.locator('.sc-wb-git-diff').getByText('old.txt #0', { exact: true }).count(), 0);
     });
     await t.test('文件对比目标改变后，不重新显示另一个视图的旧结果', async () => {
       await open('compare'); const target = side => page.locator('#' + side).getByRole('textbox', { name: 'fileCompareTarget' });
@@ -292,15 +306,15 @@ try {
       await resultList('a').focus(); await resultList('a').press('Home'); await page.locator('#a [aria-selected=true][aria-posinset="1"]').waitFor();
       await resultList('a').press('ArrowUp'); assert.equal(await chosen('a').getAttribute('title'), 'needle.txt:1');
     });
-    await t.test('查询改变、加载、失败或空结果时，回车不能误跳旧候选', async () => {
+    await t.test('查询改变、加载或空结果时回车不误跳，失败后仍可定位当前查询的部分结果', async () => {
       await readySearch(); await resultList('a').focus(); await resultList('a').press('End');
       await searchField('b').fill('interrupted'); await searchField('a').press('Enter');
       assert.equal(await chosen('a').count(), 0); assert.equal(await page.evaluate(() => window.test.visited.length), 0);
       await page.waitForFunction(() => window.test.count() === 4); await release(2); await release(3); await page.locator('#a [role=alert]').waitFor();
-      await searchField('a').press('Enter'); assert.equal(await page.evaluate(() => window.test.visited.length), 0);
+      await searchField('a').press('Enter'); assert.equal(await page.evaluate(() => window.test.visited.at(-1).file), 'interrupted.txt');
       await searchField('a').fill('empty'); await page.waitForFunction(() => window.test.count() === 6); await release(4); await release(5);
       await page.locator('#a').getByText('noResults', { exact: true }).waitFor(); await searchField('a').press('ArrowDown'); await searchField('a').press('Enter');
-      assert.equal(await chosen('a').count(), 0); assert.equal(await page.evaluate(() => window.test.visited.length), 0);
+      assert.equal(await chosen('a').count(), 0); assert.equal(await page.evaluate(() => window.test.visited.length), 1);
       await searchField('b').fill('retry'); await page.waitForFunction(() => window.test.count() === 8); await release(6); await release(7); await searched('a');
       assert.equal(await chosen('a').getAttribute('title'), 'retry.txt:1'); await searchField('a').press('Enter');
       assert.equal(await page.evaluate(() => window.test.visited.at(-1).file), 'retry.txt');
@@ -346,10 +360,11 @@ try {
       assert.equal(await searchField('a').inputValue(), 'new'); assert.equal(await page.locator('[role=alert]').count(), 0);
       assert.equal(await page.locator('button[title^="old.txt:"]').count(), 0); assert(await page.locator('button[title^="new.txt:"]').count() > 0);
     });
-    await t.test('搜索失败保留错误，修改查询后可重试，未完整结束不展示成功结果', async () => {
+    await t.test('搜索失败保留错误和部分结果，修改查询后可重试', async () => {
       await open('search'); await searchField('a').fill('interrupted'); await page.waitForFunction(() => window.test.count() === 2);
       await release(0); await release(1); await page.locator('#a [role=alert]').waitFor(); await page.locator('#b [role=alert]').waitFor();
-      assert.equal(await page.locator('.sc-wb-results button').count(), 0);
+      assert.ok(await page.locator('.sc-wb-results button[title^="interrupted.txt:"]').count() > 0);
+      assert.match(await page.locator('#a .sc-wb-search-actions [role=status]').textContent(), /projectSearchPartialFailure/);
       await searchField('b').fill('retry'); await page.waitForFunction(() => window.test.count() === 4);
       await release(2); await release(3); await searched('a'); await searched('b');
       assert.equal(await page.locator('[role=alert]').count(), 0);

@@ -20,9 +20,15 @@ export function questionAtPosition(log, questions, destination) {
     const selected = target.getBoundingClientRect()
     if (selected.bottom > bounds.top && selected.top < bounds.bottom) return destination.question
   }
-  let active = questions[0]?.seq
-  for (const item of questions) if ((log.querySelector(`[data-message-seq="${item.seq}"]`)?.getBoundingClientRect().top ?? Infinity) <= bounds.top + 32) active = item.seq
-  return active
+  let first = 0, end = questions.length
+  // Questions appear in reading order. Find the last one above the reading line.
+  while (first < end) {
+    const middle = (first + end) >>> 1
+    const question = log.querySelector(`[data-message-seq="${questions[middle].seq}"]`)
+    if (question && question.getBoundingClientRect().top <= bounds.top + 32) first = middle + 1
+    else end = middle
+  }
+  return questions[Math.max(0, first - 1)]?.seq
 }
 
 export function QuestionNavigation({ questions, selected, jump, t }) {

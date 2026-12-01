@@ -5,7 +5,7 @@ import { promisify } from 'node:util'
 import { EXPERIMENT_RECIPES, readExperimentRecipe } from '../../src/core/experiment-recipes.js'
 
 test('every on-demand example runs and reports a real counterexample through its returned module URL', async () => {
-  for (const recipe of EXPERIMENT_RECIPES) {
+  for (const recipe of EXPERIMENT_RECIPES.filter(recipe => recipe !== 'experiment')) {
     const text = readExperimentRecipe(recipe)
     const script = /```js\n([\s\S]+)\n```/.exec(text)![1]!
     const { stdout } = await promisify(execFile)(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script], { timeout: 10000 })

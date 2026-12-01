@@ -2,6 +2,7 @@ import type { FileSystem, FsTarget } from '@deepseek-ai/dsh-fs'
 import { z } from 'zod'
 import type { WorkbenchFiles, WorkbenchRoot } from './files.js'
 import { pathSchema } from './files.js'
+import type { IndexEntry } from './project-index.js'
 import { searchMatches, locationBatches, searchExpression, searchPathFilter, searchText } from './search-query.js'
 import type { SearchLocation } from './search-query.js'
 import { textFilter, mayContain } from './text-filter.js'
@@ -9,6 +10,8 @@ import { textFilter, mayContain } from './text-filter.js'
 const searchSchema = z.object({ search: z.string().min(1).max(4096), replace: z.string().max(65536), caseSensitive: z.boolean(), wholeWord: z.boolean().optional(), regexp: z.boolean().optional(), directory: pathSchema.optional(), include: z.string().max(4096).optional(), exclude: z.string().max(4096).optional(), locations: z.boolean().optional(), buffers: z.array(pathSchema.min(1)).optional() }).strict()
 export type ProjectMatch = { kind: 'file'; path: string; count: number; version: string; sample: string }
 export type ProjectSearchEvent = ProjectMatch | { kind: 'matches'; path: string; version: string; matches: SearchLocation[] } | { kind: 'done'; skipped: number; scanned: number }
+const READ_BATCH_SIZE = 6
+const DIRECTORY_LOOKAHEAD = 4
 const excluded = new Set(['.git', '.hg', '.svn', 'node_modules', '.env', '.venv', 'vendor', 'dist', 'build', 'coverage', '__pycache__', 'target'])
 
 /** 搜索与替换共用文本扫描；位置按批返回，未保存缓冲由调用视图计算。 */
@@ -19,43 +22,71 @@ export async function* searchProject(fs: FileSystem, files: WorkbenchFiles, root
   const cache = await files.index(root, signal), retained = new Set<string>()
   const base = await fs.resolve(root.cwd, { signal }), queue: { target: FsTarget; path: string }[] = [{ target: base, path: '' }], seen = new Set([base.targetKey])
   let scanned = 0, skipped = 0
-  for (let cursor = 0; cursor < queue.length; cursor++) {
-    signal.throwIfAborted()
-    const folder = queue[cursor]!
-    const entries = await fs.listDir(folder.target, signal)
-    if (folder.path && entries.some(entry => entry.name === 'pyvenv.cfg' && entry.type === 'file')) continue
-    for (const entry of entries) {
+  const stopReads = new AbortController(), readSignal = AbortSignal.any([signal, stopReads.signal])
+  const pendingDirectories = new Map<number, Promise<{ entries: Awaited<ReturnType<FileSystem['listDir']>> } | { error: unknown }>>()
+  let scheduled = 0
+  try {
+    for (let cursor = 0; cursor < queue.length; cursor++) {
       signal.throwIfAborted()
-      if (excluded.has(entry.name) || !fs.contains(base, entry.target)) continue
-      const path = folder.path ? `${folder.path}/${entry.name}` : entry.name
-      if (path === '.dsh-super-code/index') continue
-      if (entry.type === 'directory' && scope.directory(path) && !seen.has(entry.target.targetKey)) { seen.add(entry.target.targetKey); queue.push({ target: entry.target, path }); continue }
-      if (entry.type !== 'file' || !scope.file(path)) continue
-      retained.add(path)
-      const cached = cache.get(path, entry.version)
-      if (cached && !input.regexp && !buffers.has(path) && !mayContain(Uint32Array.from(cached.filter), input.search)) { scanned++; continue }
-      let file
-      try { file = await files.read(sessionId, path, signal) }
-      catch (error) {
-        if (error instanceof Error && (['WORKBENCH_FILE_SIZE', 'WORKBENCH_NOT_TEXT'].includes(error.message) || 'code' in error && error.code === 'FS_NOT_TEXT')) { skipped++; continue }
-        throw error
+      const folder = queue[cursor]!
+      // 保持目录的遍历顺序，同时预读后面几个已发现的目录。
+      for (; scheduled < Math.min(queue.length, cursor + DIRECTORY_LOOKAHEAD); scheduled++) {
+        pendingDirectories.set(scheduled, fs.listDir(queue[scheduled]!.target, readSignal).then(entries => ({ entries }), (error: unknown) => ({ error })))
       }
-      scanned++
-      cache.set({ path, version: file.version, filter: cached?.version === file.version ? cached.filter : Array.from(textFilter(file.text)) })
-      if (input.locations) {
-        if (buffers.has(path)) yield { kind: 'matches', path, version: file.version, matches: [] }
-        else for (const matches of locationBatches(file.text, input.search, input.caseSensitive, input)) {
+      const result = await pendingDirectories.get(cursor)!
+      pendingDirectories.delete(cursor)
+      signal.throwIfAborted()
+      if ('error' in result) throw result.error
+      const { entries } = result
+      if (folder.path && entries.some(entry => entry.name === 'pyvenv.cfg' && entry.type === 'file')) continue
+      const candidates: { path: string; cached: IndexEntry | undefined }[] = []
+      for (const entry of entries) {
+        signal.throwIfAborted()
+        if (excluded.has(entry.name) || !fs.contains(base, entry.target)) continue
+        const path = folder.path ? `${folder.path}/${entry.name}` : entry.name
+        if (path === '.dsh-super-code/index') continue
+        if (entry.type === 'directory' && scope.directory(path) && !seen.has(entry.target.targetKey)) { seen.add(entry.target.targetKey); queue.push({ target: entry.target, path }); continue }
+        if (entry.type !== 'file' || !scope.file(path)) continue
+        retained.add(path)
+        candidates.push({ path, cached: cache.get(path, entry.version) })
+      }
+      for (let start = 0; start < candidates.length; start += READ_BATCH_SIZE) {
+        const batch = candidates.slice(start, start + READ_BATCH_SIZE)
+        // Start the reads together, but stream each result as soon as its turn arrives.
+        const reads = batch.map(({ path, cached }) => {
+          if (cached && !input.regexp && !buffers.has(path) && !mayContain(Uint32Array.from(cached.filter), input.search)) return null
+          return files.read(sessionId, path, readSignal, base).then(file => ({ file }), (error: unknown) => ({ error }))
+        })
+        for (const [index, { path, cached }] of batch.entries()) {
           signal.throwIfAborted()
-          yield { kind: 'matches', path, version: file.version, matches }
+          const read = reads[index]!
+          if (!read) { scanned++; continue }
+          const result = await read
+          signal.throwIfAborted()
+          if ('error' in result) {
+            const { error } = result
+            if (error instanceof Error && (['WORKBENCH_FILE_SIZE', 'WORKBENCH_NOT_TEXT'].includes(error.message) || 'code' in error && error.code === 'FS_NOT_TEXT')) { skipped++; continue }
+            throw error
+          }
+          const { file } = result
+          scanned++
+          cache.set({ path, version: file.version, filter: cached?.version === file.version ? cached.filter : Array.from(textFilter(file.text)) })
+          if (input.locations) {
+            if (buffers.has(path)) yield { kind: 'matches', path, version: file.version, matches: [] }
+            else for (const matches of locationBatches(file.text, input.search, input.caseSensitive, input)) {
+              signal.throwIfAborted()
+              yield { kind: 'matches', path, version: file.version, matches }
+            }
+            continue
+          }
+          const text = searchText(file.text)
+          let count = 0, sample = ''
+          for (const match of searchMatches(text, input)) { if (!count) sample = text.slice(Math.max(0, text.lastIndexOf('\n', match.index) + 1), match.index + match[0].length + 120).split('\n')[0]!.slice(0, 240); count++; if (count % 1000 === 0) signal.throwIfAborted() }
+          if (count) yield { kind: 'file', path, count, version: file.version, sample }
         }
-        continue
       }
-      const text = searchText(file.text)
-      let count = 0, sample = ''
-      for (const match of searchMatches(text, input)) { if (!count) sample = text.slice(Math.max(0, text.lastIndexOf('\n', match.index) + 1), match.index + match[0].length + 120).split('\n')[0]!.slice(0, 240); count++; if (count % 1000 === 0) signal.throwIfAborted() }
-      if (count) yield { kind: 'file', path, count, version: file.version, sample }
     }
-  }
+  } finally { stopReads.abort() }
   if (!input.directory && !input.include && !input.exclude) cache.retain(retained)
   await cache.flush(root, signal)
   yield { kind: 'done', scanned, skipped }

@@ -25,7 +25,10 @@ const ctx={effect(run){const d=run();if(typeof d==='function')disposers.push(d)}
 function Button({children,...props}){return <button type='button' {...props}>{children}</button>}
 const ui=apply(ctx,{Button,Select:SelectControl,MarkdownText:'div',Conversation:'div',preference});
 const entry=contributions.get('super-code-workbench').value,first=entry.inject('first').workbench,second=entry.inject('second').workbench;
-function Editor(){const snapshot=useSyncExternalStore(first.subscribe,first.snapshot);return <section className='sc-workbench' data-palette={snapshot.preferences.palette}><Settings workbench={first} preferences={snapshot.preferences} Button={Button} Select={SelectControl} t={t}/></section>}
+let settingsGate;
+window.holdSettings=()=>{let release;settingsGate=new Promise(resolve=>{release=resolve});window.releaseSettings=()=>{settingsGate=null;release()}};
+const editorWorkbench={...first,settings:async value=>{if(settingsGate)await settingsGate;return first.settings(value)}};
+function Editor(){const snapshot=useSyncExternalStore(first.subscribe,first.snapshot);return <section className='sc-workbench' data-palette={snapshot.preferences.palette}><Settings workbench={editorWorkbench} preferences={snapshot.preferences} Button={Button} Select={SelectControl} t={t}/></section>}
 const root=createRoot(document.getElementById('root'));root.render(<main><section id='global'><ui.Settings remote={remote}/></section><section id='editor'><Editor/></section></main>);
 window.test={first,second,calls:()=>calls,failure:value=>{failure=value},writeFailure:value=>{writeFailure=value},dispose(){root.unmount();for(const d of disposers.reverse())d()}};`;
 const bundle = await build({ stdin: { contents: fixture, loader: 'jsx', resolveDir: repo }, bundle: true, write: false, platform: 'browser', format: 'esm', external: ['@deepseek-ai/*'], loader: { '.css': 'text', '.woff2': 'dataurl' } });
@@ -73,15 +76,15 @@ try {
     });
     await t.test('阅读字体、字号、行距和开关在全局、编辑器与其他会话同步', async () => {
       await select(global, '英文代码字体', 'Menlo'); await select(editor, '中文回退字体', 'Songti SC'); await select(editor, '代码字号', '16 px'); await select(global, '代码行距', '1.7');
-      await global.getByRole('checkbox', { name: '阅读器模式', exact: true }).check();
+      await global.getByRole('checkbox', { name: '阅读优化', exact: true }).check();
       await editor.getByRole('checkbox', { name: '滚动时保留作用域标题', exact: true }).uncheck();
       assert.match(await editor.getByRole('combobox', { name: '英文代码字体', exact: true }).innerText(), /Menlo/);
       assert.match(await global.getByRole('combobox', { name: '中文回退字体', exact: true }).innerText(), /Songti SC/);
-      assert.equal(await editor.getByRole('checkbox', { name: '阅读器模式', exact: true }).isChecked(), true);
+      assert.equal(await editor.getByRole('checkbox', { name: '阅读优化', exact: true }).isChecked(), true);
       const preferences = await page.evaluate(() => window.test.second.snapshot().preferences);
       assert.equal(preferences.fontFamily, 'menlo'); assert.equal(preferences.chineseFontFamily, 'local:Songti SC'); assert.equal(preferences.fontSize, 16); assert.equal(preferences.lineHeight, 1.7); assert.equal(preferences.readerMode, true); assert.equal(preferences.stickyScroll, false);
-      await page.reload(); await global.getByRole('checkbox', { name: '阅读器模式', exact: true }).waitFor();
-      assert.equal(await global.getByRole('checkbox', { name: '阅读器模式', exact: true }).isChecked(), true);
+      await page.reload(); await global.getByRole('checkbox', { name: '阅读优化', exact: true }).waitFor();
+      assert.equal(await global.getByRole('checkbox', { name: '阅读优化', exact: true }).isChecked(), true);
       assert.equal(await page.evaluate(() => window.test.second.snapshot().preferences.stickyScroll), false);
       assert.equal(await page.evaluate(() => window.test.second.snapshot().preferences.chineseFontFamily), 'local:Songti SC');
     });
@@ -180,6 +183,23 @@ try {
       assert.equal(await page.evaluate(() => window.test.first.snapshot().preferences.shortcuts.save), undefined);
       assert.deepEqual(await page.evaluate(() => window.test.first.snapshot().preferences.toolbar), toolbar);
     });
+    await t.test('慢保存显示等待和结果，设置搜索仍可操作', async () => {
+      const checkbox=editor.getByRole('checkbox',{name:'显示工具文字',exact:true});
+      const checked=await checkbox.isChecked();
+      const status=editor.getByRole('status').filter({hasText:'项设置'});
+      const search=editor.getByRole('searchbox',{name:'搜索设置',exact:true});
+      await page.evaluate(()=>window.holdSettings());
+      try {
+        await checkbox.click();
+        await status.getByText(/正在保存/).waitFor();
+        await search.fill('字体');
+        assert.equal(await search.inputValue(),'字体');
+      } finally { await page.evaluate(()=>window.releaseSettings()) }
+      await status.getByText(/设置已保存/).waitFor();
+      await search.clear();
+      assert.equal(await checkbox.isChecked(),!checked);
+      await checkbox.setChecked(checked);
+    });
     await t.test('保存失败保留输入，切换筛选后可继续编辑', async () => {
       const input = global.getByRole('spinbutton', { name: '最大撤销历史步数', exact: true });
       const before = await page.evaluate(() => window.test.first.snapshot().preferences.undoLimit);
@@ -192,6 +212,7 @@ try {
       assert.equal(await input.inputValue(), '1200');
       await page.evaluate(() => window.test.writeFailure(false)); await input.focus(); await input.press('Tab');
       assert.equal(await page.evaluate(() => window.test.first.snapshot().preferences.undoLimit), 1200);
+      await global.getByRole('status').getByText(/设置已保存/).waitFor();
     });
     await t.test('明暗主题、英文及窄屏保留设置和对齐', async () => {
       for (const suffix of ['?dark', '?en', '?en&dark']) {

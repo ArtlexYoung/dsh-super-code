@@ -14,6 +14,14 @@ export function operateFiles(editing, input, signal) {
   const { project, api, owner, binding } = editing;
   return project.exclusive(async () => {
     if (editing.project !== project || editing.binding !== binding) throw new Error('WORKBENCH_PROJECT_CHANGED');
+    if (input.action === 'format') {
+      const affected = path => path === input.path || input.recursive && (!input.path || path.startsWith(`${input.path}/`));
+      if ([...project.documents].some(([path, doc]) => affected(path) && doc.dirty)) throw new Error('WORKBENCH_FORMAT_SAVE_FIRST');
+      const result = await api.fileOperation({ ...input, version: input.recursive ? undefined : project.documents.get(input.path)?.version }, signal);
+      if (result.token) project.history.record(owner, { kind: 'format', path: input.path, paths: result.paths, token: result.token });
+      await editing.formatChanged(result.paths, project);
+      return result;
+    }
     const result = await api.fileOperation(fileRequest(project, input), signal);
     if (result.token) project.history.record(owner, { kind: input.action === 'move' ? 'move' : 'file', path: result.path, previousPath: result.previousPath, token: result.token });
     if (input.action === 'move') moveProjectFile(project, result);
@@ -31,6 +39,13 @@ export async function undoEdit(editing, direction) {
     const entry = project.history.peek(owner, direction, current);
     if (!entry) return null;
     if (entry.kind === 'move') return undoMove(editing, entry, direction);
+    if (entry.kind === 'format') {
+      if (entry.paths.some(path => project.documents.get(path)?.dirty)) throw new Error('WORKBENCH_FORMAT_SAVE_FIRST');
+      const result = await api.fileOperation({ action: direction, token: entry.token });
+      project.history.complete(owner, direction, entry, entry);
+      await editing.formatChanged(result.paths, project);
+      return entry;
+    }
     if (entry.kind === 'file') {
       const dirty = [...project.documents].filter(([path, doc]) => (path === entry.path || path.startsWith(`${entry.path}/`)) && doc.dirty);
       if (dirty.some(([, doc]) => doc.writers.size !== 1 || !doc.writers.has(owner))) throw new Error('WORKBENCH_FILE_UNSAVED');

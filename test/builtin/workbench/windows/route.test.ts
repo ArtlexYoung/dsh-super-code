@@ -52,6 +52,28 @@ test('加载期间重复请求不创建第二个窗口，取消等待后晚到�
   } finally { globalThis.window = originalWindow }
 })
 
+test('开窗结果等待渲染器就绪，重复点击复用在途尝试，取消时立即释放等待', async () => {
+  const originalWindow = globalThis.window
+  globalThis.window = { open: () => null } as any
+  const address = Promise.withResolvers<{ id: string, url: string }>(), closed: string[] = []
+  let opened = 0
+  const workbench = { windowState() {}, keepAlive() {}, fail() {} }
+  const api = { open: () => { opened++; return address.promise }, close: async (id: string) => { closed.push(id) } }
+  const route = createWindowRoute(workbench, api, (key: string) => key)
+  try {
+    const first = route.launch(), second = route.launch()
+    let outcome = ''
+    void first.then(status => { outcome = status })
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(opened, 1); assert.equal(outcome, '')
+    route.close()
+    assert.deepEqual(await Promise.all([first, second]), ['cancelled', 'cancelled'])
+    address.resolve({ id: 'late', url: 'http://127.0.0.1:1/' })
+    await new Promise(resolve => setImmediate(resolve))
+    assert.deepEqual(closed, ['late'])
+  } finally { route.dispose(); globalThis.window = originalWindow }
+})
+
 test('打开超时只恢复一次，晚到结果仍被释放而不会遮住原界面', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const originalWindow = globalThis.window; globalThis.window = { open: () => null } as any

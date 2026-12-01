@@ -5,9 +5,9 @@ const MAX_BUFFER_CHARS = 2 * 1024 * 1024;
 
 export function createReading({ api, documents, currentFile, visit, t, locale }) {
   const subscribers = new Set();
-  let request, context = new AbortController(), disposed = false;
+  let request, referenceRequest, context = new AbortController(), disposed = false;
   const cache = new Map();
-  const initial = { goal: '', plan: null, planSources: [], active: -1, completed: [], sections: [], sources: [], status: 'idle', stage: '', error: '', stale: false, partial: false, finished: false, target: null };
+  const initial = { goal: '', plan: null, planSources: [], active: -1, completed: [], sections: [], sources: [], status: 'idle', stage: '', error: '', referenceOpen: null, stale: false, partial: false, finished: false, target: null };
   let snapshot = { ...initial };
   function publish(patch) { if (disposed) return; snapshot = { ...snapshot, ...patch }; for (const listener of subscribers) listener(); }
   function buffers() {
@@ -20,14 +20,23 @@ export function createReading({ api, documents, currentFile, visit, t, locale })
     }
     return result;
   }
+  function stopReference() {
+    if (!referenceRequest) return;
+    const active = referenceRequest;
+    referenceRequest = null;
+    active.abort();
+    publish({ referenceOpen: { ...snapshot.referenceOpen, kind: 'stopped' } });
+  }
   function stop() {
+    stopReference();
     request?.abort(); request = null;
     if (snapshot.status === 'running') publish({ status: 'stopped', finished: false });
   }
   function begin() {
+    referenceRequest?.abort(); referenceRequest = null;
     request?.abort(); const abort = new AbortController(); request = abort;
     if (disposed) abort.abort();
-    publish({ status: 'running', stage: 'reading', error: '', finished: false });
+    publish({ status: 'running', stage: 'reading', error: '', referenceOpen: null, finished: false });
     return abort;
   }
   async function synchronize(state, signal) {
@@ -74,8 +83,8 @@ export function createReading({ api, documents, currentFile, visit, t, locale })
       const source = latest && latest.text !== latest.original ? latest : loaded;
       const resolved = resolveExcerpt(ref, source.text);
       if (!resolved) { publish({ stale: true }); return false; }
-      await visit({ file: ref.file, line: resolved.fromLine - 1, length: resolved.quote.replace(/\r(?=\n|$)/g, '').length, source });
-      signal.throwIfAborted(); return true;
+      const opened = await visit({ file: ref.file, line: resolved.fromLine - 1, length: resolved.quote.replace(/\r(?=\n|$)/g, '').length, source }, false, { reportError: false, signal });
+      signal.throwIfAborted(); return opened !== false;
     }
     async function step(index, force = false) {
       const item = snapshot.plan?.steps[index]; if (!item) return;
@@ -114,7 +123,22 @@ export function createReading({ api, documents, currentFile, visit, t, locale })
         else if (snapshot.target) await run(snapshot.target);
       },
       step, locate,
-      async open(ref) { try { return await locate(ref); } catch (error) { if (error.name !== 'AbortError') publish({ error: errorText(error, t) }); return false; } },
+      async open(ref) {
+        if (disposed) return false;
+        referenceRequest?.abort();
+        const abort = new AbortController();
+        referenceRequest = abort;
+        publish({ referenceOpen: { kind: 'opening', ref } });
+        try {
+          const opened = await locate(ref, abort.signal);
+          if (referenceRequest !== abort) return false;
+          publish({ referenceOpen: opened || snapshot.stale ? null : { kind: 'stopped', ref } });
+          return opened;
+        } catch (error) {
+          if (referenceRequest === abort) publish({ referenceOpen: { kind: 'error', ref, message: errorText(error, t) } });
+          return false;
+        } finally { if (referenceRequest === abort) referenceRequest = null; }
+      },
     };
   }
   const reading = {
@@ -142,7 +166,7 @@ export function createReading({ api, documents, currentFile, visit, t, locale })
       stop(); context.abort(); context = new AbortController(); documents = value; cache.clear();
       publish({ ...initial, planGoal: undefined, goal: snapshot.goal });
     },
-    goal(value) { publish({ goal: value }); }, stop,
+    goal(value) { publish({ goal: value }); }, stop, stopReference,
     changed(file) {
       for (const [key, saved] of cache) if (saved.value.sources.some(source => source.file === file)) cache.delete(key);
       if (![...snapshot.sources, ...snapshot.planSources].some(source => source.file === file)) return;

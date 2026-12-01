@@ -110,20 +110,56 @@ function BudgetSettings({ api, t, active, section = 'context', presetStatus, onS
   const editing = useSyncExternalStore(editor.subscribe, editor.getSnapshot, editor.getSnapshot)
   const { snapshot, draft } = editing
   const [loading, setLoading] = useState(false), [failure, setFailure] = useState(''), [notice, setNotice] = useState('')
-  const [confirmReset, setConfirmReset] = useState(false)
-  const [openingSkills, setOpeningSkills] = useState(false), [directoryError, setDirectoryError] = useState(false)
+  const [confirmReset, setConfirmReset] = useState(false), [resetting, setResetting] = useState(false)
+  const [directoryAction, setDirectoryAction] = useState('')
+  const [syncAction, setSyncAction] = useState(''), [autoSync, setAutoSync] = useState('')
+  const alive = useRef(false), pending = useRef(false), openingSkills = useRef(false), syncingSkills = useRef(false)
+  const syncButton = useRef(null), syncResult = useRef(null), focusSyncResult = useRef(false)
+  useLayoutEffect(() => {
+    if (syncAction === 'synced' && focusSyncResult.current) syncResult.current?.focus({ preventScroll: true })
+    focusSyncResult.current = false
+  }, [syncAction])
   const openSkills = async () => {
-    if (openingSkills) return
-    setOpeningSkills(true); setDirectoryError(false)
+    if (openingSkills.current) return
+    openingSkills.current = true
+    setDirectoryAction('opening')
     try {
       const result = await api.openSkillsDirectory()
       if (!result.ok || !result.value?.opened) throw new Error('Open failed')
-    } catch { if (alive.current) setDirectoryError(true) }
-    finally { if (alive.current) setOpeningSkills(false) }
+      if (alive.current) setDirectoryAction('opened')
+    } catch { if (alive.current) setDirectoryAction('openFailed') }
+    finally { openingSkills.current = false }
   }
-  const alive = useRef(false), pending = useRef(false)
+  const syncReceipt = async () => {
+    const response = await api.syncSkills()
+    if (!response.ok || !response.value.skills) throw new Error('Sync failed')
+    return response.value
+  }
+  const applySkillStatus = receipt => {
+    const current = editor.getSnapshot().snapshot
+    if (!current || settingsRevision(current) !== settingsRevision(receipt)) return 'syncIncomplete'
+    // The service returns a settings snapshot. Retain the current draft and only update directory status.
+    editor.revision({ ...current, skills: receipt.skills })
+    return receipt.skills.state === 'ready' ? 'synced' : receipt.skills.state === 'error' ? 'directoryError' : 'syncIncomplete'
+  }
+  const synchronizeSkills = async () => {
+    if (pending.current || syncingSkills.current) return
+    syncingSkills.current = true
+    setSyncAction('syncing')
+    try {
+      await editor.flush()
+      if (!alive.current) return
+      if (editor.hasChanges()) { setSyncAction(''); return }
+      const receipt = await syncReceipt()
+      if (!alive.current) return
+      const result = applySkillStatus(receipt)
+      if (result === 'synced') focusSyncResult.current = syncButton.current === document.activeElement
+      setSyncAction(result)
+    } catch { if (alive.current) setSyncAction('syncConnectionError') }
+    finally { syncingSkills.current = false }
+  }
   const load = async (discard = false) => {
-    if (pending.current) return
+    if (pending.current || syncingSkills.current) return
     pending.current = true; setLoading(true); setFailure('')
     try {
       const response = await api.readConfig()
@@ -137,13 +173,33 @@ function BudgetSettings({ api, t, active, section = 'context', presetStatus, onS
   }
   useEffect(() => { alive.current = true; return () => { alive.current = false; void editor.flush() } }, [editor])
   useEffect(() => { if (editing.saveCount) onSaved() }, [editing.saveCount])
+  useEffect(() => {
+    if (!skills || !editing.saveCount || editing.saving || editing.error) return
+    const state = editor.getSnapshot().snapshot?.skills?.state
+    if (state !== 'syncing') {
+      setAutoSync(state === 'ready' ? 'synced' : '')
+      return
+    }
+    let disposed = false
+    const saveCount = editing.saveCount
+    const current = () => !disposed && !editor.hasChanges() && editor.getSnapshot().saveCount === saveCount
+    setAutoSync('autoSyncing')
+    // The service already started synchronization for this save. Its existing
+    // command joins the same work and returns the resulting directory status.
+    void (async () => {
+      try {
+        const receipt = await syncReceipt()
+        if (current()) setAutoSync(applySkillStatus(receipt))
+      } catch { if (current()) setAutoSync('syncConnectionError') }
+    })()
+    return () => { disposed = true }
+  }, [api, editor, skills, editing.saveCount, editing.saving, editing.error])
   // Other tabs write the same document, so reread on every visit; leaving flushes pending input.
   useLayoutEffect(() => { if (active) load(); else { setConfirmReset(false); void editor.flush() } }, [editor, active])
   const reset = async () => {
-    setConfirmReset(false)
     if (pending.current) return
     // Claim the whole operation, including the wait for an earlier autosave.
-    pending.current = true; setLoading(true); setFailure(''); setNotice('')
+    pending.current = true; setLoading(true); setResetting(true); setFailure(''); setNotice('')
     try {
       await editor.flush()
       const current = editor.getSnapshot().snapshot
@@ -155,10 +211,10 @@ function BudgetSettings({ api, t, active, section = 'context', presetStatus, onS
       const response = await api.saveConfig(JSON.stringify(configuration), settingsRevision(current))
       if (!response.ok) throw new Error('Remote unavailable')
       if (!alive.current) return
-      if (response.value.ok) { editor.receive(response.value.snapshot); onSaved(); setNotice('resetDone') }
+      if (response.value.ok) { editor.receive(response.value.snapshot); onSaved(); setConfirmReset(false); setNotice('resetDone') }
       else setFailure(response.value.error)
     } catch { if (alive.current) setFailure('save-failed') }
-    finally { pending.current = false; if (alive.current) setLoading(false) }
+    finally { pending.current = false; if (alive.current) { setLoading(false); setResetting(false) } }
   }
   const disabled = loading || !snapshot?.writable
   const edit = (key, value, delay = 0) => { setNotice(''); setFailure(''); editor.change({ [key]: value }, delay) }
@@ -188,19 +244,38 @@ function BudgetSettings({ api, t, active, section = 'context', presetStatus, onS
   const shellStatus = snapshot?.shell
   const windowsHost = shellStatus?.platform === 'win32'
   const shellTooltip = shellStatus && !windowsHost ? t('shell.windowsOnly') : undefined
+  const openingDirectory = directoryAction === 'opening'
+  const syncing = syncAction === 'syncing'
+  const directoryAvailable = snapshot?.skills?.canOpen
+  const automaticPending = editing.saving ? 'savingSettings' : !editing.error && autoSync === 'autoSyncing' ? autoSync : ''
+  const lastSync = syncAction || (!editing.error && autoSync)
+  const syncMessage = automaticPending || (syncing || lastSync === 'syncConnectionError' || lastSync === 'syncIncomplete' ? lastSync
+    : snapshot?.skills?.state === 'error' ? 'directoryError' : lastSync === 'directoryError' ? '' : lastSync)
+  const syncPending = syncing || Boolean(automaticPending)
+  const actionLabel = (key, waiting) => waiting ? React.createElement('span', { className: 'sc-action-wait' }, t(key)) : t(key)
   const content = skills ? React.createElement(React.Fragment, null,
     React.createElement('div', { className: 'dsh-super-code-settings-footer-actions' },
-      button(t('skills.openDirectory'), openSkills, { disabled: openingSkills || !snapshot?.skills?.canOpen, title: snapshot?.skills?.canOpen ? t('skills.openDirectory') : t('skills.directoryUnavailable') })),
-    directoryError && React.createElement(Callout, { tone: 'error' }, React.createElement('p', null, t('skills.openFailed'))),
-    snapshot?.skills?.state === 'error' && React.createElement(Callout, { tone: 'warning', action: button(t('skills.retry'), async () => {
-      try { await editor.flush(); const result = await api.syncSkills(); if (!result.ok) throw new Error('Sync failed'); if (alive.current) await load() }
-      catch { if (alive.current) setDirectoryError(true) }
-    }) }, React.createElement('p', null, t('skills.directoryError'))),
+      React.createElement('p', { className: 'dsh-super-code-directory-feedback', role: 'status' },
+        openingDirectory ? React.createElement('span', { className: 'sc-action-announcement' }, t('skills.opening'))
+          : directoryAction === 'opened' && React.createElement('span', { className: 'sc-action-result' }, t('skills.opened'))),
+      button(actionLabel(openingDirectory ? 'skills.opening' : directoryAction === 'openFailed' ? 'skills.retryOpen' : 'skills.openDirectory', openingDirectory), openSkills,
+        { disabled: !directoryAvailable, 'aria-disabled': openingDirectory || undefined, 'aria-busy': openingDirectory || undefined,
+          title: directoryAvailable ? undefined : t('skills.directoryUnavailable') })),
+    directoryAction === 'openFailed' && React.createElement(Callout, { tone: 'error' }, React.createElement('p', { className: 'sc-action-result' }, t('skills.openFailed'))),
+    syncMessage && React.createElement(Callout, { tone: syncPending ? 'info' : syncMessage === 'synced' ? 'success' : syncMessage === 'syncConnectionError' ? 'error' : 'warning',
+      action: !automaticPending && syncMessage !== 'synced' && button(actionLabel(syncing ? 'skills.syncing' : 'skills.retry', syncing), synchronizeSkills,
+        { ref: syncButton, className: 'dsh-super-code-primary-button', 'aria-disabled': syncing || undefined, 'aria-busy': syncing || undefined }) },
+      React.createElement('p', { key: syncMessage, className: 'sc-action-result', role: syncPending ? 'status' : undefined,
+        ...(syncMessage === 'synced' ? { ref: syncResult, tabIndex: -1 } : {}) },
+        actionLabel(syncing ? 'skills.syncingHint' : `skills.${syncMessage}`, !!automaticPending))),
     ...skillGroups.map((group, index) => React.createElement(SettingsSection, { key: group.id, id: `super-code-skills-${group.id}`, title: t(`skills.${group.id}`), description: index === 0 ? t('skills.scope') : undefined },
       ...group.keys.map(key => React.createElement(SettingRow, { key, id: `super-code-skill-${key}`,
         label: React.createElement(React.Fragment, null, t(`skills.${key}`), snapshot?.skillPackages?.[key]?.version &&
           React.createElement('span', { className: 'dsh-super-code-skill-version' }, `v${snapshot.skillPackages[key].version}`)), hint: t(`skills.${key}Hint`) }, described =>
-        React.createElement(ConnectionSwitch, { id: `super-code-skill-${key}`, checked: draft[key], disabled, 'aria-describedby': described, onChange: value => edit(key, value) }))))),
+        React.createElement(ConnectionSwitch, { id: `super-code-skill-${key}`, checked: draft[key], disabled: disabled || syncing, 'aria-describedby': described, onChange: value => {
+          if (syncingSkills.current) return
+          setSyncAction(''); setAutoSync(''); edit(key, value)
+        } }))))),
     !snapshot?.skills && presetStatus && !presetStatus.skillPacks && React.createElement(Callout, { tone: 'warning' }, React.createElement('p', null, t(presetStatus.state === 'missing' ? 'skills.missing' : 'skills.upgrade'))),
     React.createElement('div', { className: 'dsh-super-code-settings-guidance' },
       ...['commands', 'openspecRequirement', 'pstackRequirement'].map(key =>
@@ -248,6 +323,7 @@ function BudgetSettings({ api, t, active, section = 'context', presetStatus, onS
           snapshot?.ptcMaxTimeoutMs && text(t, 'budget.ptcCeiling', { seconds: snapshot.ptcMaxTimeoutMs / 1000 })] }, ...rows('execution')),
       React.createElement(SettingsSection, { id: 'super-code-budget-exclusive', title: t('budget.superCode'), description: t('budget.superCodeHint') }, ...rows('superCode')))
   return React.createElement('section', { className: 'dsh-super-code-budgets' },
+    resetting && React.createElement('p', { className: 'sc-action-announcement', role: 'status' }, t('budget.resetting')),
     React.createElement('form', { className: 'dsh-super-code-stack', 'aria-label': t(skills ? 'skills.title' : shell ? 'shell.title' : protection ? 'delete.title' : 'budget.title'), 'aria-busy': loading || editing.saving,
       onSubmit: event => { event.preventDefault(); void editor.flush() } },
       problem && React.createElement(Callout, { tone: 'error',
@@ -262,8 +338,8 @@ function BudgetSettings({ api, t, active, section = 'context', presetStatus, onS
         !shell && !skills && React.createElement('div', { className: 'dsh-super-code-settings-footer-actions' },
           confirmReset ? React.createElement(React.Fragment, null,
             React.createElement('span', null, t('budget.resetQuestion')),
-            button(t('preset.cancel'), () => setConfirmReset(false)),
-            button(t('budget.resetConfirm'), reset, { className: 'dsh-super-code-danger-button', disabled }))
+            button(t('preset.cancel'), () => setConfirmReset(false), { disabled: resetting }),
+            button(resetting ? React.createElement('span', { className: 'sc-action-wait' }, t('budget.resetting')) : t('budget.resetConfirm'), reset, { className: 'dsh-super-code-danger-button', disabled }))
             : button(t('budget.reset'), () => setConfirmReset(true), { disabled })))))
 }
 

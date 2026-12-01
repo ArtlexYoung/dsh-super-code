@@ -16,6 +16,37 @@ File links in **Conversation** open in the workbench by default. You can change 
 
 The workbench and tool-profile screenshots use a demo project and sample conversation. Click an image for the full-size version.
 
+## Opening and organizing files
+
+- Single-click a file in the tree to preview it. Double-click to keep its tab. The `>` control lists every open tab. Editor Settings lets you show one or two rows and limit the tab count by closing the least recently used saved tabs.
+- Markdown offers Edit mode, Edit and preview, and Preview mode. The default opening mode remembers your latest choice. Immersive mode and Reading enhancements are also available.
+- Use Format JSON in the file toolbar and choose a style in Editor Settings. The default IntelliJ IDEA style preserves line endings and trailing blank lines. Save pending block edits before formatting a large JSON file. If formatted local JSON exceeds the regular editor’s capacity, the workbench writes the result to disk in chunks and opens it in the large-file editor.
+- Use the editor status bar to jump to a line or convert line endings, encoding, and indentation. A folder’s context menu can apply the same conversion in bulk, and Undo and Redo cover the entire batch. Bulk conversion skips binary files, dependency directories, and large files.
+
+UTF‑8 text files over 2 MiB open in 64 KiB blocks. The workbench loads adjacent blocks as you approach an edge and caches recent blocks for scrolling back. Use the block number or slider to move through the file. Local files support editing and saving by block. Remote reading depends on the host. Use **Go to line** in the status bar to jump by line number. A first jump to a distant line scans the preceding content. Press Esc to cancel. Later jumps reuse the line index while the file version stays the same. Recover unsaved edits from **Unsaved changes**. If the file on disk has changed, you can still download a copy of the edited blocks.
+
+## Switching pages and tools
+
+The workbench, enabled Matt/PStack/OpenSpec workflows, and Skills share a navigation bar. It shows icons in narrower containers and moves to the top on phones. Each workflow keeps its own page and visual style. Disabling a workflow removes its navigation entry.
+
+There are at most two page levels: the workspace and a file or tool window. Inside a detached file window, search, settings, and other tools replace the current content. Choose **Back to editor** or press Esc to return to the file. Unsaved-file confirmation also stays within the current window.
+
+On phones, use the side buttons to switch between files, symbols, and conversation tools, then choose **Back to editor**. Returning to a wider layout restores the saved sidebar sizes and visibility.
+
+## Web pages and code share the tab bar
+
+Choose **Browser** in the toolbar to open a browser tab beside your code files. It supports the existing tab actions: pinning, drag reordering, closing, reopening, editor splits and separate windows. File operations such as rename and delete are omitted from its context menu.
+
+![Browser beside code-file tabs (Chinese interface)](../images/browser-tab-zh.png)
+
+Browser controls are off by default. They require DSH `0.1.7-alpha.1` or later, both `@deepseek-ai/dsh-browser-use` and `@deepseek-ai/dsh-experimental-browser-use-playwright-mcp`, and the Chromium installation used by that provider. The workbench checks the host version, provider and current session tools before allowing the controls to be enabled. It reuses DSH's page and login state without bundling another browser engine.
+
+Once enabled, the live view supports clicking, scrolling and text input. Use the address bar to navigate, go back or forward, and reload. Choose **Select element**, click a target, write a note, then choose **Add to conversation draft**. Existing draft text is retained for you to review before sending. Notes from a separate window go to the same conversation.
+
+Splits and separate windows show the same DSH page. The view you are using controls its viewport size. Switching to code, hiding the workbench or closing the last browser view pauses the picture stream while retaining the original page. Workspace recovery restores the tab and pin state, without saving screenshots, URLs or automatically enabling browser controls.
+
+A connection is bound to the page DSH selected when it was enabled. It does not automatically follow the AI switching website tabs or a website opening a new page; reconnect to use the newly selected page. Clicking, scrolling, keyboard input and element selection are supported. Uploads, downloads, dragging and native browser dialogs are not integrated yet.
+
 ## Reading and navigation
 
 After reloading the page or reopening the client, choose **Continue previous work** on the empty workspace to restore file tabs, pinned files, editor splits and their proportions, the active pane, cursor positions and source scroll positions. Recent files are also retained. Restoration starts when you choose it; opening another file does not jump back to an old location. Records are kept separately for each client, conversation and project directory. Navigation in a separate window does not overwrite the main workspace record.
@@ -36,17 +67,17 @@ Code defaults to bundled JetBrains Mono at 14px with 1.5 line spacing. The varia
 
 Opening settings detects available local font families; **Refresh fonts** scans again. Browsers that support full font enumeration offer an authorization button. Other environments check system candidates on the current client, so a remote server's fonts are not assumed to exist locally; the list may be incomplete. Saved fonts that are not detected remain selectable with a fallback notice. Detection neither installs fonts nor reads project files.
 
-**Reader mode** is off by default. Toggle it beside the current file path. It adds 1px to the code font size and uses line spacing of at least 1.65 times that size, rounded to whole pixels. Documentation shares the code line height. Comments appear upright with stronger contrast, and long lines wrap to the editor width. Source line numbers, text, selections, and undo history are preserved. Turning the mode off restores horizontal scrolling. Git comparisons keep their line alignment.
+**Reading enhancements** is off by default. Toggle it beside the current file path. It adds 1px to the code font size and uses line spacing of at least 1.65 times that size, rounded to whole pixels. Documentation shares the code line height. Comments appear upright with stronger contrast, and long lines wrap to the editor width. Source line numbers, text, selections, and undo history are preserved. Turning the mode off restores horizontal scrolling. Git comparisons keep their line alignment.
 
 [![Reader mode formats source documentation](../images/workbench-reader-en-display.svg)](../images/workbench-reader-en.png)
 
-Standalone multiline `/** … */` comments and initial Python module, class, and function docstrings follow their source indentation and show their original starting line. When space is tight, longer blocks show a summary first. Choose **Expand documentation** for the full description, parameters, return values, and examples. Wider views open blocks in full by default. IDEA uses an inset card with a boxed control, and VS Code uses the editor background, a thin rule, and a chevron. **View source**, a search match, or a selection entering the block restores the original comment for editing, questions, and undo. Formatting is limited to documentation in view. Very long blocks remain virtual source lines.
+Standalone multiline `/** … */` comments and initial Python module, class, and function docstrings follow their source indentation and show their original starting line. When space is tight, longer blocks show a summary first. Choose **Expand documentation** for the full description, parameters, return values, and examples. Wider views open blocks in full by default. IDEA uses an inset card with a boxed control, and VS Code uses the editor background, a thin rule, and a chevron. **Edit mode**, a search match, or a selection entering the block restores the original comment for editing, questions, and undo. Formatting is limited to documentation in view. Very long blocks remain virtual source lines.
 
 The IDEA reader draws a thin divider before adjacent function, method, and type declarations when there is no blank line or documentation between them. The VS Code reader cycles through three colors for parsed round, square, and curly bracket pairs. The two ends of a pair share a color, and ordinary bracket characters in strings and comments keep their syntax color. Token-only language modes keep their usual highlighting.
 
 As a multiline signature scrolls out of view, its sticky heading shows the part that has passed above the editor. The remaining parameters stay visible on their source lines. Hover over a heading for the full signature. The mouse wheel still scrolls the code while pointing at a sticky heading. IDEA shows boxed folding controls beside the pinned line numbers. VS Code reveals chevrons on hover or keyboard focus. Click a folding placeholder or focus it and press Enter to expand the code. When Reader Mode follows the viewport, the active indent guide follows the code block you are reading.
 
-In a narrow workbench, the sidebars shrink to give the editor room. Use **Focus reading** beside the file path to hide the current window's sidebars and tool strips while keeping the file tabs and editor actions available. Toggle it again to restore the panels and their sizes. Focus reading works alongside Reader mode and is controlled separately in each full workbench window.
+In a narrow workbench, the sidebars shrink to give the editor room. Use **Immersive mode** beside the file path to hide the current window's sidebars and tool strips while keeping the file tabs and editor actions available. Toggle it again to restore the panels and their sizes. Focus reading works alongside Reader mode and is controlled separately in each full workbench window.
 
 With sticky scroll enabled, the editor keeps up to three enclosing declarations in view. Multiline signatures fit on one row. Their beginnings stay visible while the code scrolls horizontally. Click a heading to jump to its first line, then use Back or Forward to navigate. When a single caret with no selection is offscreen, Back returns to the passage you were reading.
 
@@ -126,7 +157,7 @@ Opening another file or using Back or Forward cancels an earlier file read or la
 
 Rail entries and pane headers control the same expanded state. Closed entries leave no collapsed header. Learn does not replace Conversation. All six pane switches, sidebar widths, and height proportions are remembered in the current client and synchronized live between DSH and full separate windows. Opening a window does not reopen collapsed panes. File-only and tool-only windows still show only their focused content. Conversation tables, file links and long text wrap inside the sidebar; code blocks scroll horizontally on their own.
 
-For Markdown files, choose **Edit and preview** in the path bar to edit on the left and see your unsaved changes on the right. **Rendered preview** opens a preview tab, and **View source** returns to editing. Project paths are resolved relative to the document first, then from the project root. Paths with `./` or `../` are relative to the document. File links open in the workbench and directory links reveal the file tree. Separate windows support the same preview and project links.
+For Markdown files, choose **Edit and preview** in the path bar to edit on the left and see your unsaved changes on the right. **Preview mode** opens a preview tab, and **Edit mode** returns to editing. Project paths are resolved relative to the document first, then from the project root. Paths with `./` or `../` are relative to the document. File links open in the workbench and directory links reveal the file tree. Separate windows support the same preview and project links.
 
 Browse the current conversation's working directory on the left. Right-click a file or folder to create files/folders, copy and paste, copy relative/absolute paths, or move to system trash. The empty-area menu targets the working directory. File references stay within the current workbench. Paste allows a new name and never overwrites an existing destination. Pin files to the start of the tab bar; tabs also have a context menu to unpin. File-type icons use colors. **Editor settings → Workbench theme** selects IDEA or VS Code colors independently of keymaps.
 

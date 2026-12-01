@@ -3,18 +3,20 @@ import { createPortal } from 'react-dom';
 import { keyOf } from '../editor/preferences.js';
 import { useWindowMode } from '../windows/presentation.js';
 import { useDialogKeyboard } from './Floating.jsx';
+import { useWindowLaunch, WindowLaunchButton, WindowLaunchNotice } from './WindowLaunch.jsx';
 import { Icon } from './Icon.jsx';
 import { EditReview } from './EditReview.jsx';
 
 export function Selection({ value, workbench, Button, t, palette, preferences, inline = false }) {
-  const panel = useRef(null), input = useRef(null), anchor = useRef(null), messages = useRef(null);
+  const panel = useRef(null), input = useRef(null), anchor = useRef(null), messages = useRef(null), focusAfterStop = useRef(null);
   const thread = value?.thread, visible = value?.visible, assistant = workbench.assistant;
   // 选区气泡位于内部窗口之上，失去控件焦点后仍优先响应关闭快捷键。
   const dialog = useRef({ order: Number.POSITIVE_INFINITY });
   Object.assign(dialog.current, { close: assistant.close, shortcut: keyOf(preferences, 'close') });
   useDialogKeyboard(dialog.current, !!visible);
-  const openWindow = workbench.openWindow ? () => workbench.openWindow({ kind: 'selection' }) : undefined;
-  useWindowMode(openWindow, preferences.windowMode, !!value?.visible, thread?.id);
+  const openWindow = !inline && workbench.openWindow ? () => workbench.openWindow({ kind: 'selection' }) : undefined;
+  const windowLaunch = useWindowLaunch(visible ? thread?.id : null);
+  useWindowMode(openWindow ? () => windowLaunch.launch(openWindow) : undefined, preferences.windowMode, !!visible, thread?.id);
   useLayoutEffect(() => {
     if (!visible || !thread || inline) return;
     const view = workbench.view();
@@ -43,30 +45,41 @@ export function Selection({ value, workbench, Button, t, palette, preferences, i
     window.addEventListener('resize', place); document.addEventListener('pointerdown', outside);
     return () => { observer.disconnect(); window.removeEventListener('resize', place); document.removeEventListener('pointerdown', outside); };
   }, [visible, thread?.id, thread?.pinned, thread?.proposal?.id, inline]);
+  useLayoutEffect(() => {
+    const stoppedThread = focusAfterStop.current;
+    if (stoppedThread === null || (visible && thread?.id === stoppedThread && thread.status === 'running')) return;
+    focusAfterStop.current = null;
+    if (visible && thread?.id === stoppedThread && thread.status === 'stopped' && document.activeElement === document.body) input.current?.focus();
+  }, [visible, thread?.id, thread?.status]);
   if (!visible || !thread) return null;
   const busy = thread.status === 'running', pending = thread.proposal?.state === 'pending', translation = thread.kind === 'translation', placeholder = t(translation ? 'translationQuestion' : 'question');
+  const failed = thread.status === 'error', stopped = thread.status === 'stopped';
+  const canSend = (!thread.stale || translation) && !!thread.draft.trim();
+  const status = pending ? 'editReviewFirst' : busy ? translation ? 'selectionTranslating' : thread.draftMode === 'edit' ? 'selectionPreparingEdit' : 'quickRunning'
+    : failed ? 'selectionRequestFailed' : stopped ? 'stopped' : thread.messages.at(-1)?.role === 'assistant' ? 'quickCompleted' : 'quickReady';
   const content = <section ref={panel} className={`sc-workbench sc-wb-assistant${inline ? ' sc-wb-assistant-inline' : ''}`} data-palette={palette} data-workbench-dialog
-    role="dialog" aria-label={t(translation ? 'translate' : 'selection')} aria-busy={busy}>
+    role="dialog" aria-label={t(translation ? 'translate' : 'selection')}>
     <header><strong>{t(translation ? 'translate' : 'selection')}</strong><nav>
-      {openWindow && <Button title={t('windowOpen')} aria-label={t('windowOpen')} onClick={() => { void openWindow(); }}><Icon name="window" /></Button>}
+      <WindowLaunchButton feedback={windowLaunch} open={openWindow} Button={Button} t={t} />
       <Button title={t(thread.pinned ? 'selectionUnpin' : 'selectionPin')} aria-label={t(thread.pinned ? 'selectionUnpin' : 'selectionPin')} aria-pressed={thread.pinned} onClick={() => assistant.pin()}><Icon name={thread.pinned ? 'unpin' : 'pin'} /></Button>
       <Button title={t('remove')} aria-label={t('remove')} onClick={() => assistant.remove()}><Icon name="trash" /></Button>
       <Button className="sc-wb-window-close" title={t('close')} aria-label={t('close')} onClick={() => assistant.close()}><Icon name="close" /></Button>
     </nav></header>
-    <div className="sc-wb-messages" ref={messages}>{thread.messages.map((item, i) => <article key={i} data-role={item.role}>
+    <WindowLaunchNotice feedback={windowLaunch} Button={Button} t={t} />
+    <div className="sc-wb-messages" ref={messages} aria-busy={busy}>{thread.messages.map((item, i) => <article key={i} data-role={item.role}>
       <strong>{t(item.role === 'assistant' ? 'assistant' : item.mode === 'edit' ? 'editRequest' : 'user')}</strong>
       {item.proposalId && item.proposalId === thread.proposal?.id ? <EditReview thread={thread} assistant={assistant} palette={palette} Button={Button} t={t} /> : <pre>{item.text}</pre>}
     </article>)}</div>
-    <div className="sc-wb-answer-state" data-status={thread.status} role="status" aria-live="polite">
+    <div className="sc-wb-answer-state" data-status={thread.status} role={failed ? 'alert' : 'status'}>
       {busy && <i className="sc-wb-answer-spinner" aria-hidden="true" />}
-      <span>{t(pending ? 'editReviewFirst' : busy ? 'quickRunning' : thread.status === 'error' ? 'quickFailed' : thread.status === 'stopped' ? 'quickStopped' : thread.messages.at(-1)?.role === 'assistant' ? 'quickCompleted' : 'quickReady')}</span>
+      <span>{t(status)}</span>{failed && thread.note && <span>{thread.note}</span>}
     </div>
     {!pending && <form onSubmit={event => { event.preventDefault(); void assistant.send(); }}>
-      {!translation && <div className="sc-wb-mode" role="group" aria-label={t('selectionAction')}>{['ask', 'edit'].map(mode => <Button key={mode} aria-pressed={value.mode === mode} onClick={() => assistant.mode(mode)} type="button">{t(mode)}</Button>)}</div>}
+      {!translation && <div className="sc-wb-mode" role="group" aria-label={t('selectionAction')}>{['ask', 'edit'].map(mode => <Button key={mode} aria-pressed={value.mode === mode} disabled={busy} onClick={() => assistant.mode(mode)} type="button">{t(mode)}</Button>)}</div>}
       <textarea ref={input} aria-label={placeholder} placeholder={placeholder} value={thread.draft} disabled={busy} onChange={event => assistant.draft(event.target.value)}
-        onKeyDown={event => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); void assistant.send(); } }} />
-      <footer><span role="status">{thread.stale && !translation ? t('stale') : thread.note || (busy ? t('working') : '')}</span>
-        {busy ? <Button type="button" onClick={() => assistant.stop()}>{t('stop')}</Button> : <Button type="submit" disabled={!translation && thread.stale || !thread.draft.trim()} className="sc-wb-primary">{t('send')}</Button>}
+        onKeyDown={event => { if (!event.nativeEvent.isComposing && canSend && event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); void assistant.send(); } }} />
+      <footer><span role="status">{thread.stale && !translation ? t('stale') : !failed && !stopped && thread.note}</span>
+        {busy ? <Button key="stop" type="button" onClick={event => { event.preventDefault(); focusAfterStop.current = thread.id; void assistant.stop(); }}>{t('stop')}</Button> : <Button key="send" type="submit" aria-label={t('send')} title={`${t('send')} · Ctrl/⌘ + Enter`} disabled={!canSend} className="sc-wb-primary">{t('send')}<kbd aria-hidden="true">Ctrl/⌘ ↵</kbd></Button>}
       </footer>
     </form>}
   </section>;

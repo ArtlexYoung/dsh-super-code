@@ -8,12 +8,14 @@ import { Conflict } from './Conflict.jsx';
 import { uniqueId } from '../id.js';
 import { Icon } from '../components/Icon.jsx';
 import { FileIcon } from '../components/FileIcon.jsx';
+import { isGitRead } from './changes.js';
 
 const DISK_ACTIONS = ['checkout', 'pull', 'merge', 'abortMerge'];
 export function GitPanel({ workbench, Button, Select, palette, t }) {
   const snapshot = useSyncExternalStore(workbench.changes.subscribe, workbench.changes.snapshot), { state, sources } = snapshot;
   const [tab, setTab] = usePanelState(workbench, 'gitTab', 'changes');
   const [busy, setBusy] = useState(false), [error, setError] = useState(null), [notice, setNotice] = useState('');
+  const [stopping, setStopping] = useState(false);
   const [diff, setDiff] = usePanelState(workbench, 'gitDiff', null), [selected, setSelected] = usePanelState(workbench, 'gitSelected', '');
   const [conflict, setConflict] = usePanelState(workbench, 'gitConflictPath', '');
   const [source, setSource] = usePanelState(workbench, 'gitSource', 'all'), [confirmation, setConfirmation] = useState(null);
@@ -28,8 +30,10 @@ export function GitPanel({ workbench, Button, Select, palette, t }) {
     const selection = input.action === 'commitFiles' ? `commit:${input.oid}` : `${input.side || input.oid}:${input.path}`;
     const id = uniqueId();
     const currentRead = () => { const state = workbench.snapshot().panel?.state; return state?.gitRead === id && (!reading || state.gitSelected === selection); };
-    if (active.current) { if (!reading || !active.current.reading) return; active.current.abort(); }
-    const abort = new AbortController(); abort.reading = reading; active.current = abort; setBusy(true); setError(null); setNotice('');
+    if (active.current) { if (!reading || !active.current.reading) return; active.current.abort.abort(); }
+    const abort = new AbortController();
+    const request = { abort, reading, readOnly: isGitRead(input.action) };
+    active.current = request; setBusy(true); setStopping(false); setError(null); setNotice('');
     setRead(id);
     if (reading) { setSelected(selection); if (input.action !== 'commitFiles') setDiff(null); }
     try {
@@ -38,7 +42,7 @@ export function GitPanel({ workbench, Button, Select, palette, t }) {
       if (!mounted.current || abort.signal.aborted) return;
       if (input.action === 'commit') setSummary(previous => previous === input.message ? '' : previous);
       if (DISK_ACTIONS.includes(input.action)) await workbench.refresh();
-      if (!currentRead()) return;
+      if (abort.signal.aborted || !currentRead()) return;
       if (result.kind === 'diff') { setDiff({ ...result.diff, version, side: input.side }); setConflict(''); }
       else if (result.kind === 'commitFiles') { setCommit(result); setDiff(null); setSelected(''); }
       else if (['restoreHunk', 'stageHunk'].includes(input.action)) {
@@ -47,6 +51,7 @@ export function GitPanel({ workbench, Button, Select, palette, t }) {
           const next = await workbench.git({ action: 'diff', path: input.path, side, version: result.state.version }, abort.signal);
           if (!abort.signal.aborted && currentRead()) setDiff({ ...next.diff, side, version: result.state.version });
         }
+        if (abort.signal.aborted) return;
         if (!file || input.action === 'stageHunk' && file.worktree === file.stage) { setDiff(null); setSelected(''); }
         if (input.action === 'stageHunk' && currentRead() && !abort.signal.aborted) setNotice(t('gitHunkStaged'));
       }
@@ -54,18 +59,26 @@ export function GitPanel({ workbench, Button, Select, palette, t }) {
         setDiff(null); setSelected(''); setCommit(null);
         if (input.action !== 'status') setNotice(t('gitDone'));
       }
-    } catch (failure) { if (mounted.current && active.current === abort && (!reading || currentRead())) setError({ read: reading ? id : null, text: abort.signal.aborted ? t('gitCancelled') : errorText(failure, t) }); }
-    finally { if (active.current === abort) { active.current = null; if (mounted.current) setBusy(false); } }
+    } catch (failure) {
+      if (mounted.current && active.current === request && !abort.signal.aborted && (!reading || currentRead())) {
+        setError({ read: reading ? id : null, text: errorText(failure, t) });
+      }
+    } finally {
+      if (active.current === request) {
+        active.current = null;
+        if (mounted.current) { setBusy(false); setStopping(false); }
+      }
+    }
   }
   useEffect(() => {
     mounted.current = true;
     void workbench.changes.refresh();
-    return () => { mounted.current = false; active.current?.abort(); };
+    return () => { mounted.current = false; active.current?.abort.abort(); active.current = null; };
   }, [workbench]);
   useEffect(() => {
     if (source !== 'all' && source !== 'unknown' && !sources.some(item => item.id === source)) setSource('all');
   }, [source, sources]);
-  const failure = (error?.read && error.read !== read ? '' : error?.text) || snapshot.error;
+  const failure = (error?.read && error.read !== read ? '' : error?.text) || (!busy ? snapshot.error : '');
   const canWrite = !!state?.writable && !busy;
   const sourcesByFile = useMemo(() => {
     const result = new Map();
@@ -93,7 +106,8 @@ export function GitPanel({ workbench, Button, Select, palette, t }) {
   const viewCurrent = diff?.side && diff.version === state?.version && rowIndex >= 0;
   const chooseFile = ({ file, side }) => {
     if (!file.conflict) { void run({ action: 'diff', path: file.path, side }); return; }
-    active.current?.abort(); setRead(null); setConflict(file.path); setDiff(null); setSelected('');
+    if (active.current?.reading) active.current.abort.abort();
+    setRead(null); setConflict(file.path); setDiff(null); setSelected('');
   };
   const toggleViewed = () => setReview(previous => {
     const version = state.version, keys = new Set(previous?.version === version ? previous.viewed : []);
@@ -107,14 +121,23 @@ export function GitPanel({ workbench, Button, Select, palette, t }) {
     stage={!history && diff?.side === 'worktree' && state?.writable ? hunk => { void run({ action: 'stageHunk', path: diff.path, hunk, version: diff.version }); } : undefined}
     restoring={!canWrite || diff?.version !== state?.version}
     open={!history && diff && state?.changes.find(file => file.path === diff.path)?.worktree !== 0 ? openFile : undefined} />;
-  const changeTab = value => { if (active.current?.reading) active.current.abort(); setRead(null); setTab(value); setDiff(null); setSelected(''); setConflict(''); };
+  const changeTab = value => { if (active.current?.reading) active.current.abort.abort(); setRead(null); setTab(value); setDiff(null); setSelected(''); setConflict(''); };
+  const stop = () => {
+    const request = active.current;
+    if (!request || request.abort.signal.aborted) return;
+    setNotice(t(request.readOnly ? 'gitReadStopped' : 'gitCancelled'));
+    if (request.readOnly) { active.current = null; setBusy(false); }
+    else setStopping(true);
+    request.abort.abort();
+  };
 
   return <div className="sc-wb-git" aria-label={t('git')} aria-busy={busy} onClickCapture={event => event.target.closest('button')?.focus({ preventScroll: true })}>
     <header className="sc-wb-git-toolbar"><div><Icon name="git" /><strong>{state?.branch || (state?.head ? t('gitDetached') : 'Git')}</strong><code>{state?.head?.slice(0, 8)}</code>
       {state && <small className="sc-wb-git-engine">{t(state.backend === 'native' ? 'gitNative' : 'gitBuiltin')}{!state.writable && ` · ${t('gitReadonly')}`}</small>}</div>
-      <div>{busy && <Button title={t('stop')} onClick={() => active.current?.abort()}><Icon name="stop" />{t('stop')}</Button>}<Button title={t('refresh')} disabled={busy || !!confirmation} onClick={command({ action: 'status' })}><Icon name="refresh" />{t('refresh')}</Button></div></header>
+      <div>{busy && <Button title={t('stop')} aria-disabled={stopping} onClick={stop}><Icon name="stop" />{t('stop')}</Button>}<Button title={t('refresh')} disabled={busy || !!confirmation} onClick={command({ action: 'status' })}><Icon name="refresh" />{t('refresh')}</Button></div></header>
     {state?.exists && <nav className="sc-wb-git-tabs">{['changes', 'history', 'branches', 'remotes'].map(key => <Button key={key} title={t(`git_${key}`)} aria-pressed={tab === key} onClick={() => changeTab(key)}>{t(`git_${key}`)}{key === 'changes' && <small>{state.changes.length}</small>}</Button>)}</nav>}
-    {(failure || notice || busy) && <div className={`sc-wb-git-notice ${failure ? 'sc-wb-error' : ''}`} role={failure ? 'alert' : 'status'}>{failure || (busy ? t('working') : notice)}</div>}
+    {failure && <div className="sc-wb-git-notice sc-wb-error" role="alert">{failure}</div>}
+    {(notice || busy) && <div className="sc-wb-git-notice" role="status">{busy ? <span className="sc-action-wait">{t(stopping ? 'gitStopping' : 'working')}</span> : notice}</div>}
     {state?.merging && <div className="sc-wb-git-merge"><span>{t('gitMerging')}</span><Button title={t('gitAbortMerge')} disabled={!canWrite} onClick={() => confirm({ action: 'abortMerge' })}>{t('gitAbortMerge')}</Button></div>}
     {state && !state.exists && <div className="sc-wb-git-empty"><strong>{t('gitNoRepository')}</strong><p>{t('gitInitHint')}</p><Button title={t('gitInit')} disabled={!canWrite} onClick={() => confirm({ action: 'init', branch: 'main' })}>{t('gitInit')}</Button></div>}
     {state?.exists && tab === 'changes' && <div className="sc-wb-git-split"><aside className="sc-wb-git-files">

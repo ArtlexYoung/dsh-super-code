@@ -2,6 +2,7 @@ import React, { useMemo, useState, useEffect } from '../../builtin/ui/react.js'
 import { ActionButton, icons } from '../../builtin/ui/controls.js'
 import { AgentDetail, createAgentInspector } from '../../builtin/sidebar/detail.js'
 import { agentDetailAddress } from '../../builtin/sidebar/address.js'
+import { message } from '../../builtin/workbench/locales.js'
 
 function WorkbenchConversation({ sessionId, agent = { id: sessionId }, readingStates, replyActions, visible = true, useSessions, useSessionStatus, useInput, inputActions, remote, detailT, openView, openFile, useChat, useConversation, fileMentions, t }) {
   // 订阅官方 Chat target，使冷启动直接进入工作台时也加载文件提及。
@@ -45,15 +46,18 @@ function useConversationReading(address, readingStates) {
 function WorkbenchInput({ useInput, inputActions, openView, t }) {
   const [error, setError] = useState('')
   const input = useInput(value => value)
+  const pending = input.phase === 'adjudicating' || input.phase === 'submitting'
   const reason = input.phase !== 'plain' ? `conversationInput_${input.phase}`
     : input.attachmentIds?.length > 0 || input.occurrences?.length > 0 ? 'conversationRichDraft' : ''
+  const queued = input.queue?.length || 0
   const canSend = !reason && !!input.draft.trim()
   const act = callback => { try { callback(); setError('') } catch { setError(t('conversationFailed')) } }
   const send = () => { if (canSend) act(() => inputActions.submit()) }
   return React.createElement('form', { className: 'sc-wb-conversation-input', onSubmit: event => { event.preventDefault(); send() } },
     error && React.createElement('p', { role: 'alert' }, error),
-    reason && React.createElement('small', { role: 'status' }, t(reason)),
-    React.createElement('textarea', { 'aria-label': t('conversationInput'), placeholder: t('conversationInput'), value: input.draft, disabled: !!reason,
+    reason && React.createElement('small', { role: 'status', className: pending ? 'sc-action-wait' : undefined }, t(reason)),
+    queued > 0 && React.createElement('small', { role: 'status' }, message(t, 'conversationQueued', { count: queued })),
+    React.createElement('textarea', { 'aria-label': t('conversationInput'), placeholder: t('conversationInput'), value: input.draft, disabled: !!reason && !pending, readOnly: pending,
       onChange: event => act(() => inputActions.setDraft(event.target.value)),
       onKeyDown: event => {
         if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); send() }

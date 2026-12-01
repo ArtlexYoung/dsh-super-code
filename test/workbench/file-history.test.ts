@@ -124,7 +124,16 @@ test('回收和恢复目录时保留内部链接，不读取或修改链接指�
     const bytes = Buffer.alloc(2 * 1024 * 1024 + 1, 137)
     await mkdir(join(root, path, '子目录')); await writeFile(join(root, path, '子目录/data.bin'), bytes)
     await assert.rejects(run({ action: 'undo', token: created.token }), /WORKBENCH_UNDO_CONFLICT/)
+    const names = Array.from({ length: 12 }, (_, index) => `piece-${String(index).padStart(2, '0')}.txt`)
+    await Promise.all(names.map(name => writeFile(join(root, path, '子目录', name), name)))
     const copied = await run({ action: 'copy', path, destination: copy })
+    const lastName = names.at(-1)!
+    const lastFile = join(root, copy, '子目录', lastName)
+    const changed = lastName.toUpperCase()
+    await writeFile(lastFile, changed)
+    await assert.rejects(run({ action: 'undo', token: copied.token }), /WORKBENCH_UNDO_CONFLICT/)
+    assert.equal(await readFile(lastFile, 'utf8'), changed)
+    await writeFile(lastFile, lastName)
     await run({ action: 'undo', token: copied.token }); await assert.rejects(stat(join(root, copy)), { code: 'ENOENT' })
     await run({ action: 'redo', token: copied.token }); assert.deepEqual(await readFile(join(root, copy, '子目录/data.bin')), bytes)
     const trashed = await run({ action: 'trash', path: copy })
@@ -135,6 +144,27 @@ test('回收和恢复目录时保留内部链接，不读取或修改链接指�
     await assert.rejects(run({ action: 'undo', token: trashed.token }), /WORKBENCH_UNDO_CONFLICT/)
     assert.equal(await readFile(join(root, copy, 'external'), 'utf8'), 'keep')
   })
+
+test('同一目录的并发撤销只移动一次，随后仍可重做', async t => {
+  let trashCalls = 0
+  const { root, run } = await fixture(t, () => { trashCalls++ })
+  await mkdir(join(root, 'source'))
+  const empty = Buffer.alloc(0), limit = Buffer.alloc(64 * 1024, 137)
+  await writeFile(join(root, 'source/empty'), empty)
+  await writeFile(join(root, 'source/limit'), limit)
+  const copied = await run({ action: 'copy', path: 'source', destination: 'copied' })
+  const request = { action: 'undo', token: copied.token }
+  const outcomes = await Promise.allSettled([run(request), run(request)])
+  assert.equal(outcomes[0]?.status, 'fulfilled')
+  const second = outcomes[1]
+  assert.ok(second?.status === 'rejected')
+  assert.match(String(second.reason), /WORKBENCH_UNDO_EXPIRED/)
+  assert.equal(trashCalls, 1)
+  await assert.rejects(stat(join(root, 'copied')), { code: 'ENOENT' })
+  await run({ action: 'redo', token: copied.token })
+  assert.deepEqual(await readFile(join(root, 'copied/empty')), empty)
+  assert.deepEqual(await readFile(join(root, 'copied/limit')), limit)
+})
 
 if (process.platform === 'darwin') test('macOS 系统回收站与文件历史联动，恢复后保留内容和重做能力', async t => {
   const { root, directory, prefix, signal } = await fixture(t)
@@ -222,4 +252,41 @@ test('连续移动未打开文件后逐项撤销与重做，不因移动产生�
   assert.equal(await readFile(join(root, 'a.ts'), 'utf8'), 'same content')
   await run({ action: 'redo', token: first.token }); await run({ action: 'redo', token: second.token })
   assert.equal(await readFile(join(root, 'c.ts'), 'utf8'), 'same content')
+})
+
+
+test('目录的换行和编码转换分别生成撤销记录，可连续撤销与重做', async t => {
+  const { root, run } = await fixture(t)
+  await mkdir(join(root, 'docs'))
+  const a = join(root, 'docs', 'a.md'), b = join(root, 'docs', 'b.txt'), binary = join(root, 'docs', 'binary.bin')
+  await writeFile(a, '文字\n第二行\n'); await writeFile(b, 'sample\n'); await writeFile(binary, Buffer.from([0, 1, 2]))
+  const eol = await run({ action: 'format', path: 'docs', format: { kind: 'eol', value: 'crlf' }, recursive: true })
+  assert.ok(eol.token); assert.equal(eol.skipped, 1); assert.equal(await readFile(a, 'utf8'), '文字\r\n第二行\r\n')
+  const encoding = await run({ action: 'format', path: 'docs', format: { kind: 'encoding', value: 'utf16le' }, recursive: true })
+  assert.ok(encoding.token); assert.deepEqual((await readFile(a)).subarray(0, 2), Buffer.from([0xff, 0xfe]))
+  await run({ action: 'undo', token: encoding.token }); await run({ action: 'undo', token: eol.token })
+  assert.equal(await readFile(a, 'utf8'), '文字\n第二行\n'); assert.equal(await readFile(b, 'utf8'), 'sample\n')
+  await run({ action: 'redo', token: eol.token }); await run({ action: 'redo', token: encoding.token })
+  assert.deepEqual((await readFile(b)).subarray(0, 2), Buffer.from([0xff, 0xfe]))
+  assert.deepEqual(await readFile(binary), Buffer.from([0, 1, 2]))
+  await writeFile(b, 'an external change')
+  await assert.rejects(run({ action: 'undo', token: encoding.token }), /WORKBENCH_CONFLICT/)
+  assert.deepEqual((await readFile(a)).subarray(0, 2), Buffer.from([0xff, 0xfe]))
+})
+
+test('换行和编码转换只处理文件签名，保留紧随其后的 U+FEFF 字符', async t => {
+  const { root, run } = await fixture(t)
+  const path = 'signature.txt', target = join(root, path)
+  const original = '\ufeff\ufeff中文\r\n'
+  await writeFile(target, original)
+  await run({ action: 'format', path, recursive: false, format: { kind: 'eol', value: 'lf' } })
+  assert.equal(await readFile(target, 'utf8'), '\ufeff\ufeff中文\n')
+  await run({ action: 'format', path, recursive: false, format: { kind: 'encoding', value: 'utf16le' } })
+  assert.deepEqual(await readFile(target), Buffer.from('\ufeff\ufeff中文\n', 'utf16le'))
+  const conversion = await run({ action: 'format', path, recursive: false, format: { kind: 'encoding', value: 'utf8' } })
+  assert.equal(await readFile(target, 'utf8'), '\ufeff中文\n')
+  await run({ action: 'undo', token: conversion.token })
+  assert.deepEqual(await readFile(target), Buffer.from('\ufeff\ufeff中文\n', 'utf16le'))
+  await run({ action: 'redo', token: conversion.token })
+  assert.equal(await readFile(target, 'utf8'), '\ufeff中文\n')
 })

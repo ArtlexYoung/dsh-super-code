@@ -3,12 +3,13 @@ import { usePageState } from './page-state.js';
 
 export function useConversationLayout(memory) {
   const [layout, setLayout] = usePageState(memory, 'conversationLayout', { mode: 'closed' });
-  const panel = useRef(null), chatButton = useRef(null);
-  const reveal = (focus = true) => {
+  const panel = useRef(null), chatButton = useRef(null), launcher = useRef(null);
+  const reveal = (focus = true, trigger) => {
+    if (trigger !== undefined || layout.mode === 'closed') launcher.current = trigger;
     setLayout(previous => previous.mode === 'closed' ? { mode: 'split' } : previous);
     if (!focus) return;
     requestAnimationFrame(() => {
-      const target = panel.current?.querySelector('textarea') || panel.current?.querySelector('h2');
+      const target = panel.current?.querySelector('.sc-wb-conversation-input textarea:not(:disabled)') || panel.current?.querySelector('h2');
       target?.focus({ preventScroll: true });
       if (target?.tagName === 'TEXTAREA') { target.setSelectionRange(target.value.length, target.value.length); target.scrollTop = target.scrollHeight; }
       panel.current?.scrollIntoView({ block: 'nearest' });
@@ -16,11 +17,15 @@ export function useConversationLayout(memory) {
   };
   const close = () => {
     const work = panel.current.parentElement.querySelector('.sc-flows');
-    const source = work.querySelector('.sc-flow-agents [aria-pressed=true]') || chatButton.current;
+    const trigger = launcher.current;
+    launcher.current = null;
     setLayout({ mode: 'closed' });
     requestAnimationFrame(() => {
       if (layout.mode === 'focus') work.scrollTop = layout.workScroll;
+      const origin = trigger?.closest('details:not([open])')?.querySelector('summary') || trigger;
+      const source = work.contains(origin) && !origin?.disabled && origin?.getClientRects().length ? origin : work.querySelector('.sc-flow-agents [aria-pressed=true]') || chatButton.current;
       source?.focus({ preventScroll: true });
+      if (source === origin) source.scrollIntoView({ block: 'nearest' });
     });
   };
   const toggle = () => {

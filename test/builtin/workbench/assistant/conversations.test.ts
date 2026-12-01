@@ -142,7 +142,8 @@ test('一个会话离开不会停止其他会话的翻译，打开原对话后�
   second.value.open(row.id); second.value.stop()
   assert.equal(signal!.aborted, true)
   pending.resolve({ kind: 'ask', text: '不应保存的迟到回答' }); await request
-  assert.equal(first.snapshot.thread.messages.length, 1)
+  assert.equal(first.snapshot.thread.messages.length, 0)
+  assert.equal(first.snapshot.thread.draft, '翻译“Calculate total”为中文')
   assert.equal(first.snapshot.thread.status, 'stopped')
   first.value.dispose(); second.value.dispose()
 })

@@ -1,21 +1,23 @@
 import { actions, defaults } from './editor/preferences.js';
+import { workbenchTheme } from './editor/themes.js';
 import { toolbarActions, readToolbar } from './toolbar.js';
 
 export const settingGroups = ['appearanceSettings', 'readingSettings', 'editingSettings', 'languageSettings', 'assistantSettings', 'toolbar', 'shortcut'];
 export const environmentLanguages = [['python', 'Python'], ['javascript', 'JavaScript / TypeScript'], ['go', 'Go'], ['rust', 'Rust'], ['java', 'Java'], ['cpp', 'C / C++'], ['csharp', 'C#'], ['php', 'PHP'], ['ruby', 'Ruby']];
 const fields = {
-  appearanceSettings: ['palette', 'keymap', 'density', 'showToolbarShortcuts', 'showToolNames', 'windowMode'],
+  appearanceSettings: ['palette', 'keymap', 'density', 'autoHideToolbar', 'toolbarHoverDelay', 'showToolbarShortcuts', 'showToolNames', 'windowMode'],
   readingSettings: ['fontFamily', 'chineseFontFamily', 'fontSize', 'lineHeight', 'stickyScroll', 'readerMode'],
-  editingSettings: ['followFile', 'previewTabs', 'autoSave', 'undoLimit'],
+  editingSettings: ['followFile', 'previewTabs', 'markdownOpen', 'tabRows', 'closeUnusedTabs', 'tabLimit', 'jsonStyle', 'rightMargin', 'methodSeparators', 'autoSave', 'undoLimit'],
   assistantSettings: ['quickModel', 'quickReasoning', 'translationModel', 'translationReasoning'],
 };
 const labels = { fontFamily: 'editorFont', chineseFontFamily: 'chineseFont', fontSize: 'editorFontSize', lineHeight: 'editorLineHeight' };
-const hints = { undoLimit: 'undoHint', readerMode: 'readerModeHint', quickModel: 'modelSettingsHint', translationModel: 'modelSettingsHint' };
+const hints = { autoHideToolbar: 'autoHideToolbarHint', toolbarHoverDelay: 'toolbarHoverDelayHint', undoLimit: 'undoHint', readerMode: 'readerModeHint', quickModel: 'modelSettingsHint', translationModel: 'modelSettingsHint' };
 
 export function settingEntries(preferences, paths = {}) {
   const original = defaults(), toolbar = readToolbar();
+  const { collapsibleToolbar } = workbenchTheme(preferences.palette);
   return [
-    ...Object.entries(fields).flatMap(([group, keys]) => keys.map(id => ({ id, group, label: labels[id] || id, hint: hints[id], modified: preferences[id] !== original[id] }))),
+    ...Object.entries(fields).flatMap(([group, keys]) => keys.filter(id => !['autoHideToolbar', 'toolbarHoverDelay'].includes(id) || collapsibleToolbar).map(id => ({ id, group, label: labels[id] || id, hint: hints[id], modified: preferences[id] !== original[id] || id === 'palette' && Boolean(preferences.unavailablePalette) }))),
     ...environmentLanguages.map(([language, name]) => ({ id: `environment.${language}`, group: 'languageSettings', label: 'environmentPath', detail: name, hint: 'environmentHint', modified: !!paths[language] })),
     { id: 'toolbarOrder', group: 'toolbar', label: 'toolbarOrder', modified: toolbar.some((item, index) => preferences.toolbar[index].id !== item.id) },
     ...toolbar.map(item => ({ id: `toolbar.${item.id}`, group: 'toolbar', label: toolbarActions.find(action => action.id === item.id).label, modified: preferences.toolbar.find(value => value.id === item.id).visible !== item.visible })),
@@ -41,6 +43,7 @@ export function resetPreference(preferences, id) {
   if (id === 'toolbarOrder') {
     next.toolbar = readToolbar().map(original => preferences.toolbar.find(item => item.id === original.id)); return next;
   }
+  if (id === 'palette') delete next.unavailablePalette;
   const value = defaults()[id];
   if (value === undefined) { delete next[id]; return next; }
   next[id] = value; return next;

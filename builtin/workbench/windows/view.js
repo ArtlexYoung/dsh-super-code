@@ -1,3 +1,25 @@
+/** 定向工具与原页面共用同一个面板，无需另外初始化编辑器。 */
+export function createPanelWindowView(source) {
+  let panelId = source.snapshot().panel?.id;
+  let lastSource, cached;
+  return { workbench: {
+    ...source,
+    snapshot() {
+      const state = source.snapshot();
+      if (state !== lastSource) {
+        lastSource = state;
+        cached = state.panel?.id === panelId ? state : { ...state, panel: null };
+      }
+      return cached;
+    },
+    panel(value) {
+      if (!panelId || source.snapshot().panel?.id !== panelId) return;
+      source.panel(value);
+      if (value) panelId = source.snapshot().panel.id;
+    },
+  }, dispose() {} };
+}
+
 /** 窗口各自保留导航位置，共用项目缓冲区；只借用原页面的项目索引。 */
 export async function createWindowView(view, source, presentation) {
   const parent = document.createElement('div'), tooltips = document.createElement('div');
@@ -9,9 +31,9 @@ export async function createWindowView(view, source, presentation) {
     const snapshot = source.snapshot();
     await view.attach(parent, tooltips);
     view.setSearchQuery(snapshot.searchQuery);
-    const target = presentation.kind === 'file' ? { file: presentation.file, kind: presentation.editorKind } : snapshot.cursor || (snapshot.file ? { file: snapshot.file, kind: snapshot.editorKind } : null);
-    if (presentation.kind === 'workbench') for (const tab of snapshot.tabs) { await view.visit({ file: tab.path, kind: tab.kind }); view.keepTab(tab.path); }
-    if (target) { await view.visit(target); view.keepTab(target.file); }
+    const target = ['file', 'browser'].includes(presentation.kind) ? { file: presentation.file, kind: presentation.editorKind, markdownMode: presentation.markdownSplit ? 'split' : undefined } : snapshot.cursor || (snapshot.file ? { file: snapshot.file, kind: snapshot.editorKind } : null);
+    if (presentation.kind === 'workbench') for (const tab of snapshot.tabs) { await view.visit({ file: tab.path, kind: tab.kind, markdownMode: tab.markdownMode }); view.keepTab(tab.path); }
+    if (target) { await view.visit({ ...target, markdownMode: target.markdownMode ?? snapshot.tabs.find(tab => tab.path === target.file && tab.kind === target.kind)?.markdownMode }); view.keepTab(target.file); }
     if (snapshot.closingFile && presentation.kind === 'closeFile') await view.closeFile(snapshot.closingFile);
     if (snapshot.assistant?.thread) view.assistant.open(snapshot.assistant.thread.id);
     if (snapshot.panel) {
@@ -27,11 +49,6 @@ export async function createWindowView(view, source, presentation) {
     let previous, cached;
     return { workbench: {
       ...view, reading: source.reading.forView({ currentFile: () => view.snapshot().file, visit: view.visit }),
-      // 定向工具窗没有可见的代码区，定位结果应在原工作台中打开。
-      visit: presentation.kind === 'panel' ? source.visit : view.visit,
-      setSearchQuery: presentation.kind === 'panel' ? source.setSearchQuery : view.setSearchQuery,
-      // 工具窗关闭后，原控制器继续记录已经开始写入的替换结果。
-      replaceProject: presentation.kind === 'panel' ? source.replaceProject : view.replaceProject,
       openFileWindow: (presentation, native) => source.openFileWindow(presentation, native),
       createPane() {
         const pane = view.createPane();
@@ -39,8 +56,7 @@ export async function createWindowView(view, source, presentation) {
       },
       snapshot() {
         const next = view.snapshot(), { indexed, indexing } = source.snapshot();
-        const searchQuery = presentation.kind === 'panel' ? source.snapshot().searchQuery : next.searchQuery;
-        if (previous !== next || cached.indexed !== indexed || cached.indexing !== indexing || cached.searchQuery !== searchQuery) { previous = next; cached = { ...next, indexed, indexing, searchQuery }; }
+        if (previous !== next || cached.indexed !== indexed || cached.indexing !== indexing) { previous = next; cached = { ...next, indexed, indexing }; }
         return cached;
       },
       subscribe(listener) { const offView = view.subscribe(listener), offSource = source.subscribe(listener); return () => { offView(); offSource(); }; },

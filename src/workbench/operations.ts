@@ -1,6 +1,6 @@
 import * as native from 'node:fs/promises'
 import { constants } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import type { FileSystem, FsTarget } from '@deepseek-ai/dsh-fs'
 import { z } from 'zod'
 import { pathSchema } from './files.js'
@@ -18,21 +18,54 @@ export const operationSchema: z.ZodType<FileOperation> = z.discriminatedUnion('a
   z.object({ action: z.literal('absolutePath'), path: pathSchema }).strict(),
 ])
 
-async function copy(source: string, destination: string, signal: AbortSignal): Promise<void> {
+const DIRECTORY_COPY_BATCH_SIZE = 6
+
+async function copy(root: string, source: string, destination: string, signal: AbortSignal): Promise<void> {
   const info = await native.lstat(source)
   if (info.isSymbolicLink() || !info.isFile() && !info.isDirectory()) throw new Error('WORKBENCH_FILE_LINK')
   if (info.isFile()) { await native.copyFile(source, destination, constants.COPYFILE_EXCL); return }
-  if (containsPath(source, destination)) throw new Error('WORKBENCH_COPY_SELF')
-  await native.mkdir(destination)
+  const origin = await native.realpath(source)
+  const target = join(await native.realpath(dirname(destination)), basename(destination))
+  if (!containsPath(root, origin) || !containsPath(root, target)) throw new Error('WORKBENCH_PATH')
+  if (containsPath(origin, target)) throw new Error('WORKBENCH_COPY_SELF')
+  signal.throwIfAborted()
+  await native.mkdir(target)
+  const folders = [{ origin, target, mode: info.mode }]
   try {
-    for (const name of await native.readdir(source)) await native.cp(join(source, name), join(destination, name), {
-      recursive: true, force: false, errorOnExist: true, filter: async path => {
+    for (const folder of folders) {
+      signal.throwIfAborted()
+      const from = await native.realpath(folder.origin), to = await native.realpath(folder.target)
+      if (from !== folder.origin || to !== folder.target) throw new Error('WORKBENCH_FILE_LINK')
+      const names = await native.readdir(from)
+      for (let start = 0; start < names.length; start += DIRECTORY_COPY_BATCH_SIZE) {
         signal.throwIfAborted()
-        const item = await native.lstat(path)
-        if (item.isSymbolicLink() || !item.isFile() && !item.isDirectory()) throw new Error('WORKBENCH_FILE_LINK')
-        return true
-      },
-    })
+        // 等本批都结束再报部分复制，避免下一次尝试与未完成的写入相撞。
+        const results = await Promise.allSettled(names.slice(start, start + DIRECTORY_COPY_BATCH_SIZE).map(async name => {
+          const origin = join(from, name), target = join(to, name)
+          const item = await native.lstat(origin)
+          signal.throwIfAborted()
+          if (item.isDirectory()) {
+            // 部分复制失败时，尚未恢复权限的子目录仍只允许所有者访问。
+            await native.mkdir(target, { mode: 0o700 })
+            return { origin, target, mode: item.mode }
+          }
+          if (!item.isFile()) throw new Error('WORKBENCH_FILE_LINK')
+          await native.copyFile(origin, target, constants.COPYFILE_EXCL)
+          await native.chmod(target, item.mode)
+        }))
+        for (const result of results) {
+          if (result.status === 'rejected') throw result.reason
+          if (result.value) folders.push(result.value)
+        }
+      }
+    }
+    // 根目录仍用创建目录时的默认权限，子目录在复制完成后恢复源权限。
+    for (const folder of folders.slice(1).reverse()) {
+      signal.throwIfAborted()
+      if (await native.realpath(folder.target) !== folder.target) throw new Error('WORKBENCH_FILE_LINK')
+      await native.chmod(folder.target, folder.mode)
+    }
+    signal.throwIfAborted()
   } catch (error) { throw new Error('WORKBENCH_COPY_PARTIAL', { cause: error }) }
 }
 
@@ -77,7 +110,7 @@ export async function operateFile(fs: FileSystem, root: WorkbenchRoot, value: un
     else if (input.action === 'copy') {
       const to = fs.processPath(destination)
       if (!containsPath(local, await native.realpath(dirname(to)))) throw new Error('WORKBENCH_PATH')
-      await copy(path, to, signal)
+      await copy(local, path, to, signal)
     } else {
       const info = await native.lstat(path)
       if (info.isSymbolicLink() || !info.isFile() && !info.isDirectory()) throw new Error('WORKBENCH_FILE_LINK')

@@ -6,8 +6,10 @@ import type {} from '@deepseek-ai/dsh-fs'
 import type {} from '@deepseek-ai/dsh-sandbox-policy'
 import type { Session } from '@deepseek-ai/dsh-session'
 import { z } from 'zod'
+import type { LargeLineLocation } from '../workbench/large-lines.js'
+import type { LargeBlock, LargeFileInfo } from '../workbench/large-file.js'
 import { WorkbenchFiles, MAX_FILE_BYTES } from '../workbench/files.js'
-import type { WorkbenchEntry, WorkbenchFile, WorkbenchRoot, WorkbenchProject } from '../workbench/files.js'
+import type { JsonFormatResult, WorkbenchEntry, WorkbenchFile, WorkbenchRoot, WorkbenchProject } from '../workbench/files.js'
 import { INDEX_BYTES } from '../workbench/project-index.js'
 import { parseAssistant, assistantRequest, assistantResponse } from '../workbench/assistant.js'
 import type { AssistantResult, WorkbenchModel } from '../workbench/assistant.js'
@@ -31,6 +33,9 @@ import { environmentPaths, inspectEnvironments } from '../workbench/languages/co
 import type { LanguageEnvironment } from '../workbench/languages/config.js'
 import { languageSources } from '../workbench/languages/sources.js'
 import type { LanguageSourceEvent } from '../workbench/languages/sources.js'
+import { WorkbenchBrowser } from './workbench-browser.js'
+import { browserActionSchema } from '../workbench/browser/types.js'
+import type { BrowserAvailability, BrowserCommandResult, BrowserEvent } from '../workbench/browser/types.js'
 
 const sessionSchema = z.string().min(1).max(256)
 const requestSchema = z.string().max(2 * 1024 * 1024 + 16000)
@@ -45,9 +50,11 @@ export class SuperCodeWorkbench extends TypertRemoteService {
   private modelRuntime?: { llm: Context['llm']; signal: AbortSignal }
   private directories?: WorkbenchDirectory
   private readonly windows = new WorkbenchWindows()
+  private readonly browser: WorkbenchBrowser
 
   constructor(ctx: Context) {
     super(ctx, 'superCodeWorkbench')
+    this.browser = new WorkbenchBrowser(ctx)
     this.files = new WorkbenchFiles(ctx.fs, (id, signal) => this.rootOf(id, signal))
     this.fileHistory = new FileHistory(ctx.fs)
     ctx.inject(['llm'], owner => {
@@ -135,6 +142,31 @@ export class SuperCodeWorkbench extends TypertRemoteService {
   async list(sessionId: string, path: string, signal: AbortSignal): Promise<{ entries: WorkbenchEntry[]; truncated: boolean }> {
     signal.throwIfAborted()
     return this.files.list(sessionId, path, AbortSignal.any([signal, this.lifetime.signal]))
+  }
+
+  @Remote
+  async openFile(sessionId: string, path: string, signal: AbortSignal): Promise<WorkbenchFile | (Omit<WorkbenchFile, 'text'> & { large: LargeFileInfo })> {
+    return this.files.open(sessionId, path, AbortSignal.any([signal, this.lifetime.signal]))
+  }
+
+  @Remote
+  async largeBlock(sessionId: string, path: string, content: string, signal: AbortSignal): Promise<LargeBlock> {
+    return this.files.largeBlock(sessionId, path, JSON.parse(z.string().max(8192).parse(content)), AbortSignal.any([signal, this.lifetime.signal]))
+  }
+
+  @Remote
+  async largeLine(sessionId: string, path: string, content: string, signal: AbortSignal): Promise<LargeLineLocation> {
+    return this.files.largeLine(sessionId, path, JSON.parse(z.string().max(16384).parse(content)), AbortSignal.any([signal, this.lifetime.signal]))
+  }
+
+  @Remote
+  async saveLarge(sessionId: string, path: string, content: string, signal: AbortSignal): Promise<{ version: string; size: number }> {
+    return this.files.saveLarge(sessionId, path, JSON.parse(z.string().max(16 * 1024 ** 2).parse(content)), AbortSignal.any([signal, this.lifetime.signal]))
+  }
+
+  @Remote
+  async formatJson(sessionId: string, path: string, content: string, signal: AbortSignal): Promise<JsonFormatResult> {
+    return this.files.formatJson(sessionId, path, JSON.parse(saveRequestSchema.parse(content)), AbortSignal.any([signal, this.lifetime.signal]))
   }
 
   @Remote
@@ -257,6 +289,31 @@ export class SuperCodeWorkbench extends TypertRemoteService {
     }))
     combined.throwIfAborted()
     return models.flat()
+  }
+
+  @Remote
+  async browserAvailability(sessionId: string, signal: AbortSignal): Promise<BrowserAvailability> {
+    await this.sessionOf(sessionId, signal)
+    return this.browser.availability(sessionId)
+  }
+
+  @Remote
+  async browserConnect(sessionId: string, signal: AbortSignal): Promise<string> {
+    await this.sessionOf(sessionId, signal)
+    return this.browser.connect(sessionId, AbortSignal.any([signal, this.lifetime.signal]))
+  }
+
+  @Remote
+  async browserCommand(sessionId: string, id: string, content: string, signal: AbortSignal): Promise<BrowserCommandResult> {
+    const action = browserActionSchema.parse(JSON.parse(z.string().max(40000).parse(content)))
+    await this.sessionOf(sessionId, signal)
+    return this.browser.command(sessionId, z.string().uuid().parse(id), action, AbortSignal.any([signal, this.lifetime.signal]))
+  }
+
+  @Remote({ mode: 'stream' })
+  async *browserFrames(sessionId: string, id: string, signal: AbortSignal): AsyncGenerator<BrowserEvent> {
+    await this.sessionOf(sessionId, signal)
+    yield* this.browser.frames(sessionId, z.string().uuid().parse(id), AbortSignal.any([signal, this.lifetime.signal]))
   }
 
   @Remote

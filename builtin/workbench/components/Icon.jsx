@@ -1,6 +1,7 @@
 import React from 'react';
 
 const paths = {
+  browser: 'M2 3h16v14H2Zm0 4h16M5 5h.1M8 5h.1M7 11l-2 2 2 2m6-4 2 2-2 2',
   close: 'm5 5 10 10M15 5 5 15', minimize: 'M4 10h12', maximize: 'M4 4h12v12H4Z',
   restore: 'M7 7V3h10v10h-4M3 7h10v10H3Z',
   splitRight: 'M3 4h14v12H3Zm7 0v12', splitDown: 'M3 4h14v12H3Zm0 6h14',
@@ -17,6 +18,8 @@ const paths = {
   quick: 'M3 3h14v10h-6l-4 4v-4H3Zm8 2L7 9h3l-1 3 4-4h-3Z',
   changes: 'M3 2h10l4 4v12H3Zm10 0v5h4M6 10h5m-2-2v4m-3 3h8',
   scrollLeft: 'm10 5-5 5 5 5m6-10-5 5 5 5', scrollRight: 'm4 5 5 5-5 5m6-10 5 5-5 5',
+  collapseFolders: 'm5 3 5 5 5-5M5 17l5-5 5 5',
+  locate: 'M10 2v3m0 10v3M2 10h3m10 0h3M15 10a5 5 0 1 1-10 0 5 5 0 1 1 10 0Zm-4 0a1 1 0 1 1-2 0 1 1 0 1 1 2 0Z',
   up: 'M10 16V4m-5 5 5-5 5 5', down: 'M10 4v12m-5-5 5 5 5-5',
   replace: 'M3 5h11m-3-3 3 3-3 3M17 15H6m3-3-3 3 3 3M3 11h3m8-2h3',
   back: 'M14 4 8 10l6 6M8 10h10', forward: 'm6 4 6 6-6 6M2 10h10',
@@ -35,6 +38,7 @@ const paths = {
   reading: 'M10 5C8 3 5 3 2 4v12c3-1 6-1 8 1m0-12c2-2 5-2 8-1v12c-3-1-6-1-8 1ZM5 7h2m-2 3h2m6-3h2m-2 3h2',
 };
 const vscode = {
+  collapseFolders: 'M6 2h11v11M3 6h10v11H3ZM5 11h6',
   files: 'M7 2h7l3 3v11H7Zm7 0v4h3M4 5H2v14h11v-2',
   conversation: 'M2 3h16v11H7l-5 4Zm4 4h8m-8 3h6',
   refresh: 'M16 7a6 6 0 1 0 0 6M16 2v5h-5',

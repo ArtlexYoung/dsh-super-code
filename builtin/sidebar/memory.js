@@ -63,12 +63,12 @@ function createMemoryEditor(saved, api) {
     saved.editorStore.bindApi(api)
     return saved.editorStore
   }
-  let snapshot = { draft: null, confirmation: null, busy: false, error: '', refresh: 0 }
+  let snapshot = { draft: null, confirmation: null, busy: false, error: '', notice: '', refresh: 0 }
   const listeners = new Set()
   const update = patch => { snapshot = { ...snapshot, ...patch }; for (const listener of listeners) listener() }
   const run = async (method, target) => {
     if (snapshot.busy) return { kind: 'busy' }
-    update({ busy: true, error: '' })
+    update({ busy: true, error: '', notice: '' })
     try {
       const response = method === 'save' ? await api.saveEntry(target.sessionId, target.scope, target.topic, target.id, JSON.stringify({
         expected: target.expected, kind: target.kind, summary: target.summary.trim(), detail: target.detail.trim(),
@@ -82,7 +82,7 @@ function createMemoryEditor(saved, api) {
       saved.scope = target.scope
       saved.selected = result.kind === 'saved' ? { topic: target.topic, id: target.id } : null
       saved.detailTop = 0
-      update({ draft: null, confirmation: null, busy: false, error: '', refresh: snapshot.refresh + 1 })
+      update({ draft: null, confirmation: null, busy: false, error: '', notice: result.kind === 'saved' ? 'memory.saved' : 'memory.deleted', refresh: snapshot.refresh + 1 })
       return result
     } catch {
       update({ busy: false, error: 'memory.writeError' })
@@ -117,7 +117,7 @@ function MemoryEditor({ store, state, t }) {
     state.error && React.createElement('p', { role: 'alert' }, text(t, state.error)),
     React.createElement('div', { className: 'dsh-super-code-memory-actions' },
       React.createElement(ActionButton, { type: 'button', disabled: state.busy, onClick: () => store.update({ draft: null, error: '' }) }, text(t, 'memory.cancel')),
-      React.createElement(ActionButton, { type: 'submit', className: 'dsh-super-code-memory-primary', disabled: state.busy || !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}$/.test(draft.topic) || !draft.summary.trim() || Array.from(draft.summary.trim()).length > 30 || !draft.detail.trim() }, text(t, state.busy ? 'memory.saving' : 'memory.save'))))
+      React.createElement(ActionButton, { type: 'submit', className: 'dsh-super-code-memory-primary', 'aria-busy': state.busy, disabled: state.busy || !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}$/.test(draft.topic) || !draft.summary.trim() || Array.from(draft.summary.trim()).length > 30 || !draft.detail.trim() }, state.busy ? React.createElement('span', { className: 'sc-action-wait' }, text(t, 'memory.saving')) : text(t, 'memory.save'))))
 }
 
 function MemoryDeleteConfirmation({ store, state, t }) {
@@ -136,8 +136,10 @@ function MemoryDeleteConfirmation({ store, state, t }) {
     state.error && React.createElement('p', { role: 'alert' }, text(t, state.error)),
     React.createElement('div', { className: 'dsh-super-code-confirm-actions' },
       React.createElement(ActionButton, { type: 'button', disabled: state.busy, onClick: cancel }, text(t, 'memory.cancel')),
-      React.createElement(ActionButton, { type: 'button', className: 'dsh-super-code-memory-danger', disabled: state.busy, onClick: () => { void store.remove() } }, text(t, state.busy ? 'memory.deleting' : 'memory.delete'))))
+      React.createElement(ActionButton, { type: 'button', className: 'dsh-super-code-memory-danger', 'aria-busy': state.busy, disabled: state.busy, onClick: () => { void store.remove() } }, state.busy ? React.createElement('span', { className: 'sc-action-wait' }, text(t, 'memory.deleting')) : text(t, 'memory.delete'))))
 }
+
+const emptyMemoryList = { key: '', items: [], loaded: false, loading: true, error: false, manualRefresh: false }
 
 function MemoryLibrary({ useTabInfo, useSessions, sessionId: scopeSessionId, api, memoryStates, onToggle, t = key => zh[key] || key }) {
   const { tab } = useTabInfo(), current = useSessions(state => scopeSessionId || state.current)
@@ -156,12 +158,15 @@ function MemoryLibrary({ useTabInfo, useSessions, sessionId: scopeSessionId, api
   const [query, setQuery] = useState(saved.query || '')
   const [topicFilter, setTopicFilter] = useState(saved.topicFilter || '')
   const [selected, setSelected] = useState(saved.selected || null)
-  const [state, setState] = useState({ key: '', items: [], loading: true, error: false })
+  const [state, setState] = useState(emptyMemoryList)
   const [detail, setDetail] = useState(null), [revision, setRevision] = useState(0)
+  const [detailRetry, setDetailRetry] = useState(0)
+  const requestedRefresh = useRef(null)
   const [viewport, setViewport] = useState({ top: saved.top || 0, height: 600 })
   const list = useRef(null), detailBody = useRef(null), sessionId = editing.draft?.sessionId || editing.confirmation?.sessionId || target.sessionId
+  const searchInput = useRef(null), backButton = useRef(null), returnFocus = useRef(null), handledWrite = useRef(editing.refresh)
   const key = `${sessionId}/${scope}`, selectionKey = selected ? `${key}/${selected.topic}/${selected.id}` : ''
-  const visibleState = state.key === key ? state : { items: [], loading: true, error: false }
+  const visibleState = state.key === key ? state : emptyMemoryList
   useLayoutEffect(() => {
     if (editing.draft || editing.confirmation || editing.busy) return
     const next = memoryLibraryNavigation(saved, tab, current)
@@ -175,15 +180,26 @@ function MemoryLibrary({ useTabInfo, useSessions, sessionId: scopeSessionId, api
   }, [saved, address, current, tab.navigation?.revision, editing.draft, editing.confirmation, editing.busy])
   useLayoutEffect(() => {
     if (!editing.refresh) return
+    if (editing.refresh !== handledWrite.current) {
+      handledWrite.current = editing.refresh
+      returnFocus.current = { fromSearch: true, afterWrite: saved.selected }
+    }
     setScope(saved.scope); setSelected(saved.selected); setRevision(value => value + 1)
+    setDetailRetry(value => value + 1)
   }, [editing.refresh])
   useEffect(() => {
     if (!tab.visible || !sessionId) return
     let cancelled = false
-    setState(previous => ({ ...previous, loading: true, error: false }))
-    api.list(sessionId, scope).then(result => {
-      if (!cancelled) setState({ key, items: result.ok ? result.value.items : [], loading: false, error: !result.ok })
-    }).catch(() => { if (!cancelled) setState({ key, items: [], loading: false, error: true }) })
+    const manualRefresh = requestedRefresh.current?.key === key && requestedRefresh.current.revision === revision
+    setState(previous => ({ ...(previous.key === key ? previous : emptyMemoryList), key, loading: true, error: false, manualRefresh }))
+    const finish = items => {
+      if (cancelled) return
+      if (manualRefresh) requestedRefresh.current = null
+      setState(previous => items
+        ? { key, items, loaded: true, loading: false, error: false, manualRefresh }
+        : { ...previous, loading: false, error: true })
+    }
+    api.list(sessionId, scope).then(result => finish(result.ok ? result.value.items : null), () => finish(null))
     return () => { cancelled = true }
   }, [api, tab.visible, sessionId, scope, revision])
   useEffect(() => {
@@ -194,31 +210,77 @@ function MemoryLibrary({ useTabInfo, useSessions, sessionId: scopeSessionId, api
       if (!cancelled) setDetail({ key: selectionKey, ...(result.ok ? result.value : { kind: 'error' }) })
     }).catch(() => { if (!cancelled) setDetail({ key: selectionKey, kind: 'error' }) })
     return () => { cancelled = true }
-  }, [api, tab.visible, sessionId, scope, selectionKey, revision])
+  }, [api, tab.visible, sessionId, scope, selectionKey, detailRetry])
   useLayoutEffect(() => {
     const element = list.current
-    if (!element || visibleState.loading) return
+    if (!element || !visibleState.loaded) return
     element.scrollTop = saved.top || 0
     const resize = () => setViewport({ top: element.scrollTop, height: element.clientHeight || 600 })
     resize()
     const observer = new ResizeObserver(resize); observer.observe(element)
     return () => observer.disconnect()
-  }, [selected, key, tab.visible, Boolean(editing.draft), visibleState])
+  }, [selected, key, tab.visible, Boolean(editing.draft), visibleState.loaded, visibleState.items])
   useLayoutEffect(() => {
     if (detailBody.current) detailBody.current.scrollTop = saved.detailTop || 0
   }, [selectionKey, detail?.key, tab.visible, Boolean(editing.draft)])
   const resetScroll = () => { saved.top = 0; if (list.current) list.current.scrollTop = 0; setViewport(value => ({ ...value, top: 0 })) }
-  const choose = value => { saved.detailTop = 0; if (detailBody.current) detailBody.current.scrollTop = 0; saved.selected = value; setSelected(value) }
+  const choose = value => {
+    saved.detailTop = 0
+    if (detailBody.current) detailBody.current.scrollTop = 0
+    setDetail(null)
+    if (visibleState.manualRefresh && !visibleState.loading && !visibleState.error) {
+      setState(previous => ({ ...previous, manualRefresh: false }))
+    }
+    saved.selected = value
+    setSelected(value)
+  }
+  const refresh = (includeDetail = false) => {
+    if (visibleState.loading) return
+    editor.update({ error: '', notice: '' })
+    if (includeDetail && selected) {
+      setDetail(null)
+      setDetailRetry(value => value + 1)
+    }
+    requestedRefresh.current = { key, revision: revision + 1 }
+    setRevision(revision + 1)
+  }
   const changeTopic = value => { saved.topicFilter = value; setTopicFilter(value); resetScroll() }
+  const changeQuery = value => { saved.query = value; setQuery(value); resetScroll() }
+  const openResult = (item, fromSearch = false) => {
+    returnFocus.current = { id: item.id, topic: item.topic, fromSearch }
+    choose({ topic: item.topic, id: item.id })
+  }
+  useLayoutEffect(() => {
+    const origin = returnFocus.current
+    if (!origin) return
+    if ('afterWrite' in origin && selected !== origin.afterWrite) return
+    if (selected) {
+      backButton.current?.focus({ preventScroll: true })
+      if ('afterWrite' in origin) returnFocus.current = { fromSearch: true }
+      return
+    }
+    const row = !origin.fromSearch && list.current?.querySelector(`[data-entry-id="${CSS.escape(origin.id)}"][data-topic="${CSS.escape(origin.topic)}"]`)
+    const target = row || searchInput.current
+    target?.focus({ preventScroll: true })
+    returnFocus.current = null
+  }, [selectionKey, editing.refresh])
   const topics = useMemo(() => {
     const counts = new Map()
     for (const item of visibleState.items) counts.set(item.topic, (counts.get(item.topic) || 0) + 1)
     return [...counts].map(([topic, count]) => ({ topic, count })).sort((a, b) => a.topic.localeCompare(b.topic, localeCode(t)))
   }, [visibleState.items, t])
+  const topicChoices = [{ topic: '', count: visibleState.items.length }, ...topics]
   const topicItems = useMemo(() => topicFilter ? visibleState.items.filter(item => item.topic === topicFilter) : visibleState.items, [visibleState.items, topicFilter])
   const page = useMemo(() => memoryLibraryWindow(topicItems, query, viewport.top, viewport.height), [topicItems, query, viewport])
   const currentDetail = detail?.key === selectionKey ? detail : null
   const entry = currentDetail?.kind === 'found' ? currentDetail.entry : null
+  const loadingEntry = selected && !currentDetail && visibleState.items.find(item => item.id === selected.id && item.topic === selected.topic)
+  const listRetry = visibleState.error && React.createElement('div', { className: 'dsh-super-code-memory-read-state sc-action-result' },
+    React.createElement('p', { role: 'alert' }, text(t, visibleState.loaded ? 'memory.refreshError' : 'memory.error')),
+    React.createElement(ActionButton, { type: 'button', className: 'dsh-super-code-view-button', onClick: () => {
+      (selected ? backButton : searchInput).current?.focus({ preventScroll: true })
+      refresh()
+    } }, text(t, 'memory.retryList')))
   const related = entry ? visibleState.items.filter(item => item.topic === entry.topic && item.id !== entry.id).slice(0, 5) : []
   return React.createElement('section', { className: 'dsh-super-code-memory', 'aria-label': text(t, 'memory.title') },
     React.createElement('header', null,
@@ -226,27 +288,47 @@ function MemoryLibrary({ useTabInfo, useSessions, sessionId: scopeSessionId, api
         onToggle ? React.createElement(WorkspaceSectionToggle, { section: 'memory', expanded: true, onToggle, t })
           : React.createElement('div', { className: 'dsh-super-code-title-line' }, React.createElement(Glyph, { type: 'memory' }), React.createElement('h2', null, text(t, 'memory.title'))),
         React.createElement('div', { className: 'dsh-super-code-memory-header-actions' },
-          React.createElement(ActionButton, { type: 'button', className: 'dsh-super-code-view-button', 'aria-label': text(t, 'memory.add'), disabled: !sessionId || editing.busy || Boolean(editing.draft), onClick: () => editor.update({ error: '', draft: {
+          React.createElement(ActionButton, { type: 'button', className: 'dsh-super-code-view-button', 'aria-label': text(t, 'memory.add'), disabled: !sessionId || editing.busy || Boolean(editing.draft), onClick: () => editor.update({ error: '', notice: '', draft: {
             sessionId, scope, topic: scope === 'global' ? 'preferences' : topicFilter || 'notes', id: window.crypto.randomUUID(), expected: '', kind: 'constraint', summary: '', detail: '',
           } }) }, `+ ${text(t, 'memory.add')}`),
-          React.createElement(ActionButton, { type: 'button', className: 'dsh-super-code-icon-button', title: text(t, 'memory.refresh'), 'aria-label': text(t, 'memory.refresh'), disabled: editing.busy || Boolean(editing.draft), onClick: () => { editor.update({ error: '' }); setRevision(value => value + 1) } }, React.createElement(IconRefreshOutline16)))),
+          React.createElement(ActionButton, { type: 'button', className: 'dsh-super-code-icon-button', title: text(t, 'memory.refresh'), 'aria-label': text(t, 'memory.refresh'), 'aria-busy': Boolean(sessionId && visibleState.loading), 'data-action-refresh': '', 'aria-disabled': visibleState.loading, disabled: !sessionId || editing.busy || Boolean(editing.draft), onClick: () => refresh(true) }, React.createElement(IconRefreshOutline16)))),
+      React.createElement('div', { className: 'dsh-super-code-memory-result', role: 'status' }, editing.busy || editing.draft || editing.confirmation ? null : editing.notice && React.createElement('span', { className: 'sc-action-result' }, text(t, editing.notice))),
+      React.createElement('div', { role: 'status', className: 'dsh-super-code-memory-read-state' },
+        sessionId && visibleState.manualRefresh && !visibleState.error && (visibleState.loading
+          ? React.createElement('span', { className: tab.visible ? 'sc-action-wait' : undefined }, text(t, 'memory.refreshing'))
+          : React.createElement('span', { className: 'sc-action-result' }, text(t, 'memory.refreshed')))),
+      selected && !editing.draft && listRetry,
       React.createElement('div', { className: 'dsh-super-code-memory-scopes', role: 'group', 'aria-label': text(t, 'memory.title') },
         ['project', 'global'].map(value => React.createElement(ActionButton, { key: value, type: 'button', 'aria-pressed': scope === value, disabled: editing.busy || Boolean(editing.draft), onClick: () => {
           saved.scope = value; setScope(value); changeTopic(''); choose(null)
         } }, text(t, `memory.${value}`)))),
       !selected && !editing.draft && React.createElement('div', { className: 'dsh-super-code-memory-search' }, React.createElement(Glyph, { type: 'search' }),
-        React.createElement('input', { type: 'search', 'aria-label': text(t, 'memory.search'), placeholder: text(t, 'memory.search'), value: query, onChange: event => { saved.query = event.target.value; setQuery(event.target.value); resetScroll() } }))),
+        React.createElement('input', { ref: searchInput, type: 'search', 'aria-label': text(t, 'memory.search'), placeholder: text(t, 'memory.search'), value: query, onChange: event => changeQuery(event.target.value), onKeyDown: event => {
+          if (event.nativeEvent.isComposing || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
+          if (event.key === 'Escape' && query) { event.preventDefault(); event.stopPropagation(); changeQuery('') }
+          if (event.key === 'Enter' && query.trim() && visibleState.loaded && page.count === 1) { event.preventDefault(); openResult(page.rows[0], true) }
+        } }))),
     !sessionId ? React.createElement('p', { className: 'dsh-super-code-memory-empty' }, text(t, 'memory.selectSession')) : editing.draft ? React.createElement(MemoryEditor, { store: editor, state: editing, t }) : selected
-      ? React.createElement('div', { ref: detailBody, className: 'dsh-super-code-memory-body', 'aria-busy': !currentDetail, onScroll: event => { saved.detailTop = event.currentTarget.scrollTop } },
+      ? React.createElement('div', { ref: detailBody, onKeyDown: event => {
+        if (event.key === 'Escape' && !editing.confirmation && !event.nativeEvent.isComposing) { event.preventDefault(); event.stopPropagation(); choose(null) }
+      }, className: 'dsh-super-code-memory-body', onScroll: event => { saved.detailTop = event.currentTarget.scrollTop } },
         React.createElement('div', { className: 'dsh-super-code-memory-actions' },
-          React.createElement(ActionButton, { type: 'button', className: 'dsh-super-code-view-button', onClick: () => choose(null) }, `← ${text(t, 'memory.back')}`),
+          React.createElement(ActionButton, { ref: backButton, type: 'button', className: 'dsh-super-code-view-button', onClick: () => choose(null) }, `← ${text(t, 'memory.back')}`),
           entry && React.createElement(React.Fragment, null,
-            React.createElement(ActionButton, { type: 'button', onClick: () => editor.update({ error: '', draft: { sessionId, scope, topic: entry.topic, id: entry.id, expected: entry.token, kind: entry.kind, summary: entry.summary, detail: entry.detail } }) }, text(t, 'memory.edit')),
-            React.createElement(ActionButton, { type: 'button', className: 'dsh-super-code-memory-danger', onClick: () => editor.update({ error: '', confirmation: { sessionId, scope, topic: entry.topic, id: entry.id, expected: entry.token, summary: entry.summary } }) }, text(t, 'memory.delete')))),
-        !currentDetail && React.createElement('p', { role: 'status', className: 'dsh-super-code-memory-empty' }, text(t, 'memory.loading')),
-        currentDetail?.kind === 'error' && React.createElement('p', { role: 'alert' }, text(t, 'memory.error')),
+            React.createElement(ActionButton, { type: 'button', onClick: () => editor.update({ error: '', notice: '', draft: { sessionId, scope, topic: entry.topic, id: entry.id, expected: entry.token, kind: entry.kind, summary: entry.summary, detail: entry.detail } }) }, text(t, 'memory.edit')),
+            React.createElement(ActionButton, { type: 'button', className: 'dsh-super-code-memory-danger', onClick: () => editor.update({ error: '', notice: '', confirmation: { sessionId, scope, topic: entry.topic, id: entry.id, expected: entry.token, summary: entry.summary } }) }, text(t, 'memory.delete')))),
+        React.createElement('div', { role: 'status', className: 'dsh-super-code-memory-read-state' },
+          !currentDetail && React.createElement('span', { className: tab.visible ? 'sc-action-wait' : undefined },
+            loadingEntry ? text(t, 'memory.loadingEntry', { summary: loadingEntry.summary }) : text(t, 'memory.loadingDetail'))),
+        currentDetail?.kind === 'error' && React.createElement('div', { className: 'dsh-super-code-memory-read-state sc-action-result' },
+          React.createElement('p', { role: 'alert' }, text(t, 'memory.detailError')),
+          React.createElement(ActionButton, { type: 'button', className: 'dsh-super-code-view-button', onClick: () => {
+            backButton.current?.focus({ preventScroll: true })
+            setDetail(null)
+            setDetailRetry(value => value + 1)
+          } }, text(t, 'memory.retryDetail'))),
         currentDetail?.kind === 'missing' && React.createElement('p', null, text(t, 'memory.missing')),
-        entry && React.createElement('article', { 'data-kind': entry.kind },
+        entry && React.createElement('article', { className: 'sc-action-result', 'data-kind': entry.kind },
           React.createElement('div', { className: 'dsh-super-code-memory-detail-meta' },
             React.createElement('span', null, React.createElement(Glyph, { type: 'folder' }), entry.topic),
             React.createElement('span', null, text(t, `memory.${entry.kind}`))),
@@ -258,23 +340,27 @@ function MemoryLibrary({ useTabInfo, useSessions, sessionId: scopeSessionId, api
             related.map(item => React.createElement(ActionButton, { key: item.id, type: 'button', onClick: () => choose({ topic: item.topic, id: item.id }) },
               React.createElement(Glyph, { type: 'memory' }), React.createElement('span', null, item.summary), React.createElement(Glyph, { type: 'arrow' }))))))
       : React.createElement('div', { className: 'dsh-super-code-memory-workspace' },
-        React.createElement('nav', { className: 'dsh-super-code-memory-topic-index', 'aria-label': text(t, 'memory.topics') },
+        (topics.length > 0 || Boolean(topicFilter)) && React.createElement('nav', { className: 'dsh-super-code-memory-topic-index', 'aria-label': text(t, 'memory.topics') },
           React.createElement('div', { className: 'dsh-super-code-memory-topic-label' }, text(t, 'memory.topics'), React.createElement('span', null, topics.length)),
+          React.createElement('select', { className: 'dsh-super-code-memory-topic-select', value: topicFilter, 'aria-label': text(t, 'memory.topics'), onChange: event => changeTopic(event.target.value) },
+            topicChoices.map(({ topic, count }) => React.createElement('option', { key: topic, value: topic }, `${topic || text(t, 'memory.allTopics')} (${count})`))),
           React.createElement('div', { className: 'dsh-super-code-memory-topic-options' },
-            [{ topic: '', count: visibleState.items.length }, ...topics].map(({ topic, count }) => React.createElement(ActionButton, { key: topic, type: 'button', title: topic || text(t, 'memory.allTopics'), 'data-topic': topic, 'aria-pressed': topicFilter === topic, onClick: () => changeTopic(topic) },
+            topicChoices.map(({ topic, count }) => React.createElement(ActionButton, { key: topic, type: 'button', title: topic || text(t, 'memory.allTopics'), 'data-topic': topic, 'aria-pressed': topicFilter === topic, onClick: () => changeTopic(topic) },
               React.createElement(Glyph, { type: topic ? 'folder' : 'memory' }), React.createElement('span', null, topic || text(t, 'memory.allTopics')), React.createElement('small', null, count))))),
         React.createElement('div', { className: 'dsh-super-code-memory-results' },
-          React.createElement('div', { className: 'dsh-super-code-memory-list-heading' }, React.createElement('strong', null, topicFilter || text(t, 'memory.allTopics')), React.createElement('small', null, text(t, 'memory.count', { count: page.count }))),
+          !visibleState.manualRefresh && React.createElement('div', { role: 'status', className: 'dsh-super-code-memory-read-state' },
+            visibleState.loading && !visibleState.loaded && React.createElement('span', { className: tab.visible ? 'sc-action-wait' : undefined }, text(t, 'memory.loading'))),
+          listRetry,
+          visibleState.items.length > 0 && React.createElement('div', { className: 'dsh-super-code-memory-list-heading' }, React.createElement('strong', null, topicFilter || text(t, 'memory.allTopics')), React.createElement('small', null, text(t, 'memory.count', { count: page.count }))),
           React.createElement('div', { ref: list, className: 'dsh-super-code-memory-list', role: 'list', 'aria-busy': visibleState.loading, onScroll: event => { saved.top = event.currentTarget.scrollTop; setViewport(value => ({ ...value, top: saved.top })) } },
-            visibleState.loading && !visibleState.error && !visibleState.items.length && React.createElement('p', { role: 'status', className: 'dsh-super-code-memory-empty' }, text(t, 'memory.loading')),
-            visibleState.error && React.createElement('p', { role: 'alert' }, text(t, 'memory.error')),
-            !visibleState.error && !visibleState.loading && !page.count && React.createElement('p', { className: 'dsh-super-code-memory-empty' }, text(t, query || topicFilter ? 'memory.noMatches' : 'memory.empty')),
+            !visibleState.error && !visibleState.loading && !page.count && React.createElement('p', { className: 'dsh-super-code-memory-empty' }, text(t, query || topicFilter ? 'memory.noMatches' : 'memory.empty'),
+              (query || topicFilter) && React.createElement(ActionButton, { type: 'button', className: 'dsh-super-code-memory-reset', onClick: () => { changeTopic(''); changeQuery(''); searchInput.current?.focus() } }, text(t, 'memory.clearFilters'))),
             React.createElement('div', { 'aria-hidden': true, style: { height: page.before } }),
             page.rows.map(item => React.createElement('div', { role: 'listitem', key: `${item.topic}/${item.id}` },
-              React.createElement(ActionButton, { type: 'button', className: 'dsh-super-code-memory-row', 'data-topic': item.topic, 'data-kind': item.kind, onClick: () => choose({ topic: item.topic, id: item.id }) },
-                React.createElement('span', { className: 'dsh-super-code-memory-row-heading' }, React.createElement(Glyph, { type: 'folder' }), React.createElement('span', { className: 'dsh-super-code-memory-row-topic' }, item.topic)),
+              React.createElement(ActionButton, { type: 'button', className: 'dsh-super-code-memory-row', 'data-entry-id': item.id, 'data-topic': item.topic, 'data-kind': item.kind, onClick: () => openResult(item) },
                 React.createElement('strong', null, item.summary),
-                React.createElement('span', { className: 'dsh-super-code-memory-row-meta' }, React.createElement('span', { className: 'dsh-super-code-memory-row-kind' }, text(t, `memory.${item.kind}`)))))),
+                React.createElement('span', { className: 'dsh-super-code-memory-row-heading' }, React.createElement(Glyph, { type: 'folder' }), React.createElement('span', { className: 'dsh-super-code-memory-row-topic' }, item.topic),
+                  React.createElement('span', { className: 'dsh-super-code-memory-row-kind' }, text(t, `memory.${item.kind}`)))))),
             React.createElement('div', { 'aria-hidden': true, style: { height: page.after } })))),
     editing.confirmation && React.createElement(MemoryDeleteConfirmation, { store: editor, state: editing, t }))
 }

@@ -1,6 +1,7 @@
 import { validationRoot } from '../validation-root.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import z from '@deepseek-ai/schemastery'
 import { Context } from '@deepseek-ai/cordis'
 import { SkillRegistry } from '@deepseek-ai/dsh-skill'
 import { FileSystemSkillProvider } from '@deepseek-ai/dsh-skill-filesystem'
@@ -40,6 +41,38 @@ test('PStack includes its pinned Skill bodies and companion resources without re
   assert.ok(distribution.files['skills/poteto-mode/scripts/bun.lock'])
   assert.ok(distribution.files['agents/poteto-agent.md'])
   assert.ok(distribution.files.LICENSE)
+})
+
+test('Matt 初始化的原生命令菜单使用中文说明，英文与上游指令内容不变', async t => {
+  const { registry, change } = await fixture(t)
+  change({ mattpocockSkills: true })
+  const listed = (await registry.list()).find(row => row.name === 'setup-matt-pocock-skills')!
+  assert.match(listed.description, /为当前项目配置任务管理方式/)
+  const loaded = await registry.get(listed.name)
+  assert.ok(loaded?.content.includes('issue tracker'))
+})
+
+test('切换界面语言后，已缓存的 Matt 原生命令说明跟随更新', async t => {
+  class LocaleSettings extends SettingsProvider {
+    writable = true
+    protected async load(): Promise<Record<string, unknown>> { return { locale: { preference: 'zh' } } }
+    protected async persist(_ns: SettingsNamespace, _section: Record<string, unknown>): Promise<void> {}
+  }
+  const ctx = new Context()
+  t.after(() => ctx.fiber.dispose())
+  await ctx.plugin(LocaleSettings)
+  await ctx.inject(['settings'], () => {})
+  const settings = ctx.get('settings')!
+  settings.register('locale', z.object({ preference: z.string() }))
+  ctx.provide('superCodeConfiguration', { get: () => ({ mattpocockSkills: true }) })
+  const registry = new SkillRegistry(ctx)
+  await ctx.plugin({ apply, inject: ['skills', 'superCodeConfiguration'] }, { bundledSkillDir: resourceRoot, layout: 'builtin' })
+  const description = async () => (await registry.list()).find(row => row.name === 'setup-matt-pocock-skills')!.description
+  assert.match(await description(), /为当前项目配置/)
+  await settings.replace('locale', { preference: 'en' })
+  assert.match(await description(), /Configure this repo/)
+  await settings.replace('locale', { preference: 'zh-CN' })
+  assert.match(await description(), /为当前项目配置/)
 })
 
 test('missing switches expose no bundled Skills while an explicit enable still works', async t => {

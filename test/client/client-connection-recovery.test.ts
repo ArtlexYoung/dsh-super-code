@@ -421,7 +421,7 @@ test('connection settings show the actual unavailable service state when credent
   }
   const render = fixture(api)
   render(); await tick()
-  assert.equal(nodes(render()).some(row => row.props.role === 'status' && row.children.includes('connection.state.error')), true,
+  assert.equal(nodes(render()).some(row => row.props.role === 'status' && nodes(row).some(child => child.children.includes('connection.state.error'))), true,
     'a failed credential read must not hide a successfully read unavailable-service snapshot behind loading')
   assert.equal(nodes(render()).find(row => row.props.id === 'super-code-connection-port').props.disabled, true)
   assert.equal(nodes(render()).some(row => row.children.includes('connection.error.unavailable')), true)
@@ -1011,12 +1011,11 @@ for (const section of ['context', 'protection']) test(`${section} reset claims t
   action('budget.reset').props.onClick()
   const resetting = action('budget.resetConfirm').props.onClick()
   const busyInput = field()
-  const again = action('budget.reset')
-  // Use only enabled actions, as a user can while the original save is delayed.
-  if (!again.props.disabled) {
-    again.props.onClick()
-    action('budget.resetConfirm').props.onClick()
-  }
+  const busyConfirm = nodes(render()).find(row => typeof row.props.onClick === 'function'
+    && nodes(row).some(child => child.children.includes('budget.resetting')))
+  assert.ok(busyConfirm, 'the confirmation remains visible while the previous write completes')
+  assert.equal(busyConfirm.props.disabled, true)
+  assert.equal(action('preset.cancel').props.disabled, true)
   finish(); await resetting; await tick()
   assert.equal(writes.length, 2, 'one autosave and one reset; repeated confirmation must not submit a stale revision')
   assert.equal(busyInput.props.disabled, true, 'reset must disable edits while waiting for the prior save')
@@ -1046,9 +1045,9 @@ test('reset cancellation makes no write and a failed reset unlocks an explicit r
   action('budget.reset').props.onClick(); await action('budget.resetConfirm').props.onClick()
   assert.deepEqual(stored, budgetInitial())
   assert.equal(nodes(render()).some(row => row.children.includes('budget.error.save-failed')), true)
-  assert.equal(action('budget.reset').props.disabled, false)
+  assert.equal(action('budget.resetConfirm').props.disabled, false)
   fail = false
-  action('budget.reset').props.onClick(); await action('budget.resetConfirm').props.onClick()
+  await action('budget.resetConfirm').props.onClick()
   assert.deepEqual(writes.map(row => row.revision), ['4', '4'])
   assert.equal(stored.revision, 5)
   assert.equal(nodes(render()).some(row => row.children.includes('budget.resetDone')), true)
@@ -1074,7 +1073,7 @@ test('a reset stops if its pending autosave returns a read-only snapshot', async
     configuration: JSON.parse(writes[0].content) } } })
   await resetting; await tick()
   assert.equal(writes.length, 1, 'read-only response prevents the reset write')
-  assert.equal(action('budget.reset').props.disabled, true)
+  assert.equal(action('budget.resetConfirm').props.disabled, true)
   assert.equal(nodes(render()).some(row => row.children.includes('budget.resetDone')), false)
 })
 

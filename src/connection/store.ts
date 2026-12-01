@@ -1,4 +1,5 @@
 /** Profile-local storage. Claim before reading/writing; never replay dispatch intents on boot. */
+import { readFileSync, unlinkSync } from 'node:fs'
 import { chmod, mkdir, open, readFile, rename, unlink, lstat, link } from 'node:fs/promises'
 import { join, isAbsolute, relative } from 'node:path'
 import { randomBytes, randomUUID, createHash } from 'node:crypto'
@@ -32,6 +33,11 @@ export class ConnectionStore {
   private lock: string = ''
   private owned: boolean = false
   private writable: boolean = false
+  private readonly releaseOnExit = (): void => {
+    // Some older hosts call process.exit before their asynchronous plugin teardown finishes.
+    // If the filesystem is already unavailable, the next owner can recover the dead PID.
+    try { this.releaseOwner() } catch { /* Recoverable on the next startup. */ }
+  }
   constructor(readonly directory: string) {}
   async initialize(): Promise<void> {
     if (this.owned) throw new ConnectionError('profile-busy')
@@ -89,6 +95,7 @@ export class ConnectionStore {
     }
     this.lock = token
     this.owned = true; this.writable = true
+    process.once('exit', this.releaseOnExit)
   }
   private assertDead(token: string): void {
     const pid = Number(token.split(':')[0])
@@ -116,11 +123,16 @@ export class ConnectionStore {
   }
   async close(): Promise<void> {
     this.writable = false
+    this.releaseOwner()
+    process.off('exit', this.releaseOnExit)
+  }
+  private releaseOwner(): void {
     if (!this.owned) return
-    const token = this.lock
-    await this.release(token)
+    const path = join(this.directory, 'owner.lock')
+    try { if (readFileSync(path, 'utf8') === this.lock) unlinkSync(path) }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
     // Keep failed releases retryable without permitting further profile writes.
-    if (this.lock === token) this.owned = false
+    this.owned = false
   }
   private async release(token: string, path = join(this.directory, 'owner.lock')): Promise<void> {
     try { if (await readFile(path, 'utf8') === token) await unlink(path) }

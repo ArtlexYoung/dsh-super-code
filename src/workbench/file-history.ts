@@ -8,40 +8,82 @@ import { z } from 'zod'
 import { operateFile, operationSchema } from './operations.js'
 import type { WorkbenchRoot } from './files.js'
 import { containsPath } from './git/filesystem.js'
+import { applyFormatBatch, fileFormatSchema, prepareFormatBatch } from './file-format.js'
+import type { FormatBatchItem } from './file-format.js'
+import { pathSchema } from './files.js'
 import { moveToTrash } from './trash.js'
 
 const tokenSchema = z.string().uuid()
 const schema = z.union([operationSchema,
+  z.object({ action: z.literal('format'), path: pathSchema, format: fileFormatSchema, recursive: z.boolean(), version: z.string().min(1).max(4096).optional() }).strict(),
   z.object({ action: z.enum(['undo', 'redo']), token: tokenSchema, version: z.string().min(1).max(4096).optional() }).strict(),
   z.object({ action: z.literal('releaseHistory'), tokens: z.array(tokenSchema).max(100) }).strict(),
 ])
 interface FileRecord { root: string; path: string; backup: string; before: string | null; after: string | null; undone: boolean }
+interface FormatRecord { root: string; path: string; items: FormatBatchItem[]; undone: boolean }
 interface MoveRecord { root: string; path: string; destination: string; version: string | undefined; undone: boolean }
-export interface FileOperationResult { path: string; previousPath?: string; version?: string; previousVersion?: string; token?: string }
+export interface FileOperationResult { path: string; previousPath?: string; version?: string; previousVersion?: string; token?: string; paths?: string[]; skipped?: number }
 
-/** 内容指纹不依赖复制后的时间戳，也覆盖二进制、空目录和权限变化。 */
+const FILE_HISTORY_BATCH_SIZE = 6
+const BUFFERED_FINGERPRINT_LIMIT = 64n * 1024n
+
+interface FingerprintPart { metadata: string; names?: string[]; content?: string }
+
+async function fingerprintPart(path: string, relative: string, signal: AbortSignal): Promise<FingerprintPart | null> {
+  const current = relative ? join(path, relative) : path
+  let info
+  try { info = await native.lstat(current, { bigint: true }) }
+  catch (error) { if (!relative && (error as NodeJS.ErrnoException).code === 'ENOENT') return null; throw error }
+  if (info.isSymbolicLink()) {
+    if (!relative) throw new Error('WORKBENCH_FILE_LINK')
+    return { metadata: JSON.stringify([relative, 'link', await native.readlink(current)]) }
+  }
+  if (!info.isDirectory() && !info.isFile()) throw new Error('WORKBENCH_FILE_LINK')
+  const metadata = JSON.stringify([relative, info.isDirectory(), String(info.mode), info.isFile() ? String(info.size) : null])
+  if (info.isDirectory()) return { metadata, names: (await native.readdir(current)).sort() }
+  const content = createHash('sha256')
+  if (info.size <= BUFFERED_FINGERPRINT_LIMIT) {
+    const file = await native.open(current, 'r')
+    try {
+      const bytes = Buffer.allocUnsafe(Number(info.size))
+      let offset = 0
+      while (offset < bytes.length) {
+        signal.throwIfAborted()
+        const { bytesRead } = await file.read(bytes, offset, bytes.length - offset, offset)
+        if (!bytesRead) throw new Error('WORKBENCH_UNDO_CONFLICT')
+        offset += bytesRead
+      }
+      content.update(bytes)
+    } finally { await file.close() }
+  }
+  if (info.size > BUFFERED_FINGERPRINT_LIMIT) {
+    for await (const chunk of createReadStream(current, { signal })) content.update(chunk)
+  }
+  const after = await native.stat(current, { bigint: true })
+  if (info.size !== after.size || info.mtimeNs !== after.mtimeNs || info.ino !== after.ino) throw new Error('WORKBENCH_UNDO_CONFLICT')
+  return { metadata, content: content.digest('hex') }
+}
+
+/** 内容指纹忽略复制后的时间戳，覆盖二进制、空目录和权限。 */
 async function fingerprint(path: string, signal: AbortSignal): Promise<string | null> {
-  const hash = createHash('sha256'), queue = [path]
-  while (queue.length) {
+  const hash = createHash('sha256'), queue = ['']
+  // 同时读取一批路径，按固定的目录顺序汇总，与磁盘返回顺序无关。
+  for (let cursor = 0; cursor < queue.length;) {
     signal.throwIfAborted()
-    const current = queue.pop()!
-    let info
-    try { info = await native.lstat(current, { bigint: true }) }
-    catch (error) { if (current === path && (error as NodeJS.ErrnoException).code === 'ENOENT') return null; throw error }
-    if (info.isSymbolicLink()) {
-      if (current === path) throw new Error('WORKBENCH_FILE_LINK')
-      hash.update(JSON.stringify([current.slice(path.length), 'link', await native.readlink(current)])); continue
-    }
-    if (!info.isDirectory() && !info.isFile()) throw new Error('WORKBENCH_FILE_LINK')
-    hash.update(JSON.stringify([current.slice(path.length), info.isDirectory(), String(info.mode), info.isFile() ? String(info.size) : null]))
-    if (info.isDirectory()) {
-      const names = (await native.readdir(current)).sort()
-      hash.update(JSON.stringify(names))
-      for (const name of names.reverse()) queue.push(join(current, name))
-    } else {
-      for await (const part of createReadStream(current, { signal })) hash.update(part)
-      const after = await native.stat(current, { bigint: true })
-      if (info.size !== after.size || info.mtimeNs !== after.mtimeNs || info.ino !== after.ino) throw new Error('WORKBENCH_UNDO_CONFLICT')
+    const batch = queue.slice(cursor, cursor + FILE_HISTORY_BATCH_SIZE)
+    cursor += batch.length
+    const parts = await Promise.allSettled(batch.map(relative => fingerprintPart(path, relative, signal)))
+    signal.throwIfAborted()
+    for (const [index, result] of parts.entries()) {
+      if (result.status === 'rejected') throw result.reason
+      const part = result.value
+      if (!part) return null
+      hash.update(part.metadata)
+      if (part.content) hash.update(part.content)
+      if (part.names) {
+        hash.update(JSON.stringify(part.names))
+        for (const name of part.names) queue.push(join(batch[index]!, name))
+      }
     }
   }
   return hash.digest('hex')
@@ -56,13 +98,23 @@ async function copyExclusive(source: string, target: string, signal: AbortSignal
   const queue = [{ source, target, mode: info.mode }]
   for (let cursor = 0; cursor < queue.length; cursor++) {
     const directory = queue[cursor]!
-    for (const name of await native.readdir(directory.source)) {
+    const names = await native.readdir(directory.source)
+    for (let start = 0; start < names.length; start += FILE_HISTORY_BATCH_SIZE) {
       signal.throwIfAborted()
-      const from = join(directory.source, name), to = join(directory.target, name), item = await native.lstat(from)
-      if (item.isSymbolicLink()) { await native.symlink(await native.readlink(from), to); continue }
-      if (!item.isDirectory() && !item.isFile()) throw new Error('WORKBENCH_FILE_LINK')
-      if (item.isDirectory()) { await native.mkdir(to, { mode: 0o700 }); queue.push({ source: from, target: to, mode: item.mode }) }
-      else { await native.copyFile(from, to, constants.COPYFILE_EXCL); await native.chmod(to, item.mode) }
+      const batch = names.slice(start, start + FILE_HISTORY_BATCH_SIZE)
+      // 等本批写入全部结束再报告失败，避免备份清理和未完成的写入相撞。
+      const copied = await Promise.allSettled(batch.map(async name => {
+        const from = join(directory.source, name), to = join(directory.target, name), item = await native.lstat(from)
+        if (item.isSymbolicLink()) { await native.symlink(await native.readlink(from), to); return }
+        if (!item.isDirectory() && !item.isFile()) throw new Error('WORKBENCH_FILE_LINK')
+        if (item.isDirectory()) { await native.mkdir(to, { mode: 0o700 }); return { source: from, target: to, mode: item.mode } }
+        await native.copyFile(from, to, constants.COPYFILE_EXCL)
+        await native.chmod(to, item.mode)
+      }))
+      for (const entry of copied) {
+        if (entry.status === 'rejected') throw entry.reason
+        if (entry.value) queue.push(entry.value)
+      }
     }
   }
   for (const directory of queue.reverse()) await native.chmod(directory.target, directory.mode)
@@ -70,7 +122,7 @@ async function copyExclusive(source: string, target: string, signal: AbortSignal
 
 /** 恢复令牌只在本次宿主进程内有效，备份放在项目之外。 */
 export class FileHistory {
-  private readonly records = new Map<string, FileRecord | MoveRecord>()
+  private readonly records = new Map<string, FileRecord | MoveRecord | FormatRecord>()
   private pending: Promise<unknown> = Promise.resolve()
   private closed = false
   constructor(private readonly fs: FileSystem, private readonly storage: string = tmpdir(), private readonly trash: typeof moveToTrash = moveToTrash) {}
@@ -86,6 +138,14 @@ export class FileHistory {
         return { path: '' }
       }
       if ('token' in input) return this.restore(root, base.path, input, signal)
+      if (input.action === 'format') {
+        const { items, skipped } = await prepareFormatBatch(this.fs, root, input.path, input.format, input.recursive, input.version, signal)
+        if (!items.length) return { path: input.path, paths: [], skipped }
+        await applyFormatBatch(this.fs, root, items, false, signal)
+        const token = randomUUID()
+        this.records.set(token, { root: base.path, path: input.path, items, undone: false })
+        return { path: input.path, token, skipped, paths: items.map(item => item.path) }
+      }
       if (input.action === 'absolutePath') return operateFile(this.fs, root, input, signal)
       if (input.action === 'move') {
         const result = await operateFile(this.fs, root, input, signal), token = randomUUID()
@@ -140,6 +200,11 @@ export class FileHistory {
   private async restore(root: WorkbenchRoot, base: string, input: { action: 'undo' | 'redo'; token: string; version?: string }, signal: AbortSignal): Promise<FileOperationResult> {
     const entry = this.records.get(input.token)
     if (!entry || entry.root !== base || entry.undone === (input.action === 'undo')) throw new Error('WORKBENCH_UNDO_EXPIRED')
+    if ('items' in entry) {
+      await applyFormatBatch(this.fs, root, entry.items, input.action === 'undo', signal)
+      entry.undone = !entry.undone
+      return { path: entry.path, paths: entry.items.map(item => item.path) }
+    }
     if ('destination' in entry) {
       const result = await operateFile(this.fs, root, { action: 'move', path: entry.undone ? entry.path : entry.destination, destination: entry.undone ? entry.destination : entry.path, version: input.version || entry.version }, signal)
       this.moved(base, result)

@@ -44,7 +44,7 @@ let gate=false,fail=false,historyCalls=0;const pending=[];
 async function post(method,input,signal){const res=await fetch('/rpc',{method:'POST',signal,headers:{'content-type':'application/json'},body:JSON.stringify({method,input,backend:query.get('backend')})});const out=await res.json();if(out.error)throw new Error(out.error);return out.value}
 const api={list:(path,signal)=>post('list',path,signal),project:signal=>post('project',null,signal),read:(path,signal)=>post('read',path,signal),
  fileOperation:async input=>input.action==='absolutePath'?{path:'/demo'}:{},models:async()=>[],
- async git(input,signal){if(input.action==='lineHistory')historyCalls++;if(fail&&input.action==='lineHistory')throw new Error('WORKBENCH_GIT_STALE');const result=await post('git',input,signal);if(gate&&['lineHistory','lineHistoryDiff'].includes(input.action))await new Promise(resolve=>pending.push(resolve));return result},
+ async git(input,signal){if(input.action==='lineHistory')historyCalls++;if(fail&&input.action==='lineHistory')throw new Error('WORKBENCH_GIT_STALE');const result=await post('git',input,signal);if(gate&&['lineHistory','lineHistoryDiff'].includes(input.action))await new Promise(resolve=>pending.push({ resolve, signal }));return result},
 };
 const controller=createWorkbench(api,t),mount=createRoot(document.getElementById('root'));
 function Button({children,...props}){return <button {...props}>{children}</button>}
@@ -54,7 +54,7 @@ mount.render(<Workbench workbench={controller} Button={Button} Select={Select} M
 window.links=0;window.test={controller,ready:()=>controller.snapshot().directories.has(''),visit:()=>controller.visit({file:'main.ts'}),
  select:(from,to=from)=>controller.view().dispatch({selection:{anchor:from,head:to}}),panel:()=>controller.snapshot().panel,
  prefs:palette=>controller.settings({...controller.snapshot().preferences,palette}),gate:value=>{gate=value},fail:value=>{fail=value},count:()=>pending.length,calls:()=>historyCalls,
- release:()=>{for(const resolve of pending.splice(0))resolve()},dispose:()=>{mount.unmount();controller.dispose()}};
+ cancelled:()=>pending.map(({signal})=>signal.aborted),release:()=>{for(const {resolve} of pending.splice(0))resolve()},dispose:()=>{mount.unmount();controller.dispose()}};
 `;
 const worker = await build({ entryPoints: [join(repo, 'builtin/workbench/analysis/worker.js')], bundle: true, write: false, format: 'iife', platform: 'browser' });
 const built = await build({ stdin: { contents: fixture, loader: 'jsx', resolveDir: repo }, bundle: true, write: false, format: 'esm', platform: 'browser', loader: { '.css': 'text' }, define: { __WORKBENCH_ANALYSIS_WORKER__: JSON.stringify(worker.outputFiles[0].text) } });
@@ -118,14 +118,50 @@ try {
       await page.evaluate(() => { const doc=window.test.controller.view().state.doc;window.test.select(doc.line(3).from,doc.line(3).to);window.test.gate(true); });
       await openHistory(page);
       await page.waitForFunction(() => window.test.count() === 1);
-      await page.getByRole('button', { name: '停止', exact: true }).click();
+      const panel = page.locator('.sc-wb-code-history');
+      const stop = panel.getByRole('button', { name: '停止', exact: true });
+      const retry = panel.getByRole('button', { name: '重试', exact: true });
+      const stopped = panel.getByRole('status').filter({ hasText: '已停止查询' });
+      await stop.press('Enter');
+      await stopped.waitFor({ timeout: 1500 });
+      assert.equal(await panel.locator('.sc-wb-git-split').getAttribute('aria-busy'), 'false');
+      assert.equal(await panel.getByRole('alert').count(), 0);
+      assert.equal(await retry.evaluate(button => button === document.activeElement), true);
+      assert.deepEqual(await page.evaluate(() => window.test.cancelled()), [true]);
+      assert.equal(await panel.getByText('0 次修改', { exact: true }).count(), 0);
+      assert.equal(await panel.locator('.sc-wb-git-empty').count(), 0);
       await page.evaluate(() => { window.test.gate(false); });
-      await page.locator('.sc-wb-code-history button[title="刷新文件与索引"]').click();
-      await page.locator('.sc-wb-code-history-list button').first().waitFor();
+      await page.keyboard.press('Enter');
+      const entries = panel.locator('.sc-wb-code-history-list button');
+      await entries.first().waitFor();
+      await panel.getByText('选择一条提交记录查看改动', { exact: true }).waitFor();
+      assert.equal(await panel.locator('[data-history-refresh]').evaluate(button => button === document.activeElement), true);
       await page.evaluate(() => window.test.release());
       assert.equal((await page.evaluate(() => window.test.panel())).title, '选区历史');
+
       await page.evaluate(() => window.test.gate(true));
-      await page.locator('.sc-wb-code-history-list button').first().click();
+      await entries.first().click();
+      await page.waitForFunction(() => window.test.count() === 1);
+      await stop.click();
+      await stopped.waitFor({ timeout: 1500 });
+      assert.equal(await entries.first().getAttribute('aria-pressed'), 'true');
+      assert.deepEqual(await page.evaluate(() => window.test.cancelled()), [true]);
+      await page.evaluate(() => { window.test.gate(false); });
+      await retry.click();
+      const latest = panel.locator('.cm-content').filter({ hasText: 'return value + 35' });
+      await latest.waitFor();
+
+      await entries.nth(1).click();
+      const previous = panel.locator('.cm-content').filter({ hasText: 'return value + 33' });
+      await previous.waitFor();
+      await page.evaluate(async () => {
+        window.test.release();
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      });
+      assert.equal(await latest.count(), 0);
+      assert.equal(await previous.isVisible(), true);
+      await page.evaluate(() => window.test.gate(true));
+      await entries.first().click();
       await page.waitForFunction(() => window.test.count() === 1);
       await page.keyboard.press('Escape'); await page.evaluate(() => window.test.release());
       await page.locator('.sc-wb-code-history').waitFor({ state: 'detached' });

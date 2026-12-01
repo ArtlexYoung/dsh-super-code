@@ -3,6 +3,7 @@ import { refreshMarks } from './selection-extension.js';
 import { errorText, message } from '../locales.js';
 import { createConversationStore } from './conversations.js';
 import { uniqueId } from '../id.js';
+import { untilAborted } from '../until-aborted.js';
 import { selectionContext } from '../../../src/workbench/assistant-context.ts';
 
 export function createSelectionAssistant({ editor, api, changed, t, stores, modelOptions = () => ({}), translationLanguage = () => t('translationLanguage') }) {
@@ -41,7 +42,7 @@ export function createSelectionAssistant({ editor, api, changed, t, stores, mode
     const thread = [...store.files.values()].flat().find(item => item.id === id);
     if (!thread) return;
     if (active !== thread) close();
-    active = thread; visible = true; mode = thread.kind === 'translation' ? 'translate' : 'ask';
+    active = thread; visible = true; mode = thread.kind === 'translation' ? 'translate' : thread.draftMode || 'ask';
     if (thread.stale) thread.note = t('stale');
     publish();
   }
@@ -57,7 +58,7 @@ export function createSelectionAssistant({ editor, api, changed, t, stores, mode
       store.files.set(thread.file, [...threads(), thread]);
     }
     open(thread.id);
-    if (action === 'translate' && !thread.messages.length) {
+    if (action === 'translate' && !thread.messages.length && !thread.draft.trim()) {
       thread.draft = message(t, 'translationRequest', { text: thread.original, language });
       return send();
     }
@@ -70,26 +71,31 @@ export function createSelectionAssistant({ editor, api, changed, t, stores, mode
   async function send() {
     if (!active || active.status === 'running' || !active.draft.trim()) return;
     if (active.proposal?.state === 'pending') { active.note = t('editReviewFirst'); refresh(); return; }
-    const thread = active, origin = store, view = editor.view(), instruction = thread.draft.trim(), selectedMode = mode;
+    const thread = active, origin = store, view = editor.view(), draft = thread.draft, selectedMode = mode;
+    const instruction = draft.trim();
     let snapshot, source;
     try { if (selectedMode !== 'translate') { if (thread.file !== editor.file() || !view) throw new Error(); snapshot = selectionSnapshot(thread, view.state); source = selectionContext(view.state.doc, thread.from, thread.to); } }
     catch (error) { thread.note = error.message === 'WORKBENCH_SELECTION_SIZE' ? errorText(error, t) : t('stale'); publish(); return; }
     const abort = new AbortController(), history = thread.messages.map(({ role, text }) => ({ role, text }));
-    origin.pending.set(thread.id, abort); owned.add(thread.id); thread.status = 'running'; thread.note = '';
+    origin.pending.set(thread.id, abort); owned.add(thread.id); thread.status = 'running'; thread.note = ''; thread.draftMode = selectedMode;
     thread.messages.push({ role: 'user', mode: selectedMode, text: instruction }); thread.draft = ''; refresh();
     try {
       const options = modelOptions(selectedMode === 'translate' ? 'translation' : 'quick');
-      const result = selectedMode === 'translate'
-        ? await api.translate({ instruction, history, ...options }, abort.signal)
-        : await api.assist({ file: thread.file, ...source, mode: selectedMode, instruction, history, ...options }, abort.signal);
+      const result = await untilAborted(() => selectedMode === 'translate'
+        ? api.translate({ instruction, history, ...options }, abort.signal)
+        : api.assist({ file: thread.file, ...source, mode: selectedMode, instruction, history, ...options }, abort.signal), abort.signal);
       abort.signal.throwIfAborted();
       if (selectedMode !== 'translate' && thread.file !== editor.file()) throw new Error(t('stopped'));
       if (result.kind === 'edit') {
         thread.proposal = { id: uniqueId(), state: 'pending', before: snapshot.original, after: result.replacement, snapshot };
         thread.messages.push({ role: 'assistant', text: result.replacement || t('editDeleteProposal'), proposalId: thread.proposal.id });
       } else thread.messages.push({ role: 'assistant', text: result.text });
-      thread.status = 'idle';
-    } catch (error) { thread.status = abort.signal.aborted ? 'stopped' : 'error'; thread.note = abort.signal.aborted ? t('stopped') : errorText(error, t); }
+      thread.status = 'idle'; thread.draftMode = undefined;
+    } catch (error) {
+      thread.draft = draft; thread.messages.pop();
+      thread.status = abort.signal.aborted ? 'stopped' : 'error';
+      thread.note = abort.signal.aborted ? t('stopped') : errorText(error, t);
+    }
     finally { origin.pending.delete(thread.id); owned.delete(thread.id); origin.publish(); }
   }
   function changeProposal(thread, proposal, view, undo) {
@@ -123,8 +129,8 @@ export function createSelectionAssistant({ editor, api, changed, t, stores, mode
   }
   return {
     threads, open, select, close, send, stop, remove, bind, review,
-    draft(value) { if (active) { active.draft = value; refresh(); } },
-    mode(value) { mode = value; publish(); },
+    draft(value) { if (active && active.status !== 'running') { active.draft = value; active.draftMode = mode; refresh(); } },
+    mode(value) { if (active?.status !== 'running') { mode = value; if (active?.draft.trim()) active.draftMode = mode; publish(); } },
     pin() { if (active) { active.pinned = !active.pinned; refresh(); } },
     validateRestored(file, state) {
       let checked = false;

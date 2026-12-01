@@ -5,4 +5,6 @@ export const library: {
   git: typeof import('isomorphic-git')
   diff: Pick<typeof import('diff'), 'diffLines'>
   http: typeof import('isomorphic-git/http/node').default
+  GitIndexManager: typeof import('isomorphic-git/managers').GitIndexManager
+  FileSystem: typeof import('isomorphic-git/models').FileSystem
 } = createRequire(import.meta.url)('../../../dist/git.cjs')

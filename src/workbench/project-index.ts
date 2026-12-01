@@ -5,27 +5,72 @@ import type { WorkbenchRoot } from './files.js'
 
 export const INDEX_BYTES: number = 16 * 1024 * 1024
 const OWNER = 'dsh-super-code-workbench'
-const FORMAT = 1
-const CACHE_PATH = '.dsh-super-code/index/workbench-v1.json'
+const CACHE_PATH = '.dsh-super-code/index/workbench-v3.json'
+const FORMAT = 3
+const ENTRY_BYTES = INDEX_BYTES - 1024
+const FILTER_WORDS = 64
+const MAX_FILTER_WORD = 0xffffffff
+const MAX_SYMBOL_CHARS = 2 * 1024 * 1024
 const path = z.string().min(1).max(4096).refine(value => !/[\\\0]/.test(value) && !value.startsWith('/') && !/^[a-z]:/i.test(value) && value.split('/').every(part => part && part !== '.' && part !== '..') && !value.startsWith('.dsh-super-code/index/'))
-const position = z.number().int().nonnegative().max(2 * 1024 * 1024)
-const symbol = z.object({ name: z.string().min(1).max(2 * 1024 * 1024), offset: position, line: position, character: position, kind: z.enum(['function', 'variable', 'property', 'selector', 'tag', 'schema']) }).strict()
+const version = z.string().min(1).max(4096)
+const filter = z.array(z.number().int().min(0).max(MAX_FILTER_WORD)).length(FILTER_WORDS)
+const key = z.string().regex(/^[a-z]+:[a-f0-9]{64}$/)
+const position = z.number().int().nonnegative().max(MAX_SYMBOL_CHARS)
+const name = z.string().min(1).max(MAX_SYMBOL_CHARS)
+// 元组中的符号类型使用下列固定顺序的编号。改变顺序时必须更新磁盘格式版本。
+const kind = z.enum(['function', 'variable', 'property', 'selector', 'tag', 'schema'])
+const symbolKinds = kind.options
+const symbol = z.object({ name, offset: position, line: position, character: position, kind }).strict()
 export interface IndexSymbol { name: string; offset: number; line: number; character: number; kind: 'function' | 'variable' | 'property' | 'selector' | 'tag' | 'schema' }
 export interface IndexEntry { path: string; version: string; filter: number[]; key?: string; symbols?: IndexSymbol[] }
-const entry: z.ZodType<IndexEntry> = z.object({ path, version: z.string().min(1).max(4096), filter: z.array(z.number().int().min(0).max(0xffffffff)).length(64),
-  key: z.string().regex(/^[a-z]+:[a-f0-9]{64}$/).optional(), symbols: z.array(symbol).optional(),
-}).strict().refine(value => (value.key === undefined) === (value.symbols === undefined) && (value.symbols?.every((symbol, i, all) => !i || all[i - 1]!.offset <= symbol.offset) ?? true))
+const orderedOffsets = <T>(symbols: T[], offset: (symbol: T) => number): boolean => symbols.every((symbol, i) => !i || offset(symbols[i - 1]!) <= offset(symbol))
+const entry: z.ZodType<IndexEntry> = z.object({ path, version, filter, key: key.optional(), symbols: z.array(symbol).optional() })
+  .strict().refine(value => (value.key === undefined) === (value.symbols === undefined) && (!value.symbols || orderedOffsets(value.symbols, symbol => symbol.offset)))
 export const indexEntries: z.ZodType<IndexEntry[]> = z.array(entry)
-const envelope = z.object({ owner: z.literal(OWNER), format: z.literal(FORMAT), root: z.string(), checksum: z.string(), entries: indexEntries }).strict()
+type PackedSymbol = [string, number, number, number, number]
+
+function unsignedInteger(value: unknown, maximum: number): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= maximum
+}
+
+function validFilter(value: unknown): value is number[] {
+  return Array.isArray(value) && value.length === FILTER_WORDS && value.every(word => unsignedInteger(word, MAX_FILTER_WORD))
+}
+
+function validPackedSymbols(value: unknown): value is PackedSymbol[] {
+  if (!Array.isArray(value)) return false
+  let previousOffset = 0
+  for (const item of value) {
+    if (!Array.isArray(item) || item.length !== 5) return false
+    const [name, offset, line, character, kind]: unknown[] = item
+    if (typeof name !== 'string' || !name.length || name.length > MAX_SYMBOL_CHARS || !unsignedInteger(kind, symbolKinds.length - 1)) return false
+    if (!unsignedInteger(offset, MAX_SYMBOL_CHARS) || offset < previousOffset || !unsignedInteger(line, MAX_SYMBOL_CHARS) || !unsignedInteger(character, MAX_SYMBOL_CHARS)) return false
+    previousOffset = offset
+  }
+  return true
+}
+
+// 磁盘 JSON 已生成元组。校验位图和符号时直接检查这些值，避免为每个数字或符号再复制一份。
+const packedEntry = z.tuple([path, version, z.custom<number[]>(validFilter), key.nullable(), z.custom<PackedSymbol[]>(validPackedSymbols).nullable()])
+  .refine(([, , , key, symbols]) => (key === null) === (symbols === null))
+type PackedEntry = z.infer<typeof packedEntry>
+const envelope = z.object({ owner: z.literal(OWNER), format: z.literal(FORMAT), root: z.string(), checksum: z.string(), entries: z.array(packedEntry) }).strict()
 const digest = (text: string): string => createHash('sha256').update(text).digest('hex')
-const checksum = (entries: IndexEntry[]): string => digest(JSON.stringify(entries.map(item => [item.path, item.version, item.filter, item.key,
-  item.symbols?.map(symbol => [symbol.name, symbol.offset, symbol.line, symbol.character, symbol.kind])])))
+const pack = ({ path, version, filter, key, symbols }: IndexEntry): PackedEntry => [path, version, filter, key ?? null,
+  symbols?.map(({ name, offset, line, character, kind }) => [name, offset, line, character, symbolKinds.indexOf(kind)]) ?? null]
+function unpack([path, version, filter, key, symbols]: PackedEntry): IndexEntry {
+  if (key === null || symbols === null) return { path, version, filter }
+  return { path, version, filter, key, symbols: symbols.map(([name, offset, line, character, kind]) => ({ name, offset, line, character, kind: symbolKinds[kind]! })) }
+}
 
 /** 缓存只拥有元数据；读取失败或预算不足均回到完整扫描。 */
 export class ProjectIndex {
-  private readonly entries = new Map<string, { entry: IndexEntry; bytes: number }>()
+  private readonly entries = new Map<string, { entry: IndexEntry; serialized: string; bytes: number }>()
+  private readonly filters = new Set<string>()
   private bytes = 0
+  private symbolBytes = 0
   private dirty = false
+  private writeFailed = false
   private writable = true
   private version?: FsVersion
   private pending: Promise<unknown> = Promise.resolve()
@@ -44,9 +89,10 @@ export class ProjectIndex {
       index.writable = false
       if (info.type !== 'file' || info.size !== undefined && info.size > INDEX_BYTES) return index
       const text = new TextDecoder('utf8', { fatal: true }).decode(await fs.readBytes(target, signal, INDEX_BYTES))
+      signal.throwIfAborted()
       const parsed = envelope.safeParse(JSON.parse(text))
-      if (!parsed.success || parsed.data.root !== digest(base.targetKey) || parsed.data.checksum !== checksum(parsed.data.entries)) return index
-      for (const item of parsed.data.entries) index.set(item)
+      if (!parsed.success || parsed.data.root !== digest(base.targetKey) || parsed.data.checksum !== digest(JSON.stringify(parsed.data.entries))) return index
+      for (const item of parsed.data.entries) index.set(unpack(item))
       index.version = info.version; index.writable = true; index.dirty = false
     } catch { signal.throwIfAborted(); index.writable = false }
     return index
@@ -61,19 +107,31 @@ export class ProjectIndex {
     const old = this.entries.get(value.path)
     // 搜索更新过滤器时保留同版本的符号，版本变化则一起失效。
     const next = old?.entry.version === value.version ? { ...old.entry, ...value } : value
-    const serialized = JSON.stringify(next), bytes = Buffer.byteLength(serialized) + 1
-    if (old && serialized === JSON.stringify(old.entry)) return
-    if (old) { this.entries.delete(value.path); this.bytes -= old.bytes }
-    if (bytes > INDEX_BYTES - 1024) { this.dirty = true; return }
-    while (this.bytes + bytes > INDEX_BYTES - 1024) {
-      const key = this.entries.keys().next().value!
-      this.bytes -= this.entries.get(key)!.bytes; this.entries.delete(key)
-    }
-    this.entries.set(value.path, { entry: next, bytes }); this.bytes += bytes; this.dirty = true
+    const serialized = JSON.stringify(pack(next)), bytes = Buffer.byteLength(serialized) + 1
+    if (old?.serialized === serialized) return
+    // 已缓存的符号占满预算时，继续接纳新文件会导致每次重开都淘汰上一轮的命中项。
+    if (this.symbolBytes - (old?.entry.symbols ? old.bytes : 0) + bytes > ENTRY_BYTES) return
+    if (old) this.remove(value.path)
+    while (this.bytes + bytes > ENTRY_BYTES) this.remove(this.filters.values().next().value!)
+    this.entries.set(value.path, { entry: next, serialized, bytes })
+    if (next.symbols) this.symbolBytes += bytes
+    else this.filters.add(value.path)
+    this.bytes += bytes; this.dirty = true
+  }
+
+  private remove(path: string): void {
+    const value = this.entries.get(path)!
+    this.entries.delete(path); this.filters.delete(path); this.bytes -= value.bytes
+    if (value.entry.symbols) this.symbolBytes -= value.bytes
+    this.dirty = true
   }
 
   retain(paths: Set<string>): void {
-    for (const [path, value] of this.entries) if (!paths.has(path)) { this.entries.delete(path); this.bytes -= value.bytes; this.dirty = true }
+    for (const path of this.entries.keys()) if (!paths.has(path)) this.remove(path)
+  }
+
+  retryWrite(root: WorkbenchRoot, signal: AbortSignal): void {
+    if (this.writeFailed) void this.flush(root, signal).catch(() => {})
   }
 
   flush(root: WorkbenchRoot, signal: AbortSignal): Promise<boolean> {
@@ -85,13 +143,15 @@ export class ProjectIndex {
         if (root.policy?.mode === 'workspace-write' && !this.fs.contains(await this.fs.resolve(root.policy.workspaceRoot, { signal }), this.target)) return false
         const target = await this.fs.resolve(CACHE_PATH, { cwd: this.fs.processPath(this.base), signal })
         if (target.targetKey !== this.target.targetKey || !this.fs.contains(this.base, target)) return false
-        const entries = [...this.entries.values()].map(value => value.entry)
-        const content = JSON.stringify({ owner: OWNER, format: FORMAT, root: digest(this.base.targetKey), checksum: checksum(entries), entries })
+        const entries = `[${Array.from(this.entries.values(), value => value.serialized).join(',')}]`
+        const header = JSON.stringify({ owner: OWNER, format: FORMAT, root: digest(this.base.targetKey), checksum: digest(entries) })
+        const content = `${header.slice(0, -1)},"entries":${entries}}`
         this.dirty = false
         const result = await this.fs.writeText(target, content, this.version ? { kind: 'replaceIfVersion', version: this.version } : { kind: 'createIfAbsent' }, signal, root.policy)
         this.version = result.version
+        this.writeFailed = false
         return true
-      } catch { this.dirty = true; signal.throwIfAborted(); return false }
+      } catch { this.dirty = true; this.writeFailed = true; signal.throwIfAborted(); return false }
     })
     this.pending = work.catch(() => {})
     return work

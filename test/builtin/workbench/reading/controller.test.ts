@@ -58,6 +58,24 @@ test('取消和新请求会淘汰晚到结果，不将部分解释显示为完�
   await incomplete.reading.file(); assert.equal(incomplete.reading.snapshot().finished, false); assert.equal(incomplete.reading.snapshot().status, 'error')
 })
 
+test('引用跳转立即反馈，停止和晚到结果不会改变已生成的说明', async t => {
+  const gate = Promise.withResolvers<void>(), visited: unknown[] = [], signals: AbortSignal[] = []
+  const reading = createReading({ documents: new Map(), currentFile: () => 'main.ts', t: (key: string) => key, locale: () => 'zh', visit: async (target: unknown) => { visited.push(target) },
+    api: { read: async (_path: string, signal: AbortSignal) => { signals.push(signal); if (signals.length === 1) await gate.promise; return { text: source.text, version: 'v1' } } } })
+  t.after(() => reading.dispose())
+  const opening = reading.open(reference)
+  assert.deepEqual(reading.snapshot().referenceOpen, { kind: 'opening', ref: reference })
+  reading.stopReference()
+  assert.deepEqual(reading.snapshot().referenceOpen, { kind: 'stopped', ref: reference })
+  assert.equal(signals[0]?.aborted, true)
+  assert.equal(reading.snapshot().status, 'idle')
+  assert.equal(await reading.open(reference), true)
+  gate.resolve()
+  assert.equal(await opening, false)
+  assert.equal(visited.length, 1)
+  assert.equal(reading.snapshot().referenceOpen, null)
+})
+
 test('读取失败保留已有说明，卸载后不再通知或写入状态', async () => {
   const { reading } = fixture(async function* () {
     yield { kind: 'section', section: { title: '部分', text: '已显示', refs: [reference] } }

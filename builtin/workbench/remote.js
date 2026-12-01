@@ -1,8 +1,8 @@
 const schema = { parse(value) { if (typeof value !== 'string') throw new Error('Expected string'); return value; } };
 const codec = { mode: 'strict', typeSymbol: 'string', schema, create: () => schema };
-export const descriptors = Object.entries({ list: ['sessionId', 'path'], read: ['sessionId', 'path'], save: ['sessionId', 'content'], project: ['sessionId'], storeIndex: ['sessionId', 'content'], environments: ['sessionId', 'content'], languageSources: ['sessionId', 'content'], searchProject: ['sessionId', 'content'], fileOperation: ['sessionId', 'content'], directory: ['sessionId'], recoverDirectory: ['sessionId', 'content'], assist: ['sessionId', 'content'], translate: ['sessionId', 'content'], models: ['sessionId'], fonts: ['sessionId'], git: ['sessionId', 'content'], reading: ['sessionId', 'content'], openWindow: ['sessionId', 'native'], windowEvents: ['sessionId', 'id'], windowMessage: ['sessionId', 'id', 'content'], closeWindow: ['sessionId', 'id'] }).map(([method, names]) => ({
+export const descriptors = Object.entries({ browserAvailability: ['sessionId'], browserConnect: ['sessionId'], browserCommand: ['sessionId', 'id', 'content'], browserFrames: ['sessionId', 'id'], list: ['sessionId', 'path'], read: ['sessionId', 'path'], openFile: ['sessionId', 'path'], largeBlock: ['sessionId', 'path', 'content'], largeLine: ['sessionId', 'path', 'content'], saveLarge: ['sessionId', 'path', 'content'], formatJson: ['sessionId', 'path', 'content'], save: ['sessionId', 'content'], project: ['sessionId'], storeIndex: ['sessionId', 'content'], environments: ['sessionId', 'content'], languageSources: ['sessionId', 'content'], searchProject: ['sessionId', 'content'], fileOperation: ['sessionId', 'content'], directory: ['sessionId'], recoverDirectory: ['sessionId', 'content'], assist: ['sessionId', 'content'], translate: ['sessionId', 'content'], models: ['sessionId'], fonts: ['sessionId'], git: ['sessionId', 'content'], reading: ['sessionId', 'content'], openWindow: ['sessionId', 'native'], windowEvents: ['sessionId', 'id'], windowMessage: ['sessionId', 'id', 'content'], closeWindow: ['sessionId', 'id'] }).map(([method, names]) => ({
   id: `dsh-super-code:superCodeWorkbench/${method}`, service: 'superCodeWorkbench', namespace: 'superCodeWorkbench', method,
-  ...(['assist', 'translate', 'git', 'reading', 'searchProject', 'languageSources', 'windowEvents'].includes(method) ? { mode: 'stream' } : {}),
+  ...(['assist', 'translate', 'git', 'reading', 'searchProject', 'languageSources', 'windowEvents', 'browserFrames'].includes(method) ? { mode: 'stream' } : {}),
   invocation: { kind: 'direct' }, parameters: names.map(name => ({ name, wire: name, source: 'json', codec })),
   cancellation: { parameter: 'signal' }, result: { mode: 'src-json' },
 }));
@@ -21,6 +21,17 @@ export function workspaceApi(remote, sessionId) {
     return result;
   }
   return {
+    browser: {
+      availability: signal => call('browserAvailability', [], signal),
+      async connect(signal) {
+        const id = await call('browserConnect', [], signal);
+        return {
+          command: (content, signal) => call('browserCommand', [id, JSON.stringify(content)], signal),
+          frames: signal => remote.browserFrames(sessionId, id, signal),
+          close: () => call('browserCommand', [id, JSON.stringify({ action: 'stop' })]),
+        };
+      },
+    },
     windows: {
       open: (native, signal) => call('openWindow', [String(native)], signal),
       events: (id, signal) => remote.windowEvents(sessionId, id, signal),
@@ -28,6 +39,20 @@ export function workspaceApi(remote, sessionId) {
       close: (id, signal) => call('closeWindow', [id], signal),
     },
     list: (path, signal) => call('list', [path], signal),
+    async openFile(path, signal) {
+      try {
+        return await call('openFile', [path], signal);
+      } catch (error) {
+        signal?.throwIfAborted();
+        // An updated renderer can load while the running host still has the previous route table.
+        if (!(error instanceof Error) || !error.message.endsWith('transport failure for /api/superCodeWorkbench/openFile: HTTP 404')) throw error;
+        return call('read', [path], signal);
+      }
+    },
+    largeBlock: (path, content, signal) => call('largeBlock', [path, JSON.stringify(content)], signal),
+    largeLine: (path, content, signal) => call('largeLine', [path, JSON.stringify(content)], signal),
+    saveLarge: (path, content, signal) => call('saveLarge', [path, JSON.stringify(content)], signal),
+    formatJson: (path, content, signal) => call('formatJson', [path, JSON.stringify(content)], signal),
     read: (path, signal) => call('read', [path], signal),
     save: (content, signal) => call('save', [JSON.stringify(content)], signal),
     project: signal => call('project', [], signal),

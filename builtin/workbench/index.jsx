@@ -48,10 +48,10 @@ export function apply(ctx, { Button, Select, MarkdownText, Conversation, prefere
     }
     return workbench;
   }
-  function Changes({ remote, sessionId, revision }) {
+  function Changes({ remote, sessionId, revision, expanded, toggle }) {
     if (!sessionId) return null;
     const { FileChanges } = require('./git/Changes.jsx');
-    return <FileChanges key={sessionId} workbench={workspace(remote, sessionId)} Button={WorkbenchButton} Select={Select} t={t} revision={revision} standalone />;
+    return <FileChanges key={sessionId} workbench={workspace(remote, sessionId)} Button={WorkbenchButton} Select={Select} t={t} revision={revision} expanded={expanded} toggle={toggle} standalone />;
   }
   function GlobalSettings({ remote }) {
     const { Settings } = require('./components/Settings.jsx');

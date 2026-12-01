@@ -5,7 +5,7 @@ import{createWorkspaceSession}from'./builtin/workbench/session.js';
 import{searchMatches,locationBatches,searchPathFilter,searchText}from'./src/workbench/search-query.ts';
 import{Workbench}from'./builtin/workbench/components/Workbench.jsx';import{createWorkbench}from'./builtin/workbench/controller.js';
 import{SafeMarkdown}from'./builtin/workbench/windows/markdown.jsx';import{zh,en}from'./builtin/workbench/locales.js';import css from'./builtin/workbench/style.css';import fontStyles from './builtin/workbench/fonts/style.js';
-const style=document.createElement('style');style.textContent=fontStyles+css;document.head.append(style);let language='zh',resolveAnswer;
+const style=document.createElement('style');style.textContent=fontStyles+css;document.head.append(style);let language='zh';const answerRequests=[];
 const query=new URLSearchParams(location.search);
 const t=k=>(language==='zh'?zh:en)[k]||k;
 const texts={'a.ts':'/** Adds an amount. @param value the amount */\\nexport function add(value: number): number { return value + 1; }\\nadd(2);',
@@ -16,7 +16,36 @@ const windows={open:(native,signal)=>request('/open',{},signal),close:id=>reques
 const readGates=new Map(),readSignals=new Map();
 let saveGate,saveStarted=false;
 const versions={},versionOf=path=>versions[path]||'v1';let revision=1;
-const api={windows,fonts:async()=>['Menlo','Songti SC'],list:async path=>({entries:path==='folder'?[{name:'test.py',path:'folder/test.py',type:'file'}]:[{name:'folder',path:'folder',type:'directory'},{name:'a.ts',path:'a.ts',type:'file'},{name:'b.ts',path:'b.ts',type:'file'}],truncated:false}),read:async(path,signal)=>{readSignals.set(path,signal);await readGates.get(path)?.promise;if(!(path in texts))throw new Error('WORKBENCH_NOT_FILE');return{path,text:texts[path],version:versionOf(path)}},save:async input=>{if(input.version!==versionOf(input.path))throw new Error('WORKBENCH_CONFLICT');texts[input.path]=input.text;versions[input.path]='v'+(++revision);return{path:input.path,text:input.text,version:versionOf(input.path)}},project:async()=>({files:Object.keys(texts),truncated:false}),fileOperation:async()=>({path:query.get('root')||'/demo'}),git:async()=>({kind:'snapshot',snapshot:{version:'v',files:[],branches:[],commits:[],remotes:[],status:{}}}),models:async()=>[{provider:'demo',model:'configured',name:'演示模型',current:true,efforts:[{id:'high',name:'High'},{id:'max',name:'Max'}]},{provider:'demo',model:'controllable',name:'可关闭思考的演示模型',efforts:[{id:'off',name:'Off'},{id:'high',name:'High'}]}],assist:async()=>new Promise(resolve=>{resolveAnswer=resolve}),async *reading(input){window.lastReading=input;yield{kind:'status',stage:'catalog'};yield{kind:'sources',sources:[{id:'S1',file:'a.ts',fromLine:1,toLine:1,text:texts['a.ts'].split('\\n')[0],version:'v1'}],partial:false};yield{kind:'plan',plan:{title:'项目阅读',summary:'从项目入口开始',steps:[{title:'入口',reason:'了解输入输出',refs:[{file:'a.ts',fromLine:1,toLine:1,quote:texts['a.ts'].split('\\n')[0]}]}]}};yield{kind:'done'}}};
+const api={windows,fonts:async()=>['Menlo','Songti SC'],list:async path=>({entries:path==='folder'?[{name:'test.py',path:'folder/test.py',type:'file'}]:[{name:'folder',path:'folder',type:'directory'},{name:'a.ts',path:'a.ts',type:'file'},{name:'b.ts',path:'b.ts',type:'file'}],truncated:false}),read:async(path,signal)=>{readSignals.set(path,signal);await readGates.get(path)?.promise;if(!(path in texts))throw new Error('WORKBENCH_NOT_FILE');return{path,text:texts[path],version:versionOf(path)}},save:async input=>{if(input.version!==versionOf(input.path))throw new Error('WORKBENCH_CONFLICT');texts[input.path]=input.text;versions[input.path]='v'+(++revision);return{path:input.path,text:input.text,version:versionOf(input.path)}},project:async()=>({files:Object.keys(texts),truncated:false}),fileOperation:async()=>({path:query.get('root')||'/demo'}),git:async()=>({kind:'snapshot',snapshot:{version:'v',files:[],branches:[],commits:[],remotes:[],status:{}}}),models:async()=>[{provider:'demo',model:'configured',name:'演示模型',current:true,efforts:[{id:'high',name:'High'},{id:'max',name:'Max'}]},{provider:'demo',model:'controllable',name:'可关闭思考的演示模型',efforts:[{id:'off',name:'Off'},{id:'high',name:'High'}]}],assist:(input,signal)=>new Promise((resolve,reject)=>{answerRequests.push({input,signal,resolve,reject})}),async *reading(input){window.lastReading=input;yield{kind:'status',stage:'catalog'};yield{kind:'sources',sources:[{id:'S1',file:'a.ts',fromLine:1,toLine:1,text:texts['a.ts'].split('\\n')[0],version:'v1'}],partial:false};yield{kind:'plan',plan:{title:'项目阅读',summary:'从项目入口开始',steps:[{title:'入口',reason:'了解输入输出',refs:[{file:'a.ts',fromLine:1,toLine:1,quote:texts['a.ts'].split('\\n')[0]}]}]}};yield{kind:'done'}}};
+if(query.has('large-drafts')){
+ const path='large.log',blockBytes=65536,large={size:1024**3,blockBytes,writable:true};
+ const list=api.list;
+ api.list=async dir=>dir===''?{entries:[...(await list(dir)).entries,{name:path,path,type:'file'}],truncated:false}:list(dir);
+ const version=()=>sessionStorage.getItem('large-version')||'v1';
+ const saved=()=>JSON.parse(sessionStorage.getItem('large-changes')||'{}');
+ api.openFile=(target,signal)=>target===path?Promise.resolve({path,version:version(),large}):api.read(target,signal);
+ api.largeBlock=async (_path,{offset,version:expected})=>{
+   if(expected!==version())throw new Error('WORKBENCH_CONFLICT');
+   return {offset,text:saved()[offset]??('block '+offset+'\\r\\n').repeat(500)};
+ };
+ api.largeLine=async (_path,{line})=>{
+   if(line>1000)throw new Error('WORKBENCH_LARGE_LINE_RANGE');
+   return {block:Math.floor((line-1)/500),line:(line-1)%500};
+ };
+ api.saveLarge=async (_path,input)=>{
+   if(input.version!==version())throw new Error('WORKBENCH_CONFLICT');
+   const result=Object.assign(saved(),Object.fromEntries(input.changes.map(item=>[item.offset,item.text])));
+   sessionStorage.setItem('large-changes',JSON.stringify(result));sessionStorage.setItem('large-version','v2');
+   return {version:version(),size:large.size};
+ };
+}
+
+if(query.has('themeComparison')) api.git=async input=>{
+  const before='export function add(value: number): number { return value; }',added='export function add(value: number): number { return value + 1; }';
+  if(input.action==='diff')return{kind:'diff',diff:{path:input.path,binary:false,before,after:added,lines:[{kind:'removed',text:before,before:1,after:null},{kind:'added',text:added,before:null,after:1}]}};
+  if(input.action==='stats')return{version:'v1',stats:input.paths.map(path=>({path,added:1,removed:1}))};
+  return{kind:'state',state:{exists:true,writable:true,version:'v1',head:'a'.repeat(40),branch:'main',author:{name:'Demo',email:'demo@example.invalid'},changes:[{path:'a.ts',head:1,stage:1,worktree:2}],history:[],branches:['main'],remoteBranches:[],remotes:[]},sources:[]};
+};
 const studyStore=query.has('study')?createStudyStore(query.get('study')):undefined;
 if(studyStore){
   for(const [path,value] of Object.entries(JSON.parse(sessionStorage.getItem('study-test-disk')||'{}'))){if(value===null)delete texts[path];else texts[path]=value}
@@ -39,4 +68,4 @@ function Button({children,...p}){return <button type='button' {...p}>{children}<
 function Select({label,value,choices,onChange,disabled}){return <select aria-label={label} value={value} disabled={disabled} onChange={e=>onChange(e.target.value)}>{choices.map(([v,l])=><option key={v} value={v}>{l}</option>)}</select>}
 function Conversation(){return <div className='sc-wb-conversation'><div className='dsh-super-code-detail-log'><div className='dsh-super-code-detail-entry agent'><div className='dsh-super-code-detail-message'><div className='dsh-super-code-detail-content'><h2>三、你现在该做什么</h2><div className='host-markdown'><table><thead><tr><th>阶段</th><th>读哪几篇</th><th>读完能回答</th><th>时间</th></tr></thead><tbody><tr><td>1</td><td><a href='#'>输入和提示格式以及一次决策与完整流程</a> + <code><button>src/example/module_entry_point.py</button></code></td><td>文字如何变为输入？候选选项怎样形成决策结果？</td><td>1–2h</td></tr></tbody></table><pre><code>{'long_code_'.repeat(45)}</code></pre></div></div></div></div></div></div>}
 function render(){root.render(<Workbench workbench={controller} Button={Button} Select={Select} Conversation={Conversation} MarkdownText={SafeMarkdown} sessionId='demo' t={t}/>)}render();
-window.test={controller,texts,draftStore:query.has('drafts')?createDraftStore(query.get('drafts')):null,readAborted:path=>readSignals.get(path)?.aborted,holdSave:()=>{let release;saveStarted=false;const promise=new Promise(resolve=>{release=resolve});saveGate={promise,release}},saveStarted:()=>saveStarted,releaseSave:()=>{saveGate?.release();saveGate=null},holdRead:path=>{let release;const promise=new Promise(resolve=>{release=resolve});readGates.set(path,{promise,release})},releaseReads:()=>{for(const gate of readGates.values())gate.release();readGates.clear()},external:(path,text)=>{texts[path]=text;versions[path]='v'+(++revision)},answer:result=>resolveAnswer(result||{kind:'ask',text:'选区返回加法的结果。'}),theme:(palette,dark)=>{document.body.toggleAttribute('data-ds-dark-theme',dark);return controller.settings({...controller.snapshot().preferences,palette})},locale:()=>{language='en';render()},dispose:()=>{root.unmount();controller.dispose()}};`;
+window.test={controller,texts,draftStore:query.has('drafts')?createDraftStore(query.get('drafts')):null,readAborted:path=>readSignals.get(path)?.aborted,holdSave:()=>{let release;saveStarted=false;const promise=new Promise(resolve=>{release=resolve});saveGate={promise,release}},saveStarted:()=>saveStarted,releaseSave:()=>{saveGate?.release();saveGate=null},holdRead:path=>{let release;const promise=new Promise(resolve=>{release=resolve});readGates.set(path,{promise,release})},releaseReads:()=>{for(const gate of readGates.values())gate.release();readGates.clear()},external:(path,text)=>{texts[path]=text;versions[path]='v'+(++revision)},answerRequests,answer:result=>answerRequests.at(-1).resolve(result||{kind:'ask',text:'选区返回加法的结果。'}),theme:(palette,dark)=>{document.body.toggleAttribute('data-ds-dark-theme',dark);return controller.settings({...controller.snapshot().preferences,palette})},locale:()=>{language='en';render()},dispose:()=>{root.unmount();controller.dispose()}};`;

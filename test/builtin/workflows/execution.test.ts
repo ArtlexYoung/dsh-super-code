@@ -6,7 +6,7 @@ test('execution facts use only the selected conversation and preserve host todo 
   const state = { byId: {
     selected: { cwd: '/repo', projectionValues: {
       superCodeTasks: { current: { kind: 'task', title: 'Fix export', status: 'active', goal: 'Preserve leading zeros', next: 'Verify sample data' } },
-      superCodeFeedback: { phase: 'running', request: 'Old request', todos: [{ content: 'Inspect export', status: 'completed' }],
+      superCodeFeedback: { phase: 'running', progress: { turn: 1, seq: 4, startedAt: 1000, updatedAt: 2000, message: { seq: 5, text: 'Inspecting export' } }, request: 'Old request', todos: [{ content: 'Inspect export', status: 'completed' }],
         activities: [{ callId: 'tool-1', tool: 'read', status: 'succeeded' }] },
     } },
     other: { projectionValues: { superCodeFeedback: { request: 'Private other task', todos: [{ content: 'Other task', status: 'pending' }] } } },
@@ -18,6 +18,8 @@ test('execution facts use only the selected conversation and preserve host todo 
   assert.equal(facts.next, 'Verify sample data');
   assert.equal(facts.cwd, '/repo');
   assert.equal(facts.phase, 'running');
+  assert.equal(facts.progress?.message?.text, 'Inspecting export');
+  assert.equal(executionFacts(state, 'other').progress, null);
   assert.deepEqual(facts.todos, [{ content: 'Inspect export', status: 'completed' }]);
   assert.equal(facts.activities[0].callId, 'tool-1');
   assert.equal(JSON.stringify(facts).includes('Private other task'), false);

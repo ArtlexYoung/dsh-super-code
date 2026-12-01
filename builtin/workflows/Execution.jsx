@@ -1,6 +1,6 @@
 import React from 'react';
 
-export function Execution({ facts, openFile, inspectCall, openChat, attachFile, t }) {
+export function Execution({ facts, openFile, inspectCall, openChat, attachedFiles = [], changeFiles, t }) {
   const completed = facts.todos.filter(todo => todo.status === 'completed').length;
   const activities = facts.activities.slice(-4).reverse();
   if (!facts.title && !facts.todos.length && !activities.length && !facts.files.length && !facts.next) return <section className="sc-flow-execution sc-flow-execution-empty" aria-label={t('execution')}>
@@ -23,10 +23,12 @@ export function Execution({ facts, openFile, inspectCall, openChat, attachFile, 
     <div className="sc-flow-task-heading"><h3>{t('files')}</h3><span>{facts.files.length}</span></div>
     <p className="sc-flow-source-note">{t('filesHint')}</p>
     {!facts.files.length && <p className="sc-flow-empty">{t('noFiles')}</p>}
-    <ul className="sc-flow-files">{facts.files.map(file => <li key={file.path}>
+    <ul className="sc-flow-files">{facts.files.map(file => {
+      const attached = attachedFiles.includes(file.path);
+      return <li key={file.path}>
       <button type="button" className="sc-flow-file-open" title={file.path} onClick={() => openFile(file.path)}>{file.path.replaceAll('\\', '/').split('/').at(-1)}<span>{t('openFile')}</span></button>
-      {attachFile && <button type="button" aria-label={`${t('attachFile')} ${file.path}`} onClick={() => attachFile(file.path)}>{t('attach')}</button>}
-    </li>)}</ul>
+      {changeFiles && <button type="button" aria-pressed={attached} aria-label={`${t('attachFile')} ${file.path}`} title={t(attached ? 'detach' : 'attachFile')} onClick={() => changeFiles(attached ? attachedFiles.filter(path => path !== file.path) : [...attachedFiles, file.path])}>{attached ? `✓ ${t('attached')}` : t('attach')}</button>}
+    </li>; })}</ul>
     {facts.partial && <p className="sc-flow-source-note">{t('partial')}</p>}
     <button type="button" className="sc-flow-chat" onClick={openChat}>{t('openChat')} →</button>
   </section>;

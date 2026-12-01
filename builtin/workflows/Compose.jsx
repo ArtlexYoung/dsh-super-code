@@ -9,7 +9,8 @@ function PreparedCommand({ skill, availability, api, sessionId, useInput, inputA
   latest.current = { input, context, beforeInsert, onUsed };
   useEffect(() => { const abort = new AbortController(); lifetime.current = abort; return () => abort.abort(); }, []);
   const locked = draftLocked(input);
-  const insert = async () => {
+  const insert = async event => {
+    const trigger = event.currentTarget;
     setBusy(true); setError('');
     try {
       const response = await api.list({ sessionId }, lifetime.current.signal);
@@ -19,11 +20,12 @@ function PreparedCommand({ skill, availability, api, sessionId, useInput, inputA
       if (draftLocked(current)) throw new Error('Draft is busy');
       if (prepare?.() === false) return;
       inputActions.setDraft(commandDraft(skill, current.draft, currentContext));
-      used(); openView('chat', '');
+      used(); openView('chat', '', trigger);
     } catch { if (!lifetime.current.signal.aborted) setError(t('draftFailed')); }
     finally { if (!lifetime.current.signal.aborted) setBusy(false); }
   };
-  return <><button type="button" className={className} title={t(locked ? 'richDraft' : 'draftHint')} disabled={availability !== 'ready' || locked || busy} onClick={insert}>{label}</button>
+  return <><button type="button" className={className} title={t(locked ? 'richDraft' : 'draftHint')} disabled={availability !== 'ready' || locked || busy} aria-busy={busy} onClick={insert}>{busy ? <span className="sc-action-wait">{t('preparingDraft')}</span> : label}</button>
+    {busy && <span className="sc-action-announcement" role="status">{t('preparingDraft')}</span>}
     {hint && <p className="sc-flow-note">{t(locked ? 'richDraft' : 'draftHint')}</p>}{error && <p role="alert">{error}</p>}</>;
 }
 

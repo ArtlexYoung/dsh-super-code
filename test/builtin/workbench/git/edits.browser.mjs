@@ -37,7 +37,6 @@ for (const backend of ['native', 'builtin']) {
   await writeFile(join(root, 'conflict.txt'), 'incoming\n'); await writeFile(join(root, 'other.txt'), 'incoming\n'); await commit('incoming');
   await act({ action: 'checkout', branch: 'main' });
   await writeFile(join(root, 'conflict.txt'), 'current\n'); await writeFile(join(root, 'other.txt'), 'current\n'); await commit('current');
-  await writeFile(join(root, 'a.ts'), changed);
   const ctx = new Context(); await ctx.plugin(LocalFS, { cwd: root, diffBasisMaxBytes: 1024 });
   projects.set(backend, { root, git, ctx, files: new WorkbenchFiles(ctx.fs, async () => ({ cwd: root })), state, act });
 }
@@ -63,6 +62,9 @@ const server = createServer(async (req, res) => {
       let body = ''; for await (const part of req) body += part;
       const { backend, method, input } = JSON.parse(body), project = projects.get(backend);
       const abort = new AbortController(); res.once('close', () => abort.abort());
+      if (method === 'git' && input.action === 'resolveConflict' && project.beforeResolve) {
+        const beforeResolve = project.beforeResolve; delete project.beforeResolve; await beforeResolve();
+      }
       const result = method === 'git' ? await project.git.execute(input, undefined, abort.signal)
         : method === 'project' ? await project.files.project('demo', abort.signal)
         : await project.files[method]('demo', input, abort.signal);
@@ -84,14 +86,71 @@ try {
     try {
       await page.goto(`http://127.0.0.1:${server.address().port}/?backend=${backend}`); await page.waitForFunction(() => window.test?.ready());
       await page.evaluate(() => window.test.controller.visit({ file: 'a.ts' }));
+      await t.test('侧栏差异读取失败后原处重试，读取最新工作区内容', async () => {
+        const edited = join(project.root, 'a.ts');
+        const latest = changed.replace('first = 2', 'first = 3');
+        await writeFile(edited, changed);
+        try {
+          await page.locator('.sc-wb-side-rail').getByRole('button', { name: '修改文件', exact: true }).click();
+          await refresh();
+          const failNextDiff = () => page.evaluate(() => {
+            const execute = window.test.api.git;
+            window.test.api.git = (input, signal) => {
+              if (input.action !== 'diff' || input.side !== 'total') return execute(input, signal);
+              window.test.api.git = execute;
+              return Promise.reject(new Error('WORKBENCH_GIT_STALE'));
+            };
+          });
+          const row = page.locator('.sc-wb-changes-list button').filter({ hasText: 'a.ts' });
+          await failNextDiff();
+          await row.click();
+          const dialog = page.getByRole('dialog', { name: 'a.ts', exact: true });
+          await dialog.getByRole('alert').filter({ hasText: '可以重试读取最新差异' }).waitFor();
+          await writeFile(edited, latest);
+          const retry = dialog.getByRole('button', { name: '重试', exact: true });
+          await retry.waitFor({ timeout: 2000 });
+          await page.evaluate(() => {
+            const execute = window.test.api.git;
+            window.test.api.git = async (input, signal) => {
+              if (input.action === 'diff' && input.side === 'total') {
+                await new Promise(resolve => { window.test.releaseComparison = resolve; });
+                window.test.api.git = execute;
+              }
+              return execute(input, signal);
+            };
+          });
+          try {
+            await retry.press('Enter');
+            await dialog.getByRole('status').filter({ hasText: '正在读取 a.ts 的差异' }).waitFor();
+            assert.equal(await dialog.evaluate(node => node === node.ownerDocument.activeElement), true);
+            await page.waitForFunction(() => typeof window.test.releaseComparison === 'function');
+          } finally { await page.evaluate(() => window.test.releaseComparison?.()); }
+          await dialog.locator('.cm-content').getByText('first = 3', { exact: false }).waitFor();
+          assert.equal(await dialog.getByRole('alert').count(), 0);
+          await dialog.locator('.sc-wb-window-close').click();
+          await failNextDiff();
+          await row.click();
+          await retry.waitFor();
+          await writeFile(edited, base);
+          await retry.click();
+          await dialog.getByRole('status').filter({ hasText: '此文件已没有未提交的修改' }).waitFor();
+          assert.equal(await dialog.getByRole('alert').count(), 0);
+        } finally {
+          await page.evaluate(() => window.test.controller.panel(null));
+          await page.locator('.sc-wb-side-rail').getByRole('button', { name: '修改文件', exact: true }).click();
+          await writeFile(edited, base);
+          await refresh();
+        }
+      });
       await page.evaluate(() => window.test.controller.panel({ kind: 'git', title: 'Git' }));
       await t.test('切换分支已写入后关闭Git面板，编辑器仍同步实际文件', async () => {
-        await writeFile(join(project.root, 'a.ts'), base); await refresh();
+        await refresh();
+        assert.deepEqual((await project.state()).changes, []);
         await page.evaluate(async () => {
           await window.test.controller.visit({ file: 'conflict.txt' });
           const execute = window.test.api.git;
           window.test.api.git = async (input, signal) => {
-            const result = await execute(input, signal);
+            const result = await execute(input, signal).catch(error => { if (input.action === 'checkout') window.test.checkoutFailure = error.message; throw error; });
             if (input.action === 'checkout') {
               window.test.gitWritten = true;
               await new Promise(resolve => { window.test.releaseGit = () => { window.test.api.git = execute; resolve(); }; });
@@ -102,7 +161,8 @@ try {
         await page.getByRole('button', { name: '分支', exact: true }).click();
         await page.locator('.sc-wb-git-branch').filter({ hasText: 'feature' }).getByRole('button', { name: '切换', exact: true }).click();
         await page.getByRole('alertdialog').getByRole('button', { name: '确认操作', exact: true }).click();
-        await page.waitForFunction(() => window.test.gitWritten);
+        await page.waitForFunction(() => window.test.gitWritten || window.test.checkoutFailure);
+        assert.equal(await page.evaluate(() => window.test.checkoutFailure), undefined);
         assert.equal(await readFile(join(project.root, 'conflict.txt'), 'utf8'), 'incoming\n');
         await page.evaluate(() => { window.test.controller.panel(null); window.test.releaseGit(); });
         await page.waitForFunction(() => window.test.controller.view().state.doc.toString() === 'incoming\n');
@@ -189,9 +249,11 @@ try {
           assert.match(await final.innerText(), /edited final/);
           assert.equal(await readFile(join(project.root, 'conflict.txt'), 'utf8'), original);
         } finally { await rm(join(project.root, '.git/index.lock')); }
-        await writeFile(join(project.root, 'a.ts'), '// external change\n' + base);
+        project.beforeResolve = () => writeFile(join(project.root, 'a.ts'), '// external change\n' + base);
         await page.getByRole('button', { name: '保存并标记为已解决', exact: true }).click();
         await page.locator('.sc-wb-conflict [role="alert"]').filter({ hasText: '仓库已变化' }).waitFor();
+        await refresh();
+        assert.equal(await page.getByRole('button', { name: '保存并标记为已解决', exact: true }).isDisabled(), true);
         assert.match(await final.innerText(), /edited final/);
         assert.equal(await readFile(join(project.root, 'conflict.txt'), 'utf8'), original);
         await page.getByRole('button', { name: '放弃草稿并重新加载', exact: true }).click();
@@ -204,12 +266,12 @@ try {
         assert.equal((await project.state()).head, head); assert.equal((await project.state()).changes.find(file => file.path === 'other.txt').conflict, true);
         assert.equal((await project.state()).changes.some(file => file.path === 'conflict.txt' && file.conflict), false);
       });
-      await t.test('侧栏冲突入口与普通差异共用能力，两种主题均可操作', async () => {
+      await t.test('侧栏冲突入口与普通差异共用能力，三套主题均可操作', async () => {
         await page.evaluate(() => { window.test.controller.panel(null); });
-        await page.locator('.sc-wb-side-rail-right').getByRole('button', { name: '修改文件', exact: true }).click();
+        await page.locator('.sc-wb-side-rail').getByRole('button', { name: '修改文件', exact: true }).click();
         await page.locator('.sc-wb-changes-list button').filter({ hasText: 'other.txt' }).click();
         await page.getByRole('textbox', { name: '最终结果', exact: true }).waitFor();
-        for (const palette of ['idea', 'vscode']) for (const dark of [false, true]) {
+        for (const palette of ['idea', 'idea-new', 'vscode']) for (const dark of [false, true]) {
           await page.evaluate(({palette,dark}) => { window.test.controller.settings({ ...window.test.controller.snapshot().preferences, palette }); document.body.toggleAttribute('data-ds-dark-theme', dark); }, { palette, dark });
           await page.getByRole('textbox', { name: '最终结果', exact: true }).waitFor(); await capture(`conflict-${palette}-${dark ? 'dark' : 'light'}`);
         }

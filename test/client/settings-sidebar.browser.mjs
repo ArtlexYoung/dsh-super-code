@@ -1,0 +1,1133 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { mkdir } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
+import { build } from 'esbuild';
+import { chromium } from 'playwright';
+import { buttonContrast } from '../button-contrast.js';
+
+const repo = fileURLToPath(new URL('../../', import.meta.url));
+const fixture = `
+import React, { useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { PresetSettings } from './builtin/settings/presets.js';
+import { createBudgetEditors } from './builtin/settings/budgets.js';
+import { createConnectionAutosave } from './builtin/settings/connection.js';
+import { createSettingsEditors } from './builtin/settings/editors.js';
+import { SuperCodeWorkspace } from './builtin/sidebar/workspace.js';
+import { zh, en } from './builtin/ui/locale.js';
+import style from './builtin/ui/style.css';
+import theme from './builtin/ui/theme.css';
+import { FileChanges } from './builtin/workbench/git/Changes.jsx';
+import { createChanges } from './builtin/workbench/git/changes.js';
+import { zh as workbenchZh, en as workbenchEn } from './builtin/workbench/locales.js';
+import { SelectControl as Select } from './builtin/ui/controls.js';
+import workbenchStyle from './builtin/workbench/style.css';
+const sheet = document.createElement('style'); sheet.textContent = theme + style + workbenchStyle; document.head.append(sheet);
+const ok = value => ({ ok: true, value });
+let configuration = { deletionProtection: 'relaxed', oilUiSkill: true, mattpocockSkills: true, pstackSkills: true, openspecSkills: true, budgets: {} };
+let revision = 1;
+let budgetGate;
+window.holdBudget=()=>{let release;budgetGate=new Promise(resolve=>{release=resolve});window.releaseBudget=success=>{budgetGate=null;release(success)}};
+let skillState = location.search === '?skillFeedback' ? 'error' : 'ready';
+let skillSyncGate, skillDirectoryGate, skillSaveGate;
+window.skillSyncCalls = 0;
+window.skillDirectoryCalls = 0;
+window.holdSkillSync = () => { skillSyncGate = new Promise(resolve => { window.releaseSkillSync = resolve; }); };
+window.holdSkillSave = () => {
+  skillSaveGate = new Promise(resolve => { window.releaseSkillSave = () => { skillSaveGate = null; resolve(); }; });
+};
+window.holdSkillDirectory = () => { skillDirectoryGate = new Promise(resolve => { window.releaseSkillDirectory = resolve; }); };
+const budgetSnapshot = () => ({ configuration, revision, defaults: {}, writable: true, skills: { canOpen: location.search === '?skillFeedback', state: skillState }, skillPackages: {} });
+const budgetApi = createBudgetEditors({ readConfig: async () => ok(budgetSnapshot()), saveConfig: async value => { if (budgetGate && !await budgetGate) return {ok:false}; if (skillSaveGate) await skillSaveGate; configuration = JSON.parse(value); revision++; if (location.search === '?autoSkills') skillState = 'syncing'; return ok({ ok: true, snapshot: budgetSnapshot() }); }, openSkillsDirectory: async () => { window.skillDirectoryCalls++; return ok({ opened: await skillDirectoryGate }); }, syncSkills: async () => { window.skillSyncCalls++; const result = await skillSyncGate; if (result === 'offline') return { ok: false }; skillState = result; return ok(budgetSnapshot()); } });
+const connectionSnapshot = { revision:1, writable:true, state:'disabled', configuration:{enabled:false,port:23457,maxConnections:5,allowedDirectories:[],directoriesConfigured:true} };
+let connectionGate;
+window.holdConnection=()=>{let release;const promise=new Promise(resolve=>{release=resolve});connectionGate=promise;window.releaseConnection=()=>{connectionGate=null;release()}};
+const connectionApi = { readConfig:async()=>{await connectionGate;return ok(connectionSnapshot)}, overview:async()=>ok({connections:[],sessions:[]}), directories:async()=>ok({items:[],picker:'unavailable'}), revealToken:async()=>ok({token:''}) };
+const connectionSettings = createSettingsEditors(connectionApi, {connection:createConnectionAutosave});
+const preferenceListeners = new Set(); let preferenceState = {enabled:true,openFiles:true};
+const preference = { subscribe:fn=>{preferenceListeners.add(fn);return()=>preferenceListeners.delete(fn)}, snapshot:()=>preferenceState, save:patch=>{preferenceState={...preferenceState,...patch};for(const fn of preferenceListeners)fn()} };
+const workbenchValue = {preference};
+const workbenchState = { subscribe:()=>()=>{}, snapshot:()=>workbenchValue };
+let installedPreset = location.search !== '?installPreset';
+let presetId = 'super-code', presetName = 'Super Code';
+const presetSnapshot = () => ({ state: installedPreset ? 'installed' : 'missing', id: presetId, name: presetName, pluginVersion: '0.4.4', presetVersion: '0.4.4', authorable: true, delivery: 'directory', reinstallable: installedPreset, skillPacks: true });
+const presetGates = new Map();
+window.presetCalls = [];
+window.holdPreset = action => {
+  presetGates.set(action, new Promise(resolve => { window.releasePreset = resolve; }));
+};
+const waitForPreset = async (action, ...args) => {
+  window.presetCalls.push([action, ...args]);
+  const gate = presetGates.get(action);
+  presetGates.delete(action);
+  return gate;
+};
+const writePreset = async (action, id, name, previousId) => {
+  const result = await waitForPreset(action, id, name, previousId);
+  if (result === 'offline') return { ok: false };
+  if (result === 'name-taken') return ok({ ok: false, error: result, status: presetSnapshot() });
+  installedPreset = true; presetId = id; presetName = name;
+  return result === 'lost-receipt' ? { ok: false } : ok({ ok: true, status: presetSnapshot() });
+};
+const api = {
+  status: async () => await waitForPreset('status') === 'offline' ? { ok: false } : ok(presetSnapshot()),
+  synchronize: async () => await waitForPreset('apply') === 'offline' ? { ok: false } : ok({ changed: false }),
+  installPreset: (id, name) => writePreset('install', id, name),
+  reinstallPreset: (previousId, id, name) => writePreset('reinstall', id, name, previousId),
+};
+const workspaceStates = new Map(), treeStates = new Map(), memoryStates = new Map();
+const tab = {signal:new AbortController().signal,contentId:'',visible:true};
+const state = {current:'demo',byId:{demo:{id:'demo',title:'整理项目设置',projectionValues:{superCodeTasks:{current:{kind:'task',title:'统一侧栏与设置页面',goal:'采用同一套设置行、开关和导航样式',status:'active'}},superCodeFeedback:{result:'设置和侧栏已统一。后续另有两项检查。',todos:[{content:'核对设置与侧栏',status:'completed'},{content:'完成页面适配',status:'in_progress'},{content:'检查实际界面',status:'pending'}],files:[]}}}},subagentsByParent:{demo:{state:'ready',entries:[]}}};
+if(location.search==='?tools')state.byId.demo.projectionValues.superCodeFeedback.activities=[{tool:'read',status:'succeeded'},{tool:'edit',status:'failed'},{tool:'bash',status:'running'}];
+if(location.search==='?agents'){state.byId.demo.running=true;state.subagentsByParent.demo.entries=['核对翻译','检查界面','更新文档','验证构建'].map((label,index)=>({id:'worker-'+index,label,activity:'inactive',mode:'continuable'}))}
+if (location.search === '?taskRefresh') {
+  state.subagentsByParent.demo.entries = [{ id: 'worker', label: '核对结果', activity: 'inactive', mode: 'continuable' }];
+  state.byId.demo.projectionValues.superCodeFeedback.history = Array.from({ length: 35 }, (_, index) => ({ seq: index, request: '旧任务 ' + index, todos: [] }));
+}
+const taskCalls = [];
+const taskGates = new Map();
+window.taskRefresh = {
+  calls: taskCalls,
+  hold(id) {
+    const request = new Promise(resolve => taskGates.set(id, resolve));
+    return request;
+  },
+  settle(id, result) { taskGates.get(id)(result); taskGates.delete(id); },
+};
+async function refreshTask(id) {
+  if (location.search !== '?taskRefresh') return;
+  taskCalls.push(id);
+  if (await window.taskRefresh.hold(id) === 'error') throw Error('Cannot refresh ' + id);
+}
+function openTask(node) {
+  if (window.failTaskOpen) throw Error('Cannot open ' + node.id);
+  window.lastAgent = node.id;
+}
+if(location.search==='?largeAgents')state.subagentsByParent.demo.entries=Array.from({length:190},(_,index)=>({id:'worker-'+index,label:'Worker '+index,activity:'running',mode:'continuable'}));
+const memories=[{id:'build',topic:'开发',summary:'提交之前先运行类型检查，并保留测试报告方便复查',kind:'constraint'},{id:'layout',topic:'界面',summary:'在窄侧栏里保留完整的操作名称',kind:'experience'}];
+let memoryGate;
+window.holdMemory=()=>{let release;memoryGate=new Promise(resolve=>{release=resolve});window.releaseMemory=fail=>{memoryGate=null;release(fail)}};
+const memoryReadGates = new Map();
+window.memoryReads = [];
+window.holdMemoryRead = key => {
+  let release;
+  const waiting = new Promise(resolve => { release = resolve });
+  memoryReadGates.set(key, waiting);
+  return release;
+};
+const finishMemoryRead = async key => {
+  window.memoryReads.push(key);
+  const waiting = memoryReadGates.get(key);
+  memoryReadGates.delete(key);
+  return waiting;
+};
+const memoryApi = {
+  async list() {
+    if (await finishMemoryRead('list')) return { ok: false };
+    return ok({ items: location.search === '?memories' ? memories : [] });
+  },
+  async read(session, scope, topic, id) {
+    if (await finishMemoryRead(id)) return { ok: false };
+    return ok({kind:'found',entry:{detail:'通过后再提交。',...memories.find(item=>item.id===id),token:'memory-version',source:{kind:'user',sessionId:session}}});
+  },
+  async saveEntry(_session,_scope,topic,id,value){if(await memoryGate)return {ok:false};memories.push({topic,id,...JSON.parse(value)});return ok({kind:'saved'})},
+  async deleteEntry(_session,_scope,_topic,id){if(await memoryGate)return {ok:false};memories.splice(memories.findIndex(item=>item.id===id),1);return ok({kind:'removed'})},
+};
+if(location.search==='?gitEvents')state.subagentsByParent.demo.entries=[{id:'worker',mode:'continuable',activity:'running'}];
+let changedFiles = [{path:'src/manual.ts',head:1,worktree:2},{path:'src/agent.ts',head:1,worktree:2}];
+const changes = createChanges(async input => input.action === 'stats' ? {kind:'stats',version:'one',stats:input.paths.map(path=>({path,added:2,removed:1}))} : {kind:'state',state:{version:'one',exists:true,changes:changedFiles},sources:[]}, error=>error.message);
+const fileState = {preferences:{palette:'idea-light'},panel:null};
+const fileWorkbench = {changes,subscribe:()=>()=>{},snapshot:()=>fileState};
+function FileButton({title,...props}){return <button {...props} title={title} aria-label={props['aria-label']||title}/>}
+let sidebarLanguage='zh';
+function Changes({revision,expanded,toggle}){return <FileChanges workbench={fileWorkbench} Button={FileButton} Select={Select} t={key=>(sidebarLanguage==='zh'?workbenchZh:workbenchEn)[key]||key} revision={revision} expanded={expanded} toggle={toggle} standalone/>}
+const sidebarWorkbench = {ui:{Changes}};
+function App(){const [language,setLanguage]=useState('zh'),[records,setRecords]=useState([]),[available,setAvailable]=useState(true),[tabVisible,setTabVisible]=useState(true);const catalog={...state,byId:{...state.byId,demo:{...state.byId.demo,projectionValues:{...state.byId.demo.projectionValues,superCodeFeedback:{...state.byId.demo.projectionValues.superCodeFeedback,files:records}}}}};const [workerFile,setWorkerFile]=useState(null);
+if(workerFile)catalog.byId.worker={id:'worker',projectionValues:{superCodeFeedback:{files:[workerFile]}}};
+window.editFile=(child,seq)=>{const path='file-'+seq;changedFiles=[...changedFiles,{path,head:1,worktree:2}];const fact={path,operation:'edit',seq,tool:'edit'};if(child)setWorkerFile(fact);else setRecords([fact])};
+const sidebarValue=available?sidebarWorkbench:null;sidebarLanguage=language;window.test={locale:setLanguage,theme:dark=>document.body.toggleAttribute('data-ds-dark-theme',dark),configuration:()=>configuration,preference:()=>preferenceState,active:()=>workspaceStates.get(tab.signal)?.active,files:setRecords,workbench:setAvailable,sidebarVisible:setTabVisible};const t=key=>(language==='zh'?zh:en)[key]||key;
+return <main style={{display:'grid',gridTemplateColumns:'minmax(0,1fr) 340px',gap:24,padding:24,minHeight:'100vh'}}><div className='settings-host' style={{height:'calc(100vh - 220px)',overflowY:'auto',padding:12,minWidth:0}}><PresetSettings workbenchState={workbenchState} api={api} budgetApi={budgetApi} connectionApi={connectionApi} connectionSettings={connectionSettings} t={t}/></div><aside style={{height:760,border:'1px solid var(--sc-line)',minWidth:0}}><SuperCodeWorkspace t={t} useTabInfo={()=>({tab:{...tab,visible:tabVisible}})} useSessions={selector=>selector(catalog)} sessionId='demo' workspaceStates={workspaceStates} treeStates={treeStates} memoryStates={memoryStates} api={memoryApi} openDetail={openTask} refresh={refreshTask} watchCatalog={()=>{}} workbenchState={{subscribe:()=>()=>{},snapshot:()=>sidebarValue}} workbenchRemote={{}}/></aside></main>}
+createRoot(document.getElementById('root')).render(<App/>);
+`;
+const app = await build({ stdin: { contents: fixture, loader: 'jsx', resolveDir: repo }, bundle: true, write: false, format: 'esm', platform: 'browser', loader: { '.css': 'text' }, plugins: [{ name: 'host-icons', setup(b) { b.onResolve({ filter: /^@deepseek-ai\/dsh-client-ui-primitives$/ }, () => ({ path: 'icons', namespace: 'host-stub' })); b.onLoad({ filter: /.*/, namespace: 'host-stub' }, () => ({ contents: 'module.exports={}', loader: 'js' })); } }] });
+const server = createServer((req, res) => { res.setHeader('content-type', req.url === '/app.js' ? 'text/javascript' : 'text/html'); res.end(req.url === '/app.js' ? app.outputFiles[0].contents : '<!doctype html><meta charset="utf-8"><style>html,body{margin:0}body{background:#fff}body[data-ds-dark-theme]{background:rgb(20,22,30)}*{box-sizing:border-box}@media(max-width:760px){main{display:block!important;padding:12px!important}main>aside{margin-top:24px}}</style><div id="root"></div><script type="module" src="/app.js"></script>'); });
+await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+const browser = await chromium.launch({ headless: true, ...(process.env.SC_TEST_EXECUTABLE ? { executablePath: process.env.SC_TEST_EXECUTABLE } : {}) });
+const capture = async (page, name, region = page) => { if (process.env.SC_TEST_ARTIFACTS) { await mkdir(process.env.SC_TEST_ARTIFACTS, {recursive:true}); await page.mouse.move(0,0); await region.screenshot({path:join(process.env.SC_TEST_ARTIFACTS,name+'.png'),animations:'disabled'}); } };
+try {
+  await test('设置主按钮在明暗主题和鼠标悬停时保留文字对比度', async () => {
+    const page = await browser.newPage({viewport:{width:1500,height:980}});
+    try {
+      await page.goto('http://127.0.0.1:'+server.address().port);
+      await page.locator('.dsh-super-code-primary-button').first().waitFor();
+      await page.addStyleTag({content:'*,*::before,*::after{transition:none!important;animation:none!important}'});
+      for (const language of ['zh','en']) {
+        await page.evaluate(value=>window.test.locale(value),language);
+        for (const dark of [false,true]) {
+          await page.evaluate(value=>window.test.theme(value),dark);
+          const buttons=page.locator('.dsh-super-code-settings .dsh-super-code-primary-button:visible:enabled');
+          assert.ok(await buttons.count()>0);
+          for (let index=0;index<await buttons.count();index++) {
+            const button=buttons.nth(index);
+            for (const hover of [false,true]) {
+              if(hover) await button.hover(); else await page.mouse.move(0,0);
+              const value=await button.evaluate(buttonContrast);
+              for(const text of value.text) assert.ok(text.ratio>=4.5,JSON.stringify({language,dark,hover,...text}));
+            }
+          }
+        }
+      }
+    } finally { await page.close(); }
+  });
+  await test('任务页只显示非零工具计数，仍保留正在运行的工具',async()=>{
+    const page=await browser.newPage();
+    try{
+      await page.goto('http://127.0.0.1:'+server.address().port+'/?tools');
+      const tools=page.getByRole('list',{name:'工具调用汇总'});
+      for(const [label,tones] of [['read · 成功 1 次',['success']],['edit · 失败 1 次',['warning']],['bash · 进行中',[]]]){
+        const item=tools.getByRole('listitem',{name:label,exact:true});await item.waitFor();
+        assert.deepEqual(await item.locator('b').evaluateAll(items=>items.map(el=>el.dataset.tone)),tones);
+      }
+      await capture(page,'任务-工具调用',tools);
+    }finally{await page.close()}
+  });
+  await test('重新读取连接时显示状态，减少动态效果仍可辨认',async()=>{
+    const page=await browser.newPage({reducedMotion:'reduce'});
+    try {
+      await page.goto('http://127.0.0.1:'+server.address().port);
+      await page.locator('#super-code-tab-connection').click();
+      const connection=page.locator('.dsh-super-code-connection');
+      await connection.getByRole('status').filter({hasText:'连接已关闭'}).waitFor();
+      const reload=connection.getByRole('button',{name:'重新读取',exact:true});
+      await page.evaluate(()=>window.holdConnection());
+      try {
+        await reload.click();
+        const pending=connection.getByRole('status').filter({hasText:'正在读取连接设置…'});
+        await pending.waitFor();
+        assert.equal(await reload.isDisabled(),true);
+        assert.equal(await pending.locator('.sc-action-wait').evaluate(node=>getComputedStyle(node,'::before').animationName),'none');
+      } finally {await page.evaluate(()=>window.releaseConnection())}
+      await connection.getByRole('status').filter({hasText:'连接已关闭'}).waitFor();
+      assert.equal(await reload.isEnabled(),true);
+    } finally {await page.close()}
+  });
+  await test('恢复设置显示等待，失败后原地重试，成功后显示结果', async () => {
+    const page = await browser.newPage();
+    try {
+      await page.goto('http://127.0.0.1:' + server.address().port);
+      await page.locator('#super-code-tab-protection').click();
+      const protection = page.locator('[data-section=protection]');
+      const reset = protection.getByRole('button', { name: '恢复默认', exact: true });
+      await reset.click();
+      await protection.getByText('清除这里的所有覆盖？', { exact: true }).waitFor();
+      await page.evaluate(() => window.holdBudget());
+      await reset.click();
+      const waiting = protection.getByRole('button', { name: '正在恢复默认设置…', exact: true });
+      await waiting.waitFor();
+      assert.equal(await waiting.isDisabled(), true);
+      await page.evaluate(() => window.releaseBudget(false));
+      await protection.getByRole('alert').filter({ hasText: '保存失败' }).waitFor();
+      await protection.getByText('清除这里的所有覆盖？', { exact: true }).waitFor();
+      await reset.click();
+      await protection.getByRole('status').filter({ hasText: '已恢复默认' }).waitFor();
+    } finally { await page.close(); }
+  });
+  await test('预设状态刷新就地显示进度和失败，期间保留原版本信息与焦点', async () => {
+    const page = await browser.newPage({ reducedMotion: 'reduce' });
+    page.setDefaultTimeout(2300);
+    try {
+      await page.goto('http://127.0.0.1:' + server.address().port);
+      const home = page.locator('#super-code-panel-home');
+      const refresh = home.getByRole('button', { name: '刷新状态', exact: true });
+      await refresh.waitFor();
+      await home.getByText('super-code', { exact: true }).waitFor();
+      await page.evaluate(() => window.holdPreset('status'));
+      await refresh.press('Enter');
+      const waiting = home.getByRole('status').filter({ hasText: '正在刷新预设状态…' });
+      await waiting.waitFor();
+      assert.equal(await refresh.evaluate(node => node === document.activeElement), true);
+      assert.equal(await refresh.evaluate(node => node.getAttribute('aria-busy')), 'true');
+      assert.equal(await refresh.locator('svg').evaluate(node => getComputedStyle(node).animationName), 'none');
+      assert.equal(await home.getByText('super-code', { exact: true }).isVisible(), true);
+      await refresh.press('Enter');
+      assert.equal(await page.evaluate(() => window.presetCalls.filter(([action]) => action === 'status').length), 2);
+      await page.evaluate(() => window.releasePreset('offline'));
+      await home.getByRole('alert').filter({ hasText: '暂时无法读取预设状态' }).waitFor();
+      assert.equal(await refresh.evaluate(node => node === document.activeElement), true);
+      await refresh.press('Enter');
+      await home.getByRole('status').filter({ hasText: '预设状态已刷新' }).waitFor();
+      assert.equal(await home.getByRole('alert').count(), 0);
+    } finally { await page.close(); }
+  });
+  await test('安装预设在原位显示进度，保留表单，应用失败后只重试应用', async () => {
+    const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+    page.setDefaultTimeout(2300);
+    try {
+      await page.goto('http://127.0.0.1:' + server.address().port + '/?installPreset');
+      await page.locator('#super-code-tab-preset').click();
+      const preset = page.locator('#super-code-panel-preset');
+      const id = preset.locator('#super-code-preset-name');
+      const name = preset.locator('#super-code-display-name');
+      const install = preset.getByRole('button', { name: '安装用户预设', exact: true });
+      await id.fill('review-preset');
+      await name.fill('代码验收');
+      await page.evaluate(() => window.holdPreset('install'));
+      await install.press('Enter');
+      const waiting = preset.getByRole('button', { name: '正在安装预设…', exact: true });
+      await waiting.waitFor();
+      assert.equal(await waiting.evaluate(node => node === document.activeElement), true);
+      await waiting.press('Enter');
+      assert.equal(await page.evaluate(() => window.presetCalls.filter(([action]) => action === 'install').length), 1);
+      await page.evaluate(() => window.releasePreset('name-taken'));
+      await preset.getByRole('alert').filter({ hasText: '该标识符已被占用' }).waitFor();
+      assert.equal(await id.inputValue(), 'review-preset');
+      assert.equal(await name.inputValue(), '代码验收');
+      await id.fill('review-preset-2');
+      await page.evaluate(() => window.holdPreset('apply'));
+      await install.press('Enter');
+      await preset.getByRole('button', { name: '正在应用预设…', exact: true }).waitFor();
+      await page.evaluate(() => window.releasePreset('offline'));
+      await preset.getByRole('alert').filter({ hasText: '预设已写入，暂时无法应用' }).waitFor();
+      const apply = preset.getByRole('button', { name: '继续应用预设', exact: true });
+      assert.equal(await apply.evaluate(node => node === document.activeElement), true);
+      await page.evaluate(() => window.holdPreset('apply'));
+      await apply.press('Enter');
+      await preset.getByRole('button', { name: '正在应用预设…', exact: true }).waitFor();
+      assert.deepEqual(await page.evaluate(() => window.presetCalls.map(([action]) => action)), ['status', 'apply', 'install', 'install', 'apply', 'apply']);
+      await Promise.all([page.waitForEvent('framenavigated', { predicate: frame => frame === page.mainFrame() }), page.evaluate(() => window.releasePreset('ready')).catch(() => {})]);
+    } finally { await page.close(); }
+  });
+  await test('重新安装预设只提交一次，回执丢失后从原位检查结果', async () => {
+    const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+    page.setDefaultTimeout(2300);
+    try {
+      await page.goto('http://127.0.0.1:' + server.address().port);
+      await page.locator('#super-code-tab-preset').click();
+      const preset = page.locator('#super-code-panel-preset');
+      const reinstall = preset.getByRole('button', { name: '重新安装预设', exact: true });
+      await reinstall.press('Enter');
+      const confirm = page.getByRole('dialog').locator('.dsh-super-code-primary-button');
+      await page.evaluate(() => window.holdPreset('reinstall'));
+      await confirm.press('Enter');
+      const waiting = preset.getByRole('button', { name: '正在重新安装预设…', exact: true });
+      await waiting.waitFor();
+      assert.equal(await waiting.evaluate(node => node === document.activeElement), true);
+      await page.evaluate(() => window.releasePreset('lost-receipt'));
+      await preset.getByRole('alert').filter({ hasText: '没收到写入结果' }).waitFor();
+      await preset.getByRole('button', { name: '检查预设状态', exact: true }).press('Enter');
+      await preset.getByRole('status').filter({ hasText: '已重新读取预设状态' }).waitFor();
+      assert.deepEqual(await page.evaluate(() => window.presetCalls.map(([action]) => action)), ['status', 'apply', 'reinstall', 'status', 'apply']);
+    } finally { await page.close(); }
+  });
+  await test('工作流开关先响应，保存后显示自动同步结果，旧结果不会覆盖新选项', async () => {
+    const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: 'reduce' });
+    page.setDefaultTimeout(2200);
+    try {
+      await page.goto('http://127.0.0.1:' + server.address().port + '/?autoSkills');
+      await page.locator('#super-code-tab-skills').click();
+      const skills = page.locator('#super-code-panel-skills');
+      const matt = skills.getByRole('switch', { name: 'Matt Pocock Skills' });
+      const pstack = skills.getByRole('switch', { name: 'PStack' });
+      const waiting = skills.getByRole('status').filter({ hasText: '正在同步已保存的 Skill…' });
+      await skills.locator('#super-code-skill-mattpocockSkills:enabled:checked').waitFor();
+      await page.evaluate(() => { window.holdSkillSave(); window.holdSkillSync(); window.releaseFirstSkillSync = window.releaseSkillSync; });
+      await matt.press('Space');
+      await skills.locator('#super-code-skill-mattpocockSkills:not(:checked)').waitFor();
+      await skills.getByRole('status').filter({ hasText: '正在保存 Skill 设置…' }).waitFor();
+      await page.evaluate(() => window.releaseSkillSave());
+      await waiting.waitFor();
+      await page.waitForFunction(() => window.skillSyncCalls === 1);
+      assert.equal(await waiting.locator('.sc-action-wait').evaluate(node => getComputedStyle(node, '::before').animationName), 'none');
+      assert.equal(await pstack.isEnabled(), true);
+      await page.evaluate(() => window.holdSkillSync());
+      await pstack.press('Space');
+      await skills.locator('#super-code-skill-pstackSkills:not(:checked)').waitFor();
+      await page.waitForFunction(() => window.skillSyncCalls === 2);
+      await page.evaluate(() => window.releaseFirstSkillSync('error'));
+      assert.equal(await waiting.isVisible(), true);
+      assert.equal(await skills.getByText('部分 Skill 未能同步', { exact: false }).count(), 0);
+      await page.evaluate(() => window.releaseSkillSync('ready'));
+      await skills.getByRole('status').filter({ hasText: 'Skill 已同步' }).waitFor();
+      assert.equal(await pstack.evaluate(node => document.activeElement === node), true);
+      assert.deepEqual(await page.evaluate(() => [window.test.configuration().mattpocockSkills, window.test.configuration().pstackSkills]), [false, false]);
+      await page.evaluate(() => window.holdSkillSync());
+      await matt.press('Space');
+      await page.waitForFunction(() => window.skillSyncCalls === 3);
+      await page.evaluate(() => window.releaseSkillSync('error'));
+      await skills.getByRole('button', { name: '重试同步', exact: true }).waitFor();
+      assert.equal(await matt.isChecked(), true);
+    } finally { await page.close(); }
+  });
+  await test('预设 Skill 重试显示进度，区分连接与同步失败，并保留焦点', async () => {
+    const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: 'reduce' });
+    page.setDefaultTimeout(2400);
+    try {
+      await page.goto('http://127.0.0.1:' + server.address().port + '/?skillFeedback');
+      await page.locator('#super-code-tab-skills').click();
+      const skills = page.locator('#super-code-panel-skills');
+      const retry = skills.getByRole('button', { name: '重试同步', exact: true });
+      const waiting = skills.getByRole('button', { name: '正在同步 Skill…', exact: true });
+      for (const [result, message] of [['offline', '无法连接 DSH，请重试同步。'], ['error', '部分 Skill 未能同步'], ['ready', 'Skill 已同步']]) {
+        await page.evaluate(() => window.holdSkillSync());
+        const calls = await page.evaluate(() => window.skillSyncCalls);
+        await retry.focus();
+        await page.keyboard.press('Enter');
+        await waiting.waitFor();
+        assert.equal(await waiting.evaluate(node => node === document.activeElement), true);
+        assert.equal(await waiting.locator('.sc-action-wait').evaluate(node => getComputedStyle(node, '::before').animationName), 'none');
+        await page.keyboard.press('Enter');
+        assert.equal(await page.evaluate(() => window.skillSyncCalls), calls + 1);
+        if (result === 'ready') {
+          await page.locator('#super-code-tab-protection').click();
+          await page.locator('#super-code-tab-skills').click();
+          await waiting.waitFor();
+          await waiting.focus();
+        }
+        await page.evaluate(value => window.releaseSkillSync(value), result);
+        const feedback = skills.getByText(message, { exact: result !== 'error' });
+        await feedback.waitFor();
+        assert.equal(await (result === 'ready' ? feedback : retry).evaluate(node => node === document.activeElement), true);
+        assert.equal(await skills.getByText('无法打开 Skill 目录', { exact: false }).count(), 0);
+      }
+    } finally { await page.close(); }
+  });
+  await test('打开 Skill 目录显示等待、失败和成功，并保留键盘焦点', async () => {
+    const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: 'no-preference' });
+    page.setDefaultTimeout(2400);
+    try {
+      await page.goto('http://127.0.0.1:' + server.address().port + '/?skillFeedback');
+      await page.locator('#super-code-tab-skills').click();
+      const skills = page.locator('#super-code-panel-skills');
+      for (const [opened, label] of [[false, '打开 Skill 目录'], [true, '重试打开目录']]) {
+        const button = skills.getByRole('button', { name: label, exact: true });
+        await page.evaluate(() => window.holdSkillDirectory());
+        await button.focus();
+        await page.keyboard.press('Enter');
+        const waiting = skills.getByRole('button', { name: '正在打开 Skill 目录…', exact: true });
+        await waiting.waitFor();
+        assert.equal(await waiting.evaluate(node => node === document.activeElement), true);
+        assert.equal(await waiting.locator('.sc-action-wait').evaluate(node => getComputedStyle(node, '::before').animationName), 'sc-action-spin');
+        await page.evaluate(value => window.releaseSkillDirectory(value), opened);
+        await skills.getByText(opened ? '已打开 Skill 目录' : '无法打开 Skill 目录，请确认 DSH 所在设备支持文件管理器。', { exact: true }).waitFor();
+      }
+      assert.equal(await page.evaluate(() => window.skillDirectoryCalls), 2);
+    } finally { await page.close(); }
+  });
+  await test('任务刷新等待所有请求完成，只重试失败的 Agent', async () => {
+    const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: 'reduce' });
+    page.setDefaultTimeout(2400);
+    try {
+      await page.goto('http://127.0.0.1:' + server.address().port + '/?taskRefresh');
+      const sidebar = page.locator('main>aside');
+      const refresh = sidebar.getByRole('button', { name: '刷新任务状态', exact: true });
+      const waiting = sidebar.getByRole('status').filter({ hasText: '正在刷新任务状态' });
+      await refresh.press('Enter');
+      await waiting.waitFor();
+      assert.equal(await waiting.locator('.sc-action-wait').evaluate(node => getComputedStyle(node, '::before').animationName), 'none');
+      await page.evaluate(() => window.taskRefresh.settle('demo', 'error'));
+      await waiting.waitFor();
+      assert.equal(await refresh.getAttribute('aria-busy'), 'true');
+      assert.equal(await refresh.evaluate(node => node === document.activeElement), true);
+      await sidebar.locator('[data-workspace-section=memory]').click();
+      await sidebar.locator('[data-workspace-section=tasks]').click();
+      await waiting.waitFor();
+      await page.evaluate(() => window.taskRefresh.settle('worker', 'ok'));
+      await sidebar.getByRole('alert').filter({ hasText: '1 个 Agent 的任务状态未能刷新' }).waitFor();
+      await sidebar.getByText('统一侧栏与设置页面', { exact: true }).waitFor();
+      const retry = sidebar.getByRole('button', { name: '重试刷新任务', exact: true });
+      await retry.press('Enter');
+      await waiting.waitFor();
+      await page.evaluate(() => window.taskRefresh.settle('demo', 'ok'));
+      await sidebar.getByRole('status').filter({ hasText: '任务状态已刷新' }).waitFor();
+      assert.deepEqual(await page.evaluate(() => window.taskRefresh.calls), ['demo', 'worker', 'demo']);
+      assert.equal(await refresh.evaluate(node => node === document.activeElement), true);
+    } finally { await page.close(); }
+  });
+  await test('任务执行记录打开失败时在原行显示重试', async () => {
+    const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+    page.setDefaultTimeout(2400);
+    try {
+      await page.goto('http://127.0.0.1:' + server.address().port + '/?taskRefresh');
+      const row = page.locator('[data-feedback-agent=demo][data-feedback-kind=open]');
+      const openLog = row.getByRole('button', { name: '查看执行记录', exact: true });
+      await openLog.waitFor();
+      assert.ok(await openLog.evaluate(button => {
+        const viewport = button.closest('.dsh-super-code-feedback-scroll');
+        return viewport.scrollTop === 0 && button.getBoundingClientRect().bottom <= viewport.getBoundingClientRect().bottom;
+      }));
+      await page.evaluate(() => { window.failTaskOpen = true; });
+      await openLog.press('Enter');
+      await row.getByRole('alert').filter({ hasText: '执行记录未能打开' }).waitFor();
+      const retry = row.getByRole('button', { name: '重试打开执行记录', exact: true });
+      assert.equal(await retry.evaluate(node => node === document.activeElement), true);
+      await page.evaluate(() => { window.failTaskOpen = false; });
+      await retry.press('Enter');
+      assert.equal(await page.evaluate(() => window.lastAgent), 'demo');
+      assert.equal(await row.getByRole('alert').count(), 0);
+      await page.evaluate(() => { window.editFile(false, 1); window.failTaskOpen = true; });
+      await page.locator('.dsh-super-code-feedback-scroll').evaluate(node => { node.scrollTop = node.scrollHeight; });
+      const fileRow = page.locator('[data-feedback-kind=file]');
+      await fileRow.getByRole('button', { name: '查看文件操作记录 file-1', exact: true }).press('Enter');
+      await fileRow.getByRole('alert').waitFor();
+      await page.evaluate(() => { window.failTaskOpen = false; });
+      await fileRow.getByRole('button', { name: '重试打开执行记录 file-1', exact: true }).press('Enter');
+      assert.equal(await fileRow.getByRole('alert').count(), 0);
+    } finally { await page.close(); }
+  });
+  await test('主任务和子 Agent 编辑文件后，折叠栏自动更新项目文件数',async()=>{
+    const page=await browser.newPage();
+    try {
+      await page.goto('http://127.0.0.1:'+server.address().port+'/?gitEvents');
+      for(const count of [2,3,4]) {
+        if(count>2)await page.evaluate(count=>window.editFile(count===4,count),count);
+        await page.waitForFunction(count=>document.querySelector('.sc-wb-changes[data-open="false"] .sc-wb-section small')?.textContent===String(count),count);
+      }
+    } finally {await page.close()}
+  });
+  await test('大关系图只绘制视口附近的节点，键盘可以定位到图的两端', async () => {
+    const page = await browser.newPage({viewport:{width:1100,height:900}});
+    try {
+      await page.goto('http://127.0.0.1:'+server.address().port+'/?largeAgents');
+      await page.getByRole('button',{name:'协作执行',exact:true}).click();
+      const root=page.locator('[data-agent-id="demo"]');
+      await root.focus();
+      assert.ok(await page.getByRole('treeitem').count()<30);
+      await root.press('End');
+      await page.waitForFunction(()=>document.activeElement.dataset.agentId==='worker-189');
+      assert.ok(await page.locator('[data-agent-id="worker-189"]').evaluate(el=>{
+        const node=el.getBoundingClientRect(), area=el.closest('.dsh-super-code-graph-scroll').getBoundingClientRect();
+        return node.left>=area.left && node.right<=area.right && node.top>=area.top && node.bottom<=area.bottom;
+      }));
+      await page.keyboard.press('Home');
+      await page.waitForFunction(()=>document.activeElement.dataset.agentId==='demo');
+    } finally { await page.close(); }
+  });
+  await test('从窄侧栏按名称打开已收起的 Agent，保留关系图的位置', async () => {
+    const page = await browser.newPage({viewport:{width:1100,height:900}});
+    try {
+      await page.goto('http://127.0.0.1:'+server.address().port+'/?agents');
+      const sidebar=page.locator('main>aside');
+      await sidebar.getByRole('button',{name:'协作执行',exact:true}).click();
+      const finder=sidebar.getByRole('button',{name:'查找 Agent'});
+      assert.equal(await sidebar.locator('[data-agent-id="worker-0"]').count(),0);
+      await sidebar.getByRole('button',{name:'放大节点图'}).click();
+      const zoom=sidebar.locator('.dsh-super-code-graph-controls');
+      const centers=await zoom.locator('svg, [aria-live]').evaluateAll(items=>items.map(el=>{
+        const rect=el.getBoundingClientRect();return rect.y+rect.height/2;
+      }));
+      assert.equal(centers.length,3);assert.ok(Math.max(...centers)-Math.min(...centers)<1);
+      await capture(page,'协作执行-缩放比例',zoom);
+      const graph=sidebar.locator('.dsh-super-code-graph');
+      const camera=await graph.evaluate(el=>el.style.transform);
+      await finder.click();
+      const search=sidebar.getByRole('searchbox',{name:'按名称查找 Agent'});
+      await search.fill('不存在');
+      await sidebar.getByText('没有找到这个 Agent').waitFor();
+      await search.fill('核对');
+      await capture(page,'协作执行-查找已收起的Agent',sidebar);
+      await search.press('Enter');
+      await page.waitForFunction(()=>window.lastAgent==='worker-0');
+      await search.press('Escape');
+      assert.ok(await finder.evaluate(el=>el===document.activeElement));
+      assert.equal(await graph.evaluate(el=>el.style.transform),camera);
+      assert.ok(await sidebar.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    } finally { await page.close(); }
+  });
+  await test('记忆保存和删除显示进度，失败保留草稿，成功回到可操作的位置',async()=>{
+    const page=await browser.newPage({reducedMotion:'reduce'});
+    try {
+      await page.goto('http://127.0.0.1:'+server.address().port+'/?memories');
+      const sidebar=page.locator('main>aside');
+      await sidebar.locator('[data-workspace-section=memory]').click();
+      await sidebar.getByRole('button',{name:'新增记忆',exact:true}).click();
+      const form=sidebar.getByRole('form',{name:'新增记忆'});
+      await form.getByRole('textbox',{name:'标题',exact:true}).fill('提交前检查');
+      await form.getByRole('textbox',{name:'内容',exact:true}).fill('记录测试结果。');
+      await page.evaluate(()=>window.holdMemory());
+      try {
+        await form.getByRole('button',{name:'保存',exact:true}).click();
+        const busy=form.getByRole('button',{name:'正在保存…',exact:true});
+        assert.equal(await busy.getAttribute('aria-busy'),'true');
+        assert.equal(await busy.locator('.sc-action-wait').evaluate(node=>getComputedStyle(node,'::before').animationName),'none');
+      } finally { await page.evaluate(()=>window.releaseMemory(true)) }
+      await form.getByRole('alert').waitFor();
+      assert.equal(await form.getByRole('textbox',{name:'标题',exact:true}).inputValue(),'提交前检查');
+      await form.getByRole('button',{name:'保存',exact:true}).click();
+      await sidebar.getByRole('status').filter({hasText:'记忆已保存'}).waitFor();
+      await sidebar.getByRole('button',{name:/返回列表/}).evaluate(button=>{if(document.activeElement!==button)throw Error('保存后返回按钮没有获得焦点')});
+      const remove=sidebar.getByRole('button',{name:'删除',exact:true});
+      await remove.click();
+      const dialog=page.getByRole('dialog',{name:'删除记忆'});
+      await page.evaluate(()=>window.holdMemory());
+      try {
+        await dialog.getByRole('button',{name:'删除',exact:true}).click();
+        assert.equal(await dialog.getByRole('button',{name:'正在删除…',exact:true}).isDisabled(),true);
+      } finally { await page.evaluate(()=>window.releaseMemory(false)) }
+      await sidebar.getByRole('status').filter({hasText:'记忆已删除'}).waitFor();
+      assert.equal(await sidebar.getByRole('searchbox').evaluate(node=>node===document.activeElement),true);
+    } finally { await page.close() }
+  });
+  await test('侧栏记忆搜索、清除筛选和详情返回保留焦点',async()=>{
+    const page=await browser.newPage({viewport:{width:1400,height:900}});
+    try {
+      await page.goto('http://127.0.0.1:'+server.address().port+'/?memories');
+      const sidebar=page.locator('main>aside');
+      await sidebar.evaluate(el=>{el.style.width='260px';el.style.height='490px'});
+      await sidebar.locator('[data-workspace-section=memory]').click();
+      const search=sidebar.getByRole('searchbox');
+      const row=sidebar.locator('[data-entry-id=build]');
+      await row.waitFor();
+      await capture(page,'记忆列表',sidebar);
+      await row.click();
+      const back=sidebar.locator('.dsh-super-code-memory-actions button').first();
+      assert.equal(await back.evaluate(el=>el===document.activeElement),true);
+      await back.press('Escape');
+      assert.equal(await row.evaluate(el=>el===document.activeElement),true);
+      await search.fill('类型检查'); await search.press('Enter');
+      await sidebar.getByText('通过后再提交。').waitFor();
+      await back.click();
+      assert.equal(await search.inputValue(),'类型检查');
+      assert.equal(await search.evaluate(el=>el===document.activeElement),true);
+      await search.press('Escape');
+      await sidebar.getByRole('combobox',{name:'知识主题'}).selectOption('开发');
+      await search.fill('不存在');
+      await sidebar.getByRole('button',{name:'清除筛选'}).click();
+      assert.equal(await sidebar.locator('[data-entry-id]').count(),2);
+      assert.equal(await search.inputValue(),'');
+    } finally { await page.close(); }
+  });
+  await test('记忆详情快速切换忽略过期结果，失败后可以键盘原处重试', async () => {
+    const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: 'reduce' });
+    page.setDefaultTimeout(2000);
+    try {
+      await page.goto('http://127.0.0.1:' + server.address().port + '/?memories');
+      const sidebar = page.locator('main>aside');
+      await sidebar.locator('[data-workspace-section=memory]').click();
+      await page.evaluate(() => {
+        window.finishBuild = window.holdMemoryRead('build');
+        window.failLayout = window.holdMemoryRead('layout');
+      });
+      const build = sidebar.locator('[data-entry-id=build]');
+      await build.click();
+      const waiting = sidebar.getByRole('status').filter({ hasText: '正在读取：提交之前先运行类型检查' });
+      await waiting.waitFor();
+      assert.equal(await waiting.locator('.sc-action-wait').evaluate(element => getComputedStyle(element, '::before').animationName), 'none');
+      const back = sidebar.getByRole('button', { name: /返回列表/ });
+      await back.press('Escape');
+      assert.equal(await build.evaluate(element => element === document.activeElement), true);
+      await sidebar.locator('[data-entry-id=layout]').click();
+      await sidebar.getByRole('status').filter({ hasText: '正在读取：在窄侧栏里保留完整的操作名称' }).waitFor();
+      await page.evaluate(() => window.finishBuild(false));
+      await sidebar.getByRole('status').filter({ hasText: '正在读取：在窄侧栏里保留完整的操作名称' }).waitFor();
+      assert.equal(await sidebar.getByRole('article').count(), 0);
+      await page.evaluate(() => window.failLayout(true));
+      await sidebar.getByRole('alert').filter({ hasText: '无法读取这条记忆' }).waitFor();
+      assert.equal(await sidebar.getByRole('article').count(), 0);
+      await capture(page, '记忆详情读取失败', sidebar);
+      await page.evaluate(() => { window.finishLayout = window.holdMemoryRead('layout'); });
+      const retry = sidebar.getByRole('button', { name: '重试读取' });
+      await retry.press('Enter');
+      await sidebar.getByRole('status').filter({ hasText: '正在读取：在窄侧栏里保留完整的操作名称' }).waitFor();
+      assert.equal(await back.evaluate(element => element === document.activeElement), true);
+      await page.evaluate(() => window.finishLayout(false));
+      await sidebar.getByRole('heading', { name: '在窄侧栏里保留完整的操作名称' }).waitFor();
+      assert.deepEqual(await page.evaluate(() => window.memoryReads), ['list', 'build', 'layout', 'layout']);
+    } finally { await page.close(); }
+  });
+  await test('刷新记忆失败后保留已有条目和筛选，可以原处重试', async () => {
+    const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+    page.setDefaultTimeout(2000);
+    try {
+      await page.goto('http://127.0.0.1:' + server.address().port + '/?memories');
+      const sidebar = page.locator('main>aside');
+      await sidebar.locator('[data-workspace-section=memory]').click();
+      const build = sidebar.locator('[data-entry-id=build]');
+      await build.waitFor();
+      const search = sidebar.getByRole('searchbox');
+      await search.fill('类型检查');
+      await page.evaluate(() => { window.finishList = window.holdMemoryRead('list'); });
+      await sidebar.getByRole('button', { name: '刷新记忆库' }).click();
+      await sidebar.getByRole('status').filter({ hasText: '正在刷新记忆…' }).waitFor();
+      await build.waitFor();
+      await page.evaluate(() => window.finishList(true));
+      await sidebar.getByRole('alert').filter({ hasText: '刷新失败，仍显示上次读取的记忆。' }).waitFor();
+      await build.waitFor();
+      assert.equal(await search.inputValue(), '类型检查');
+      await sidebar.getByRole('button', { name: '重试刷新' }).press('Enter');
+      await sidebar.getByRole('status').filter({ hasText: '记忆已刷新' }).waitFor();
+      await build.waitFor();
+      assert.equal(await search.evaluate(element => element === document.activeElement), true);
+      await search.press('Enter');
+      await sidebar.getByText('通过后再提交。').waitFor();
+      assert.equal(await sidebar.getByRole('status').filter({ hasText: '记忆已刷新' }).count(), 0);
+      assert.deepEqual(await page.evaluate(() => window.memoryReads), ['list', 'list', 'list', 'build']);
+    } finally { await page.close(); }
+  });
+  await test('DSH 侧栏极光和 Agent 状态动画只在宿主标签可见且在视口内时流动', async () => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    const sidebar = page.locator('.dsh-super-code-workspace');
+    const waitForState = state => page.waitForFunction(state => {
+      const animations = document.getAnimations();
+      const aurora = animations.find(animation => animation.animationName === 'sc-wb-aurora-drift');
+      const agents = animations.filter(animation => animation.animationName?.startsWith('super-agent-'));
+      return aurora?.playState === state && agents.length > 0 && agents.every(animation => animation.playState === state);
+    }, state, { timeout: 1200 });
+    try {
+      await page.goto(`http://127.0.0.1:${server.address().port}/?agents`);
+      await sidebar.getByRole('button', { name: '协作执行', exact: true }).click();
+      await waitForState('running');
+      await page.evaluate(() => window.test.sidebarVisible(false));
+      await waitForState('paused');
+      await page.evaluate(() => window.test.sidebarVisible(true));
+      await waitForState('running');
+      await sidebar.evaluate(node => { node.parentElement.style.transform = 'translateX(100vw)'; });
+      await waitForState('paused');
+      await sidebar.evaluate(node => { node.parentElement.style.transform = ''; });
+      await waitForState('running');
+    } finally { await page.close(); }
+  });
+
+  await test('插件设置与侧栏使用真实组件，并保留设置和页内切换', {timeout:45000}, async t => {
+    const page = await browser.newPage({viewport:{width:1500,height:980}}), errors=[];
+    page.on('pageerror',error=>errors.push(error.message)); page.setDefaultTimeout(5000);
+    await page.goto('http://127.0.0.1:'+server.address().port);
+    await page.getByRole('button',{name:'首页',exact:true}).waitFor();
+    await page.getByText('插件版本',{exact:true}).waitFor();
+    await t.test('Super Code 设置按方向键立即选中，横向滚动后滑块仍对准标签', async () => {
+      const tabs = page.locator('.dsh-super-code-settings-tabs[data-selection-ready]');
+      await tabs.locator('[aria-current=location]').focus();
+      await page.keyboard.press('End');
+      const last = tabs.getByRole('button').last();
+      assert.equal(await last.getAttribute('aria-current'), 'location');
+      await tabs.evaluate(async node => {
+        node.style.maxWidth = '245px';
+        await new Promise(requestAnimationFrame);
+        node.scrollLeft = node.scrollWidth;
+        await Promise.all(node.getAnimations({ subtree: true }).map(animation => animation.finished));
+      });
+      const position = await tabs.evaluate(node => {
+        const current = node.querySelector('[aria-current=location]');
+        const indicator = getComputedStyle(node, '::before');
+        return { distance: Math.abs(new DOMMatrix(indicator.transform).m41 - current.offsetLeft), scrolled: node.scrollLeft };
+      });
+      assert.ok(position.scrolled > 0);
+      assert.ok(position.distance < 1, JSON.stringify(position));
+      await page.mouse.move(0,0);
+      const navigation = tabs.locator('..');
+      const idleHeight = (await navigation.boundingBox()).height;
+      await tabs.hover();
+      assert.equal(await tabs.evaluate(node=>getComputedStyle(node).scrollbarWidth),'auto');
+      assert.equal((await navigation.boundingBox()).height,idleHeight);
+      await page.mouse.move(0,0);
+      assert.equal(await tabs.evaluate(node=>getComputedStyle(node).scrollbarWidth),'none');
+      assert.equal((await navigation.boundingBox()).height,idleHeight);
+      assert.equal(await last.evaluate(node=>document.activeElement===node),true);
+      await tabs.evaluate(node => { node.style.maxWidth = ''; });
+      await page.keyboard.press('Home');
+      assert.equal(await tabs.getByRole('button').first().getAttribute('aria-current'), 'location');
+    });
+    await t.test('矮侧栏内顶部导航和底部操作可见，方向键切页并保留焦点', async()=>{
+      const sidebar=page.locator('main>aside');
+      await sidebar.evaluate(el=>{el.style.height='300px';el.style.width='260px'});
+      const nav=sidebar.locator('.dsh-super-code-workspace-navigation');
+      await nav.locator('[aria-pressed=true]').focus();
+      for(const [key,section] of [['ArrowLeft','memory'],['Home','tasks'],['ArrowRight','tree'],['End','memory'],['ArrowRight','tasks']]){
+        await page.keyboard.press(key);
+        assert.equal(await nav.locator('button:focus').getAttribute('data-workspace-section'),section);
+        assert.equal(await nav.locator('button[tabindex="0"]').count(),1);
+      }
+      const box=await sidebar.boundingBox(), changes=await sidebar.locator('.sc-wb-changes').boundingBox();
+      assert.ok(changes.y+changes.height<=box.y+box.height+1);
+      await sidebar.evaluate(el=>{el.style.height='760px';el.style.width=''});
+    });
+    await t.test('极光画布在调整宽度时保持尺寸，选中药丸与三个标签对齐',async()=>{
+      const sidebar=page.locator('main>aside'), nav=sidebar.locator('nav').first();
+      await page.emulateMedia({reducedMotion:'reduce'});
+      let original;
+      for(const width of [260,420]){
+        await sidebar.evaluate((el,w)=>el.style.width=w+'px',width);
+        const art=await sidebar.locator('.dsh-super-code-workspace-aurora').evaluate(el=>{
+          const css=getComputedStyle(el,'::before');return [css.width,css.height,css.transform,css.backgroundImage,css.animationName];
+        });
+        assert.match(art[3],/radial-gradient/);assert.equal(art[4],'none');
+        if(original)assert.deepEqual(art,original);original=art;
+        for(const section of ['tree','memory','tasks']){
+          await nav.locator(`[data-workspace-section=${section}]`).click();
+          await nav.evaluate(el=>Promise.all(el.getAnimations({subtree:true}).map(animation=>animation.finished)));
+          const offset=await nav.evaluate(el=>{
+            const pill=getComputedStyle(el,'::before'),button=el.querySelector('[aria-pressed=true]').getBoundingClientRect();
+            const left=el.getBoundingClientRect().left+el.clientLeft+parseFloat(pill.left)+new DOMMatrix(pill.transform).m41;
+            return Math.max(Math.abs(left-button.left),Math.abs(parseFloat(pill.width)-button.width));
+          });
+          assert.ok(offset<1,section+' at '+width);
+        }
+      }
+      await sidebar.evaluate(el=>el.style.width='');await page.emulateMedia({reducedMotion:'no-preference'});
+    });
+    await t.test('减少动态效果时只保留药丸短滑动，极光静止，页面立即切换',async()=>{
+      await page.emulateMedia({reducedMotion:'reduce'});
+      const nav=page.locator('.dsh-super-code-workspace-navigation');
+      await nav.locator('[data-workspace-section=memory]').click();
+      await nav.evaluate(async el=>{
+        const indicator=getComputedStyle(el,'::before');
+        const motion=el.getAnimations({subtree:true}).find(a=>a.transitionProperty==='transform');
+        if(!motion)throw Error('缺少精简滑动');
+        motion.pause();const duration=motion.effect.getTiming().duration;
+        if(duration!==160)throw Error('精简模式应在 160 毫秒内落稳');
+        let last=-1;
+        for(const part of [0,.25,.5,.75,.9,1]){
+          motion.currentTime=duration*part;const x=new DOMMatrix(indicator.transform).m41;
+          if(x<=last)throw Error('精简模式应单向滑动');last=x;
+        }
+        motion.finish();
+        if(getComputedStyle(el.closest('.dsh-super-code-workspace').querySelector('.dsh-super-code-workspace-aurora'),'::before').animationName!=='none')throw Error('极光应静止');
+      });
+      await nav.locator('[data-workspace-section=tasks]').click();
+      await nav.evaluate(el=>Promise.all(el.getAnimations({subtree:true}).map(animation=>animation.finished)));
+      await page.emulateMedia({reducedMotion:'no-preference'});
+    });
+    await t.test('药丸左右移动时越过目标后回弹，途中改选可直接转向',async()=>{
+      const nav=page.locator('.dsh-super-code-workspace-navigation');
+      await nav.evaluate(async el=>{
+        const button=section=>el.querySelector(`[data-workspace-section="${section}"]`);
+        const offset=()=>new DOMMatrix(getComputedStyle(el,'::before').transform).m41;
+        const move=async section=>{
+          button(section).click();await new Promise(requestAnimationFrame);
+          offset();
+          const animation=el.getAnimations({subtree:true}).find(a=>a.transitionProperty==='transform');
+          if(!animation)throw Error('缺少药丸位移动画');
+          animation.pause();return animation;
+        };
+        const sample=(animation,fraction)=>{animation.currentTime=animation.effect.getTiming().duration*fraction;return offset()};
+        const right=await move('tree'), peak=sample(right,.52), end=sample(right,1);
+        if(peak<end+1)throw Error('向右切页没有越过目标');
+        right.finish();const left=await move('tasks');
+        if(sample(left,.52)>-1)throw Error('向左切页没有越过目标');
+        const before=sample(left,.24), redirected=await move('memory');
+        if(Math.abs(sample(redirected,0)-before)>1)throw Error('连续切页时药丸跳回了起点');
+        redirected.finish();
+      });
+      await nav.locator('[data-workspace-section=tasks]').click();
+    });
+    await t.test('侧栏快速切换即时响应，减少动态效果后没有残留动画',async()=>{
+      const nav=page.locator('.dsh-super-code-workspace-navigation');
+      const result=await page.evaluate(()=>{
+        document.querySelector('[data-workspace-section=tree]').click();
+        return document.querySelector('[data-workspace-section=tree]')!==null;
+      });
+      assert.equal(result,true);
+      await page.locator('.dsh-super-code-tree').waitFor();
+      assert.equal(await page.locator('.dsh-super-code-tree').evaluate(node=>getComputedStyle(node).animationName),'sc-content-enter');
+      for(const section of ['memory','tasks','tree','memory','tasks']) await nav.locator(`[data-workspace-section=${section}]`).click();
+      assert.equal(await page.evaluate(()=>window.test.active()),'tasks');
+      await page.emulateMedia({reducedMotion:'reduce'});
+      await nav.locator('[data-workspace-section=memory]').click();
+      assert.equal(await page.locator('.dsh-super-code-memory').evaluate(node=>node.getAnimations({subtree:true}).length),0);
+      await nav.locator('[data-workspace-section=tasks]').click();
+      await page.emulateMedia({reducedMotion:'no-preference'});
+    });
+    await t.test('项目修改文件仅归任务页，空操作记录不冒充空项目，成功记录仍能查看',async()=>{
+      const sidebar=page.locator('main>aside'),nav=sidebar.locator('.dsh-super-code-workspace-navigation');
+      await nav.locator('[data-workspace-section=tasks]').click();
+      const changes=sidebar.locator('.sc-wb-changes');
+      await changes.getByRole('button',{name:'修改文件',exact:true}).click();
+      await changes.getByRole('button',{name:/manual.ts/}).waitFor();
+      assert.equal(await changes.locator('.sc-wb-change').count(),2);
+      const divider = sidebar.getByRole('separator', { name: /任务/ });
+      const previous = Number(await divider.getAttribute('aria-valuenow'));
+      await divider.focus(); await divider.press('ArrowUp');
+      assert.equal(Number(await divider.getAttribute('aria-valuenow')), previous - 5);
+      await sidebar.getByText('采用同一套设置行、开关和导航样式', { exact: false }).waitFor();
+      await sidebar.getByText('设置和侧栏已统一。', { exact: false }).waitFor();
+      assert.equal(await sidebar.getByText('后续另有两项检查。', { exact: false }).count(), 0);
+      const grip = await divider.boundingBox();
+      await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+      await page.mouse.down(); await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2 + 40, { steps: 4 }); await page.mouse.up();
+      assert.ok(Number(await divider.getAttribute('aria-valuenow')) > previous - 5);
+      await capture(page,'06-侧栏-任务与项目修改文件',sidebar);
+      assert.equal(await sidebar.locator('.dsh-super-code-feedback-files-heading').count(),0,'no empty historical list beside real Git changes');
+      assert.equal(await changes.evaluate(node=>{const parent=node.closest('.dsh-super-code-workspace-layout');return !!parent&&node.getBoundingClientRect().bottom<=parent.getBoundingClientRect().bottom+1}),true);
+      for(const section of ['memory','tree']){
+        await nav.locator('[data-workspace-section='+section+']').click();
+        assert.equal(await changes.isVisible(),false,section+' must not show project changes');
+        if(section==='tree')await capture(page,'08-侧栏-协作执行',sidebar);
+        if(section==='memory'){
+          await sidebar.locator('.dsh-super-code-memory-empty').waitFor();
+          assert.equal(await sidebar.locator('.dsh-super-code-memory-topic-index,.dsh-super-code-memory-list-heading').count(),0);
+          await capture(page,'07-侧栏-记忆独立页面',sidebar);
+        }
+        assert.equal(await sidebar.locator('.dsh-super-code-workspace').evaluate(node=>node.scrollHeight<=node.clientHeight+1),true);
+      }
+      await nav.locator('[data-workspace-section=tasks]').click();
+      assert.equal(await changes.getByRole('button',{name:'修改文件',exact:true}).getAttribute('aria-expanded'),'true');
+      await page.evaluate(()=>window.test.files([{path:'/project/src/agent.ts',operation:'edit',seq:2,tool:'edit'}]));
+      await sidebar.getByRole('heading',{name:'对话中的文件操作 1',exact:true}).waitFor();
+      assert.equal(await sidebar.getByRole('button',{name:'查看文件操作记录 /project/src/agent.ts'}).count(),1);
+      await page.evaluate(()=>window.test.workbench(false));
+      assert.equal(await changes.count(),0);
+      assert.equal(await sidebar.locator('.dsh-super-code-feedback-files-heading').count(),1,'records remain available without the workbench');
+      await page.evaluate(()=>{window.test.files([]);window.test.workbench(true)});
+      await changes.waitFor();
+      assert.equal(await sidebar.locator('.dsh-super-code-feedback-files-heading').count(),0);
+      assert.equal(await changes.getByRole('button',{name:'修改文件',exact:true}).getAttribute('aria-expanded'),'true');
+      await page.evaluate(()=>window.test.locale('en'));
+      await changes.getByText('Uncommitted changes across the project, including other conversations and manual edits.',{exact:true}).waitFor();
+      await page.evaluate(()=>window.test.locale('zh'));
+    });
+    await t.test('高级设置收起后立即跳过内部控件，连续开关不会停在半开状态',async()=>{
+      await page.locator('#super-code-tab-context').click();
+      const details=page.locator('.dsh-super-code-section-more');
+      await details.locator('summary').click();
+      await page.waitForFunction(()=>{const details=document.querySelector('.dsh-super-code-section-more');return details.open&&getComputedStyle(details,'::details-content').visibility==='visible'});
+      await details.locator('summary').click();await page.keyboard.press('Tab');
+      assert.equal(await page.evaluate(()=>document.activeElement.closest('.dsh-super-code-section-more')===null),true);
+      await details.locator('summary').click();await details.locator('summary').click();
+      assert.equal(await details.getAttribute('open'),null);
+      await page.locator('#super-code-tab-home').click();
+    });
+    await t.test('设置分组支持上下键，侧栏切换后返回原内容', async()=>{
+      await page.getByRole('button',{name:'首页',exact:true}).focus(); await page.keyboard.press('ArrowDown');
+      await page.locator('#super-code-tab-preset[aria-current=location]').waitFor();
+      const nav=page.locator('.dsh-super-code-workspace-navigation');
+      await nav.getByRole('button',{name:'协作执行',exact:true}).click();
+      await page.locator('.dsh-super-code-tree').waitFor();
+      await nav.getByRole('button',{name:'记忆',exact:true}).click();
+      await page.locator('.dsh-super-code-memory').waitFor();
+      await nav.getByRole('button',{name:'任务',exact:true}).click();
+      await page.getByRole('heading',{name:'统一侧栏与设置页面',exact:true}).waitFor();
+      assert.equal(await page.evaluate(()=>window.test.active()),'tasks');
+      assert.equal(await page.locator('.dsh-super-code-feedback>header h2').evaluate(node=>getComputedStyle(node).fontSize),'13px');
+    });
+    await t.test('工作流开关保存到原配置，工作台开关保持原行为',async()=>{
+      await page.getByRole('button',{name:'预设 Skill',exact:true}).click();
+      const input=page.locator('#super-code-skill-pstackSkills');
+      if(await input.count()===0) throw new Error('缺少 PStack 工作流开关');
+      await input.uncheck(); await page.waitForFunction(()=>window.test.configuration().pstackSkills===false);
+      await input.check(); await page.waitForFunction(()=>window.test.configuration().pstackSkills===true);
+      await capture(page,'01-插件设置-Skill-中文浅色');
+      await page.getByRole('button',{name:'代码工作台',exact:true}).click();
+      const toggle=page.locator('#super-code-workbench-enabled'); await toggle.uncheck();
+      assert.equal(await page.locator('#super-code-workbench-open-files').isDisabled(),true);
+      await toggle.check(); assert.equal(await page.locator('#super-code-workbench-open-files').isDisabled(),false);
+    });
+    await t.test('顶部分组固定，配置连续排列，正反滚动自动高亮且保留草稿',async()=>{
+      const navigation=page.locator('.dsh-super-code-settings-navigation'),body=page.locator('.dsh-super-code-settings-body');
+      assert.equal(await navigation.locator('small:visible').count(),0);
+      assert.equal(await navigation.locator('.dsh-super-code-glyph:visible').count(),8);
+      assert.match(await navigation.getByRole('button',{name:'预设 Skill',exact:true}).getAttribute('title'),/工作流/);
+      const before=await navigation.boundingBox(),content=await body.boundingBox();
+      assert.ok(content.y-before.y-before.height>=12);
+      assert.ok(before.height<=64);
+      const order=['home','preset','tools','skills','workbench','context','protection','connection'];
+      assert.deepEqual(await body.locator(':scope>section').evaluateAll(nodes=>nodes.map(node=>node.dataset.section)),order);
+      assert.equal(await body.locator(':scope>section[hidden]').count(),0);
+      const scrollLayout = () => body.evaluate(node => {
+        const {x,width}=node.querySelector('section').getBoundingClientRect();
+        return {x,width,scrollbar:getComputedStyle(node).scrollbarWidth};
+      });
+      await page.mouse.move(0,0);
+      const withoutScrollbar=await scrollLayout();
+      assert.equal(withoutScrollbar.scrollbar,'none');
+      await body.hover();
+      assert.deepEqual(await scrollLayout(),{...withoutScrollbar,scrollbar:'thin'});
+      await page.mouse.move(0,0);
+      assert.deepEqual(await scrollLayout(),withoutScrollbar);
+      const headings=body.locator('.dsh-super-code-settings-page-heading');
+      assert.equal(await headings.count(),7);
+      for(const heading of await headings.all()){
+        assert.ok((await heading.locator('h2').innerText()).trim());
+        assert.ok((await heading.locator('p').innerText()).trim());
+      }
+      const cards = await body.locator(':scope>section').evaluateAll(nodes => nodes.map(node => {
+        const { backgroundColor, borderRadius } = getComputedStyle(node);
+        const { top, bottom } = node.getBoundingClientRect();
+        return { backgroundColor, borderRadius, top, bottom };
+      }));
+      for (const [index, card] of cards.entries()) {
+        assert.equal(card.backgroundColor, 'rgb(255, 255, 255)');
+        assert.equal(card.borderRadius, '16px');
+        if (index) assert.ok(card.top - cards[index - 1].bottom >= 14);
+      }
+      const tabs = navigation.locator('.dsh-super-code-settings-tabs');
+      const sidebarTabs = page.locator('.dsh-super-code-workspace-navigation');
+      const appearance = node => ({
+        rail: getComputedStyle(node).borderRadius,
+        pill: getComputedStyle(node, '::before').borderRadius,
+        fill: getComputedStyle(node, '::before').backgroundColor,
+      });
+      assert.deepEqual(await tabs.evaluate(appearance), await sidebarTabs.evaluate(appearance));
+      for (const [dark, canvas, card] of [[false, 'rgb(255, 255, 255)', 'rgb(255, 255, 255)'], [true, 'rgb(29, 37, 50)', 'rgb(37, 43, 53)']]) {
+        await page.evaluate(dark => document.body.toggleAttribute('data-ds-dark-theme', dark), dark);
+        const colors = await navigation.locator('..').evaluate(node => [
+          getComputedStyle(node).backgroundColor,
+          getComputedStyle(node).backgroundImage,
+          getComputedStyle(node.querySelector('.dsh-super-code-settings-body>section')).backgroundColor,
+        ]);
+        assert.deepEqual(colors, [canvas, 'none', card]);
+        assert.deepEqual(await tabs.evaluate(appearance), await sidebarTabs.evaluate(appearance));
+      }
+      await page.evaluate(() => document.body.removeAttribute('data-ds-dark-theme'));
+      for (const [reducedMotion, duration] of [['no-preference', '0.39s'], ['reduce', '0.16s']]) {
+        await page.emulateMedia({ reducedMotion });
+        await tabs.locator('#super-code-tab-home').click();
+        await tabs.locator('#super-code-tab-preset').click();
+        const animation = await tabs.evaluate(node => {
+          const style = getComputedStyle(node, '::before');
+          return { duration: style.transitionDuration.split(',')[0], easing: style.transitionTimingFunction };
+        });
+        assert.equal(animation.duration, duration);
+        assert.equal(animation.easing.includes('1.037'), reducedMotion === 'no-preference');
+      }
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      await navigation.getByRole('button',{name:'Windows 配置',exact:true}).click();
+      await page.locator('#super-code-display-name').fill('保留连续滚动前的预设草稿');
+      for(const key of [...order,...order.toReversed()]){
+        await body.evaluate((node,key)=>node.scrollTop=node.querySelector('[data-section='+key+']').offsetTop,key);
+        await page.locator('#super-code-tab-'+key+'[aria-current=location]').waitFor();
+      }
+      await navigation.getByRole('button',{name:'Windows 配置',exact:true}).click();
+      const nameInput=body.locator('#super-code-display-name');
+      assert.equal(await nameInput.inputValue(),'保留连续滚动前的预设草稿');
+      await nameInput.focus();
+      await body.hover();
+      assert.deepEqual(await scrollLayout(),{...withoutScrollbar,scrollbar:'thin'});
+      await page.mouse.move(0,0);
+      assert.deepEqual(await scrollLayout(),withoutScrollbar);
+      assert.equal(await nameInput.evaluate(node=>document.activeElement===node),true);
+      const position=await body.evaluate(node=>node.scrollTop);
+      assert.ok(Math.abs(await body.locator('#super-code-panel-preset').evaluate(node=>node.offsetTop)-position)<=1);
+      const heading=body.locator('#super-code-panel-preset .dsh-super-code-settings-page-heading');
+      const startHeading=await heading.boundingBox();
+      await body.evaluate(node=>{node.scrollTop+=80;});
+      assert.ok(Math.abs((await heading.boundingBox()).y-startHeading.y)<=1);
+      assert.equal(await heading.evaluate(node=>{
+        const bounds=node.getBoundingClientRect();
+        const scrollArea=node.closest('.dsh-super-code-settings-body');
+        const viewport=scrollArea.getBoundingClientRect();
+        const card=node.parentElement.getBoundingClientRect();
+        const center=(bounds.left+bounds.right)/2;
+        return bounds.top===viewport.top && Math.abs(bounds.left-card.left)<=1 && Math.abs(bounds.right-card.right)<=1 &&
+          node.contains(document.elementFromPoint(center,viewport.top+.25)) &&
+          !scrollArea.contains(document.elementFromPoint(center,viewport.top-1));
+      }),true);
+      await page.evaluate(() => document.body.setAttribute('data-ds-dark-theme', ''));
+      const { x, y, width } = await heading.boundingBox();
+      const image = await page.screenshot({ scale: 'css' });
+      const pixels = await page.evaluate(async ({ image, x, y, width }) => {
+        const picture = new Image();
+        picture.src = `data:image/png;base64,${image}`;
+        await picture.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = picture.width; canvas.height = picture.height;
+        const context = canvas.getContext('2d');
+        context.drawImage(picture, 0, 0);
+        return [x - 2, x + 2, x + width - 3, x + width + 2].map(left =>
+          [...context.getImageData(Math.floor(left), Math.ceil(y) + 2, 1, 1).data].slice(0, 3));
+      }, { image: image.toString('base64'), x, y, width });
+      assert.deepEqual(pixels, Array.from({length: 4}, () => [29, 37, 50]));
+      await page.evaluate(() => document.body.removeAttribute('data-ds-dark-theme'));
+      await heading.locator('h2>button').click();
+      assert.ok(Math.abs(await body.evaluate(node=>node.scrollTop)-position)<=1);
+      await body.hover();await page.mouse.wheel(0,500);
+      await page.waitForFunction(previous=>document.querySelector('.dsh-super-code-settings-body').scrollTop>previous,position);
+      const after=await navigation.boundingBox();assert.equal(after.y,before.y);assert.equal(after.height,before.height);
+      await navigation.getByRole('button',{name:'首页',exact:true}).click();
+      assert.equal(await body.evaluate(node=>node.scrollTop),0);
+      await capture(page,'06-连续配置-顶部导航');
+    });
+    await t.test('点击分组后，上方异步内容出现仍停在目标；手动滚动可以离开',async()=>{
+      const body=page.locator('.dsh-super-code-settings-body'),navigation=page.locator('.dsh-super-code-settings-navigation');
+      await navigation.getByRole('button',{name:'预设 Skill',exact:true}).click();
+      await body.evaluate(node=>{
+        node.style.overflowAnchor='none';
+        const content=document.createElement('div');content.dataset.lateSettings='';content.style.height='640px';
+        node.querySelector('[data-section=tools]').append(content);
+      });
+      await page.waitForFunction(()=>{
+        const body=document.querySelector('.dsh-super-code-settings-body'),target=body.querySelector('[data-section=skills]');
+        return Math.abs(target.offsetTop-body.scrollTop)<2;
+      });
+      assert.equal(await navigation.getByRole('button',{name:'预设 Skill',exact:true}).getAttribute('aria-current'),'location');
+      const position=await body.evaluate(node=>node.scrollTop);
+      await body.hover();await page.mouse.wheel(0,300);
+      await page.waitForFunction(previous=>document.querySelector('.dsh-super-code-settings-body').scrollTop>previous+100,position);
+      await body.evaluate(node=>{node.querySelector('[data-late-settings]').remove();node.style.overflowAnchor='';});
+      await navigation.getByRole('button',{name:'首页',exact:true}).click();
+      assert.equal(await body.evaluate(node=>node.scrollTop),0);
+    });
+    await t.test('较矮的宿主设置区只滚正文，首尾标签保持相同选中和完整焦点样式',async()=>{
+      const host=page.locator('.settings-host'),nav=page.locator('.dsh-super-code-settings-navigation');
+      for(const height of [520,680]){
+        await host.evaluate((node,height)=>node.style.height=height+'px',height);
+        await page.waitForFunction(()=>{const host=document.querySelector('.settings-host');return host.scrollHeight<=host.clientHeight+1});
+        const before=await nav.boundingBox();
+        await page.locator('#super-code-tab-home').focus();
+        let appearance;
+        for(const key of ['End','ArrowLeft','Home']){
+          await page.keyboard.press(key);
+          const selected=page.locator('.dsh-super-code-settings-tabs>button[aria-current=location]');
+          await selected.evaluate(node=>Promise.all(node.getAnimations().map(animation=>animation.finished)));
+          assert.equal(await selected.evaluate(node=>node.matches(':focus-visible')),true);
+          const style=await selected.evaluate(node=>{const s=getComputedStyle(node);return {background:s.backgroundColor,radius:s.borderRadius,outline:s.outlineStyle,offset:s.outlineOffset}});
+          assert.equal(style.outline,'solid');assert.ok(parseFloat(style.offset)<0);
+          if(appearance)assert.deepEqual(style,appearance);else appearance=style;
+          assert.equal(await host.evaluate(node=>node.scrollTop),0);
+          assert.equal((await nav.boundingBox()).y,before.y);
+        }
+      }
+      await host.evaluate(node=>node.style.height='calc(100vh - 220px)');
+    });
+    await t.test('右侧三个入口始终横向排列，窄栏保留完整文字与内容空间',async()=>{
+      const sidebar=page.locator('main>aside'),nav=page.locator('.dsh-super-code-workspace-navigation');
+      for(const language of ['zh','en']){
+        await page.evaluate(language=>window.test.locale(language),language);
+        for(const width of [240,260,280,340]){
+          await sidebar.evaluate((node,width)=>{node.style.width=width+'px';node.style.minWidth='0'},width);
+          for(const section of ['tree','memory','tasks']){
+            await nav.locator(`[data-workspace-section=${section}]`).click();
+            const icons=nav.locator('button>.dsh-super-code-glyph:visible');
+            assert.equal(await icons.count(),3,language+' '+width+'px '+section);
+          }
+          const layout=await nav.evaluate(node=>({height:node.getBoundingClientRect().height,width:node.clientWidth,scroll:node.scrollWidth,buttons:[...node.querySelectorAll('button')].map(button=>({y:button.getBoundingClientRect().y,left:button.getBoundingClientRect().left,right:button.getBoundingClientRect().right,clipped:button.querySelector('span').scrollWidth>button.querySelector('span').clientWidth}))}));
+          assert.ok(layout.height<=48,JSON.stringify(layout));
+          assert.ok(layout.scroll<=layout.width,JSON.stringify(layout));
+          for(let index=1;index<layout.buttons.length;index++)assert.ok(layout.buttons[index].left-layout.buttons[index-1].right>=3.9);
+          assert.equal(new Set(layout.buttons.map(button=>button.y)).size,1);
+          assert.equal(layout.buttons.some(button=>button.clipped),false,language+' '+width+'px');
+          assert.equal(await nav.locator('button[aria-pressed=true]').count(),1);
+        }
+      }
+      await sidebar.evaluate(node=>{node.style.width='';node.style.minWidth=''});
+      await page.evaluate(()=>window.test.locale('zh'));
+    });
+    await t.test('Vetta 设置尺寸、明暗主题和窄栏适配',async()=>{
+      await page.getByRole('button',{name:'预设 Skill',exact:true}).click();
+      const metrics=await page.locator('.dsh-super-code-settings-body').evaluate(node=>({width:node.getBoundingClientRect().width,inset:node.querySelector('section').getBoundingClientRect().left-node.getBoundingClientRect().left,title:getComputedStyle(node.querySelector('h2')).fontSize,row:getComputedStyle(node.querySelector('.dsh-super-code-setting-row')).paddingBlockStart}));
+      assert.ok(metrics.width<=680); assert.equal(metrics.inset,32); assert.equal(metrics.title,'20px'); assert.equal(metrics.row,'10px');
+      await page.evaluate(()=>window.test.theme(true));
+      const darkSurface = await page.locator('#super-code-panel-skills').evaluate(node => ({
+        card: getComputedStyle(node).backgroundColor,
+        canvas: getComputedStyle(node.closest('.dsh-super-code-settings')).backgroundColor,
+      }));
+      assert.equal(darkSurface.card, 'rgb(37, 43, 53)');
+      assert.notEqual(darkSurface.card, darkSurface.canvas);
+      await capture(page,'02-插件设置-Skill-中文深色');
+      await page.evaluate(()=>window.test.locale('en')); await capture(page,'03-设置与侧栏-英文深色');
+      await page.setViewportSize({width:390,height:844});
+      assert.equal(await page.locator('.dsh-super-code-settings').evaluate(node=>node.scrollWidth<=node.clientWidth+1),true);
+      assert.ok(await page.locator('.dsh-super-code-settings-navigation').evaluate(node=>node.getBoundingClientRect().height<=64));
+      await page.locator('#super-code-tab-connection').click();
+      await page.locator('#super-code-tab-connection[aria-current=location]').waitFor();
+      assert.ok(await page.locator('#super-code-tab-connection').evaluate(node=>{const box=node.getBoundingClientRect(),parent=node.parentElement.getBoundingClientRect();return box.x>=parent.x-1&&box.right<=parent.right+1}));
+      assert.equal(await page.locator('.dsh-super-code-settings-navigation .dsh-super-code-glyph:visible').count(),8);
+      assert.equal(await page.locator('.dsh-super-code-settings-tab-copy:visible').count(),8);
+      await capture(page,'04-设置与侧栏-英文窄屏');
+      await page.evaluate(()=>window.test.theme(false)); await capture(page,'05-设置与侧栏-英文窄屏浅色');
+      assert.deepEqual(errors,[]);
+    });
+    await page.close();
+  });
+} finally { await browser.close(); await new Promise(resolve=>server.close(resolve)); }

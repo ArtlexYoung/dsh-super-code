@@ -32,7 +32,7 @@ try {
         editor.preferences(structuredClone(preferences));
         return node.isConnected;
       }), true, '重复快照中的相同偏好应保留文档 DOM');
-      await page.locator('.cm-reader-document').getByRole('button', { name: '查看源码', exact: true }).click();
+      await page.locator('.cm-reader-document').getByRole('button', { name: '编辑模式', exact: true }).click();
       const before = await page.evaluate(() => window.test.editor.view.state.selection.toJSON());
       await page.evaluate(() => { for (let i = 0; i < 20; i++) window.test.editor.preferences(structuredClone(window.test.preferences)); });
       assert.deepEqual(await page.evaluate(() => window.test.editor.view.state.selection.toJSON()), before);
@@ -87,9 +87,10 @@ try {
         const control = document.querySelector('.cm-reader-source'), card = control.closest('.cm-reader-document');
         const sticky = editor.view.dom.querySelector('.cm-sticky'), theme = editor.view.themeClasses;
         control.focus();
-        editor.preferences({ ...preferences, palette: 'vscode', keymap: 'vscode' });
+        const next = { ...preferences, palette: preferences.palette === 'vscode' ? 'idea' : 'vscode', keymap: 'vscode' };
+        editor.preferences(next);
         const themed = { reader: card.isConnected, sticky: sticky.isConnected, focused: document.activeElement === control, themeChanged: editor.view.themeClasses !== theme };
-        editor.preferences({ ...preferences, palette: 'vscode', keymap: 'vscode', stickyScroll: false });
+        editor.preferences({ ...next, stickyScroll: false });
         const disabled = { reader: card.isConnected, sticky: sticky.isConnected, focused: document.activeElement === control };
         editor.preferences(preferences);
         return { themed, disabled, restored: !!editor.view.dom.querySelector('.cm-sticky') };

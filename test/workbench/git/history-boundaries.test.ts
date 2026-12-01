@@ -1,19 +1,21 @@
-import test from 'node:test'
+import test, { type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import * as fs from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
+import { setTimeout as delay } from 'node:timers/promises'
 import { library } from '../../../src/workbench/git/library.js'
 import { GitRepository } from '../../../src/workbench/git/repository.js'
 import { gitRequestSchema } from '../../../src/workbench/git/request.js'
 import { lineHistory } from '../../../src/workbench/git/history.js'
+import { MAX_FILE_BYTES } from '../../../src/workbench/files.js'
 import { validationRoot } from '../../validation-root.js'
 
 const author = { name: 'Developer', email: 'developer@example.invalid' }, exec = promisify(execFile)
 const source = (n: number) => `function compute(input) {\n  const factor = 2\n  return input * factor + ${n}\n}\n`
-async function fixture(t: any, backend: 'native' | 'builtin') {
+async function fixture(t: TestContext, backend: 'native' | 'builtin') {
   await fs.mkdir(validationRoot, { recursive: true })
   const root = await fs.mkdtemp(join(validationRoot, 'history-boundaries-')), options = { fs, dir: root }, signal = new AbortController().signal
   t.after(() => fs.rm(root, { recursive: true, force: true }))
@@ -168,4 +170,50 @@ test('追踪中取消时不继续读取父提交，权限错误不能被当成�
   await assert.rejects(lineHistory(reader, oid, { action: 'lineHistory', text: source(0), target, version: 'a'.repeat(64) }, abort.signal), /stopped/)
   assert.equal(commits, 1)
   await assert.rejects(lineHistory({ ...reader, file: async () => { throw new Error('permission denied') } }, oid, { action: 'lineHistory', text: source(0), target, version: 'a'.repeat(64) }, new AbortController().signal), /permission denied/)
+})
+
+
+test('native：超出大小限制的改名候选不会影响读取后续对象', { timeout: 5000 }, async t => {
+  const { commit, history } = await fixture(t, 'native')
+  const original = 'z-original.ts', text = source(0)
+  const base = await commit({ 'a-large.ts': 'x'.repeat(MAX_FILE_BYTES + 1), [original]: text }, 'base')
+  const renamed = await commit({ 'a-large.ts': null, [original]: null, 'main.ts': source(1) }, 'renamed with changes')
+  const result = await history(source(1))
+  assert.deepEqual(result.warnings, ['unsupported'])
+  assert.deepEqual(result.entries.map(entry => entry.oid), [renamed, base])
+  assert.equal(result.entries[0]?.before?.path, original)
+})
+
+test('native：批处理等待读取时可停止，另一条查询仍能完成', { timeout: 5000 }, async t => {
+  const { root, commit, state } = await fixture(t, 'native')
+  await commit({ 'main.ts': source(0) }, 'base')
+  const marker = join(root, '.git', 'batch-started')
+  const waiting = new AbortController()
+  const reason = new Error('stopped during object read')
+  const repository = new GitRepository(root, 'git', (argv, _, signal) => {
+    if (signal !== waiting.signal || !argv.includes('--batch')) return argv
+    // Wait after the query has written its first object ID, before sending an object header.
+    return [process.execPath, '-e', `process.stdin.once('data', () => {
+      require('node:fs').writeFileSync(process.argv[1], String(process.pid))
+      setInterval(() => {}, 1000)
+    })`, marker]
+  })
+  t.after(() => waiting.abort(reason))
+  const request = { action: 'lineHistory', text: source(0), target: { path: 'main.ts', start: 1, end: 4 }, version: (await state()).version }
+  const policy = { mode: 'read-only' as const, workspaceRoot: root }
+  const pending = repository.execute(request, policy, waiting.signal)
+  void pending.catch(() => {})
+  let pid: number | undefined
+  for (let attempt = 0; attempt < 100 && !pid; attempt++) {
+    await delay(10)
+    pid = await fs.readFile(marker, 'utf8').then(Number, () => undefined)
+  }
+  assert.ok(pid, 'batch process received its first object request')
+  const concurrent = repository.execute(request, policy, new AbortController().signal)
+  waiting.abort(reason)
+  await assert.rejects(pending, error => error === reason)
+  assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' })
+  const result = await concurrent
+  assert.equal(result.kind, 'lineHistory')
+  assert.ok(result.kind === 'lineHistory' && result.history.entries.length === 1)
 })

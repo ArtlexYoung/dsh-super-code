@@ -36,6 +36,18 @@ function child(directory: string, crash = false) {
   `, directory], { cwd: new URL('../..', import.meta.url), stdio: ['ignore', 'ignore', 'pipe', 'ipc'] })
 }
 
+test('an explicit host exit releases the profile even when asynchronous disposal cannot finish', { timeout: 10000 }, async t => {
+  const directory = await fixture(t)
+  const host = spawn(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', `
+    const { ConnectionStore } = await import(${JSON.stringify(source)});
+    const store = new ConnectionStore(process.argv[1]);
+    await store.initialize();
+    process.exit(0);
+  `, directory], { cwd: new URL('../..', import.meta.url) })
+  assert.deepEqual(await once(host, 'exit'), [0, null])
+  assert.deepEqual(await readdir(directory), [])
+})
+
 test('crashed recovery owners can be recovered across generations and competing processes', { timeout: 20000 }, async t => {
   const directory = await fixture(t)
   for (let generation = 0; generation < 2; generation++) {

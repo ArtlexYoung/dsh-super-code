@@ -104,8 +104,13 @@ try {
       await edit('b.ts', '// recovered\n'); await backup('// recovered');
       await page.reload(); await ready();
       await page.evaluate(() => { const c = window.test.controller; return c.settings({ ...c.snapshot().preferences, autoSave: 'immediate' }); });
-      await open(); await panel().getByRole('button', { name: '恢复为草稿', exact: true }).click();
+      await open(); await page.evaluate(() => window.test.holdRead('b.ts'));
+      await panel().getByRole('button', { name: '恢复为草稿', exact: true }).click();
+      await panel().getByRole('status').filter({ hasText: '正在恢复草稿' }).waitFor();
+      assert.equal(await panel().getByRole('button', { name: '恢复为草稿', exact: true }).isDisabled(), true);
+      await page.evaluate(() => window.test.releaseReads());
       await page.waitForFunction(() => window.test.controller.snapshot().unsaved[0]?.review === true);
+      await panel().getByRole('status').filter({ hasText: '副本已恢复为草稿' }).waitFor();
       assert.ok((await page.evaluate(() => window.test.controller.view().state.doc.toString())).startsWith('// recovered'));
       assert.ok(!(await page.evaluate(() => window.test.texts['b.ts'])).startsWith('// recovered'));
       await panel().getByRole('button', { name: '保存全部', exact: true }).click();
@@ -121,6 +126,72 @@ try {
       assert.equal(await page.evaluate(() => window.test.texts['b.ts']), '// newer on disk');
       await panel().getByRole('button', { name: '比较并合并', exact: true }).click();
       await page.getByRole('textbox', { name: /磁盘/ }).first().waitFor();
+    });
+    await t.test('大文件按行跳转、重载后恢复分块草稿并保存', async () => {
+      await start('&large-drafts=1'); await ready();
+      await page.locator('[data-tree-path="large.log"] button').click();
+      const form = page.locator('.sc-wb-line-form'), text = page.getByRole('textbox', { name: '大文件正文', exact: true });
+      await text.waitFor();
+      await page.locator('.sc-wb-status').getByRole('button', { name: '跳转到行', exact: true }).click();
+      await form.getByRole('textbox', { name: '行号', exact: true }).fill('1001');
+      await form.getByRole('button', { name: '跳转', exact: true }).click();
+      await form.getByRole('alert').filter({ hasText: '文件没有这么多行' }).waitFor();
+      await form.getByRole('textbox', { name: '行号', exact: true }).fill('502');
+      await form.getByRole('button', { name: '跳转', exact: true }).click();
+      await form.waitFor({ state: 'hidden' });
+      await page.waitForFunction(() => document.querySelector('.sc-wb-large-file textarea')?.selectionStart === 'block 65536\n'.length);
+      assert.ok(Number.isFinite(await text.evaluate(node => parseFloat(getComputedStyle(node).lineHeight))));
+      await text.fill('恢复过的分块\n' + (await text.inputValue()).slice(12));
+      await stored(record => record?.entries.some(entry => entry.kind === 'large' && entry.block === 1 && entry.changes[0].offset === 65536));
+      await page.reload(); await ready(); await open();
+      await panel().getByRole('button', { name: '恢复为草稿', exact: true }).click();
+      await panel().getByText('副本已恢复为草稿，可继续编辑').waitFor();
+      assert.ok((await text.inputValue()).startsWith('恢复过的分块\n'));
+      assert.equal(await page.evaluate(() => sessionStorage.getItem('large-changes')), null);
+      await capture(page, 'large-draft-recovered');
+      await panel().getByRole('button', { name: '保存全部', exact: true }).click();
+      await stored(record => record?.entries.length === 0);
+      assert.ok((await page.evaluate(() => JSON.parse(sessionStorage.getItem('large-changes'))[65536])).startsWith('恢复过的分块\r\n'));
+    });
+    await t.test('独立窗口可以跳转大文件行号，与主窗口同步分块编辑', async () => {
+      await start('&large-drafts=1'); await ready();
+      await page.locator('[data-tree-path="large.log"] button').dblclick();
+      const body = target => target.getByRole('textbox', { name: '大文件正文', exact: true });
+      await body(page).waitFor();
+      const opened = page.waitForEvent('popup');
+      await page.locator('[data-toolbar-action=window]').click();
+      const popup = await opened;
+      popup.setDefaultTimeout(5000);
+      try {
+        await body(popup).waitFor();
+        await popup.locator('.sc-wb-status').getByRole('button', { name: '跳转到行', exact: true }).click();
+        const form = popup.locator('.sc-wb-line-form');
+        await form.getByRole('textbox', { name: '行号', exact: true }).fill('402');
+        await form.getByRole('button', { name: '跳转', exact: true }).click();
+        await form.waitFor({ state: 'hidden' });
+        await popup.waitForFunction(() => document.querySelector('.sc-wb-large-file textarea')?.scrollTop > 0);
+        await body(popup).fill('窗口里的分块内容');
+        await page.waitForFunction(() => document.querySelector('.sc-wb-large-file textarea')?.value === '窗口里的分块内容');
+      } finally { if (!popup.isClosed()) await popup.close(); }
+    });
+    await t.test('大文件磁盘版本冲突保留可下载的分块副本', async () => {
+      await start('&large-drafts=1'); await ready();
+      await page.locator('[data-tree-path="large.log"] button').click();
+      await page.getByRole('textbox', { name: '大文件正文', exact: true }).fill('未保存的内容');
+      await stored(record => record?.entries[0]?.kind === 'large');
+      await page.reload(); await ready();
+      await page.evaluate(() => sessionStorage.setItem('large-version', 'external-change'));
+      await open();
+      await panel().getByRole('button', { name: '恢复为草稿', exact: true }).click();
+      await panel().getByRole('alert').filter({ hasText: '磁盘上的文件已更改' }).waitFor();
+      const downloaded = page.waitForEvent('download');
+      await panel().getByRole('button', { name: '下载副本', exact: true }).click();
+      const download = await downloaded;
+      assert.equal(download.suggestedFilename(), 'large.log.super-code-draft.json');
+      const record = JSON.parse(await readFile(await download.path(), 'utf8'));
+      assert.deepEqual(record.changes, [{ offset: 0, text: '未保存的内容' }]);
+      assert.equal(record.diskVersion, 'v1');
+      assert.equal(await page.evaluate(() => sessionStorage.getItem('large-changes')), null);
     });
     await t.test('当前新草稿不能被旧副本覆盖，旧副本仍可下载', async () => {
       await edit('b.ts', '// earlier\n'); await backup('// earlier'); const before = (await record()).entries[0].text;
@@ -165,6 +236,7 @@ try {
       await panel().getByRole('button', { name: '删除副本', exact: true }).click(); assert.equal((await record()).entries.length, 1);
       await panel().getByRole('button', { name: '确认删除副本', exact: true }).click();
       await stored(value => value?.entries.length === 0);
+      await panel().getByRole('status').filter({ hasText: '恢复副本已删除' }).waitFor();
     });
     await t.test('损坏恢复记录保留并说明原因，仍能正常打开文件', async () => {
       await edit('b.ts', '// invalid later\n'); await backup('// invalid later');

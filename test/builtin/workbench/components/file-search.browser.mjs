@@ -13,14 +13,14 @@ import{createWorkbench}from'./builtin/workbench/controller.js';import{Files}from
 import{zh,en}from'./builtin/workbench/locales.js';import style from'./builtin/workbench/style.css';
 const sheet=document.createElement('style');sheet.textContent=style;document.head.append(sheet);
 const projects=new Map(),files=['account/config.ts','src/my-account.ts','src/accounting.ts','tests/account.ts','src/account.ts','src/中文 目录/测试 File.ts','src/later/another-account.ts','docs/README.md',...Array.from({length:1500},(_,i)=>'items/item-'+String(i).padStart(4,'0')+'.txt')];
-let language='zh',failing=false,delayed=false,release,reads=[],listed=[];const t=key=>(language==='zh'?zh:en)[key]||key;
-const api={async list(path){listed.push(path);if(delayed&&path==='src')await new Promise(resolve=>setTimeout(resolve,140));if(delayed&&path==='src/later')await new Promise(resolve=>{release=resolve});const entries=new Map();for(const file of files){if(path&&!file.startsWith(path+'/'))continue;const rest=path?file.slice(path.length+1):file,name=rest.split('/')[0];entries.set(name,{name,path:path?path+'/'+name:name,type:rest.includes('/')?'directory':'file'})}return{entries:[...entries.values()],truncated:false}},
+let language='zh',failing=false,delayed=false,release,reads=[],listed=[],folderGate,failFolder=false;const t=key=>(language==='zh'?zh:en)[key]||key;
+const api={async list(path){listed.push(path);if(path==='account'&&folderGate){await folderGate.promise;if(failFolder)throw Error('folder offline')}if(delayed&&path==='src')await new Promise(resolve=>setTimeout(resolve,140));if(delayed&&path==='src/later')await new Promise(resolve=>{release=resolve});const entries=new Map();for(const file of files){if(path&&!file.startsWith(path+'/'))continue;const rest=path?file.slice(path.length+1):file,name=rest.split('/')[0];entries.set(name,{name,path:path?path+'/'+name:name,type:rest.includes('/')?'directory':'file'})}return{entries:[...entries.values()],truncated:false}},
 async read(path){reads.push(path);if(failing)throw new Error('read unavailable');return{path,text:'export const ready = true;',version:'v1'}},project:async()=>({files:[],truncated:false}),fileOperation:async()=>({path:'/demo'})};
 const a=createWorkbench(api,t,{projects}),b=createWorkbench(api,t,{projects});
 function Button({children,...props}){return <button type='button' {...props}>{children}</button>}
 function Tree({c,id}){const snapshot=useSyncExternalStore(c.subscribe,c.snapshot);return <section className='sc-workbench' data-view={id} data-palette={snapshot.preferences.palette}><header>{id==='a'?'主窗口':'另一窗口'}</header><Files snapshot={snapshot} workbench={c} Button={Button} t={t} visible/>{snapshot.error&&<p role='alert'>{snapshot.error}</p>}</section>}
 const root=createRoot(document.getElementById('root'));function render(){root.render(<><Tree c={a} id='a'/><Tree c={b} id='b'/></>)}render();
-window.test={a,b,reads,listed,files,language:value=>{language=value;render()},failing:value=>{failing=value},delay(many=false){delayed=true;if(many)files.push(...Array.from({length:500},(_,i)=>'src/later/account-'+i+'.ts'));a.files.reset()},release(){delayed=false;release?.()},reset(){a.files.reset()},async ready(){await a.attach(document.getElementById('editor-a'),document.body);await b.attach(document.getElementById('editor-b'),document.body)},dispose(){release?.();root.unmount();a.dispose();b.dispose();for(const p of projects.values())p.dispose()}};`;
+window.test={a,b,reads,listed,files,holdFolder:()=>{folderGate=Promise.withResolvers()},releaseFolder:(fail=false)=>{failFolder=fail;folderGate?.resolve();if(!fail)folderGate=null},language:value=>{language=value;render()},failing:value=>{failing=value},delay(many=false){delayed=true;if(many)files.push(...Array.from({length:500},(_,i)=>'src/later/account-'+i+'.ts'));a.files.reset()},release(){delayed=false;release?.()},reset(){a.files.reset()},async ready(){await a.attach(document.getElementById('editor-a'),document.body);await b.attach(document.getElementById('editor-b'),document.body)},dispose(){release?.();root.unmount();a.dispose();b.dispose();for(const p of projects.values())p.dispose()}};`;
 const app = await build({ stdin: { contents: fixture, loader: 'jsx', resolveDir: repo }, bundle: true, write: false, format: 'esm', platform: 'browser', loader: { '.css': 'text' } });
 const server = createServer((req, res) => { res.setHeader('content-type', req.url === '/app.js' ? 'text/javascript' : 'text/html'); res.end(req.url === '/app.js' ? app.outputFiles[0].contents : '<!doctype html><meta charset="utf-8"><style>body{margin:0}#root{height:680px;display:flex;gap:20px;padding:20px}section[data-view]{width:320px;display:flex;flex-direction:column;background:var(--wb-surface);color:var(--wb-text);border:1px solid var(--wb-line)}section>header{padding:8px;font:12px sans-serif}.sc-wb-files{height:100%}</style><div id="root"></div><div id="editor-a" hidden></div><div id="editor-b" hidden></div><script type="module" src="/app.js"></script>'); });
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -39,6 +39,33 @@ try {
     const list = id => tree(id).getByRole('listbox', { name: '搜索文件', exact: true });
     const chosen = id => list(id).getByRole('option', { selected: true });
     const ready = id => page.waitForFunction(id => !window.test[id].files.snapshot().searching, id);
+    await t.test('慢目录可收起、避免重复请求，并在失败后从原处重试', async () => {
+      const folder = tree('a').locator('[data-tree-path="account"] button');
+      const child = tree('a').locator('[data-tree-path="account/config.ts"] button');
+      await page.evaluate(() => window.test.holdFolder());
+      await folder.press('ArrowRight');
+      assert.equal(await folder.getAttribute('aria-busy'), 'true');
+      assert.equal(await folder.getAttribute('aria-expanded'), 'true');
+      await folder.press('ArrowLeft');
+      assert.equal(await folder.getAttribute('aria-expanded'), 'false');
+      await folder.click();
+      assert.equal(await folder.getAttribute('aria-busy'), 'true');
+      assert.equal(await page.evaluate(() => window.test.listed.filter(path => path === 'account').length), 1);
+      await folder.click();
+      await page.evaluate(() => window.test.releaseFolder());
+      await page.waitForFunction(() => window.test.a.snapshot().directories.has('account'));
+      assert.equal(await child.count(), 0);
+      assert.equal(await folder.getAttribute('aria-expanded'), 'false');
+      await page.evaluate(() => window.test.holdFolder());
+      await folder.click();
+      await page.evaluate(() => window.test.releaseFolder(true));
+      await folder.getByText('重试', { exact: true }).waitFor();
+      await page.evaluate(() => window.test.releaseFolder());
+      await folder.click();
+      await child.waitFor();
+      assert.equal(await folder.getByText('重试', { exact: true }).count(), 0);
+      assert.equal(await folder.getAttribute('aria-busy'), null);
+    });
     await t.test('方向键选择第二项并用 Enter 打开，查询框保留焦点直到定位', async () => {
       await input('a').fill('item-'); await tree('a').locator('.sc-wb-file-matches button').first().waitFor(); await ready('a');
       await input('a').press('ArrowDown');

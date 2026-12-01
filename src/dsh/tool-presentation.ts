@@ -9,6 +9,7 @@ import { applyToolRegistries } from './tool-registries.js'
 import { projectToolSchemas } from './tool-providers.js'
 import { toolGroups } from './tool-profiles.js'
 import { strengthStatusTool, usesEnhancedTurn } from './preset-strength.js'
+import { toolUsageExamples } from './tool-usage.js'
 
 export const name = 'super-code-tool-presentation'
 export const inject: readonly string[] = ['tools', 'systemPrompt', 'agents']
@@ -81,8 +82,13 @@ async function applyExecutors(ctx: Context, tools: ExecutorTools): Promise<void>
   const executor = (nativeOnly: boolean, agent?: Agent): HostExecutor => {
     const useNative = () => nativeOnly || usesEnhancedTurn(agent)
     return {
-      sections: nativeOnly ? [] : ptc.sections?.map(section => ({ ...section, text: definitions => useNative() || remoteTools(definitions) ? ''
-        : typeof section.text === 'function' ? section.text(projectToolSchemas(ctx, visible(ctx, definitions, agent), agent)) : section.text })),
+      sections: nativeOnly ? [] : ptc.sections?.map(section => ({ ...section, text: definitions => {
+        if (useNative() || remoteTools(definitions)) return ''
+        const selected = projectToolSchemas(ctx, visible(ctx, definitions, agent), agent)
+        const text = typeof section.text === 'function' ? section.text(selected) : section.text
+        const language = (ctx.get('codeRuntime') as { language?: string } | undefined)?.language ?? 'typescript'
+        return text + (section.name === 'tools:sdk' ? toolUsageExamples(selected.map(tool => ({ ...tool, output: tool.output.schema })), language) : '')
+      } })),
       describe: definitions => {
         const filtered = projectToolSchemas(ctx, visible(ctx, definitions, agent), agent)
         return remoteTools(definitions)
@@ -182,7 +188,7 @@ async function applyLegacy(ctx: Context): Promise<void> {
     const render = hostTools[runtime?.language === 'python' ? 'renderToolsSdkPy' : 'renderToolsSdk']
     if (typeof render !== 'function') throw new Error('The host SDK renderer is unavailable')
     return { ...assembled, tools: projectToolSchemas(ctx, assembled.tools, agent), sections: assembled.sections.map(section => section.name === 'tools:sdk'
-      ? { ...section, text: String(render(schemas)) } : section) }
+      ? { ...section, text: String(render(schemas)) + toolUsageExamples(schemas, runtime?.language ?? 'typescript') } : section) }
   })
   ctx.on('agent/status', ({ agent, status }) => {
     if (status === 'idle' && enhanced.delete(agent)) refresh(agent)

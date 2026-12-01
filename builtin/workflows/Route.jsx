@@ -1,3 +1,4 @@
+import { useContentMotion } from '../ui/motion.js';
 import React from 'react';
 import { localized } from './recipes.js';
 import { useReplyDestination } from './ReplyDestination.jsx';
@@ -20,9 +21,10 @@ function StageRecord({ mission, update, save, openFile, t }) {
 
 export function SkillDetail({ skill, pack, availability, favorite, toggleFavorite, compose, close, backLabel, t, mission, updateRecord, saveRecord, nextQuest, openFile, chooseDependency, editTask }) {
   const language = t('language');
-  return <aside className="sc-flow-detail" aria-label={t('details')} data-mission={Boolean(mission)}>
+  const motion = useContentMotion(mission?.step.id || skill.id);
+  return <aside ref={motion} className="sc-flow-detail" aria-label={t('details')} data-mission={Boolean(mission)}>
     <div className="sc-flow-detail-header"><span>{mission ? `#${String(mission.index + 1).padStart(2, '0')} · ${t('stage')}` : pack.title}</span><button type="button" aria-label={t(favorite ? 'unfavorite' : 'favorite')} aria-pressed={favorite} onClick={toggleFavorite}>{favorite ? '★' : '☆'}</button></div>
-    <h2>{mission ? localized(mission.step.title, language) : skill.name}</h2>
+    <h2 tabIndex={-1}>{mission ? localized(mission.step.title, language) : skill.title || skill.name}</h2>
     {mission && <button type="button" className="sc-flow-edit-task" onClick={editTask}>{t('editTask')} ↗</button>}
     <p className="sc-flow-description">{mission ? localized(mission.step.goal, language) : skill.description}</p>
     <div className="sc-flow-invoke"><div><code className="sc-flow-command">/{skill.name}</code><span className="sc-flow-availability" data-ready={availability === 'ready'}>{t(availability)}</span></div>{compose}</div>
@@ -30,7 +32,7 @@ export function SkillDetail({ skill, pack, availability, favorite, toggleFavorit
       {mission.dependencies.map(dependency => <button key={dependency.id} type="button" className="sc-flow-dependency" onClick={() => chooseDependency(dependency.id)}><span>{t('inputFrom')}</span><strong>{localized(dependency.title, language)}</strong><small>{t(dependency.completed ? 'previousConfirmed' : 'previousUnconfirmed')} →</small></button>)}
       {mission.record.status === 'blocked' && <p className="sc-flow-blocked" role="status">{t('stage.blocked')} · {mission.record.blocker}</p>}</>}
     {mission && <StageRecord mission={mission} update={updateRecord} save={saveRecord} openFile={openFile} t={t} />}
-    {nextQuest && <button type="button" className="sc-flow-next-quest" onClick={nextQuest}>{t('goNext')} →</button>}
+    {nextQuest && <button type="button" className="sc-flow-next-quest" onClick={nextQuest.open}>{nextQuest.label} →</button>}
     {availability === 'unavailable' && <p className="sc-flow-note">{t('disabledHint')}</p>}
     {availability === 'overridden' && <p className="sc-flow-note">{t('overrideHint')}</p>}
     <details className="sc-flow-skill-notes"><summary>{t('skillNotes')}</summary><p>{skill.description}</p>{skill.sections.length > 0 && <ul>{skill.sections.map(section => <li key={section}>{section}</li>)}</ul>}<span>{pack.title} · {pack.version}</span> · <a href={pack.source} target="_blank" rel="noreferrer">{t('source')} ↗</a></details>

@@ -99,8 +99,13 @@ try {
       await page.locator('.sc-wb-save-conflict').getByRole('button', { name: '取消', exact: true }).click();
       assert.match(await page.evaluate(() => window.test.controller.view().state.doc.toString()), /^\/\/ draft/);
       await page.locator('.sc-wb-status').getByRole('button', { name: '比较并合并' }).click();
+      await page.getByRole('button', { name: '应用到编辑区', exact: true }).waitFor();
+      await page.evaluate(() => window.test.holdRead('a.ts'));
       await page.getByRole('button', { name: '应用到编辑区', exact: true }).click();
+      await page.locator('.sc-wb-conflict-summary').filter({ hasText: '正在应用到编辑区' }).waitFor();
+      await page.evaluate(() => window.test.releaseReads());
       await page.waitForFunction(() => !window.test.controller.snapshot().panel);
+      await page.locator('.sc-wb-status').filter({ hasText: '处理结果已应用到编辑区' }).waitFor();
       assert.match(await page.evaluate(() => window.test.controller.view().state.doc.toString()), /value \+ 2/);
       assert.doesNotMatch(await page.evaluate(() => window.test.texts['a.ts']), /\/\/ draft/);
       await page.locator('[data-toolbar-action=save]').click();
@@ -116,7 +121,11 @@ try {
       await page.getByRole('alert').filter({ hasText: '磁盘内容再次变化' }).waitFor();
       assert.match(await page.locator('.sc-wb-save-conflict .cm-content[aria-label="处理结果（可编辑）"]').innerText(), /value \+ 3/);
       await page.getByRole('button', { name: '重新比较', exact: true }).click();
+      await page.evaluate(() => window.test.holdRead('a.ts'));
       await page.locator('.sc-wb-conflict-actions').getByRole('button', { name: '重新比较', exact: true }).click();
+      await page.locator('.sc-wb-conflict-summary').filter({ hasText: '正在读取最新内容' }).waitFor();
+      assert.match(await page.locator('.sc-wb-save-conflict .cm-content[aria-label="处理结果（可编辑）"]').innerText(), /value \+ 3/);
+      await page.evaluate(() => window.test.releaseReads());
       await page.getByRole('button', { name: '采用全部磁盘内容', exact: true }).click();
       await page.getByRole('button', { name: '应用到编辑区', exact: true }).click();
       await page.waitForFunction(() => !window.test.controller.snapshot().panel);

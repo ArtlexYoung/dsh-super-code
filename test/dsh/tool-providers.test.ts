@@ -86,3 +86,21 @@ test('isolated provider services activate before mounting tools and all release 
   await owner.dispose()
   assert.equal(registered.size, 0)
 })
+
+test('legacy SDK projection includes registered canonical output rather than guessing from input schemas', async t => {
+  const { default: Tools, defineTool } = await import('@deepseek-ai/dsh-tools')
+  const ctx = new Context()
+  t.after(() => ctx.fiber.dispose())
+  const { default: SystemPrompt } = await import('@deepseek-ai/dsh-system-prompt')
+  await ctx.plugin(SystemPrompt)
+  await ctx.plugin(Tools)
+  const output = { type: 'object', additionalProperties: false, properties: { lines: { type: 'array', required: true, items: { type: 'object', additionalProperties: false, properties: { text: { type: 'string', required: true } } } } } }
+  ctx.get('tools')!.register(defineTool({ name: 'read', description: 'Read file', parameters: { file_path: { type: 'string', required: true } },
+    output: { schema: output, render: () => [] }, execute: async () => ({ lines: [] }) }))
+  const original = ctx.get('tools')!.schemas()
+  assert.ok(!('output' in original[0]!))
+  const projected = projectToolSchemas(ctx, original)
+  assert.deepEqual('output' in projected[0]! ? projected[0].output : undefined, ctx.get('tools')!.get('read')!.output.schema)
+  assert.match(renderToolsSdk(projected as Parameters<typeof renderToolsSdk>[0]), /lines:.*|lines:/)
+  assert.ok(!('output' in original[0]!))
+})

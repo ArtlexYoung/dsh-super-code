@@ -1,19 +1,35 @@
+export const BROWSER_TAB = 'dsh:browser';
+
 /** 标签只管理显示顺序；关闭后保留项目缓冲和撤销记录。 */
 export function createTabs(documents) {
-  const closed = new Set(), rendered = new Set();
-  let preview = null, order = [];
+  const closed = new Set(), rendered = new Set(), markdownModes = new Map();
+  let preview = null, order = [], browser = null;
   const idOf = (path, kind) => JSON.stringify([kind, path]);
   const keep = path => { if (preview === path) preview = null; };
   const list = () => {
     if (preview && (documents.get(preview)?.dirty || documents.get(preview)?.pinned)) preview = null;
     const ranks = new Map(order.map((id, i) => [id, i]));
-    return [...documents].flatMap(([path, doc]) => [
-      ...(!closed.has(path) ? [{ id: idOf(path, 'file'), path, kind: 'file', dirty: doc.dirty, pinned: !!doc.pinned, preview: preview === path }] : []),
+    return [...(browser ? [browser] : []), ...[...documents].flatMap(([path, doc]) => [
+      ...(!closed.has(path) ? [{ id: idOf(path, 'file'), path, kind: 'file', dirty: doc.dirty, pinned: !!doc.pinned, preview: preview === path, markdownMode: markdownModes.get(path) }] : []),
       ...(rendered.has(path) ? [{ id: idOf(path, 'markdown'), path, kind: 'markdown', dirty: false, pinned: false, preview: false }] : []),
-    ]).sort((a, b) => Number(b.pinned) - Number(a.pinned) || (ranks.get(a.id) ?? order.length) - (ranks.get(b.id) ?? order.length));
+    ])].sort((a, b) => Number(b.pinned) - Number(a.pinned) || (ranks.get(a.id) ?? order.length) - (ranks.get(b.id) ?? order.length));
   };
+  const recent = new Map();
+  let sequence = 0;
   return {
     list, keep,
+    touch(path, kind) { recent.set(idOf(path, kind), ++sequence); },
+    lastUsed: item => recent.get(item.id) || 0,
+    markdownMode(path, mode) { if (mode) markdownModes.set(path, mode); return markdownModes.get(path); },
+    browser(pinned) {
+      if (!browser) {
+        const items = list();
+        browser = { id: idOf(BROWSER_TAB, 'browser'), path: BROWSER_TAB, kind: 'browser', dirty: false, pinned: false, preview: false };
+        order = [...items.map(item => item.id), browser.id];
+      }
+      if (pinned !== undefined) browser.pinned = pinned;
+    },
+    pinBrowser() { if (browser) browser.pinned = !browser.pinned; },
     isClosed: path => closed.has(path),
     open(path, temporary = false, fresh = false) {
       const reopened = closed.delete(path);
@@ -28,7 +44,7 @@ export function createTabs(documents) {
       }
     },
     render(path) { rendered.add(path); keep(path); },
-    close(path, kind = 'file') { if (kind === 'markdown') rendered.delete(path); else { if (documents.has(path)) closed.add(path); keep(path); } },
+    close(path, kind = 'file') { if (kind === 'browser') browser = null; else if (kind === 'markdown') rendered.delete(path); else { if (documents.has(path)) closed.add(path); keep(path); } },
     move(path, target, after = false) {
       const items = list(), source = items.find(item => item.id === path || item.kind === 'file' && item.path === path), destination = items.find(item => item.id === target || item.kind === 'file' && item.path === target);
       if (!source || !destination || source === destination || source.pinned !== destination.pinned) return;
@@ -37,16 +53,23 @@ export function createTabs(documents) {
       keep(source.path);
     },
     forget(affected) {
+      for (const path of markdownModes.keys()) if (affected(path)) markdownModes.delete(path);
+      for (const id of recent.keys()) if (affected(JSON.parse(id)[1])) recent.delete(id);
       for (const set of [closed, rendered]) for (const path of set) if (affected(path)) set.delete(path);
       if (preview && affected(preview)) preview = null;
       order = order.filter(id => !affected(JSON.parse(id)[1]));
     },
     rename(from, to) {
+      if (markdownModes.has(from)) { markdownModes.set(to, markdownModes.get(from)); markdownModes.delete(from); }
+      for (const kind of ['file', 'markdown']) {
+        const id = idOf(from, kind);
+        if (recent.has(id)) { recent.set(idOf(to, kind), recent.get(id)); recent.delete(id); }
+      }
       for (const set of [closed, rendered]) if (set.delete(from)) set.add(to);
       if (preview === from) preview = to;
       order = order.map(id => { const [kind, path] = JSON.parse(id); return idOf(path === from ? to : path, kind); });
     },
-    clear() { closed.clear(); rendered.clear(); preview = null; order = []; },
+    clear() { recent.clear(); markdownModes.clear(); closed.clear(); rendered.clear(); preview = null; order = []; browser = null; },
   };
 }
 
@@ -61,7 +84,7 @@ export function tabsToClose(items, mode, path, kind = 'file') {
 /** 同路径的源码和渲染仍用类型区分；目录只用于区分不同路径的同名文件。 */
 export function tabDirectories(items) {
   const groups = new Map(), result = new Map();
-  for (const path of new Set(items.map(item => item.path))) {
+  for (const path of new Set(items.filter(item => item.kind !== 'browser').map(item => item.path))) {
     const parts = path.split('/'), name = parts.pop();
     if (!groups.has(name)) groups.set(name, []);
     groups.get(name).push({ path, parts });

@@ -5,6 +5,7 @@
 New here? Read the Install and Use sections of the [README](../../README.en.md) first. This page covers the details.
 
 - [Installation and first use](#installation-and-first-use)
+- [Using Super Code from the SDK](Headless.md)
 - [Model](#model)
 - [Can't find the preset](#cant-find-the-preset)
 - [Settings](#settings)
@@ -74,6 +75,8 @@ Before plugin 0.2.0, the settings page lives under **Plugins → Plugin configur
 Switching tabs keeps unsaved input.
 
 **Enable code workbench** and **Open files in workbench** are both on by default. You can change them independently under **Settings → Super Code → Code workbench**. [See the illustrated guide](CodeWorkbench.md).
+
+Choose **Browser** in the workbench toolbar to open a live page in the code-file tab bar, select elements and append notes to the conversation draft. This requires DSH `0.1.7-alpha.1` or later and an enabled Playwright MCP browser provider. Incompatible hosts cannot enable the controls. [See browser usage](CodeWorkbench.md#web-pages-and-code-share-the-tab-bar).
 
 ### When a feature is unavailable
 

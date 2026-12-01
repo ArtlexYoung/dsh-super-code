@@ -40,6 +40,7 @@ function DirectoryBrowser({ api, t, onSelect, onClose }) {
       listing && listing.crumbs.length > 1 && React.createElement(ActionButton, { type: 'button', disabled: busy, onClick: () => browse(listing.crumbs[listing.crumbs.length - 2].path) }, '↑ ', t('connection.parentDirectory')),
       listing?.entries.map(row => React.createElement(ActionButton, { key: row.path, type: 'button', disabled: busy, onClick: () => browse(row.path) }, React.createElement(Glyph, { type: 'folder' }), row.name)),
       listing && !listing.entries.length && React.createElement('p', null, t('connection.emptyDirectory'))),
+    busy && React.createElement('p', { role: 'status', className: 'sc-action-wait' }, t('connection.state.loading')),
     error && React.createElement('p', { role: 'alert' }, t('connection.browserError')),
     React.createElement('div', { className: 'dsh-super-code-confirm-actions' },
       error && React.createElement(ActionButton, { type: 'button', disabled: busy, onClick: () => browse(lastPath.current) }, t('connection.reload')),
@@ -98,7 +99,8 @@ function ConnectionSettings({ api, settings, t, active, openSession, onSaved = (
   const editing = useSyncExternalStore(editor.subscribe, editor.getSnapshot, editor.getSnapshot)
   const { snapshot, draft, saving } = editing
   const [catalog, setCatalog] = useState({ items: [], picker: 'unavailable' }), [browser, setBrowser] = useState(false)
-  const [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState(''), [token, setToken] = useState('')
+  const [operation, setOperation] = useState(''), [error, setError] = useState(''), [notice, setNotice] = useState(''), [token, setToken] = useState('')
+  const busy = Boolean(operation)
   const alive = useRef(false), pending = useRef(false), visible = useRef(active)
   visible.current = active
   const dirty = editor.hasChanges()
@@ -109,7 +111,7 @@ function ConnectionSettings({ api, settings, t, active, openSession, onSaved = (
   }
   const load = async (discard = false) => {
     if (pending.current || (discard && editor.getSnapshot().saving)) return
-    pending.current = true; setBusy(true); setError('')
+    pending.current = true; setOperation('load'); setError('')
     try {
       const [config, directories, credential] = await Promise.all([
         settings.readConfig(), api.directories().catch(() => ({ ok: false })), api.revealToken().catch(() => ({ ok: false })),
@@ -125,11 +127,11 @@ function ConnectionSettings({ api, settings, t, active, openSession, onSaved = (
         if (!credential.ok && config.value.url) setError('unavailable')
       }
     } catch { if (alive.current) setError('unavailable') }
-    finally { pending.current = false; if (alive.current) setBusy(false) }
+    finally { pending.current = false; if (alive.current) setOperation('') }
   }
   const action = async kind => {
     if (pending.current) return
-    pending.current = true; setBusy(true); setError(''); setNotice('')
+    pending.current = true; setOperation(kind); setError(''); setNotice('')
     if (kind === 'rotate') setToken('')
     try {
       const response = kind === 'rotate' ? await api.rotateToken(String(snapshot.revision)) : await api.revealToken()
@@ -146,7 +148,7 @@ function ConnectionSettings({ api, settings, t, active, openSession, onSaved = (
         setNotice('rotated')
       } else setError(response.value.error)
     } catch { if (alive.current) setError('unavailable') }
-    finally { pending.current = false; if (alive.current) setBusy(false) }
+    finally { pending.current = false; if (alive.current) setOperation('') }
   }
   useEffect(() => { alive.current = true; return () => { alive.current = false; void editor.flush() } }, [editor])
   useEffect(() => { if (editing.saveCount) onSaved() }, [editing.saveCount])
@@ -171,13 +173,13 @@ function ConnectionSettings({ api, settings, t, active, openSession, onSaved = (
   const addDirectory = async () => {
     if (pending.current) return
     if (catalog.picker !== 'native' && !globalThis.__DSH_DIRECTORY_PICKER__?.pick) { setBrowser(true); return }
-    pending.current = true; setBusy(true)
+    pending.current = true; setOperation('directory')
     try {
       const result = globalThis.__DSH_DIRECTORY_PICKER__?.pick ? await globalThis.__DSH_DIRECTORY_PICKER__.pick()
         : await api.pickDirectory().then(result => { if (!result.ok) throw new Error(); return result.value.kind === 'selected' ? result.value.path : null })
       if (alive.current && result) choose(result)
     } catch { if (alive.current) setError('picker-unavailable') }
-    finally { pending.current = false; if (alive.current) setBusy(false) }
+    finally { pending.current = false; if (alive.current) setOperation('') }
   }
   const rows = [...catalog.items]
   for (const path of [...draft.knownDirectories, ...draft.allowedDirectories]) if (!rows.some(row => row.path === path)) rows.push({ path, title: '', available: true, workspace: false })
@@ -188,8 +190,9 @@ function ConnectionSettings({ api, settings, t, active, openSession, onSaved = (
   const command = snapshot?.url ? t('connection.prompt', { url: snapshot.url }) : ''
   return React.createElement('section', { className: 'dsh-super-code-connection' },
     React.createElement('div', { className: 'dsh-super-code-settings-status-row' },
-      React.createElement('p', { className: 'dsh-super-code-preset-status', role: 'status', 'data-available': snapshot?.state === 'listening' },
-        React.createElement('i', { 'aria-hidden': true }), t(`connection.state.${snapshot?.state || 'loading'}`)),
+      React.createElement('p', { className: 'dsh-super-code-preset-status', role: 'status', 'data-available': snapshot?.state === 'listening' && !busy },
+        busy ? React.createElement('span', { className: 'sc-action-wait' }, t(`connection.pending.${operation}`))
+          : React.createElement(React.Fragment, null, React.createElement('i', { 'aria-hidden': true }), t(`connection.state.${snapshot?.state || 'loading'}`))),
       React.createElement('div', { className: 'dsh-super-code-settings-actions' }, React.createElement(ActionButton, { type: 'button', disabled: busy, onClick: () => load(true) }, t('connection.reload')))),
     snapshot?.error && React.createElement('div', { className: 'dsh-super-code-settings-actions' },
       React.createElement('p', { role: 'alert' }, t(`connection.error.${snapshot.error}`)),

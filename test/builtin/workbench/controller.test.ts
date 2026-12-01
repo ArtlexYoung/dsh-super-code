@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createWorkbench } from '../../../builtin/workbench/controller.js'
-import { readToolbar } from '../../../builtin/workbench/toolbar.js'
+import { waitFor } from '../../wait-for.js'
+import { defaults, readPreferences } from '../../../builtin/workbench/editor/preferences.js'
 
 test('未打开编辑器的修改文件侧栏也读取已保存主题，不访问项目或模型', t => {
   const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
@@ -15,7 +16,7 @@ test('未打开编辑器的修改文件侧栏也读取已保存主题，不访�
   const api = new Proxy({}, { get: () => () => { assert.fail('仅显示主题不应访问工作目录或模型') } })
   const workbench = createWorkbench(api, (key: string) => key)
   t.after(() => workbench.dispose())
-  assert.deepEqual(workbench.snapshot().preferences, { ...saved, density: 'comfortable', autoSave: 'manual', undoLimit: 1000, toolbar: readToolbar(), showToolbarShortcuts: false, showToolNames: true, windowMode: 'internal', followFile: true, previewTabs: true, fontFamily: 'jetbrains', chineseFontFamily: 'system', fontSize: 14, lineHeight: 1.5, readerMode: false, stickyScroll: true, quickReasoning: 'off', translationReasoning: 'off' })
+  assert.deepEqual(workbench.snapshot().preferences, readPreferences({ ...defaults(), ...saved }))
   assert.equal(reads, 2)
   assert.equal(workbench.view(), undefined)
   assert.equal(workbench.documents.size, 0)
@@ -29,7 +30,7 @@ test('侧栏读到无效偏好时保留默认主题并提示，不覆盖保存�
   t.after(() => { if (previous) Object.defineProperty(globalThis, 'localStorage', previous); else Reflect.deleteProperty(globalThis, 'localStorage') })
   const workbench = createWorkbench({}, (key: string) => key)
   t.after(() => workbench.dispose())
-  assert.equal(workbench.snapshot().preferences.palette, 'idea')
+  assert.equal(workbench.snapshot().preferences.palette, 'idea-new')
   assert.equal(workbench.snapshot().error, 'settingInvalid')
 })
 
@@ -51,7 +52,7 @@ test('文件表单通过原控制器提交，非法名称保留输入并释放�
   assert.equal(workbench.snapshot().panel, null)
 })
 
-test('文件导航等待目录绑定与重复挂载就绪，但不等待后台整库索引', async t => {
+async function headlessWorkbench() {
   const { build } = await import('esbuild')
   const { createRequire } = await import('node:module')
   const { runInThisContext } = await import('node:vm')
@@ -69,15 +70,20 @@ test('文件导航等待目录绑定与重复挂载就绪，但不等待后台�
         }`, resolveDir: new URL('../../../', import.meta.url).pathname }))
     } }],
   })
-  const module = { exports: {} as any }
+  const module = { exports: {} as { createWorkbench: typeof createWorkbench } }
   runInThisContext(`(function(require,module,exports){${result.outputFiles[0].text}\n})`)(require, module, module.exports)
+  return module.exports.createWorkbench
+}
+
+test('文件导航等待目录绑定与重复挂载就绪，但不等待后台整库索引', async t => {
+  const createHeadlessWorkbench = await headlessWorkbench()
   const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => null } })
   t.after(() => { if (descriptor) Object.defineProperty(globalThis, 'localStorage', descriptor); else Reflect.deleteProperty(globalThis, 'localStorage') })
   let release!: (value: any) => void, releaseRoot!: (value: any) => void, scanStarted = false, reads = 0
   const scan = new Promise(resolve => { release = resolve })
   const root = new Promise(resolve => { releaseRoot = resolve })
-  const workbench = module.exports.createWorkbench({
+  const workbench = createHeadlessWorkbench({
     fileOperation: () => root,
     project: () => { scanStarted = true; return scan },
     list: async () => ({ entries: [], truncated: false }),
@@ -109,19 +115,20 @@ test('后台项目扫描尚未完成时先显示根文件列表，慢索引不�
   t.after(() => { if (previous) Object.defineProperty(globalThis, 'localStorage', previous); else Reflect.deleteProperty(globalThis, 'localStorage') })
   let release!: (value: any) => void
   const project = new Promise(resolve => { release = resolve })
-  const workbench = createWorkbench({
+  const createHeadlessWorkbench = await headlessWorkbench()
+  const workbench = createHeadlessWorkbench({
+    fileOperation: async () => ({ path: '/slow-project' }),
     project: () => project,
     list: async () => ({ entries: [{ name: 'main.ts', path: 'main.ts', type: 'file' }], truncated: false }),
   }, (key: string) => key)
   t.after(() => workbench.dispose())
-  const refreshing = workbench.refresh()
+  await workbench.attach({}, {})
   try {
-    await new Promise(resolve => setImmediate(resolve))
+    await waitFor(() => workbench.snapshot().indexing === true && workbench.snapshot().directories.has(''))
     assert.equal(workbench.snapshot().indexing, true)
     assert.deepEqual(workbench.snapshot().directories.get('')?.entries, [{ name: 'main.ts', path: 'main.ts', type: 'file' }])
   } finally {
     release({ files: [], truncated: false })
-    await refreshing
   }
-  assert.equal(workbench.snapshot().indexing, false)
+  await waitFor(() => workbench.snapshot().indexing === false)
 })

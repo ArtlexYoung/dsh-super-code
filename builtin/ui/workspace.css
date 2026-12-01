@@ -1,0 +1,7 @@
+.sc-workspace-host{height:var(--dsh-conversation-viewport-height,100%);min-height:220px;min-width:0}
+.sc-workspace-frame{--shell-bg:var(--sc-chrome);--shell-panel:var(--sc-bg);--shell-text:var(--sc-text);--shell-line:var(--sc-line);--shell-font:var(--sc-font);--shell-radius:8px;display:flex;height:100%;min-height:220px;min-width:0;background:var(--shell-bg);color:var(--shell-text);font:13px/1.5 var(--shell-font);overflow:hidden;box-sizing:border-box}
+.sc-workspace-surface{flex:1;min-width:0;min-height:0;overflow:hidden;position:relative;isolation:isolate;background:var(--shell-panel)}
+.sc-workspace-surface>.sc-wb-main{height:100%;border-top:0}.sc-workspace-surface>.sc-flow-shell{height:100%}
+.sc-workspace-frame .sc-workbench{--wb-chrome:var(--shell-bg);--wb-panel:var(--shell-bg);--wb-line:var(--shell-line);--wb-font:var(--shell-font);--wb-radius:var(--shell-radius)}
+.sc-workspace-frame .sc-wb-toolbar button{border-radius:7px}
+.sc-workspace-frame .sc-wb-rail{background:var(--shell-bg)}

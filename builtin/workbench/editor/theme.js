@@ -3,15 +3,20 @@ import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
 import { appearanceDefaults, editorAppearance } from './appearance.js';
 import { readerStructure } from './reader-structure.js';
+import { methodSeparators } from './method-separators.js';
+import { workbenchTheme } from './themes.js';
 
 export function editorTheme(palette, appearance = appearanceDefaults) {
-  const idea = palette === 'idea';
+  const presentation = workbenchTheme(palette);
+  const idea = presentation.basePalette === 'idea';
   const codeInset = 'var(--wb-code-inset,6px)';
-  return [appearance.readerMode ? [EditorView.lineWrapping, readerStructure(palette)] : [], EditorView.theme({
+  return [appearance.methodSeparators ? methodSeparators : [], appearance.readerMode ? [EditorView.lineWrapping, readerStructure(presentation.reader)] : [], EditorView.theme({
     '&': { height: '100%', color: 'var(--wb-text)', backgroundColor: 'var(--wb-bg)', isolation: 'isolate', '--wb-code-inset': idea ? '8px' : '10px', ...editorAppearance(appearance) },
     '&.cm-focused': { outline: 'none' },
     '.cm-scroller': { fontFamily: 'inherit', lineHeight: 'inherit', overflow: 'auto', containerType: appearance.readerMode ? 'inline-size' : 'normal' },
-    '.cm-content': { padding: idea ? '9px 0' : '7px 0', caretColor: 'var(--wb-caret)', outline: 'none' },
+    '.cm-content': { padding: idea ? '9px 0' : '7px 0', caretColor: 'var(--wb-caret)', outline: 'none',
+      ...(appearance.rightMargin > 0 ? { backgroundImage: `linear-gradient(var(--wb-line),var(--wb-line))`, backgroundRepeat: 'no-repeat', backgroundSize: '1px 100%', backgroundPosition: `calc(${codeInset} + ${appearance.rightMargin}ch) 0` } : {}) },
+    '.cm-line.cm-method-separator': { borderBottom: '1px solid var(--wb-line)', marginBottom: '-1px' },
     '.cm-line': { padding: `0 ${codeInset}` },
     '.cm-line.cm-reader-declaration': { boxShadow: 'inset 0 1px var(--wb-declaration-line)' },
     '.cm-reader-bracket[data-bracket-color="0"]': { color: 'var(--wb-nesting-outer)' },

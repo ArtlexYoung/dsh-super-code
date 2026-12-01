@@ -35,12 +35,16 @@ async function treeContents(options: Options, file: string, trees: ReturnType<ty
   return rows[0] || { before: new Uint8Array(), after: new Uint8Array() }
 }
 
-export async function commitFiles(options: Options, oid: string): Promise<string[]> {
+export async function commitFiles(options: Options, oid: string, file?: string): Promise<string[]> {
   const { git } = library
   const { commit } = await git.readCommit({ ...options, oid })
   const files = await git.walk({ ...options, trees: [git.TREE({ ref: commit.parent[0] || EMPTY_TREE }), git.TREE({ ref: oid })],
     map: async (path, [before, after]) => {
-      if (path === '.' || await (after || before)!.type() === 'tree') return undefined
+      if (path === '.') return undefined
+      if (file && path !== file && !file.startsWith(`${path}/`)) return null
+      if (await (after || before)!.type() === 'tree') {
+        return before && after && await before.oid() === await after.oid() ? null : undefined
+      }
       return await before?.oid() === await after?.oid() && await before?.mode() === await after?.mode() ? undefined : path
     },
   })

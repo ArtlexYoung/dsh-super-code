@@ -26,7 +26,7 @@ function loadController() {
             let view;
             return {get view(){return view},capture:()=>view.state,state:async (_file,source)=>{const{text,saved}=source();return saved||EditorState.create({doc:text})},
               show(state){view={state,focus(){},dispatch(spec){const tr=this.state.update(spec);this.state=tr.state;const update={startState:tr.startState,state:this.state,docChanged:tr.docChanged,selectionSet:tr.selection!==undefined,changes:tr.changes,transactions:[tr]};if(!receiving())assistant.update(update);changed(update)}}},
-              dispose(){view=undefined},preferences(){},readonly(){}};
+              dispose(){view=undefined},preferences(){},readonly(){},fileFormat(){}};
           }`, resolveDir: new URL('../../../', import.meta.url).pathname }))
       } }],
     })
@@ -364,7 +364,8 @@ test('真实磁盘：替换部分失败后撤销保存失败仍保留草稿，�
   api.save = async input => { if (input.path === rejected) throw new Error('write rejected'); return save(input) }
   const matches = await Promise.all(['first.ts', 'second.ts'].map(async path => ({ path, version: (await files.read('demo', path)).version })))
   const result = await first.replaceProject(matches, { search: 'old', replace: 'new', caseSensitive: true }, () => {}, new AbortController().signal)
-  assert.deepEqual(result.changed, ['first.ts']); assert.deepEqual(result.failed.map((item: any) => item.path), ['second.ts'])
+  assert.deepEqual(result.changed, ['first.ts'], result.failed.map(({ path, error }: { path: string, error: unknown }) => `${path}: ${error}`).join('\n'))
+  assert.deepEqual(result.failed.map(({ path }: { path: string }) => path), ['second.ts'])
   assert.equal(await read('first.ts'), 'new'); assert.equal(await read('second.ts'), 'old')
   rejected = 'first.ts'
   await assert.rejects(first.undo(), /write rejected/)
@@ -696,6 +697,60 @@ test('替换审阅拒绝扫描后的磁盘变化和未保存缓冲，旧预览�
   assert.equal(text(controller), '// draft\nold outside\n'); assert.equal(await read(), 'old outside\n')
 })
 
+test('真实磁盘：批量替换预读下一文件，但停止后只提交正在保存的文件', async t => {
+  const { create, read, api } = await fixture(t, { 'main.ts': 'old one\n', 'other.ts': 'old two\n' })
+  const started = Promise.withResolvers<void>(), pending = Promise.withResolvers<void>()
+  const readPaths: string[] = [], savedPaths: string[] = []
+  const controller = await create({
+    async read(path: string, signal?: AbortSignal) { readPaths.push(path); return api.read(path, signal) },
+    async save(input: Parameters<typeof api.save>[0]) {
+      savedPaths.push(input.path); started.resolve(); await pending.promise; return api.save(input)
+    },
+  })
+  const rows = await Promise.all(['main.ts', 'other.ts'].map(async path => ({ path, version: (await api.read(path)).version })))
+  readPaths.length = 0
+  const abort = new AbortController()
+  const applying = controller.replaceProject(rows, { search: 'old', replace: 'new', caseSensitive: true }, () => {}, abort.signal)
+  const stopped = assert.rejects(applying, { name: 'AbortError' })
+  try {
+    await started.promise
+    assert.deepEqual(readPaths, ['main.ts', 'other.ts'])
+    assert.deepEqual(savedPaths, ['main.ts'])
+  } finally { abort.abort(); pending.resolve(); await stopped }
+  assert.deepEqual(savedPaths, ['main.ts'])
+  assert.equal(await read(), 'new one\n'); assert.equal(await read('other.ts'), 'old two\n')
+  await controller.undo(); assert.equal(await read(), 'old one\n')
+})
+
+test('真实磁盘：批量替换合并进度更新，停止后立即补齐预览与撤销记录', async t => {
+  const paths = ['main.ts', 'second.ts', 'third.ts', 'fourth.ts']
+  const { create, read, api } = await fixture(t, Object.fromEntries(paths.map(path => [path, 'old\n'])))
+  const thirdSave = Promise.withResolvers<void>(), pending = Promise.withResolvers<void>()
+  const controller = await create({
+    async save(input: Parameters<typeof api.save>[0]) {
+      if (input.path === 'third.ts') { thirdSave.resolve(); await pending.promise }
+      return api.save(input)
+    },
+  })
+  const rows = await Promise.all(paths.map(async path => ({ path, version: (await api.read(path)).version })))
+  const query = { search: 'old', replace: 'new', caseSensitive: true }
+  const preview = { id: 'batch', query, rows, selected: paths, active: 'main.ts', scanned: paths.length, skipped: 0 }
+  controller.panel({ kind: 'projectReplace', id: 'review', state: { replacePreview: preview } })
+  t.mock.method(performance, 'now', () => 0)
+  const updates: Array<{ changed: string[] }> = [], abort = new AbortController()
+  const applying = controller.replaceProject(rows, query, (result: { changed: string[] }) => updates.push(result), abort.signal, preview.id)
+  const stopped = assert.rejects(applying, { name: 'AbortError' })
+  try {
+    await thirdSave.promise
+    assert.equal(await read('second.ts'), 'new\n')
+    assert.deepEqual(updates.map(result => result.changed), [['main.ts']])
+  } finally { abort.abort(); pending.resolve(); await stopped }
+  assert.deepEqual(updates.map(result => result.changed), [['main.ts'], paths.slice(0, 3)])
+  assert.deepEqual(controller.snapshot().panel.state.replacePreview.selected, ['fourth.ts'])
+  assert.deepEqual(await Promise.all(paths.map(path => read(path))), ['new\n', 'new\n', 'new\n', 'old\n'])
+  await controller.undo(); assert.equal(await read('third.ts'), 'old\n')
+})
+
 for (const newerPreview of [false, true]) test(`真实磁盘：停止替换后${newerPreview ? '晚到结果不改动新预览' : '原控制器记录已完成写入并保留剩余文件'}`, async t => {
   const { create, read, api } = await fixture(t, { 'main.ts': 'old one\n', 'other.ts': 'old two\n' })
   const started = Promise.withResolvers<void>(), pending = Promise.withResolvers<void>()
@@ -936,7 +991,7 @@ test('文件对比保留特殊文件名、BOM与换行，空文本可比，拒�
   assert.equal(empty.before, ''); assert.equal(empty.after, content)
   await assert.rejects(controller.compareFiles('main.ts', 'binary.dat'), /WORKBENCH_NOT_TEXT/)
   await assert.rejects(controller.compareFiles('main.ts', 'absent'), /WORKBENCH_NOT_FILE/)
-  await fsWrite('invalid.dat', Buffer.from([0xff, 0xfe]))
+  await fsWrite('invalid.dat', Buffer.from([0xff, 0xfe, 0x61]))
   await assert.rejects(controller.compareFiles('main.ts', 'invalid.dat'), /WORKBENCH_NOT_TEXT/)
   await fsWrite('oversize.txt', Buffer.alloc(2 * 1024 * 1024 + 1, 'x'))
   await assert.rejects(controller.compareFiles('main.ts', 'oversize.txt'), /WORKBENCH_FILE_SIZE/)

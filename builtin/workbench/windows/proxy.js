@@ -1,3 +1,4 @@
+import { createWindowBrowser } from './browser.js';
 import { EditorSelection, EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { createEditor } from '../editor/view.js';
@@ -5,7 +6,7 @@ import { readingScopeHead } from '../editor/scope.js';
 import { createRequests } from './protocol.js';
 import { createEditPeer } from './edits.js';
 import { refreshMarks } from '../assistant/selection-extension.js';
-import { readPreferences } from '../editor/preferences.js';
+import { readPreferences, themePreference } from '../editor/preferences.js';
 import { uniqueId } from '../id.js';
 import { createEditorGroups } from '../editor/groups.js';
 
@@ -47,7 +48,7 @@ export function createWindowProxy(send, t, { child, initial, canSplit = false } 
   }
   async function call(method, args = [], options) {
     const target = args[0];
-    if (['visit', 'move', 'closeFile', 'closeTabs', 'reopenTab'].includes(method)) {
+    if (['openBrowser', 'visit', 'move', 'closeFile', 'closeTabs', 'reopenTab'].includes(method)) {
       navigation++;
       rememberReadingPosition(method, target);
     }
@@ -56,7 +57,7 @@ export function createWindowProxy(send, t, { child, initial, canSplit = false } 
     const reveal = method === 'move' ? canMove(target)
       : method === 'visit' && ['line', 'character', 'length'].some(key => target[key] !== undefined);
     const result = await requests.request(method, args, options);
-    if (reveal && request === navigation && editor?.view) {
+    if (reveal && (method !== 'visit' || result) && request === navigation && editor?.view) {
       editor.view.dispatch({ effects: EditorView.scrollIntoView(editor.view.state.selection.main, { y: 'center' }) });
     }
     return result;
@@ -105,8 +106,10 @@ export function createWindowProxy(send, t, { child, initial, canSplit = false } 
     stores.snapshot.publish({ ...stores.snapshot.snapshot() });
   }
   const proxy = {
-    ...stores.snapshot, documents, index, assistant, t, external: true,
-    ...Object.fromEntries(['visit', 'move', 'list', 'refresh', 'save', 'saveAll', 'recoverDraft', 'discardDraft', 'draftText', 'retryDrafts', 'fileOperation', 'submitFileAction', 'undo', 'closeFile', 'closeTabs', 'reopenTab', 'openConversation', 'pinFile'].map(method => [method, (...args) => call(method, args)])),
+    ...stores.snapshot, documents, index, assistant, t, external: true, browser: createWindowBrowser(requests),
+    locateLargeLine: (path, line, signal) => call('locateLargeLine', [path, line], { signal }),
+    ...Object.fromEntries(['formatJson', 'formatFileProperties', 'readLarge', 'editLarge', 'move', 'list', 'refresh', 'save', 'saveAll', 'recoverDraft', 'discardDraft', 'draftText', 'retryDrafts', 'fileOperation', 'submitFileAction', 'undo', 'closeFile', 'closeTabs', 'reopenTab', 'openConversation', 'pinFile'].map(method => [method, (...args) => call(method, args)])),
+    visit: (target, restoring = false, { signal, ...options } = {}) => call('visit', [target, restoring, options], { signal }),
     definition,
     ...Object.fromEntries(['cancelCloseFile', 'moveTab', 'keepTab', 'menu', 'copyFile'].map(method => [method, (...args) => invoke(method, args)])),
     openFileWindow: ({ file, editorKind, markdownSplit }) => invoke('openFileWindow', [file, editorKind, markdownSplit]),
@@ -137,7 +140,7 @@ export function createWindowProxy(send, t, { child, initial, canSplit = false } 
       ...Object.fromEntries(['refresh', 'invalidate', 'visible', 'forget'].map(method => [method, (...args) => call(`changes.${method}`, args).catch(fail)])),
       diff: (path, signal) => call('changes.diff', [path], { signal }),
     },
-    reading: { ...stores.reading, ...Object.fromEntries(['goal', 'plan', 'file', 'retry', 'step', 'stop', 'open', 'verify'].map(method => [method, (...args) => call(`reading.${method}`, args).catch(fail)])) },
+    reading: { ...stores.reading, ...Object.fromEntries(['goal', 'plan', 'file', 'retry', 'step', 'stop', 'open', 'stopReference', 'verify'].map(method => [method, (...args) => call(`reading.${method}`, args).catch(fail)])) },
     files: { ...stores.files, activate: (...args) => invoke('files.activate', args), reset: () => invoke('files.reset') },
     layout: { ...stores.layout, change: patch => invoke('layout.change', [patch]), save: () => call('layout.save') },
     git: (value, signal) => call('git', [value], { signal }),
@@ -203,7 +206,9 @@ export function createWindowProxy(send, t, { child, initial, canSplit = false } 
         };
         if (pendingPanel && patch.snapshot) patch.snapshot = { ...patch.snapshot, panel: pendingPanel.value };
         if (patch.snapshot) {
-          confirmedPreferences = patch.snapshot.preferences;
+          const { palette, unavailablePalette, ...preferences } = patch.snapshot.preferences;
+          confirmedPreferences = { ...preferences, ...themePreference({ palette, unavailablePalette }) };
+          patch.snapshot = { ...patch.snapshot, preferences: confirmedPreferences };
           confirmedSearch = patch.snapshot.searchQuery;
           if (pendingSettings) patch.snapshot = { ...patch.snapshot, preferences: pendingSettings.preferences };
           if (pendingSearch) patch.snapshot = { ...patch.snapshot, searchQuery: pendingSearch.value };

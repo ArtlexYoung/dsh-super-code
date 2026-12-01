@@ -10,6 +10,12 @@ On macOS ARM64 with Node.js 24.22.3 and the official npm `0.2.3-alpha.3` host, t
 
 These checks used a controlled model to verify host integration, without evaluating model capability. Linux, Windows, and native desktop alpha.3 were not tested in this round. Historical version evidence remains below; alpha.2 navigation was checked for this change. The official installation preflight also accepted future `0.2.3-alpha.4`, `0.2.3-rc.1`, and `0.2.3`, and rejected `0.2.4-alpha.1`, `0.2.4`, and `0.3.0`.
 
+## Browser tabs on the feature branch (2026-11-28)
+
+`feat/workbench-vetta-ui` adds a live browser tab. Controls require DSH `0.1.7-alpha.1` or later; unknown or older versions cannot enable them. The Playwright MCP provider and current session tools are checked separately. The corresponding version is included in the optional Harness peer range without raising the minimum version for other workbench features.
+
+Verification uses macOS ARM64, a real Chromium workbench fixture and pinned `@playwright/mcp@0.0.80`. Native and PTC tool dispatch have contract checks. Full DSH `0.1.7-alpha.1` and `0.2.3-alpha.2`, Windows/Linux desktop and remote-environment acceptance are still outstanding. See the [verification scope and results](../testing/Browser-tabs-20261128.md).
+
 ## Harness 0.2.3 alpha support on `main` (2026-11-27)
 
 Packages built from `main` declare `0.2.3-alpha.1` and `0.2.3-alpha.2`. All 18 Harness peers remain optional and retain the previous 15 versions. The component ranges also include Cordis `4.2.0-alpha.1` and Schemastery `3.20.0-alpha.1`, which `alpha.2` uses.

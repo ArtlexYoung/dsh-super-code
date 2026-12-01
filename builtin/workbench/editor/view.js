@@ -1,4 +1,6 @@
 import { EditorState, StateEffect, StateField, Prec, Compartment, Text } from '@codemirror/state';
+import { indentUnit } from '@codemirror/language';
+import { fileFormatOf } from '../editing/file-format.js';
 import { EditorView, keymap, tooltips } from '@codemirror/view';
 import { autocompletion, completeAnyWord } from '@codemirror/autocomplete';
 import { editorSetup, editingCommands, editorPointerEvents } from './input.js';
@@ -29,12 +31,14 @@ const scrollPosition = StateField.define({
 function editorConfiguration(value) {
   return {
     keys: JSON.stringify([value.keymap, value.shortcuts]),
-    theme: JSON.stringify([value.palette, value.readerMode, editorAppearance(value)]),
+    theme: JSON.stringify([value.palette, value.readerMode, value.rightMargin, value.methodSeparators, editorAppearance(value)]),
     sticky: value.stickyScroll, reader: value.readerMode,
   };
 }
 
 export function createEditor({ parent, tooltipParent, index, t, changed, commands, assistant, receiving = () => false, currentFile, viewportChanged = () => {} }) {
+  const fileFormat = new Compartment();
+  const formatExtensions = ({ eol, indent }) => [EditorState.lineSeparator.of(eol === 'crlf' ? '\r\n' : eol === 'cr' ? '\r' : '\n'), EditorState.tabSize.of(indent === 'tabs' ? 4 : Number(indent)), indentUnit.of(indent === 'tabs' ? '\t' : ' '.repeat(Number(indent)))];
   const keys = new Compartment(), theme = new Compartment(), readonly = new Compartment(), viewport = new Compartment(), reader = new Compartment();
   const stickyHeaders = stickyLines(t, line => commands.visit({ file: currentFile(), line }));
   const viewportConfig = ({ stickyScroll, readerMode }) => stickyScroll || readerMode ? [stickyHeaders, viewportOptions.of({ stickyScroll, readerMode })] : [];
@@ -54,14 +58,14 @@ export function createEditor({ parent, tooltipParent, index, t, changed, command
   async function state(file, source, preferences) {
     const language = await loadLanguage(file);
     // 语言加载期间其他视图仍可编辑，构造状态时才读取文本和本视图选区。
-    const { text, saved } = source();
+    const { text, saved, format = fileFormatOf(text) } = source();
     const extensions = [
       editorSetup, language, scrollPosition, indentGuides, scopeTracking, theme.of(editorTheme(preferences.palette, preferences)), readonly.of(EditorState.readOnly.of(false)), tooltips({ parent: tooltipParent }), fileSearch(t),
       folding(t),
       viewport.of(viewportConfig(preferences)),
       reader.of(preferences.readerMode ? readerDocumentsExtension(file, t) : []),
       EditorView.contentAttributes.of(view => view.state.selection.ranges.some(range => !range.empty) ? { 'data-has-selection': '' } : {}),
-      EditorState.lineSeparator.of(text.includes('\r\n') ? '\r\n' : text.includes('\r') ? '\r' : '\n'),
+      fileFormat.of(formatExtensions(format)),
       EditorView.contentAttributes.of({ 'aria-label': t('title') }), autocompletion(), EditorState.languageData.of(() => [{ autocomplete: complete }]),
       keys.of(Prec.highest(keymap.of(bindingsOf(preferences, bound())))),
       Prec.highest(EditorView.domEventHandlers(editorPointerEvents(commands.definition))),
@@ -124,6 +128,7 @@ export function createEditor({ parent, tooltipParent, index, t, changed, command
       else if (state.selection.main.head !== 0) view.dispatch({ effects: EditorView.scrollIntoView(state.selection.main, { y: 'center' }) });
       else view.scrollDOM.scrollTo(0, 0);
     },
+    fileFormat(value) { view?.dispatch({ effects: fileFormat.reconfigure(formatExtensions(value)) }); },
     readonly(value) { view?.dispatch({ effects: readonly.reconfigure(EditorState.readOnly.of(value)) }); },
     preferences: configure,
     dispose() { finishRestore?.(); view?.destroy(); view = null; configured = null; },

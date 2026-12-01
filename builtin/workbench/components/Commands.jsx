@@ -4,7 +4,7 @@ import { toolbarActions } from '../toolbar.js';
 import { keyOf, keyLabel } from '../editor/preferences.js';
 import { Icon } from './Icon.jsx';
 
-export function Commands({ workbench, Button, t }) {
+export function Commands({ workbench, Button, t, launchWindow }) {
   const snapshot = useSyncExternalStore(workbench.subscribe, workbench.snapshot);
   const [query, setQuery] = useState(''), [selected, select] = useState(0), id = useId(), list = useRef(null);
   const current = snapshot.tabs.find(item => item.path === snapshot.file && item.kind === 'file');
@@ -22,6 +22,7 @@ export function Commands({ workbench, Button, t }) {
   const run = item => {
     if (item.disabled) return;
     workbench.panel(null);
+    if (item.id === 'window' && launchWindow) { void launchWindow(); return; }
     void Promise.resolve().then(item.run).catch(workbench.fail);
   };
   const keydown = event => {

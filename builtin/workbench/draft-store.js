@@ -4,7 +4,14 @@ export const MAX_DRAFT_BYTES = 16 * 1024 * 1024;
 export const MAX_RECOVERY_BYTES = 64 * 1024 * 1024;
 const entriesSchema = z.lazy(() => {
   const path = z.string().check(z.minLength(1), z.maxLength(4096), z.refine(value => !/[\\\0:]/.test(value) && !value.startsWith('/') && !value.split('/').some(part => !part || part === '..' || part === '.')));
-  return z.array(z.object({ path, text: z.string(), original: z.string(), diskVersion: z.string().check(z.minLength(1)) })).check(z.maxLength(100));
+  const diskVersion = z.string().check(z.minLength(1));
+  const text = z.object({ path, text: z.string(), original: z.string(), diskVersion });
+  const blockBytes = 64 * 1024;
+  const change = z.object({ offset: z.int().check(z.nonnegative(), z.multipleOf(blockBytes)), text: z.string().check(z.maxLength(blockBytes * 4), z.refine(value => !value.includes('\0') && !/[\uD800-\uDFFF]/u.test(value))) });
+  const changes = z.array(change).check(z.minLength(1), z.maxLength(128), z.refine(value => new Set(value.map(entry => entry.offset)).size === value.length &&
+    value.reduce((bytes, entry) => bytes + new TextEncoder().encode(entry.text).length, 0) <= 2 * 1024 ** 2));
+  const large = z.object({ kind: z.literal('large'), path, diskVersion, block: z.int().check(z.nonnegative()), changes });
+  return z.array(z.union([large, text])).check(z.maxLength(100));
 });
 const recordSchema = z.lazy(() => z.object({ version: z.literal(1), revision: z.int().check(z.positive()),
   updatedAt: z.int().check(z.nonnegative()), bytes: z.int().check(z.nonnegative()), entries: entriesSchema }));
@@ -42,7 +49,9 @@ export function createDraftStore(sessionId, factory = globalThis.indexedDB) {
     if (!factory) throw new Error('WORKBENCH_DRAFT_STORAGE');
     const connection = await (database ||= openDatabase(factory).catch(error => { database = null; throw error; }));
     return new Promise((resolve, reject) => {
-      const transaction = connection.transaction('drafts', mode), store = transaction.objectStore('drafts'), key = JSON.stringify([sessionId, root]);
+      // Electron can exit immediately after the UI reports the backup complete.
+      const transaction = connection.transaction('drafts', mode, mode === 'readwrite' ? { durability: 'strict' } : undefined);
+      const store = transaction.objectStore('drafts'), key = JSON.stringify([sessionId, root]);
       let result, failure;
       const abort = error => { failure = error; transaction.abort(); };
       transaction.oncomplete = () => resolve(result);

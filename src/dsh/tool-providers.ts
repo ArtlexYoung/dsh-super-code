@@ -18,9 +18,10 @@ export function projectToolSchemas<T extends ToolSchema>(ctx: Context, tools: re
   return tools.flatMap(tool => {
     const registered = registeredTool(ctx, tool.name, agent ?? scopeOf(ctx))
     const select = registered && shellDefinitions.get(registered)
-    if (!select) return [tool]
-    const selected = select(agent)
-    return selected ? [{ ...tool, description: selected.description, parameters: selected.parameters }] : []
+    const selected = select ? select(agent) : registered
+    if (!selected) return select ? [] : [tool]
+    return [{ ...tool, description: selected.description, parameters: selected.parameters,
+      output: 'execute' in tool ? selected.output : selected.output.schema }]
   })
 }
 

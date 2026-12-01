@@ -10,6 +10,7 @@ import { remoteUrl } from './request.js'
 import { MAX_FILE_BYTES } from '../files.js'
 import { updateFileVersions } from './version.js'
 import type { HistoryReader } from './history-reader.js'
+import { batchedHistory, GitObjectBatch } from './native-history.js'
 import type { GitConflict } from './request.js'
 import { filePatch, fileText, workingText } from './edits.js'
 import { gitFileSystem } from './filesystem.js'
@@ -37,18 +38,24 @@ export class NativeGit {
   constructor(private readonly root: string, private readonly executable: string, private readonly signal: AbortSignal,
     private readonly policy: SandboxExecutionPolicy | undefined = undefined, private readonly confine: ConfineGit | undefined = undefined) {}
 
-  private async run(args: string[], options: { input?: string; env?: NodeJS.ProcessEnv; write?: boolean; optional?: boolean; limit?: number } = {}): Promise<CommandResult> {
+  private async command(args: string[], extraEnv?: NodeJS.ProcessEnv) {
     this.signal.throwIfAborted()
     let argv: readonly string[] = [this.executable, '--no-optional-locks', '--literal-pathspecs', '-c', 'core.fsmonitor=false', '-C', this.root, ...args]
-    if (options.write && this.policy?.mode === 'read-only') throw new Error('WORKBENCH_GIT_READONLY')
     // status 等读取也可能启动仓库配置的 filter，所有受限命令使用同一沙箱。
     if (this.policy && this.policy.mode !== 'danger-full-access') {
       if (!this.confine) throw new Error('WORKBENCH_GIT_SANDBOX')
       argv = await this.confine(argv, this.policy, this.signal)
       this.signal.throwIfAborted()
     }
-    const env: NodeJS.ProcessEnv = { ...process.env, LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0', ...options.env }
+    const env: NodeJS.ProcessEnv = { ...process.env, LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0', ...extraEnv }
     for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES']) delete env[key]
+    return { argv, env }
+  }
+
+  private async run(args: string[], options: { input?: string; env?: NodeJS.ProcessEnv; write?: boolean; optional?: boolean; limit?: number } = {}): Promise<CommandResult> {
+    this.signal.throwIfAborted()
+    if (options.write && this.policy?.mode === 'read-only') throw new Error('WORKBENCH_GIT_READONLY')
+    const { argv, env } = await this.command(args, options.env)
     return new Promise((resolve, reject) => {
       const stdout: Buffer[] = [], stderr: Buffer[] = []
       let bytes = 0
@@ -185,7 +192,7 @@ export class NativeGit {
     const file = state.changes.find(file => file.path === request.path)
     if (!file || file.conflict) throw new Error('WORKBENCH_GIT_CONFLICT')
     const entries = await this.indexEntries(file.path), current = await this.working(file.path)
-    const head = state.head ? await this.history().file(state.head, file.path) : null
+    const head = state.head ? await this.historyFile(state.head, file.path) : null
     const mode = entries[0]?.mode ?? head?.mode ?? current.mode
     for (const value of [mode, head?.mode ?? mode]) if ((value & 0o170000) !== 0o100000) throw new Error('WORKBENCH_GIT_TEXT_FILE')
     const diff = await this.diff(file.path, request.side, state), text = restoreTextHunk(diff, request.hunk)
@@ -247,24 +254,31 @@ export class NativeGit {
     return textDiff(file, parent ? await this.blob(`${parent}:${file}`, true) : Buffer.alloc(0), await this.blob(`${oid}:${file}`, true))
   }
 
-  history(): HistoryReader {
-    return {
-      commit: async oid => {
-        const result = await this.run(['cat-file', 'commit', oid], { optional: true, limit: MAX_FILE_BYTES })
-        if (result.code) return null
-        const text = result.stdout.toString('utf8'), separator = text.indexOf('\n\n'), header = text.slice(0, separator)
-        const author = /^author (.*) <[^\n]*> (\d+) [+-]\d{4}$/m.exec(header)
-        if (separator < 0 || !author) throw new Error('WORKBENCH_GIT_NATIVE')
-        return { oid, parent: [...header.matchAll(/^parent ([a-f0-9]{40})$/gm)].map(match => match[1]!), message: text.slice(separator + 2), author: author[1]!, timestamp: Number(author[2]) }
-      },
-      file: async (oid, path) => {
-        const result = await this.run(['ls-tree', '-z', oid, '--', path])
-        const entry = result.stdout.toString('utf8').split('\t')[0]!, [mode, type, id] = entry.split(' ')
-        if (type !== 'blob') return null
-        return { oid: id!, mode: Number.parseInt(mode!, 8), content: async () => (await this.run(['cat-file', 'blob', id!], { limit: MAX_FILE_BYTES })).stdout }
-      },
-      deleted: async (parent, oid) => (await this.run(['diff-tree', '--no-commit-id', '--name-only', '--no-renames', '--diff-filter=D', '-r', '-z', parent, oid, '--'])).stdout.toString('utf8').split('\0').filter(Boolean),
-    }
+  private async historyFile(oid: string, path: string) {
+    const result = await this.run(['ls-tree', '-z', oid, '--', path])
+    const entry = result.stdout.toString('utf8').split('\t')[0]!, [mode, type, id] = entry.split(' ')
+    if (type !== 'blob') return null
+    return { oid: id!, mode: Number.parseInt(mode!, 8), content: async () => (await this.run(['cat-file', 'blob', id!], { limit: MAX_FILE_BYTES })).stdout }
+  }
+
+  async withHistory<T>(query: (reader: HistoryReader) => Promise<T>): Promise<T> {
+    let batch: GitObjectBatch | undefined
+    const reader = batchedHistory(async (oid, type) => {
+      if (!batch) {
+        const { argv, env } = await this.command(['cat-file', '--batch'])
+        const child = spawn(argv[0]!, argv.slice(1), { cwd: this.root, env, signal: this.signal, windowsHide: true })
+        batch = new GitObjectBatch(child, this.signal, commandError)
+      }
+      try { return await batch.read(oid, type) }
+      catch (error) {
+        await batch.close(true)
+        batch = undefined
+        throw error
+      }
+    }, (oid, path) => this.historyFile(oid, path), async (parent, oid) =>
+      (await this.run(['diff-tree', '--no-commit-id', '--name-only', '--no-renames', '--diff-filter=D', '-r', '-z', parent, oid, '--'])).stdout.toString('utf8').split('\0').filter(Boolean))
+    try { return await query(reader) }
+    finally { await batch?.close() }
   }
 
   async mutate(request: GitRequest, state: GitState): Promise<void> {

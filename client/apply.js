@@ -12,6 +12,7 @@ import { PresetSettings, synchronizePresetDisplay } from '../builtin/settings/pr
 import { createStrengthSettings, HomeStrength } from '../builtin/settings/strength.js'
 import { applySidebar } from '../builtin/sidebar/apply.js'
 import stylesheet from '../builtin/ui/style.css'
+import themeStyle from '../builtin/ui/theme.css'
 import { applyWorkflows } from '../builtin/workflows/apply.jsx'
 
 const inject = ['slots', 'remote', 'locale']
@@ -95,7 +96,7 @@ function apply(ctx) {
   ctx.effect(() => {
     const style = document.createElement('style')
     style.dataset.dshSuperCode = 'true'
-    style.textContent = stylesheet
+    style.textContent = themeStyle + stylesheet
     document.head.appendChild(style)
     return () => { style.remove() }
   }, 'super-code: browser styles')

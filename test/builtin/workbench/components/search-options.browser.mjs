@@ -12,7 +12,27 @@ import { fixture } from './fixture.mjs';
 const repo = fileURLToPath(new URL('../../../../', import.meta.url));
 const { WorkbenchWindows } = await tsImport('../../../../src/workbench/window.ts', import.meta.url);
 const windows = new WorkbenchWindows(undefined, () => readFile(join(repo, 'dist/window.js')));
-const app = await build({ stdin: { contents: fixture, loader: 'jsx', resolveDir: repo }, bundle: true, write: false, format: 'esm', platform: 'browser', loader: { '.css': 'text', '.woff2': 'dataurl' } });
+const searchFixture = fixture.replace('function Button({children,...p})', `
+const searchProject = api.searchProject, read = api.read;
+let interruption, contextRead;
+api.searchProject = async function* (input, signal) {
+  const interrupt = input.locations && interruption;
+  if (interrupt) interruption = null;
+  for await (const event of searchProject(input, signal)) {
+    yield event;
+    if (interrupt && event.kind === 'matches') await interrupt.promise;
+  }
+};
+api.read = async (path, signal) => {
+  if (contextRead?.path === path) { const blocked = contextRead; contextRead = null; window.contextReadStarted = true; window.contextReadSignal = signal; await blocked.promise; }
+  return read(path, signal);
+};
+window.holdSearch = () => { interruption = Promise.withResolvers(); return interruption.reject; };
+window.holdContext = path => { window.contextReadStarted = false; contextRead = { path, ...Promise.withResolvers() }; return contextRead.reject; };
+window.holdSearchResult = path => { window.holdContext(path); return contextRead.resolve; };
+window.resultRenders = 0;
+function Button({children,...p})`).replace("return <button type='button' {...p}>", "if (p.role === 'option' && p.title?.includes(':')) window.resultRenders++; return <button type='button' {...p}>");
+const app = await build({ stdin: { contents: searchFixture, loader: 'jsx', resolveDir: repo }, bundle: true, write: false, format: 'esm', platform: 'browser', loader: { '.css': 'text', '.woff2': 'dataurl' } });
 const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://localhost'), chunks = [];
@@ -48,7 +68,7 @@ try {
     const expand = async target => { const detail = target.locator('.sc-wb-search-options details'); if (await detail.getAttribute('open') === null) await detail.locator('summary').click(); };
     t.beforeEach(async () => {
       page = await browser.newPage({ viewport: { width: 1280, height: 920 } }); errors = [];
-      page.setDefaultTimeout(5000); page.on('pageerror', error => errors.push(error.message));
+      page.setDefaultTimeout(5000); page.on('pageerror', error => errors.push(error.stack || error.message));
       await page.goto(`http://127.0.0.1:${server.address().port}/`);
       await page.waitForFunction(() => window.test && !window.test.controller.snapshot().indexing);
       await page.evaluate(async () => {
@@ -59,35 +79,134 @@ try {
     });
     t.afterEach(async () => { await page.evaluate(() => window.test?.dispose()); await page.close(); assert.deepEqual(errors, []); });
 
-    await t.test('1201 处命中按文件折叠、定位，长行上下文与编辑器并排', async () => {
+    await t.test('编辑器光标更新时不重复渲染搜索结果', async t => {
+      const panel = search(page);
+      await page.evaluate(() => window.test.external('many.txt', 'value\n'.repeat(1200)));
+      await panel.getByRole('combobox').fill('value');
+      await panel.getByRole('listbox').and(panel.locator('[aria-busy="false"]')).waitFor();
+      await panel.getByRole('option').first().waitFor();
+      const evidence = await page.evaluate(async () => {
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const { controller } = window.test, before = window.resultRenders;
+        const editor = controller.view();
+        const snapshots = [];
+        const unsubscribe = controller.subscribe(() => snapshots.push(controller.snapshot().cursor.character));
+        for (let head = 1; head <= 6; head++) {
+          editor.dispatch({ selection: { anchor: head } });
+          await new Promise(resolve => requestAnimationFrame(resolve));
+        }
+        unsubscribe();
+        return { snapshots, extraRows: window.resultRenders - before };
+      });
+      assert.ok(new Set(evidence.snapshots).size >= 3, JSON.stringify(evidence));
+      assert.equal(evidence.extraRows, 0, JSON.stringify(evidence));
+      t.diagnostic(JSON.stringify(evidence));
+    });
+
+    await t.test('全局搜索中断时保留部分结果，原地重试后恢复', async () => {
+      const panel = search(page), input = panel.getByRole('combobox'), rows = panel.getByRole('option');
+      await page.evaluate(() => { window.rejectSearch = window.holdSearch(); });
+      await input.fill('value');
+      await rows.first().waitFor();
+      const count = await rows.first().getAttribute('aria-setsize');
+      await page.evaluate(() => window.rejectSearch(new Error('WORKBENCH_REMOTE')));
+      await panel.getByRole('alert').waitFor();
+      assert.equal(await rows.first().getAttribute('aria-setsize', { timeout: 2000 }), count);
+      await panel.getByRole('button', { name: '重试', exact: true }).click();
+      assert.equal(await input.inputValue(), 'value');
+      assert.equal(await input.evaluate(node => node === document.activeElement), true);
+      await panel.getByRole('listbox').and(panel.locator('[aria-busy="false"]')).waitFor();
+      assert.ok(Number(await rows.first().getAttribute('aria-setsize')) > Number(count));
+    });
+
+    await t.test('上下文读取失败可重试，点击搜索结果时就地显示正在跳转', async () => {
+      const panel = search(page), input = panel.getByRole('combobox');
+      await input.fill('token34');
+      await panel.getByRole('option').filter({ hasText: 'outside.ts' }).waitFor();
+      await page.evaluate(() => { window.rejectRead = window.holdContext('outside.ts'); });
+      await panel.getByRole('listbox').press('End');
+      await panel.getByRole('button', { name: '上下文', exact: true }).click();
+      const context = panel.getByRole('region', { name: '上下文' });
+      await context.getByRole('status').filter({ hasText: '正在读取' }).waitFor();
+      await page.waitForFunction(() => window.contextReadStarted);
+      await page.evaluate(() => window.rejectRead(new Error('WORKBENCH_REMOTE')));
+      await context.getByRole('alert').waitFor();
+      await capture(page, 'search-context-retry');
+      await context.getByRole('button', { name: '重试', exact: true }).click({ timeout: 2000 });
+      await context.locator('pre mark').getByText('token34').waitFor();
+      const row = panel.getByRole('option', { selected: true });
+      await page.evaluate(() => { window.rejectRead = window.holdContext('outside.ts'); });
+      await row.click();
+      await panel.getByRole('status').filter({ hasText: '正在打开 outside.ts' }).waitFor();
+      await capture(page, 'search-result-opening');
+      await page.waitForFunction(() => window.contextReadStarted);
+      await page.evaluate(() => window.rejectRead(new Error('WORKBENCH_REMOTE')));
+      await panel.getByRole('alert').waitFor();
+      await row.click();
+      await page.waitForFunction(() => window.test.controller.snapshot().file === 'outside.ts');
+      await panel.getByRole('alert').waitFor({ state: 'detached' });
+    });
+
+    await t.test('输入新的搜索关键词会取消尚未完成的文件跳转', async () => {
+      const panel = search(page), input = panel.getByRole('combobox');
+      await input.fill('token34');
+      const row = panel.getByRole('option').filter({ hasText: 'outside.ts' });
+      await row.waitFor();
+      await page.evaluate(() => { window.releaseResult = window.holdSearchResult('outside.ts'); });
+      await row.click();
+      await page.waitForFunction(() => window.contextReadStarted);
+      await input.fill('no result');
+      await page.waitForFunction(() => window.contextReadSignal?.aborted);
+      await page.evaluate(() => window.releaseResult());
+      assert.equal(await page.evaluate(() => window.test.controller.snapshot().file), 'src/main.ts');
+      await panel.getByRole('status').filter({ hasText: '正在打开' }).waitFor({ state: 'detached' });
+    });
+
+    await t.test('1201 处命中可定位并查看上下文，独立搜索支持按文件折叠', async () => {
       await page.evaluate(() => {
         window.test.external('many.txt', Array.from({ length: 1200 }, (_, i) => `row ${i} amber`).join('\n'));
         window.test.external('last.txt', 'before line\n' + 'x'.repeat(420) + 'amber\nafter line');
       });
       const panel = search(page), results = panel.getByRole('listbox');
       await panel.getByRole('combobox').fill('amber');
-      await panel.getByRole('button', { name: 'many.txt (1200)', exact: true }).waitFor();
-      await panel.getByRole('button', { name: '折叠 many.txt', exact: true }).click();
+      const sidebar = page.locator('.sc-wb-search-sidebar');
+      const inSidebar = await sidebar.isVisible();
+      if (inSidebar) {
+        await results.getByRole('option', { selected: true }).filter({ hasText: 'many.txt' }).waitFor();
+        assert.equal(await results.getByRole('option').first().getAttribute('aria-setsize'), '1201');
+        assert.ok(await results.getByRole('option').count() < 100);
+        await results.press('End');
+      }
+      if (!inSidebar) await panel.getByRole('button', { name: '折叠 many.txt', exact: true }).click();
       await results.getByRole('option', { selected: true }).filter({ hasText: 'last.txt' }).waitFor();
-      assert.equal(await results.locator('mark').innerText(), 'amber');
+      assert.equal(await results.getByRole('option', { selected: true }).locator('mark').innerText(), 'amber');
       await panel.getByRole('button', { name: '上下文', exact: true }).click();
       const context = panel.getByRole('region', { name: '上下文' });
       await context.getByText('after line', { exact: true }).waitFor();
       assert.match(await context.innerText(), /before line/);
-      await page.getByRole('button', { name: '与编辑器并排' }).click();
+      if (!inSidebar) await page.getByRole('button', { name: '与编辑器并排' }).click();
       await results.getByRole('option', { selected: true }).click();
       await page.waitForFunction(() => window.test.controller.snapshot().file === 'last.txt');
-      const tool = await page.locator('.sc-wb-dialog[data-mode=docked]').boundingBox();
+      const tool = await (inSidebar ? sidebar : page.locator('.sc-wb-dialog[data-mode=docked]')).boundingBox();
       const code = await page.locator('.sc-wb-editor-group:visible .cm-editor').boundingBox();
       assert.ok(tool.x + tool.width <= code.x + 1);
       await page.locator('.sc-wb-editor-group:visible .cm-content').click();
       assert.equal(await panel.isVisible(), true);
-      await panel.getByRole('button', { name: 'many.txt (1200)', exact: true }).click();
+      if (inSidebar) {
+        const opened = page.waitForEvent('popup');
+        await sidebar.getByRole('button', { name: '独立窗口', exact: true }).click();
+        const peer = await opened;
+        try {
+          await search(peer).getByRole('button', { name: '折叠 many.txt', exact: true }).click();
+          await search(peer).getByRole('option', { selected: true }).filter({ hasText: 'last.txt' }).waitFor();
+        } finally { await peer.close(); }
+      }
+      if (!inSidebar) await panel.getByRole('button', { name: 'many.txt (1200)', exact: true }).click();
       await results.focus(); await results.press('End');
       await results.locator('[aria-selected=true][aria-posinset="1201"]').waitFor();
       assert.ok(await results.getByRole('option').count() < 40);
       await capture(page, 'search-beside-editor');
-      await page.getByRole('button', { name: '恢复浮动窗口' }).click();
+      if (!inSidebar) await page.getByRole('button', { name: '恢复浮动窗口' }).click();
       assert.equal(await panel.getByRole('combobox').inputValue(), 'amber');
     });
     await t.test('目录范围、大小写和正则全词一致传给替换，预览与写入使用相同捕获组', async () => {
@@ -175,7 +294,7 @@ try {
       await replace(page).getByRole('textbox', { name: '替换为', exact: true }).fill('new');
       await replace(page).getByRole('button', { name: '预览匹配', exact: true }).click();
       await replace(page).getByRole('button', { name: '替换 4 个文件', exact: true }).waitFor();
-      const opened = page.waitForEvent('popup'); await page.locator('.sc-wb-dialog-heading').getByRole('button', { name: '独立窗口', exact: true }).click(); const popup = await opened;
+      const opened = page.waitForEvent('popup'); await page.locator('.sc-wb-dialog-heading, .sc-wb-search-sidebar .sc-wb-view-heading').getByRole('button', { name: '独立窗口', exact: true }).click(); const popup = await opened;
       popup.on('pageerror', error => errors.push(error.message));
       try {
         await replace(popup).waitFor(); await expand(replace(popup));

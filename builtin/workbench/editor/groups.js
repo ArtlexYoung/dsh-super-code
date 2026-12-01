@@ -61,7 +61,12 @@ export function createEditorGroups(primary) {
       publish();
       return next;
     },
-    resize(node, ratio) { node.ratio = limitRatio(ratio); publish(); },
+    resize(node, ratio) {
+      const next = limitRatio(ratio);
+      if (next === node.ratio) return;
+      node.ratio = next;
+      publish();
+    },
     remove(pane) {
       const available = snapshot.panes;
       if (!available.some(item => item.pane === pane) || pane === first && available.length === 1) return;

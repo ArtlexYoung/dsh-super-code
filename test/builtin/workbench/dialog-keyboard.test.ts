@@ -7,7 +7,7 @@ import { defaults } from '../../../builtin/workbench/editor/preferences.js'
 
 async function fixture() {
   const effects: (() => void | (() => void))[] = [], listeners = new Map<string, Set<Function>>()
-  const react = { createContext: () => ({}), useContext: () => null, useEffect: (run: () => any) => effects.push(run), useLayoutEffect: () => {}, useRef: (current: any) => ({ current }), useMemo: (run: () => any) => run(), useState: (value: any) => [typeof value === 'function' ? value() : value, () => {}], createElement: () => null }
+  const react = { useCallback: (callback: Function) => callback, createContext: () => ({}), useContext: () => null, useEffect: (run: () => any) => effects.push(run), useLayoutEffect: () => {}, useRef: (current: any) => ({ current }), useMemo: (run: () => any) => run(), useState: (value: any) => [typeof value === 'function' ? value() : value, () => {}], createElement: () => null }
   const built = await build({ entryPoints: [new URL('../../../builtin/workbench/components/Floating.jsx', import.meta.url).pathname], bundle: true, write: false, format: 'cjs', platform: 'node', packages: 'external' })
   const require = createRequire(import.meta.url), module = { exports: {} as any }, body = {}
   runInNewContext(built.outputFiles[0].text, { module, exports: module.exports,

@@ -17,6 +17,14 @@
 
 对应实现：[预设组合](../presets/super-code/agent.cordis.yml)、[声明式预设](../cordis.patch.yml)、[宿主接入](https://github.com/ArtlexYoung/dsh-super-code/blob/main/src/dsh/index.ts)、[客户端](../client/index.js)
 
+## Open Vetta
+
+[源码](https://github.com/openvetta/open-vetta) · [Apache-2.0](https://github.com/openvetta/open-vetta/blob/b542bf76cf947d4a4598a6a774b78069401a5128/LICENSE)
+
+公共界面按照固定提交 `b542bf76cf947d4a4598a6a774b78069401a5128` 的主题、侧栏导航、设置页面和开关样式适配：沿用原始明暗配色、字号、间距和设置分组，只调整 DSH 容器、原生标签入口与窄屏布局。三个工作流保留各自主题。
+
+未引入上游运行依赖、图标或品牌资源。原作者与改动声明保存在 [Open Vetta NOTICE](../runtime/workbench/licenses/open-vetta-NOTICE.txt)，并随构建写入 `dist/THIRD_PARTY_NOTICES.txt`。
+
 ## ZCode
 
 [源码](https://github.com/zai-org/ZCode) · [Apache-2.0](https://github.com/zai-org/ZCode/blob/main/LICENSE)

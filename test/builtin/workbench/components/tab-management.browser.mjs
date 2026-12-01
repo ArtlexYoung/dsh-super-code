@@ -56,6 +56,222 @@ try {
     });
     t.afterEach(async () => { await page.evaluate(() => window.test?.dispose()); await page.close(); assert.deepEqual(errors, []); });
 
+    const selectFileTab = path => tab(page, path).locator('> button').first().click();
+    const editor = () => page.locator('.cm-content:visible');
+    const status = () => page.locator('.sc-wb-status:visible');
+    const holdFileCheck = (path = 'a.ts') => page.evaluate(path => window.test.holdRead(path), path);
+    const releaseFileChecks = () => page.evaluate(() => window.test.releaseReads());
+    const waitForFileCheck = path => page.waitForFunction(path => window.test.controller.snapshot().diskCheck?.file === path, path);
+    const waitForFileCheckEnd = () => page.waitForFunction(() => !window.test.controller.snapshot().diskCheck);
+
+    await t.test('后台核对时保留新编辑并直接打开磁盘变更比较', async () => {
+      await open(['a.ts', 'b.ts']);
+      await holdFileCheck();
+      await page.evaluate(() => window.test.external('a.ts', 'export const diskChange = 7;'));
+      await selectFileTab('a.ts');
+      await waitForFileCheck('a.ts');
+      await editor().focus();
+      await page.keyboard.press('End');
+      await page.keyboard.insertText(' // my draft');
+      await releaseFileChecks();
+      await waitForFileCheckEnd();
+      assert.match(await editor().innerText(), /my draft/);
+      assert.equal(await page.evaluate(() => window.test.texts['a.ts']), 'export const diskChange = 7;');
+      const comparison = status().locator('.sc-wb-conflict-link');
+      await comparison.waitFor();
+      await page.evaluate(async () => {
+        try { await window.test.controller.save('a.ts'); }
+        catch (error) { if (error.message.includes('WORKBENCH_CONFLICT')) return; throw error; }
+        throw new Error('Save replaced a different disk version');
+      });
+      await comparison.click();
+      await page.getByRole('dialog').filter({ hasText: 'export const diskChange = 7;' }).waitFor();
+      assert.equal(await page.evaluate(() => window.test.texts['a.ts']), 'export const diskChange = 7;');
+    });
+    await t.test('文件消失时提示保留已打开的内容，文件恢复后可以就地重试', async () => {
+      await open(['a.ts', 'b.ts']);
+      await holdFileCheck();
+      await page.evaluate(() => { delete window.test.texts['a.ts']; });
+      await selectFileTab('a.ts');
+      await waitForFileCheck('a.ts');
+      await releaseFileChecks();
+      const retry = status().getByRole('button', { name: '重试', exact: true });
+      await retry.waitFor();
+      assert.match(await status().innerText(), /仍在显示已打开的内容/);
+      assert.match(await editor().innerText(), /export function add/);
+      await page.evaluate(() => window.test.external('a.ts', 'export const restored = 9;'));
+      await retry.click();
+      await waitForFileCheckEnd();
+      assert.equal((await editor().innerText()).trim(), 'export const restored = 9;');
+    });
+    await t.test('快速切回另一标签会取消上一个磁盘核对', async () => {
+      await open(['a.ts', 'b.ts']);
+      await holdFileCheck();
+      await selectFileTab('a.ts');
+      await waitForFileCheck('a.ts');
+      await page.evaluate(() => { delete window.test.texts['a.ts']; });
+      await selectFileTab('b.ts');
+      await page.waitForFunction(() => window.test.readAborted('a.ts') && window.test.controller.snapshot().file === 'b.ts');
+      await releaseFileChecks();
+      await waitForFileCheckEnd();
+      assert.equal(await status().getByRole('button', { name: '重试', exact: true }).count(), 0);
+      assert.match(await editor().innerText(), /Another add/);
+    });
+
+    for (const palette of ['vscode', 'idea', 'idea-new']) {
+      await t.test(`${palette} 已打开的代码在慢读结束前可见可编辑，磁盘改动会更新干净的编辑器`, async () => {
+        await page.evaluate(palette => window.test.theme(palette, false), palette);
+        await open(['a.ts', 'b.ts']);
+        await holdFileCheck();
+        await page.evaluate(() => window.test.external('a.ts', 'export const fromDisk = 4;'));
+        await selectFileTab('a.ts');
+        await waitForFileCheck('a.ts');
+        assert.equal(await tab(page, 'a.ts').locator('> button').first().getAttribute('aria-current'), 'page');
+        assert.equal(await editor().getAttribute('contenteditable'), 'true');
+        assert.match(await editor().innerText(), /export function add/);
+        assert.match(await status().innerText(), /正在核对磁盘上的文件/);
+        await releaseFileChecks();
+        await waitForFileCheckEnd();
+        assert.equal((await editor().innerText()).trim(), 'export const fromDisk = 4;');
+      });
+      await t.test(`${palette} 按行列定位并保留取消前的选区`, async () => {
+        await page.evaluate(palette => window.test.theme(palette, false), palette);
+        await open(['a.ts']);
+        await page.keyboard.press('Control+g');
+        const dialog = page.getByRole('dialog', { name: '跳转到行' });
+        const input = dialog.getByRole('textbox');
+        await input.fill('2:9999');
+        assert.equal(await dialog.getByRole('button', { name: '跳转', exact: true }).isDisabled(), true);
+        await input.fill('2:5');
+        await capture(page, `go-line-${palette}`);
+        await input.press('Enter');
+        await dialog.waitFor({ state: 'detached' });
+        const cursor = () => page.evaluate(() => window.test.controller.snapshot().cursor);
+        assert.equal((await cursor()).line, 1);
+        assert.equal((await cursor()).character, 4);
+        await page.locator('.sc-wb-position').click();
+        await input.fill('1');
+        await input.press('Escape');
+        await dialog.waitFor({ state: 'detached' });
+        assert.equal((await cursor()).character, 4);
+        assert.equal(await page.locator('.cm-content:focus').count(), 1);
+      });
+      await t.test(`${palette} 收起全部目录后可直接用键盘继续浏览`, async () => {
+        await page.evaluate(palette => window.test.theme(palette, false), palette);
+        await open(['folder/test.py']);
+        const folder = page.locator('[data-tree-path="folder"] button');
+        const child = page.locator('[data-tree-path="folder/test.py"]');
+        await child.waitFor();
+        const collapse = page.getByRole('button', { name: '收起所有目录', exact: true });
+        await collapse.click();
+        await child.waitFor({ state: 'detached' });
+        assert.equal(await collapse.isDisabled(), true);
+        assert.equal(await folder.evaluate(el => el === document.activeElement), true);
+        assert.equal(await page.evaluate(() => window.test.controller.snapshot().file), 'folder/test.py');
+        await capture(page, `collapse-${palette}`);
+        await page.keyboard.press('ArrowRight');
+        await child.waitFor();
+        assert.equal(await collapse.isEnabled(), true);
+        const filter = page.locator('.sc-wb-files:visible input');
+        await filter.fill('test');
+        assert.equal(await collapse.count(), 0);
+        await filter.press('Escape');
+        await collapse.waitFor();
+      });
+      await t.test(`${palette} 用方向键浏览目录并按回车打开文件`, async () => {
+        await page.evaluate(palette => window.test.theme(palette, false), palette);
+        await open(['a.ts']);
+        const folder = page.locator('[data-tree-path="folder"] button');
+        await folder.focus();
+        await page.keyboard.press('ArrowRight');
+        await page.locator('[data-tree-path="folder/test.py"]').waitFor();
+        await page.keyboard.press('ArrowRight');
+        const focused = page.locator('.sc-wb-file-tree button:focus');
+        assert.equal(await focused.getAttribute('title'), 'folder/test.py');
+        await page.keyboard.press('ArrowLeft');
+        assert.equal(await focused.getAttribute('title'), 'folder');
+        await page.keyboard.press('ArrowLeft');
+        assert.equal(await folder.getAttribute('aria-expanded'), 'false');
+        await page.keyboard.press('ArrowDown');
+        await page.keyboard.press('ArrowDown');
+        await page.keyboard.press('ArrowUp');
+        assert.equal(await focused.getAttribute('title'), 'a.ts');
+        await page.keyboard.press('End');
+        assert.equal(await focused.getAttribute('title'), 'b.ts');
+        assert.equal(await page.evaluate(() => window.test.controller.snapshot().file), 'a.ts');
+        await capture(page, `tree-keys-${palette}`);
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(() => window.test.controller.snapshot().file === 'b.ts' && document.activeElement.classList.contains('cm-content'));
+      });
+      await t.test(`${palette} 从标签定位到文件树并保留当前编辑器`, async () => {
+        await page.evaluate(async palette => {
+          await window.test.theme(palette, false);
+          const c = window.test.controller;
+          await c.settings({ ...c.snapshot().preferences, followFile: false });
+        }, palette);
+        await open(['folder/test.py', 'a.ts']);
+        const search = page.locator('.sc-wb-files:visible input');
+        await search.fill('b.ts');
+        await menu(page, 'folder/test.py', '在文件树中定位');
+        const focused = page.locator('[data-tree-path] button:focus');
+        await page.waitForFunction(() => document.activeElement.title === 'folder/test.py');
+        assert.equal(await search.inputValue(), '');
+        assert.equal(await page.evaluate(() => window.test.controller.snapshot().file), 'a.ts');
+        await capture(page, `reveal-${palette}`);
+        if (palette !== 'vscode') {
+          await page.getByRole('button', { name: '在文件树中定位', exact: true }).click();
+          assert.equal(await focused.getAttribute('title'), 'a.ts');
+        }
+        assert.equal(await page.evaluate(() => window.test.controller.snapshot().preferences.followFile), false);
+      });
+      await t.test(`${palette} 按访问顺序切回文件并可取消`, async () => {
+        await page.evaluate(palette => window.test.theme(palette, false), palette);
+        await open(['a.ts', 'b.ts', 'folder/test.py', 'a.ts']);
+        const switcher = page.getByRole('listbox', { name: '切换已打开的标签' });
+        const selected = switcher.getByRole('option', { selected: true });
+        await page.keyboard.down('Control');
+        await page.keyboard.press('Tab');
+        assert.match(await selected.textContent(), /test.py/);
+        await capture(page, `switcher-${palette}`);
+        await page.keyboard.press('Tab');
+        assert.match(await selected.textContent(), /b.ts/);
+        await page.keyboard.press('Shift+Tab');
+        await page.keyboard.up('Control');
+        await page.waitForFunction(() => window.test.controller.snapshot().file === 'folder/test.py');
+        await page.keyboard.down('Control');
+        await page.keyboard.press('Tab');
+        assert.match(await selected.textContent(), /a.ts/);
+        await page.keyboard.press('Escape');
+        await page.keyboard.up('Control');
+        assert.equal(await switcher.count(), 0);
+        assert.equal(await page.evaluate(() => window.test.controller.snapshot().file), 'folder/test.py');
+        assert.equal(await page.locator('.cm-content:focus').count(), 1);
+      });
+      await t.test(`${palette} 标签溢出时可直接切换文件`, async () => {
+        await page.evaluate(palette => window.test.theme(palette, false), palette);
+        await open(['a.ts']);
+        const picker = page.getByRole('combobox', { name: '切换已打开的标签' });
+        assert.equal(await picker.count(), 0);
+        const files = Array.from({ length: 14 }, (_, i) => `folder-${i}/example.ts`);
+        await page.evaluate(files => files.forEach(path => window.test.external(path, path)), files);
+        await open(files);
+        await picker.selectOption({ label: files[0] });
+        await page.waitForFunction(file => window.test.controller.snapshot().file === file, files[0]);
+        const strip = page.locator('.sc-wb-tabs').first();
+        await strip.hover();
+        await page.mouse.wheel(180, 180);
+        const geometry = await strip.evaluate(async node => {
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          const style = getComputedStyle(node);
+          return [style.overflowX, style.overflowY, node.scrollLeft, node.scrollTop];
+        });
+        assert.deepEqual(geometry, ['clip', 'clip', 0, 0]);
+        await capture(page, `overflow-${palette}`);
+        await menu(page, files[0], '关闭其他标签');
+        await picker.waitFor({ state: 'detached' });
+      });
+    }
+
     await t.test('右键批量关闭保留固定项，逐个确认草稿，取消后快捷键恢复', async () => {
       await open(['a.ts', 'b.ts', 'folder/test.py']);
       await page.evaluate(async () => {
@@ -98,7 +314,7 @@ try {
     await t.test('Markdown 预览恢复不额外打开源码，分栏收起后仍能恢复', async () => {
       await page.evaluate(() => window.test.external('guide.md', '# Guide'));
       await open(['a.ts', 'guide.md']);
-      await page.getByRole('button', { name: '渲染预览', exact: true }).click();
+      await page.getByRole('button', { name: '预览模式', exact: true }).click();
       await menu(page, 'guide.md', '关闭其他标签', 'markdown');
       await menu(page, 'guide.md', '关闭文件', 'markdown');
       await page.locator('.sc-wb-tab').waitFor({ state: 'detached' });

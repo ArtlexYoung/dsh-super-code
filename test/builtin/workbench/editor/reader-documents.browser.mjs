@@ -151,12 +151,12 @@ try {
       assert.equal(await first.locator('strong').first().textContent(), '保留原始列表');
       assert.equal(await first.locator('li').count(), 2);
       assert.match(await first.textContent(), /tasks.*Task\[\]/);
-      assert.equal(await first.getByRole('button', { name: '查看源码', exact: true }).count(), 1);
+      assert.equal(await first.getByRole('button', { name: '编辑模式', exact: true }).count(), 1);
       const caret = await page.evaluate(() => { const v=window.test.c.view(),rect=v.coordsAtPos(0);return {height:rect.bottom-rect.top,line:v.defaultLineHeight} });
       assert.ok(caret.height <= caret.line + 1, JSON.stringify(caret));
     });
-    await t.test('查看源码只展开当前文档，修改和撤销仍操作原文', async () => {
-      await page.locator('.cm-reader-document').first().getByRole('button', { name: '查看源码', exact: true }).click();
+    await t.test('编辑模式只展开当前文档，修改和撤销仍操作原文', async () => {
+      await page.locator('.cm-reader-document').first().getByRole('button', { name: '编辑模式', exact: true }).click();
       assert.equal(await page.locator('.cm-reader-document').count(), 1);
       assert.ok(await page.locator('.cm-line').filter({hasText:'/**'}).count() > 0);
       await page.evaluate(() => { const v=window.test.c.view(),from=window.test.position('汇总任务');v.dispatch({changes:{from,to:from+4,insert:'读取任务'},selection:{anchor:from+1},userEvent:'input'}); });
@@ -220,7 +220,7 @@ try {
       await capture('reader-large');
       if(process.env.SC_TEST_ARTIFACTS) await writeFile(join(process.env.SC_TEST_ARTIFACTS,'large.json'),JSON.stringify({scrolls,...await page.evaluate(()=>({lines:window.test.c.view().state.doc.lines,rendered:document.querySelectorAll('.cm-line').length,documents:document.querySelectorAll('.cm-reader-document').length}))},null,2));
     });
-    await t.test('折叠函数后不显示其内部文档，展开和前置编辑后仍可正确查看源码', async () => {
+    await t.test('折叠函数后不显示其内部文档，展开和前置编辑后仍可正确编辑模式', async () => {
       await page.evaluate(() => window.test.c.visit({file:'tasks.ts'}));
       await page.evaluate(() => window.test.select(window.test.position('export class')));
       assert.equal(await page.evaluate(() => window.test.fold()), true);
@@ -230,7 +230,7 @@ try {
       await page.waitForFunction(() => document.querySelectorAll('.cm-reader-document').length === 2);
       await page.evaluate(() => {const v=window.test.c.view();v.dispatch({changes:{from:0,insert:'// 更新说明\n'},selection:{anchor:0},userEvent:'input'})});
       await page.waitForFunction(() => document.querySelectorAll('.cm-reader-document').length === 2);
-      await page.locator('.cm-reader-document').first().getByRole('button',{name:'查看源码',exact:true}).click();
+      await page.locator('.cm-reader-document').first().getByRole('button',{name:'编辑模式',exact:true}).click();
       assert.equal(await page.evaluate(() => window.test.c.view().state.selection.main.from), '// 更新说明\n'.length + 1);
       await page.evaluate(() => window.test.c.undo());
       assert.equal(await page.evaluate(() => window.test.c.view().state.doc.toString()), source);

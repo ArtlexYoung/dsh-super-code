@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { FileList } from '../git/FileList.jsx';
 import { errorText, message } from '../locales.js';
 import { Icon } from './Icon.jsx';
@@ -53,22 +53,26 @@ export function ResultFiles({ groups, closed, toggle, active, jump, Button, t })
   </nav>;
 }
 
-export function SearchContext({ item, workbench, t }) {
-  const [preview, setPreview] = useState(null);
+export function SearchContext({ item, workbench, Button, t }) {
+  const [preview, setPreview] = useState(null), [retry, setRetry] = useState(null), region = useRef(null);
   useEffect(() => {
     if (!item) return;
     const abort = new AbortController();
     const timer = setTimeout(() => {
       void workbench.searchContext(item, abort.signal).then(lines => {
-        if (!abort.signal.aborted) setPreview({ item, lines });
-      }).catch(error => { if (!abort.signal.aborted) setPreview({ item, error: errorText(error, t) }); });
-    }, 90);
+        if (!abort.signal.aborted) setPreview({ item, workbench, retry, lines });
+      }).catch(error => {
+        if (!abort.signal.aborted) setPreview({ item, workbench, retry, error });
+      });
+    }, retry?.item === item ? 0 : 90);
     return () => { clearTimeout(timer); abort.abort(); };
-  }, [item, workbench, t]);
+  }, [item, workbench, retry]);
   if (!item) return null;
-  const current = preview?.item === item ? preview : null;
-  return <section className="sc-wb-search-context" aria-label={t('searchContext')}><strong>{item.file}:{item.line + 1}</strong>
-    {!current ? <small role="status">{t('loading')}</small> : current.error ? <small role="alert">{current.error}</small> : !current.lines ? <small role="status">{t('searchContextChanged')}</small> :
+  const current = preview?.item === item && preview.workbench === workbench && preview.retry === retry ? preview : null;
+  return <section ref={region} tabIndex={-1} className="sc-wb-search-context" aria-label={t('searchContext')}><strong>{item.file}:{item.line + 1}</strong>
+    {!current ? <small className="sc-action-wait" role="status">{t('loading')}</small> : current.error ? <div className="sc-wb-search-context-error">
+      <small role="alert">{errorText(current.error, t)}</small><Button onClick={() => { region.current.focus({ preventScroll: true }); setRetry({ item }); }}>{t('retryOperation')}</Button>
+    </div> : !current.lines ? <small role="status">{t('searchContextChanged')}</small> :
       <pre>{current.lines.map(line => <div key={line.number}><small>{line.number}</small><code>{line.number === item.line + 1 ? <MatchText item={item} /> : line.text}</code></div>)}</pre>}
   </section>;
 }

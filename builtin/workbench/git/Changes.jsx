@@ -2,7 +2,7 @@ import React, { useCallback, useDeferredValue, useEffect, useId, useMemo, useRef
 import { FileList } from './FileList.jsx';
 import { GitDiff } from './Diff.jsx';
 import { Floating } from '../components/Floating.jsx';
-import { errorText } from '../locales.js';
+import { errorText, message } from '../locales.js';
 import { matchFiles } from '../file-search.js';
 import { Icon } from '../components/Icon.jsx';
 import { Conflict } from './Conflict.jsx';
@@ -15,10 +15,48 @@ function ChangeStat({ stat, t }) {
   return <><b>+{stat.added}</b><em>−{stat.removed}</em></>;
 }
 
+async function readComparison(workbench, comparison, signal, t, refresh = false) {
+  const { id, path } = comparison;
+  const current = () => {
+    const panel = workbench.snapshot().panel;
+    return !signal.aborted && panel?.id === id ? panel : null;
+  };
+  const update = patch => {
+    const panel = current();
+    if (panel) workbench.panel({ ...panel, ...patch });
+  };
+  try {
+    let { version, exists } = comparison;
+    if (refresh) {
+      const { state } = await workbench.git({ action: 'status' }, signal);
+      if (!current()) return;
+      if (!state.exists) throw new Error('WORKBENCH_GIT_MISSING');
+      const file = state.changes.find(item => item.path === path);
+      if (!file) { update({ clean: true }); return; }
+      version = state.version;
+      exists = file.worktree !== 0;
+      if (file.conflict) { update({ version, exists, conflict: true }); return; }
+    }
+    const { diff } = await workbench.git({ action: 'diff', path, side: 'total', version }, signal);
+    update({ diff, version, exists });
+  } catch (error) {
+    update({ error: error.message.includes('WORKBENCH_GIT_STALE') ? t('gitComparisonStale') : errorText(error, t) });
+  }
+}
+
 export function Comparison({ comparison, workbench, Button, t, palette }) {
   const snapshot = useSyncExternalStore(workbench.changes.subscribe, workbench.changes.snapshot);
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), request = useRef(null);
   useEffect(() => () => request.current?.abort(), [comparison.id]);
+  async function retry(trigger) {
+    const active = workbench.snapshot().panel;
+    if (request.current || active?.id !== comparison.id || !active.error) return;
+    const abort = new AbortController(); request.current = abort;
+    trigger.closest('[data-workbench-dialog]')?.focus({ preventScroll: true });
+    workbench.panel({ ...active, error: '' });
+    try { await readComparison(workbench, active, abort.signal, t, true); }
+    finally { if (request.current === abort) request.current = null; }
+  }
   async function restore(hunk) {
     const abort = new AbortController(); request.current = abort; setBusy(true); setError('');
     const update = patch => { if (!abort.signal.aborted && workbench.snapshot().panel?.id === comparison.id) workbench.panel({ ...workbench.snapshot().panel, ...patch }); };
@@ -34,7 +72,9 @@ export function Comparison({ comparison, workbench, Button, t, palette }) {
   return comparison.diff ? <>{error && <p role="alert" className="sc-wb-error">{error}</p>}<GitDiff diff={comparison.diff} labels={[t('gitHead'), t('gitDisk')]} palette={palette} t={t} Button={Button}
     restore={comparison.version ? restore : undefined} restoring={busy || !snapshot.state?.writable || comparison.version !== snapshot.state?.version}
     open={workbench.view() && comparison.exists ? () => { workbench.panel(null); void workbench.visit({ file: comparison.path }).catch(workbench.fail); } : undefined} /></>
-    : <div className="sc-wb-git-empty" role={comparison.error ? 'alert' : 'status'}>{comparison.error || t('loading')}</div>;
+    : <div className="sc-wb-git-empty">{comparison.error ? <><span role="alert">{comparison.error}</span>
+      <Button className="sc-wb-primary" onClick={event => { void retry(event.currentTarget); }}>{t('retryOperation')}</Button></>
+      : <span role="status" className={comparison.clean ? undefined : 'sc-action-wait'}>{comparison.clean ? t('gitComparisonClean') : message(t, 'gitComparisonLoading', { path: comparison.path })}</span>}</div>;
 }
 
 export function FileChanges({ workbench, Button, Select, t, revision, expanded, toggle, standalone = false }) {
@@ -55,7 +95,12 @@ export function FileChanges({ workbench, Button, Select, t, revision, expanded, 
     const refresh = () => store.invalidate(); window.addEventListener('focus', refresh);
     return () => { window.removeEventListener('focus', refresh); request.current?.abort(); store.forget(owner.current); };
   }, [store]);
-  useEffect(() => { store.invalidate(); }, [store, revision]);
+  const previous = useRef({ store, revision, open });
+  useEffect(() => {
+    const last = previous.current;
+    previous.current = { store, revision, open };
+    if (last.store === store && (revision !== last.revision || (open && !last.open))) store.invalidate();
+  }, [store, revision, open]);
   useEffect(() => { if (!open) store.forget(owner.current); }, [store, open]);
   const associated = useMemo(() => {
     const result = new Map();
@@ -76,19 +121,18 @@ export function FileChanges({ workbench, Button, Select, t, revision, expanded, 
     const panel = { kind: 'diff', id: uniqueId(), origin: standalone ? 'sidebar' : 'workbench', path, conflict: rows.some(file => file.path === path && file.conflict), version: snapshot.state.version, exists: rows.some(file => file.path === path && file.worktree !== 0) };
     request.current = { id: panel.id, abort: () => abort.abort() }; workbench.panel(panel);
     if (panel.conflict) return;
-    const update = patch => { if (!abort.signal.aborted && workbench.snapshot().panel?.id === panel.id) workbench.panel({ ...panel, ...patch }); };
-    try { update({ diff: await store.diff(path, abort.signal) }); }
-    catch (error) { update({ error: errorText(error, t) }); }
+    await readComparison(workbench, panel, abort.signal, t);
   }
   function close() { request.current?.abort(); workbench.panel(null); }
   return <section className="sc-workbench sc-wb-changes" data-open={open} data-palette={palette} aria-label={t('changesTitle')}>
     <Button className="sc-wb-section" aria-expanded={open} aria-controls={id} title={t('changesTitle')} onClick={toggle ?? (() => setOpen(!open))}>
-      <Icon name="chevron" /><strong>{t('changesTitle')}</strong><small>{snapshot.state?.changes.length ?? '—'}</small></Button>
+      <Icon name="chevron" /><strong>{t('changesTitle')}</strong><small className={snapshot.busy ? 'sc-action-wait' : undefined}>{snapshot.state?.changes.length ?? '—'}</small></Button>
     <div id={id} className="sc-wb-changes-content" hidden={!open}>
+    {standalone && <p>{t('changesProjectHint')}</p>}
     <div className="sc-wb-changes-tools"><div className="sc-wb-file-search"><input aria-label={t('changesSearch')} placeholder={t('fileSearchPlaceholder')} value={text} onChange={event => setText(event.target.value)}
       onKeyDown={event => { if (event.key === 'Escape' && text) { event.preventDefault(); event.stopPropagation(); setText(''); } }} />
       {text && <Button title={t('clearFileSearch')} aria-label={t('clearFileSearch')} onClick={() => setText('')}><Icon name="close" /></Button>}</div>
-      <Button title={t('changesRefresh')} disabled={snapshot.busy} onClick={() => { void store.refresh(); }}><Icon name="refresh" /></Button></div>
+      <Button title={t('changesRefresh')} disabled={snapshot.busy} aria-busy={snapshot.busy} data-action-refresh="" onClick={() => { void store.refresh(); }}><Icon name="refresh" /></Button></div>
     {snapshot.sources.length > 0 && <div className="sc-wb-changes-filter"><Select label={t('gitSource')} value={source} onChange={setSource}
       choices={[["all", t('gitAll')], ['unknown', t('gitUnknown')], ...snapshot.sources.map(item => [item.id, item.name])]} /></div>}
     {snapshot.error && <p className="sc-wb-error" role="alert">{snapshot.error}</p>}

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createTabs, createClosedTabs, tabDirectories, tabsToClose } from '../../../builtin/workbench/tabs.js'
+import { BROWSER_TAB, createTabs, createClosedTabs, tabDirectories, tabsToClose } from '../../../builtin/workbench/tabs.js'
 import { createBuffer } from '../../../builtin/workbench/buffer.js'
 
 function fixture() {
@@ -155,4 +155,24 @@ test('关闭历史限制最近20项，删除文件和切换项目清除记录，
   assert.deepEqual(paths, Array.from({ length: 18 }, (_, index) => `${23 - index}.ts`))
   closed.record({ file: 'other.ts', kind: 'file' }); closed.clear()
   assert.equal(closed.peek(), undefined)
+})
+
+
+test('浏览器与文件共用标签排序、固定、批量关闭，不创建文件缓冲', () => {
+  const { tabs, documents, paths } = fixture()
+  tabs.browser(); tabs.browser()
+  assert.equal(documents.has(BROWSER_TAB), false)
+  assert.deepEqual(paths(), ['a.ts', 'b.ts', 'c.ts', BROWSER_TAB])
+  const browser = tabs.list().find(item => item.kind === 'browser')
+  tabs.move(browser.id, 'b.ts')
+  assert.deepEqual(paths(), ['a.ts', BROWSER_TAB, 'b.ts', 'c.ts'])
+  tabs.pinBrowser()
+  assert.equal(tabs.list()[0].kind, 'browser')
+  assert.equal(tabsToClose(tabs.list(), 'saved').some(item => item.kind === 'browser'), false)
+  tabs.pinBrowser()
+  assert.equal(tabsToClose(tabs.list(), 'saved').some(item => item.kind === 'browser'), true)
+  tabs.close(BROWSER_TAB, 'browser')
+  assert.equal(tabs.list().some(item => item.kind === 'browser'), false)
+  tabs.browser()
+  assert.equal(tabs.list().at(-1).kind, 'browser')
 })

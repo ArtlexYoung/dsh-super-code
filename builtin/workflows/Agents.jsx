@@ -1,6 +1,7 @@
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { agentExecutionStatus, agentSessionState, buildAgentView, visibleAgentRows } from '../sidebar/agents.js';
 import { AgentCatalogWatch } from '../sidebar/controls.js';
+import { useSlidingSelection } from '../ui/motion.js';
 import { usePageState } from './page-state.js';
 
 export function useWorkflowAgents({ useSessions, useSessionStatus, sessionId }, memory) {
@@ -14,23 +15,27 @@ export function useWorkflowAgents({ useSessions, useSessionStatus, sessionId }, 
 }
 
 export function WorkflowAgents({ state, view, agent, select, sessionId, agentActions, t, detailT }) {
-  const [limit, setLimit] = useState(12), [query, setQuery] = useState(''), [error, setError] = useState(false), [busy, setBusy] = useState(false);
+  const [limit, setLimit] = useState(12), [query, setQuery] = useState(''), [error, setError] = useState(false), [busy, setBusy] = useState(false), [refreshed, setRefreshed] = useState(false);
   const all = useMemo(() => visibleAgentRows(view, () => true, view.nodes.size).rows, [view]);
   const { rows, more, empty } = filterAgentRows({ all, view, selected: agent.id, sessionId, query, limit });
   const catalogs = state.subagentsByParent;
   const watched = [...new Set([view.root, ...all.slice(0, limit).map(row => row.id), agent.id])].filter(id => id === view.root || view.nodes.get(id)?.hasChildren);
   const failed = error || watched.some(id => catalogs[id]?.state === 'error');
   const reload = async () => {
-    setBusy(true); setError(false);
-    try { await Promise.all(watched.map(id => agentActions.refresh(id))); }
-    catch { setError(true); }
-    finally { setBusy(false); }
+    setBusy(true); setError(false); setRefreshed(false);
+    try {
+      const results = await Promise.allSettled(watched.map(async id => agentActions.refresh(id)));
+      const failed = results.some(result => result.status === 'rejected');
+      setError(failed);
+      setRefreshed(!failed);
+    } finally { setBusy(false); }
   };
   return <>
     {agentActions && watched.map(id => <AgentCatalogWatch key={id} id={id} watchCatalog={agentActions.watch} />)}
     {(all.length > 1 || failed) && <section className="sc-flow-agents" aria-label={t('agents')}>
       <header><strong>Agent <small>{all.length}</small></strong>{all.length > 6 && <AgentSearch query={query} change={value => { setQuery(value); setLimit(12); }} sessionId={sessionId} t={t} />}
-        {agentActions && <button type="button" onClick={reload} disabled={busy} aria-label={t('refreshAgents')} title={t('refreshAgents')}>↻</button>}</header>
+        {agentActions && <button type="button" onClick={reload} disabled={busy} aria-busy={busy} aria-label={t('refreshAgents')} title={t('refreshAgents')}>{busy ? <span className="sc-action-wait" aria-hidden="true" /> : refreshed && !failed ? '✓' : '↻'}</button>}</header>
+      {agentActions && <span className="sc-flow-agent-refresh-status" role="status">{busy ? t('agentsRefreshing') : refreshed && !failed ? t('agentsRefreshed') : ''}</span>}
       {failed && <p role="alert">{t('agentsFailed')}</p>}
       <AgentNavigation rows={rows} view={view} agent={agent} select={select} sessionId={sessionId} t={t} detailT={detailT} />
       {empty && <p role="status">{t('noMatchingAgent')}</p>}
@@ -68,6 +73,7 @@ function filterAgentRows({ all, view, selected, sessionId, query, limit }) {
 function AgentNavigation({ rows, view, agent, select, sessionId, t, detailT }) {
   const navigation = useRef(null);
   const identities = JSON.stringify(rows.map(row => row.id));
+  useSlidingSelection(navigation, agent.id, undefined, identities);
   useLayoutEffect(() => {
     const element = navigation.current, selected = element.querySelector('[aria-pressed=true]');
     if (!selected) return;
@@ -83,7 +89,7 @@ function AgentNavigation({ rows, view, agent, select, sessionId, t, detailT }) {
     const next = { Home: 0, End: buttons.length - 1, ArrowLeft: Math.max(0, index - 1), ArrowRight: Math.min(buttons.length - 1, index + 1) }[event.key];
     buttons[next]?.focus({ preventScroll: true }); buttons[next]?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   };
-  return <nav ref={navigation} aria-label={t('agents')} onKeyDown={move}>{rows.map(({ id, level }) => {
+  return <nav ref={navigation} className="sc-sliding-selection" aria-label={t('agents')} onKeyDown={move}>{rows.map(({ id, level }) => {
     const node = view.nodes.get(id), status = agentExecutionStatus(node, id === view.root, detailT);
     return <button type="button" key={id} disabled={node.unavailable} tabIndex={id === focusId ? 0 : -1} aria-pressed={id === agent.id} data-agent-id={id} onClick={() => select(node)} title={node.title || node.displayTitle || id}>
       <span className="sc-flow-agent-name">{level > 1 && <span aria-hidden="true">{'↳ '.repeat(Math.min(level - 1, 3))}</span>}{id === sessionId ? t('inlineChat') : node.title || node.displayTitle || id}</span>

@@ -1,5 +1,5 @@
-import { EditorState } from '@codemirror/state';
-import { keymap, runScopeHandlers, lineNumbers, highlightActiveLineGutter, highlightSpecialChars, drawSelection, dropCursor, rectangularSelection, crosshairCursor, highlightActiveLine } from '@codemirror/view';
+import { Compartment, EditorState } from '@codemirror/state';
+import { ViewPlugin, keymap, runScopeHandlers, lineNumbers, highlightActiveLineGutter, highlightSpecialChars, drawSelection, dropCursor, rectangularSelection, crosshairCursor, highlightActiveLine } from '@codemirror/view';
 import { indentMore, indentLess, deleteLine, toggleComment, toggleLineComment, addCursorAbove, addCursorBelow, selectGroupBackward, selectGroupForward, defaultKeymap, cursorSyntaxLeft, cursorSyntaxRight } from '@codemirror/commands';
 import { acceptCompletion, startCompletion, autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap } from '@codemirror/autocomplete';
 import { openSearchPanel, searchKeymap, highlightSelectionMatches, selectNextOccurrence, selectSelectionMatches } from '@codemirror/search';
@@ -19,12 +19,42 @@ export const editingCommands = {
   replace: openReplacePanel,
 };
 
+const selectionMatches = new Compartment();
+const allSelectionMatches = highlightSelectionMatches({ highlightWordAroundCursor: true, maxMatches: Infinity });
+const explicitSelectionMatches = highlightSelectionMatches({ maxMatches: Infinity });
+const MATCH_TYPING_DELAY = 180;
+
+// 连续输入时，光标会多次经过下一个单词的边缘。等输入停下来再标出同词，避免视口反复增删标记。
+const deferCaretMatches = ViewPlugin.fromClass(class {
+  constructor(view) { this.schedule(view); }
+  schedule(view) {
+    clearTimeout(this.timer);
+    if (selectionMatches.get(view.state) !== explicitSelectionMatches) return;
+    this.timer = setTimeout(() => {
+      if (view.composing) return;
+      view.dispatch({ selection: view.state.selection, effects: selectionMatches.reconfigure(allSelectionMatches) });
+    }, MATCH_TYPING_DELAY);
+  }
+  update({ view, docChanged, selectionSet }) {
+    if (docChanged || selectionSet) this.schedule(view);
+  }
+  destroy() { clearTimeout(this.timer); }
+}, { eventHandlers: { compositionend(_event, view) { this.schedule(view); } } });
+
+const caretMatches = [selectionMatches.of(allSelectionMatches), deferCaretMatches, EditorState.transactionExtender.of(transaction => {
+  const typing = transaction.docChanged && transaction.newSelection.main.empty && (transaction.isUserEvent('input.type') || transaction.isUserEvent('delete'));
+  if (!typing && !transaction.selection && !transaction.docChanged) return null;
+  const matches = typing ? explicitSelectionMatches : allSelectionMatches;
+  if (selectionMatches.get(transaction.startState) === matches) return null;
+  return { effects: selectionMatches.reconfigure(matches) };
+})];
+
 // 可配置动作只保留设置中的绑定，其余编辑行为沿用 CodeMirror。
 const configurable = new Set([indentMore, indentLess, deleteLine, toggleComment, toggleLineComment, addCursorAbove, addCursorBelow, selectNextOccurrence, selectSelectionMatches, startCompletion, openSearchPanel, cursorSyntaxLeft, cursorSyntaxRight]);
 export const editorSetup = [
   lineNumbers(), highlightActiveLineGutter(), highlightSpecialChars(), drawSelection(), dropCursor(),
   EditorState.allowMultipleSelections.of(true), indentOnInput(), syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
-  bracketMatching(), closeBrackets(), autocompletion(), rectangularSelection(), crosshairCursor(), highlightActiveLine(), highlightSelectionMatches({ highlightWordAroundCursor: true, maxMatches: Infinity }),
+  bracketMatching(), closeBrackets(), autocompletion(), rectangularSelection(), crosshairCursor(), highlightActiveLine(), caretMatches,
   keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...foldKeymap, ...completionKeymap, ...lintKeymap].filter(binding => !configurable.has(binding.run))),
 ];
 

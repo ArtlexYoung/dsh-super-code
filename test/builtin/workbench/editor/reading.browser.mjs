@@ -102,7 +102,7 @@ try {
     });
     await t.test('源码路径旁直接切换阅读器，键盘操作保留文件和选区', async () => {
       await page.evaluate(() => window.test.select(3, 9));
-      const button = page.getByRole('button', { name: '阅读器模式', exact: true });
+      const button = page.getByRole('button', { name: '阅读优化', exact: true });
       assert.equal(await button.getAttribute('aria-pressed'), 'false');
       await button.focus();
       await page.keyboard.press('Space');
@@ -309,7 +309,7 @@ try {
             });
           });
           assert.deepEqual(visibleScope, [{ name: 'Store', fullyVisible: true }, { name: 'calculate', fullyVisible: true }]);
-          const reader = page.getByRole('button', { name: '阅读器模式', exact: true });
+          const reader = page.getByRole('button', { name: '阅读优化', exact: true });
           assert.equal(await reader.locator('span').isVisible(), palette === 'idea');
           assert.ok(await reader.isVisible());
           const box = await heading.boundingBox();
@@ -471,7 +471,7 @@ try {
           assert.equal(style.fold, idea ? '1px' : '0px');
           assert.equal(style.active === 'none', idea);
           assert.equal(style.overflow, false);
-          await page.getByRole('button', { name: '阅读器模式', exact: true }).waitFor();
+          await page.getByRole('button', { name: '阅读优化', exact: true }).waitFor();
         }
       } finally {
         await page.evaluate(() => window.test.theme('idea', false));
@@ -627,13 +627,13 @@ try {
       await settings({ readerMode: true });
       const layout = await page.evaluate(() => {
         const { c } = window.test;
-        document.getElementById('root').style.width = '540px';
+        document.getElementById('root').style.width = '480px';
         c.layout.change({ explorerOpen: true, filesOpen: true, outlineOpen: true, panes: { conversation: true } });
         window.test.select(1, 6);
         return c.layout.snapshot();
       });
       try {
-        const button = page.getByRole('button', { name: '专注阅读', exact: true });
+        const button = page.getByRole('button', { name: '沉浸模式', exact: true });
         const width = async () => (await page.locator('.cm-scroller').boundingBox()).width;
         const source = () => page.evaluate(() => {
           const { c } = window.test;
@@ -647,7 +647,7 @@ try {
           await page.locator('.cm-reader-document[data-compact]').waitFor();
           await button.press('Space');
           assert.equal(await button.getAttribute('aria-pressed'), 'true');
-          assert.ok(await width() >= 535);
+          assert.ok(await width() >= 475);
           assert.equal(await page.locator('.sc-wb-side-rail:visible').count(), 0);
           await page.locator('.cm-reader-document:not([data-compact])').waitFor();
           assert.deepEqual(await source(), original);

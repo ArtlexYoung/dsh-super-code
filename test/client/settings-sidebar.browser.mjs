@@ -844,6 +844,17 @@ try {
         fill: getComputedStyle(node, '::before').backgroundColor,
       });
       assert.deepEqual(await tabs.evaluate(appearance), await sidebarTabs.evaluate(appearance));
+      for (const [dark, canvas, card] of [[false, 'rgb(237, 243, 251)', 'rgb(255, 255, 255)'], [true, 'rgb(29, 37, 50)', 'rgb(34, 38, 48)']]) {
+        await page.evaluate(dark => document.body.toggleAttribute('data-ds-dark-theme', dark), dark);
+        const colors = await navigation.locator('..').evaluate(node => [
+          getComputedStyle(node).backgroundColor,
+          getComputedStyle(node).backgroundImage,
+          getComputedStyle(node.querySelector('.dsh-super-code-settings-body>section')).backgroundColor,
+        ]);
+        assert.deepEqual(colors, [canvas, 'none', card]);
+        assert.deepEqual(await tabs.evaluate(appearance), await sidebarTabs.evaluate(appearance));
+      }
+      await page.evaluate(() => document.body.removeAttribute('data-ds-dark-theme'));
       for (const [reducedMotion, duration] of [['no-preference', '0.39s'], ['reduce', '0.16s']]) {
         await page.emulateMedia({ reducedMotion });
         await tabs.locator('#super-code-tab-home').click();

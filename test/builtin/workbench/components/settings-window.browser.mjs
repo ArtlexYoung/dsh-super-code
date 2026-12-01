@@ -44,17 +44,50 @@ try {
     await page.getByRole('searchbox', { name: '搜索设置', exact: true }).waitFor();
     const settingsColors = (surface, heading) => surface.locator('.sc-wb-settings-frame').evaluate((frame, heading) => {
       const background = element => getComputedStyle(element).backgroundColor;
+      const settings = frame.querySelector('.sc-wb-settings');
+      const navigation = frame.querySelector('.sc-wb-settings-nav');
+      const indicator = getComputedStyle(navigation, '::before');
+      const group = frame.querySelector('.sc-wb-settings-group');
       return {
-        page: background(frame.querySelector('.sc-wb-settings')),
-        navigation: background(frame.querySelector('.sc-wb-settings-nav')),
-        selected: background(frame.querySelector('.sc-wb-settings-nav [aria-current=location]')),
-        group: background(frame.querySelector('.sc-wb-settings-group-body')),
+        page: background(settings),
+        canvasImage: getComputedStyle(settings).backgroundImage,
+        navigation: background(navigation),
+        railRadius: getComputedStyle(navigation).borderRadius,
+        selected: indicator.backgroundColor,
+        pillRadius: indicator.borderRadius,
+        group: background(group.querySelector('.sc-wb-settings-group-body')),
+        card: background(group),
+        cardRadius: getComputedStyle(group).borderRadius,
         search: background(frame.querySelector('[type=search]')),
         heading: background(frame.closest('.sc-workbench').querySelector(heading)),
       };
     }, heading);
-    let lightColors;
-    await t.test('两套 IDEA 的浅色设置共用白底与浅灰，深色设置共用深色背景', async () => {
+    const verifyVerticalPill = async (surface, reducedMotion, duration) => {
+      await surface.emulateMedia({ reducedMotion });
+      const navigation = surface.locator('.sc-wb-settings-nav[data-selection-ready]');
+      const buttons = navigation.getByRole('button');
+      await buttons.first().click();
+      const earlier = await navigation.evaluate(node => node.querySelector('[aria-current=location]').offsetTop);
+      await buttons.nth(2).click();
+      const movement = await navigation.evaluate(async node => {
+        const active = node.querySelector('[aria-current=location]');
+        const style = getComputedStyle(node, '::before');
+        const result = { column: getComputedStyle(node).flexDirection, duration: style.transitionDuration.split(',')[0], easing: style.transitionTimingFunction, x: active.offsetLeft, y: active.offsetTop };
+        await Promise.allSettled(node.getAnimations({ subtree: true }).map(animation => animation.finished));
+        const matrix = new DOMMatrix(getComputedStyle(node, '::before').transform);
+        return { ...result, finalX: matrix.m41, finalY: matrix.m42 };
+      });
+      assert.equal(movement.column, 'column');
+      assert.equal(movement.duration, duration);
+      assert.equal(movement.easing.includes('1.037'), reducedMotion === 'no-preference');
+      assert.ok(movement.y > earlier);
+      assert.equal(movement.finalX, movement.x);
+      assert.equal(movement.finalY, movement.y);
+      const frame = surface.locator('.sc-wb-settings-frame');
+      assert.ok(await frame.evaluate(node => node.scrollWidth <= node.clientWidth + 1));
+    };
+    let newLightColors;
+    await t.test('经典 IDEA 保留原配色，IDEA New 使用静态蓝底和独立卡片', async () => {
       await page.mouse.move(0, 0);
       for (const dark of [false, true]) {
         await page.evaluate(dark => window.test.theme('idea', dark), dark);
@@ -69,11 +102,24 @@ try {
         await capture(page, `settings-idea-${dark ? 'dark' : 'light'}`);
         await page.evaluate(dark => window.test.theme('idea-new', dark), dark);
         await page.locator('.sc-wb-dialog[data-palette=idea-new]').waitFor();
-        assert.deepEqual(await settingsColors(page, '.sc-wb-dialog-heading'), classic);
+        const modern = await settingsColors(page, '.sc-wb-dialog-heading');
+        assert.equal(modern.page, dark ? 'rgb(29, 37, 50)' : 'rgb(237, 243, 251)');
+        assert.equal(modern.canvasImage, 'none');
+        assert.equal(modern.heading, modern.page);
+        assert.equal(modern.search, classic.page);
+        assert.equal(modern.card, classic.page);
+        assert.equal(modern.selected, classic.selected);
+        assert.equal(modern.railRadius, '13px');
+        assert.equal(modern.pillRadius, '100px');
+        assert.equal(modern.cardRadius, '16px');
         await capture(page, `settings-idea-new-${dark ? 'dark' : 'light'}`);
-        if (!dark) lightColors = classic;
+        if (!dark) newLightColors = modern;
       }
       await page.evaluate(() => window.test.theme('idea-new', false));
+    });
+    await t.test('IDEA New 左侧药丸在两档动效下纵向移动', async () => {
+      await verifyVerticalPill(page, 'no-preference', '0.39s');
+      await verifyVerticalPill(page, 'reduce', '0.16s');
     });
     await t.test('主页面按名称筛选后修改，并显示恢复入口', async () => {
       await page.getByRole('searchbox', { name: '搜索设置', exact: true }).fill('自动保存');
@@ -88,7 +134,10 @@ try {
       popup.setDefaultTimeout(5000); popup.on('pageerror', error => errors.push(error.message));
       try {
         await popup.locator('.sc-workbench[data-palette=idea-new] .sc-wb-settings-frame').waitFor();
-        assert.deepEqual(await settingsColors(popup, '.sc-wb-focused-toolbar'), lightColors);
+        assert.deepEqual(await settingsColors(popup, '.sc-wb-focused-toolbar'), newLightColors);
+        await popup.setViewportSize({ width: 390, height: 560 });
+        await verifyVerticalPill(popup, 'reduce', '0.16s');
+        await popup.setViewportSize({ width: 860, height: 660 });
         await capture(popup, 'settings-idea-new-detached');
         await popup.getByRole('searchbox', { name: '搜索设置', exact: true }).fill('保存');
         await page.evaluate(() => { const c = window.test.controller; return c.settings({ ...c.snapshot().preferences, fontSize: 18 }); });

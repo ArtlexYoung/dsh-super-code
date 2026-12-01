@@ -27,6 +27,19 @@ function SuperCodeWorkspace(props) {
     return value
   }, [props.workspaceStates, tab.signal])
   const [active, setActive] = useState(saved.active)
+  const [taskShare, setTaskShare] = useState(saved.taskShare ?? .65)
+  const [fileChanges, setFileChanges] = useState(saved.fileChanges)
+  const showChanges = active === 'tasks' && Boolean(workbench && props.workbenchRemote && props.sessionId)
+  const expanded = showChanges && fileChanges?.sessionId === props.sessionId && fileChanges.expanded
+  const toggleChanges = () => {
+    saved.fileChanges = { sessionId: props.sessionId, expanded: !expanded }
+    setFileChanges(saved.fileChanges)
+  }
+  const resize = value => {
+    saved.taskShare = Math.max(.2, Math.min(.8, value))
+    setTaskShare(saved.taskShare)
+  }
+  const dividerDrag = useRef(null)
   const surface = useRef(null), layout = useRef(null), focusSection = useRef('')
   useAmbientMotion(surface, tab.visible)
   const toggle = section => {
@@ -45,7 +58,7 @@ function SuperCodeWorkspace(props) {
   }, [active])
   return React.createElement('section', { ref: surface, className: 'dsh-super-code-workspace', 'aria-label': text(props.t, 'workspace.title') },
     React.createElement('div', { className: 'dsh-super-code-workspace-aurora', 'aria-hidden': true }),
-    React.createElement('div', { ref: layout, className: 'dsh-super-code-workspace-layout', 'data-active-section': active },
+    React.createElement('div', { ref: layout, className: 'dsh-super-code-workspace-layout', 'data-active-section': active, 'data-changes-expanded': expanded || undefined, style: { '--sc-task-share': taskShare } },
       React.createElement('nav', { className: 'dsh-super-code-workspace-navigation', 'aria-label': text(props.t, 'workspace.title') },
         ...sections.map(section => React.createElement(ActionButton, { key: section, type: 'button',
           'data-workspace-section': section, 'aria-pressed': active === section, tabIndex: active === section ? 0 : -1, onClick: () => toggle(section),
@@ -59,7 +72,22 @@ function SuperCodeWorkspace(props) {
           React.createElement(Glyph, { type: section === 'tasks' ? 'context' : section === 'tree' ? 'branch' : 'memory' }),
           React.createElement('span', null, text(props.t, section === 'tasks' ? 'feedback.title' : section === 'tree' ? 'workspace.execution' : 'memory.title'))))),
       React.createElement('div', { className: 'dsh-super-code-workspace-content' }, featureView(active === 'tasks' ? TaskFeedback : active === 'tree' ? AgentTree : MemoryLibrary, { ...props, key: active })),
-      active === 'tasks' && workbench && props.workbenchRemote && featureView(WorkspaceFileChanges, { ...props, key: props.sessionId, saved, workbenchUi: workbench.ui })))
+      expanded && React.createElement('div', { className: 'dsh-super-code-feedback-divider', role: 'separator', tabIndex: 0, 'aria-orientation': 'horizontal',
+        'aria-label': text(props.t, 'feedback.resize'), 'aria-valuemin': 20, 'aria-valuemax': 80, 'aria-valuenow': Math.round(taskShare * 100),
+        onPointerDown: event => {
+          if (event.button !== 0) return
+          const height = layout.current.querySelector('.dsh-super-code-workspace-content').clientHeight + layout.current.querySelector('.sc-wb-changes').clientHeight
+          dividerDrag.current = { y: event.clientY, share: taskShare, height }
+          event.currentTarget.setPointerCapture(event.pointerId)
+        }, onPointerMove: event => {
+          const start = dividerDrag.current
+          if (start?.height > 0) resize(start.share + (event.clientY - start.y) / start.height)
+        }, onLostPointerCapture: () => { dividerDrag.current = null }, onKeyDown: event => {
+          if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return
+          event.preventDefault()
+          resize(event.key === 'Home' ? .2 : event.key === 'End' ? .8 : taskShare + (event.key === 'ArrowUp' ? -.05 : .05))
+        } }),
+      showChanges && featureView(WorkspaceFileChanges, { ...props, key: props.sessionId, expanded: Boolean(expanded), toggle: toggleChanges, workbenchUi: workbench.ui })))
 }
 
 // File facts are appended in completion order, including repeat edits to the same path.
@@ -88,13 +116,8 @@ function fileActivityRevision(state, sessionId) {
   return JSON.stringify(revision)
 }
 
-function WorkspaceFileChanges({ useSessions, sessionId, workbenchUi, workbenchRemote, saved }) {
+function WorkspaceFileChanges({ useSessions, sessionId, workbenchUi, workbenchRemote, expanded, toggle }) {
   const revision = useSessions(state => fileActivityRevision(state, sessionId))
-  const [expanded, setExpanded] = useState(() => saved.fileChanges?.sessionId === sessionId && saved.fileChanges.expanded)
-  const toggle = () => {
-    saved.fileChanges = { sessionId, expanded: !expanded }
-    setExpanded(!expanded)
-  }
   return React.createElement(workbenchUi.Changes, { remote: workbenchRemote, sessionId, revision, expanded, toggle })
 }
 

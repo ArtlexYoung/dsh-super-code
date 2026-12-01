@@ -275,7 +275,7 @@ function PresetSettings({ workbenchState, workbenchRemote, api, budgetApi: budge
   const panel = (key, ...children) => React.createElement('section', { role: 'region', id: `super-code-panel-${key}`, 'aria-labelledby': `super-code-tab-${key}`, 'data-section': key },
     key !== 'home' && React.createElement('header', { className: 'dsh-super-code-settings-page-heading' },
       React.createElement(Glyph, { type: settingsIcons[key] }),
-      React.createElement('div', null, React.createElement('h2', null, t(`settings.${key}Tab`)),
+      React.createElement('div', null, React.createElement('h2', null, React.createElement('button', { type: 'button', 'aria-label': t('settings.groupStart').replace('{group}', t(`settings.${key}Tab`)), onClick: () => setTab(key) }, t(`settings.${key}Tab`))),
         React.createElement('p', null, t(`settings.${key}Hint`)))), ...children)
   return React.createElement('section', { className: 'dsh-super-code-settings' },
     React.createElement('nav', { className: 'dsh-super-code-settings-navigation', 'aria-label': t('settings.tabs') },

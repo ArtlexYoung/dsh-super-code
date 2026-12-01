@@ -14,7 +14,10 @@ function taskFeedbackRows(view) {
     const goal = recorded?.goal || (facts?.goal?.kind === 'recorded' ? facts.goal.text : '')
     const title = recorded?.title || goal || facts?.request || ''
     const todos = facts?.todos || projections.todos || []
-    return { ...row, node, facts, title, goal, source: recorded || facts?.goal?.kind === 'recorded' ? 'record' : facts?.request ? 'request' : 'none',
+    const requirement = facts?.latestRequest || goal || facts?.request || ''
+    const reply = facts?.result
+    const result = reply ? reply.replace(/\s+/g, ' ').split(/(?<=[。！？])|(?<=[.!?])\s+/u)[0] : ''
+    return { ...row, node, facts, title, goal, requirement, result, source: recorded || facts?.goal?.kind === 'recorded' ? 'record' : facts?.request ? 'request' : 'none',
       owner: node.title || node.displayTitle || '', todos, done: todos.filter(item => item.status === 'completed').length,
       total: todos.length, complete: !facts?.omittedTodos, taskStatus: recorded?.status || (facts?.goal?.kind === 'recorded' ? facts.goal.status : '') }
   })
@@ -85,8 +88,9 @@ function feedbackListItems(model, root, partial) {
     const facts = row.facts
     add('task', [row.id, 'task'], {}, row)
     add('open', [row.id, 'open'], { focusable: !row.node.unavailable }, row)
-    if (row.goal && row.goal !== row.title) add('text', [row.id, 'goal'], { content: row.goal }, row)
-    if (facts?.latestRequest && (facts.latestRequest !== row.title || facts.history?.length)) add('request', [row.id, 'request'], { content: facts.latestRequest }, row)
+    if (row.goal && row.goal !== row.title && row.goal !== row.requirement) add('text', [row.id, 'goal'], { content: row.goal }, row)
+    if (row.requirement) add('request', [row.id, 'request'], { content: row.requirement }, row)
+    if (row.requirement || row.result) add('result', [row.id, 'result'], { content: row.result }, row)
     row.todos.forEach((todo, index) => add('step', [row.id, 'step', index], { todo }, row))
     const tools = feedbackToolSummary(facts?.activities)
     if (tools.length) add('tools', [row.id, 'tools'], { tools }, row)
@@ -109,7 +113,7 @@ function feedbackListItems(model, root, partial) {
 
 /** Prefix heights allow binary-search windows without mounting offscreen rows. */
 function feedbackListLayout(items, heights = new Map()) {
-  const estimates = { task: 64, text: 48, request: 70, step: 28, tools: 32, open: 34, files: 40, file: 30, note: 26 }
+  const estimates = { task: 70, text: 48, request: 70, result: 56, step: 28, tools: 32, open: 34, files: 40, file: 30, note: 26 }
   const offsets = [0], byKey = new Map()
   items.forEach((item, index) => {
     const measured = heights.get(item.key)
@@ -162,6 +166,8 @@ function FeedbackRowContent({ item, root, openDetail, t }) {
   if (item.kind === 'open' || item.kind === 'file') return React.createElement(FeedbackRecordButton, { item, openDetail, t })
   if (item.kind === 'files') return React.createElement('h3', { className: 'dsh-super-code-feedback-files-heading' }, text(t, 'feedback.files'), React.createElement('span', null, item.count))
   if (item.label === 'tree.empty') return React.createElement('p', { className: 'dsh-super-code-state', 'data-tone': 'empty' }, React.createElement(Glyph, { type: 'context' }), text(t, item.label))
+  if (item.kind === 'result') return React.createElement('p', { className: 'dsh-super-code-feedback-text' },
+    React.createElement('small', null, text(t, 'feedback.result')), item.content || text(t, 'feedback.noResult'))
   if (item.kind === 'note') return React.createElement('p', { className: 'dsh-super-code-feedback-muted' }, text(t, item.label))
   return React.createElement('p', { className: 'dsh-super-code-feedback-text' },
     item.kind === 'request' && React.createElement('small', null, text(t, item.historical ? 'feedback.previous' : 'feedback.latest')), item.content)

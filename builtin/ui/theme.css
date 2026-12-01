@@ -16,7 +16,7 @@
   --sc-highlight:inset 0 1px 0 #ffffffb3;
   --sc-shadow-float:0 18px 56px #151a3026,0 4px 12px #151a3014;
   --sc-radius:8px;--sc-panel-radius:12px;
-  --sc-settings-canvas:#edf3fb;--sc-settings-card-radius:calc(var(--sc-panel-radius) + 4px);
+  --sc-settings-canvas:#fff;--sc-settings-paper:#fff;--sc-settings-card-radius:calc(var(--sc-panel-radius) + 4px);
   --sc-card-edge:color-mix(in srgb,var(--sc-line) 58%,transparent);
   --sc-duration-fast:120ms;--sc-duration-content:160ms;--sc-duration-enter:180ms;--sc-ease:cubic-bezier(.2,.8,.2,1);
   --sc-font:-apple-system,"SF Pro Text","SF Pro Display","Helvetica Neue","Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif;
@@ -24,7 +24,7 @@
 body[data-ds-dark-theme] :where(.dsh-super-code-workspace,.dsh-super-code-settings,.dsh-super-code-tree,.dsh-super-code-detail,.dsh-super-code-memory,.dsh-super-code-confirm,.dsh-super-code-select,.dsh-super-code-tooltip,.sc-workspace-frame,.sc-wb-settings-frame,.sc-workbench){
   --sc-text:#e5e8f0;--sc-muted:#a4acbd;--sc-faint:#969faf;
   --sc-bg:#222630;--sc-surface:#1c2028;--sc-line:#363d4a;
-  --sc-settings-canvas:#1d2532;
+  --sc-settings-canvas:#1d2532;--sc-settings-paper:#252b35;
   --sc-selected:#293c60;--sc-accent:#8bb4ff;--sc-on-accent:#17253d;
   --sc-action:#2d62cd;--sc-on-action:#fff;--sc-chrome:#171a22;--sc-raised:#292e3a;
   --sc-accent-ink:var(--sc-accent);

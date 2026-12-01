@@ -76,7 +76,7 @@ const api = {
 };
 const workspaceStates = new Map(), treeStates = new Map(), memoryStates = new Map();
 const tab = {signal:new AbortController().signal,contentId:'',visible:true};
-const state = {current:'demo',byId:{demo:{id:'demo',title:'整理项目设置',projectionValues:{superCodeTasks:{current:{kind:'task',title:'统一侧栏与设置页面',goal:'采用同一套设置行、开关和导航样式',status:'active'}},superCodeFeedback:{todos:[{content:'核对设置与侧栏',status:'completed'},{content:'完成页面适配',status:'in_progress'},{content:'检查实际界面',status:'pending'}],files:[]}}}},subagentsByParent:{demo:{state:'ready',entries:[]}}};
+const state = {current:'demo',byId:{demo:{id:'demo',title:'整理项目设置',projectionValues:{superCodeTasks:{current:{kind:'task',title:'统一侧栏与设置页面',goal:'采用同一套设置行、开关和导航样式',status:'active'}},superCodeFeedback:{result:'设置和侧栏已统一。后续另有两项检查。',todos:[{content:'核对设置与侧栏',status:'completed'},{content:'完成页面适配',status:'in_progress'},{content:'检查实际界面',status:'pending'}],files:[]}}}},subagentsByParent:{demo:{state:'ready',entries:[]}}};
 if(location.search==='?tools')state.byId.demo.projectionValues.superCodeFeedback.activities=[{tool:'read',status:'succeeded'},{tool:'edit',status:'failed'},{tool:'bash',status:'running'}];
 if(location.search==='?agents'){state.byId.demo.running=true;state.subagentsByParent.demo.entries=['核对翻译','检查界面','更新文档','验证构建'].map((label,index)=>({id:'worker-'+index,label,activity:'inactive',mode:'continuable'}))}
 if (location.search === '?taskRefresh') {
@@ -743,6 +743,17 @@ try {
       await changes.getByRole('button',{name:'修改文件',exact:true}).click();
       await changes.getByRole('button',{name:/manual.ts/}).waitFor();
       assert.equal(await changes.locator('.sc-wb-change').count(),2);
+      const divider = sidebar.getByRole('separator', { name: /任务/ });
+      const previous = Number(await divider.getAttribute('aria-valuenow'));
+      await divider.focus(); await divider.press('ArrowUp');
+      assert.equal(Number(await divider.getAttribute('aria-valuenow')), previous - 5);
+      await sidebar.getByText('采用同一套设置行、开关和导航样式', { exact: false }).waitFor();
+      await sidebar.getByText('设置和侧栏已统一。', { exact: false }).waitFor();
+      assert.equal(await sidebar.getByText('后续另有两项检查。', { exact: false }).count(), 0);
+      const grip = await divider.boundingBox();
+      await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+      await page.mouse.down(); await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2 + 40, { steps: 4 }); await page.mouse.up();
+      assert.ok(Number(await divider.getAttribute('aria-valuenow')) > previous - 5);
       await capture(page,'06-侧栏-任务与项目修改文件',sidebar);
       assert.equal(await sidebar.locator('.dsh-super-code-feedback-files-heading').count(),0,'no empty historical list beside real Git changes');
       assert.equal(await changes.evaluate(node=>{const parent=node.closest('.dsh-super-code-workspace-layout');return !!parent&&node.getBoundingClientRect().bottom<=parent.getBoundingClientRect().bottom+1}),true);
@@ -844,7 +855,7 @@ try {
         fill: getComputedStyle(node, '::before').backgroundColor,
       });
       assert.deepEqual(await tabs.evaluate(appearance), await sidebarTabs.evaluate(appearance));
-      for (const [dark, canvas, card] of [[false, 'rgb(237, 243, 251)', 'rgb(255, 255, 255)'], [true, 'rgb(29, 37, 50)', 'rgb(34, 38, 48)']]) {
+      for (const [dark, canvas, card] of [[false, 'rgb(255, 255, 255)', 'rgb(255, 255, 255)'], [true, 'rgb(29, 37, 50)', 'rgb(37, 43, 53)']]) {
         await page.evaluate(dark => document.body.toggleAttribute('data-ds-dark-theme', dark), dark);
         const colors = await navigation.locator('..').evaluate(node => [
           getComputedStyle(node).backgroundColor,
@@ -867,13 +878,13 @@ try {
         assert.equal(animation.easing.includes('1.037'), reducedMotion === 'no-preference');
       }
       await page.emulateMedia({ reducedMotion: 'no-preference' });
-      await navigation.getByRole('button',{name:'预设配置',exact:true}).click();
+      await navigation.getByRole('button',{name:'Windows 配置',exact:true}).click();
       await page.locator('#super-code-display-name').fill('保留连续滚动前的预设草稿');
       for(const key of [...order,...order.toReversed()]){
         await body.evaluate((node,key)=>node.scrollTop=node.querySelector('[data-section='+key+']').offsetTop-16,key);
         await page.locator('#super-code-tab-'+key+'[aria-current=location]').waitFor();
       }
-      await navigation.getByRole('button',{name:'预设配置',exact:true}).click();
+      await navigation.getByRole('button',{name:'Windows 配置',exact:true}).click();
       assert.equal(await page.locator('#super-code-display-name').inputValue(),'保留连续滚动前的预设草稿');
       const position=await body.evaluate(node=>node.scrollTop);
       await body.hover();await page.mouse.wheel(0,500);
@@ -957,7 +968,7 @@ try {
         card: getComputedStyle(node).backgroundColor,
         canvas: getComputedStyle(node.closest('.dsh-super-code-settings')).backgroundColor,
       }));
-      assert.equal(darkSurface.card, 'rgb(34, 38, 48)');
+      assert.equal(darkSurface.card, 'rgb(37, 43, 53)');
       assert.notEqual(darkSurface.card, darkSurface.canvas);
       await capture(page,'02-插件设置-Skill-中文深色');
       await page.evaluate(()=>window.test.locale('en')); await capture(page,'03-设置与侧栏-英文深色');

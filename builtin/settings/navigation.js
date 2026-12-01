@@ -88,6 +88,18 @@ export function useSettingsNavigation(sections) {
     }
   }, [signature])
   useLayoutEffect(() => {
+    const root = navigation.current
+    const wheel = event => {
+      if (event.ctrlKey || event.deltaX || !event.deltaY || root.scrollWidth <= root.clientWidth) return
+      const scale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? root.clientWidth : 1
+      const before = root.scrollLeft
+      root.scrollLeft += event.deltaY * scale
+      if (root.scrollLeft !== before) event.preventDefault()
+    }
+    root.addEventListener('wheel', wheel, { passive: false })
+    return () => root.removeEventListener('wheel', wheel)
+  }, [])
+  useLayoutEffect(() => {
     const root = navigation.current, button = root?.querySelector('[aria-current=location]')
     if (!button) return
     if (button.offsetLeft < root.scrollLeft) root.scrollLeft = button.offsetLeft

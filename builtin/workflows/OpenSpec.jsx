@@ -1,5 +1,5 @@
-import { useContentMotion } from '../ui/motion.js';
-import React, { useEffect, useState } from 'react';
+import { useContentMotion, useSlidingSelection } from '../ui/motion.js';
+import React, { useEffect, useRef, useState } from 'react';
 import { Compose } from './Compose.jsx';
 import { readChange, readChanges } from './spec-files.js';
 import { skillAvailability } from './model.js';
@@ -62,11 +62,13 @@ function ChangeDocuments({ memory, api, change, revision, openFile, text, Markdo
 }
 
 function ChangeIndex({ state, changes, change, archived, showArchived, select, text }) {
+  const scope = useRef(null);
+  useSlidingSelection(scope, archived);
   const messages = {
     loading: text('正在读取…', 'Reading…'), error: text('未能读取当前项目，请刷新重试。', 'Could not read the workspace. Refresh to retry.'),
     ready: state.kind === 'missing' ? text('当前项目还没有 OpenSpec 目录。', 'This workspace has no OpenSpec directory yet.') : text('这里还没有变更记录。', 'No changes recorded here yet.'),
   };
-  return (<aside className="sc-spec-index"><h3>{text('项目中的变更', 'Project changes')}</h3><div className="sc-spec-scope">{[false, true].map(value => <button key={String(value)} type="button" aria-pressed={archived === value} onClick={() => showArchived(value)}>{text(value ? '已归档' : '进行中', value ? 'Archived' : 'Active')}</button>)}</div>
+  return (<aside className="sc-spec-index"><h3>{text('项目中的变更', 'Project changes')}</h3><div ref={scope} className="sc-spec-scope sc-sliding-selection">{[false, true].map(value => <button key={String(value)} type="button" aria-pressed={archived === value} onClick={() => showArchived(value)}>{text(value ? '已归档' : '进行中', value ? 'Archived' : 'Active')}</button>)}</div>
       {!changes.length && <p role={state.status === 'error' ? 'alert' : 'status'}>{messages[state.status]}</p>}
       <nav aria-label={text('选择变更', 'Select a change')}>{changes.map(item => <button key={item.path} type="button" aria-pressed={change?.path === item.path} onClick={() => select(item.path)}><span>{item.name}</span></button>)}</nav>
       <details className="sc-spec-local-note"><summary>{text('找不到变更？', 'Missing a change?')}</summary><p>{text('这里只显示当前项目 openspec/changes 中的变更。若项目把变更存放在外部 store，请回到对话中使用 OpenSpec。', 'Only changes under this workspace’s openspec/changes appear here. If the project uses an external store, use OpenSpec in the conversation.')}</p></details>

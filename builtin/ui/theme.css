@@ -97,3 +97,30 @@ body[data-ds-dark-theme] :is(.sc-wb-main[data-palette=idea-new],.dsh-super-code-
   :where(.dsh-super-code-section-more,.sc-flow-method,.sc-flow-skill-notes,.sc-spec-history,.sc-spec-local-note,.sc-spec-task-summary details,.sc-flow-goal>details,.sc-wb-conflict-base)::details-content{transition:none!important}
   :where(.sc-wb-toolbar,.sc-wb-dialog-heading,.sc-flow-header-actions,.dsh-super-code-settings-actions) button:active{transform:none!important}
 }
+
+/* Match the sidebar switch. The indicator is absolute so movement cannot block a click or rearrange controls. */
+.sc-sliding-selection{position:relative;isolation:isolate}
+.sc-sliding-selection[data-selection-ready]::before{
+  content:'';position:absolute;inset:0 auto auto 0;z-index:-1;pointer-events:none;
+  width:var(--sc-selection-width);height:var(--sc-selection-height);border-radius:var(--sc-selection-radius,8px);
+  transform:translate3d(var(--sc-selection-x),var(--sc-selection-y),0);
+  background:var(--sc-selection-fill,var(--flow-soft));box-shadow:var(--sc-selection-shadow,none);
+}
+.sc-sliding-selection[data-selection-sliding]::before{
+  transition:transform 390ms cubic-bezier(.25,.9,.32,1.16),width 210ms ease-out,height 210ms ease-out;
+  transition-timing-function:linear(0,.085 6%,.31 14%,.63 24%,.89 36%,1.037 52%,1.021 65%,.997 81%,1),ease-out,ease-out;
+}
+.sc-sliding-selection[data-selection-ready]>button:not(:active){background:transparent}
+.sc-sliding-selection[data-selection-ready]>:is([aria-current],[aria-pressed=true]):not(:active){border-color:transparent;box-shadow:none}
+.sc-sliding-selection[data-selection-ready]>button:not([aria-current],[aria-pressed=true],:active):hover{box-shadow:inset 0 0 0 100vmax color-mix(in srgb,currentColor 6%,transparent)}
+.dsh-super-code-settings-tabs{--sc-selection-fill:var(--sc-bg);--sc-selection-shadow:inset 0 0 0 1px var(--sc-line),var(--sc-highlight),var(--sc-shadow-rest)}
+.sc-wb-settings-nav{--sc-selection-fill:var(--wb-selected)}
+:where(.sc-workbench[data-palette=idea-new]) .sc-wb-settings-nav{--sc-selection-shadow:inset 0 0 0 1px var(--wb-line),var(--sc-shadow-rest)}
+.sc-flow-routes{--sc-selection-radius:7px;--sc-selection-shadow:inset 0 0 0 1px color-mix(in srgb,var(--flow-accent) 18%,transparent),var(--sc-shadow-rest)}
+:is(.sc-flow-filters,.sc-flow-packages){--sc-selection-radius:var(--flow-radius,4px);--sc-selection-shadow:inset 0 0 0 1px var(--flow-accent)}
+.sc-flow-task-filters{--sc-selection-radius:4px}
+.sc-flow-task-filters[data-selection-ready]>button[aria-pressed=true]{color:var(--flow-text)}
+.sc-wb-tab-loading{display:inline-grid;place-items:center;width:16px;height:16px;flex:none;color:var(--wb-accent)}
+@media(prefers-reduced-motion:reduce){
+  .sc-sliding-selection[data-selection-sliding]::before{transition:transform 160ms ease-out!important}
+}

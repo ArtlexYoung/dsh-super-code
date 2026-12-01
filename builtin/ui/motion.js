@@ -22,6 +22,40 @@ export function useAmbientMotion(region, enabled) {
   }, [region, enabled])
 }
 
+/** Move the selected surface without delaying selection or moving the controls. */
+export function useSlidingSelection(region, selection, selector = '[aria-pressed=true]') {
+  const previous = useRef(null)
+  useLayoutEffect(() => {
+    const node = region.current
+    if (!node) return
+    const measure = slide => {
+      const button = node.querySelector(`:scope > ${selector}`)
+      if (!button?.offsetWidth || !button.offsetHeight) {
+        node.removeAttribute('data-selection-ready')
+        previous.current = null
+        return
+      }
+      const geometry = [button.offsetLeft, button.offsetTop, button.offsetWidth, button.offsetHeight]
+      const signature = geometry.join(',')
+      if (previous.current?.node === node && previous.current.signature === signature) {
+        previous.current.selection = selection
+        return
+      }
+      node.toggleAttribute('data-selection-sliding', slide)
+      for (const [index, key] of ['x', 'y', 'width', 'height'].entries()) {
+        node.style.setProperty(`--sc-selection-${key}`, `${geometry[index]}px`)
+      }
+      node.setAttribute('data-selection-ready', '')
+      previous.current = { node, selection, signature }
+    }
+    measure(previous.current?.node === node && previous.current.selection !== selection && !node.ownerDocument.hidden)
+    const resize = new ResizeObserver(() => measure(false))
+    resize.observe(node)
+    for (const button of node.children) resize.observe(button)
+    return () => resize.disconnect()
+  }, [region, selection, selector])
+}
+
 /** Animate content identity changes without remounting inputs, editors or drafts. */
 export function useContentMotion(identity) {
   const region = useRef(null), startingOpacity = useRef(.72)

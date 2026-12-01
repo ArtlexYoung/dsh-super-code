@@ -15,6 +15,7 @@ import stylesheet from './style.css';
 import pageStyle from './Page.css';
 import { workflows } from './definitions.js';
 import { workflowModules } from './modules/index.jsx';
+import { useSlidingSelection } from '../ui/motion.js';
 import { WorkflowHeader, WorkflowRoutes, WorkflowGoal } from './Page.jsx';
 
 const allSkills = catalog.flatMap(pack => pack.skills.map(skill => ({ ...skill, pack: pack.id })));
@@ -76,6 +77,8 @@ export function WorkflowLibrary({ api, subscribe, sessionId, useSessions, useInp
     return visited.map(id => recipes.find(item => item.id === id && item.pack === page)).find(Boolean) || recipes.find(item => item.pack === page) || recipes[0];
   });
   const [pack, setPack] = useState(view === 'catalog' ? '' : route.pack), [notice, setNotice] = useState(''), [drafts, setDrafts] = usePageState(memory, 'drafts', {}), [editing, setEditing] = useState(null);
+  const packageNavigation = useRef(null);
+  useSlidingSelection(packageNavigation, view === 'catalog' ? pack : null);
   const [selection, setSelection] = usePageState(memory, 'selection', () => {
     if (view === 'catalog') return null;
     const run = savedRoute(initial.value, sessionId, route.id), cards = cardsFor(route, run), next = nextStageIndex(route, run);
@@ -175,7 +178,7 @@ export function WorkflowLibrary({ api, subscribe, sessionId, useSessions, useInp
   return <section ref={container} className="sc-flows" data-conversation-composer-overlay="" data-world={page} data-page={page} lang={language} aria-label={view === 'catalog' ? t('skills') : packTitles[page]}>
     <style>{stylesheet}{pageStyle}</style>{module && <style data-workflow-theme={page}>{module.stylesheet}</style>}
     <WorkflowHeader definition={definition} title={definition?.title || t('skills')} conversationAction={conversationAction} openLibrary={view === 'map' ? () => openView('super-code-skills', '') : undefined} refresh={() => refresh(value => value + 1)} loading={native.status === 'loading'} t={t} />
-    {view === 'map' ? <WorkflowRoutes routes={pageRecipes} selected={route.id} select={selectRoute} t={t} /> : <nav className="sc-flow-packages" aria-label={t('worlds')}><button type="button" aria-pressed={!pack} onClick={() => setPack('')}>{t('all')} {availableSkills.length}</button>{catalog.filter(item => availableSkills.some(skill => skill.pack === item.id)).map(item => <button type="button" key={item.id} aria-pressed={pack === item.id} onClick={() => { setPack(item.id); choose(null, false); }}><strong>{item.title}</strong><span>{availableSkills.filter(skill => skill.pack === item.id).length}</span></button>)}</nav>}
+    {view === 'map' ? <WorkflowRoutes routes={pageRecipes} selected={route.id} select={selectRoute} t={t} /> : <nav ref={packageNavigation} className="sc-flow-packages sc-sliding-selection" aria-label={t('worlds')}><button type="button" aria-pressed={!pack} onClick={() => setPack('')}>{t('all')} {availableSkills.length}</button>{catalog.filter(item => availableSkills.some(skill => skill.pack === item.id)).map(item => <button type="button" key={item.id} aria-pressed={pack === item.id} onClick={() => { setPack(item.id); choose(null, false); }}><strong>{item.title}</strong><span>{availableSkills.filter(skill => skill.pack === item.id).length}</span></button>)}</nav>}
     {error && <p className="sc-flow-alert" role="alert">{error}</p>}{native.status !== 'ready' && <p className="sc-flow-alert" role={native.status === 'failed' ? 'alert' : 'status'}>{t(native.status)}</p>}
     {view === 'map' ? <div className="sc-flow-live-context">{conversationNavigation}<WorkflowProgress facts={facts} openChat={() => openView('chat', '')} t={t} /></div> : conversationNavigation}
     <main className="sc-flow-main">{view === 'map' ? <>

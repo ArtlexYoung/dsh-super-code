@@ -46,6 +46,58 @@ await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const browser = await chromium.launch({ headless: true, ...(process.env.SC_TEST_EXECUTABLE ? { executablePath: process.env.SC_TEST_EXECUTABLE } : {}) });
 const artifacts = process.env.SC_TEST_ARTIFACTS;
 try {
+  await test('Matt 路线切换立即生效，完整模式轻微回弹，减少动态效果只保留平稳短滑动', async () => {
+    const page = await browser.newPage({ viewport: { width: 1080, height: 780 }, reducedMotion: 'no-preference' });
+    try {
+      await page.goto(`http://127.0.0.1:${server.address().port}`);
+      const routes = page.locator('.sc-flow-routes[data-selection-ready]');
+      const current = routes.locator('[aria-current=page]');
+      await routes.waitFor();
+      const first = routes.getByRole('button').first(), last = routes.getByRole('button').last();
+      await first.click();
+      await last.press('Enter');
+      assert.equal(await current.textContent(), await last.textContent());
+      assert.equal(await last.evaluate(node => node === document.activeElement), true);
+      const sample = await routes.evaluate(node => {
+        const indicator = getComputedStyle(node, '::before');
+        const motion = node.getAnimations({ subtree: true }).find(item => item.transitionProperty === 'transform');
+        const x = () => new DOMMatrix(indicator.transform).m41;
+        motion.pause();
+        const duration = motion.effect.getTiming().duration;
+        motion.currentTime = duration * .54; const peak = x();
+        motion.finish();
+        for (const remaining of node.getAnimations({ subtree: true })) remaining.finish();
+        const end = x(), button = node.querySelector('[aria-current=page]');
+        return { peak, end, duration, left: button.offsetLeft, indicatorWidth: parseFloat(indicator.width), buttonWidth: button.offsetWidth };
+      });
+      assert.equal(sample.duration, 390);
+      assert.ok(sample.peak > sample.end, JSON.stringify(sample));
+      assert.ok(Math.abs(sample.end - sample.left) < 1, JSON.stringify(sample));
+      assert.equal(sample.indicatorWidth, sample.buttonWidth);
+
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await first.press('Space');
+      assert.equal(await current.textContent(), await first.textContent());
+      const reduced = await routes.evaluate(node => {
+        const moving = node.getAnimations({ subtree: true }).filter(item => item.transitionProperty === 'transform');
+        const indicator = getComputedStyle(node, '::before');
+        const motion = moving[0], duration = motion.effect.getTiming().duration;
+        motion.pause(); motion.currentTime = duration * .54;
+        const middle = new DOMMatrix(indicator.transform).m41;
+        motion.finish();
+        return { duration, middle, end: new DOMMatrix(indicator.transform).m41, target: node.querySelector('[aria-current=page]').offsetLeft };
+      });
+      assert.equal(reduced.duration, 160);
+      assert.ok(reduced.middle > reduced.end, JSON.stringify(reduced));
+      assert.ok(Math.abs(reduced.end - reduced.target) < 1, JSON.stringify(reduced));
+      await page.setViewportSize({ width: 380, height: 780 });
+      await last.press('Enter');
+      await routes.evaluate(node => Promise.all(node.getAnimations({ subtree: true }).map(animation => animation.finished)));
+      assert.equal(await current.textContent(), await last.textContent());
+      assert.equal(await routes.evaluate(node => Math.abs(new DOMMatrix(getComputedStyle(node, '::before').transform).m41 - node.querySelector('[aria-current=page]').offsetLeft) < 1), true);
+    } finally { await page.close(); }
+  });
+
   await test('OpenSpec 文档读取失败后可以在原处重试', async () => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     page.setDefaultTimeout(5000);

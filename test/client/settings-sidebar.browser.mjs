@@ -613,6 +613,29 @@ try {
     await page.goto('http://127.0.0.1:'+server.address().port);
     await page.getByRole('button',{name:'首页',exact:true}).waitFor();
     await page.getByText('插件版本',{exact:true}).waitFor();
+    await t.test('Super Code 设置按方向键立即选中，横向滚动后滑块仍对准标签', async () => {
+      const tabs = page.locator('.dsh-super-code-settings-tabs[data-selection-ready]');
+      await tabs.locator('[aria-current=location]').focus();
+      await page.keyboard.press('End');
+      const last = tabs.getByRole('button').last();
+      assert.equal(await last.getAttribute('aria-current'), 'location');
+      await tabs.evaluate(async node => {
+        node.style.maxWidth = '245px';
+        await new Promise(requestAnimationFrame);
+        node.scrollLeft = node.scrollWidth;
+        await Promise.all(node.getAnimations({ subtree: true }).map(animation => animation.finished));
+      });
+      const position = await tabs.evaluate(node => {
+        const current = node.querySelector('[aria-current=location]');
+        const indicator = getComputedStyle(node, '::before');
+        return { distance: Math.abs(new DOMMatrix(indicator.transform).m41 - current.offsetLeft), scrolled: node.scrollLeft };
+      });
+      assert.ok(position.scrolled > 0);
+      assert.ok(position.distance < 1, JSON.stringify(position));
+      await tabs.evaluate(node => { node.style.maxWidth = ''; });
+      await page.keyboard.press('Home');
+      assert.equal(await tabs.getByRole('button').first().getAttribute('aria-current'), 'location');
+    });
     await t.test('矮侧栏内顶部导航和底部操作可见，方向键切页并保留焦点', async()=>{
       const sidebar=page.locator('main>aside');
       await sidebar.evaluate(el=>{el.style.height='300px';el.style.width='260px'});

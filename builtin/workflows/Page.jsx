@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useRef } from 'react';
+import { useSlidingSelection } from '../ui/motion.js';
 import { Icon } from '../workbench/components/Icon.jsx';
 import { localized } from './recipes.js';
 
@@ -10,8 +11,10 @@ export function WorkflowHeader({ definition, title, conversationAction, openLibr
 }
 
 export function WorkflowRoutes({ routes, selected, select, t }) {
+  const navigation = useRef(null);
+  useSlidingSelection(navigation, routes.length > 1 ? selected : null, '[aria-current=page]');
   if (routes.length < 2) return null;
-  return <nav className="sc-flow-routes" aria-label={t('routes')}>{routes.map(route => <button type="button" key={route.id} aria-current={selected === route.id ? 'page' : undefined} onClick={() => select(route)}>{localized(route.title, t('language'))}</button>)}</nav>;
+  return <nav ref={navigation} className="sc-flow-routes sc-sliding-selection" aria-label={t('routes')}>{routes.map(route => <button type="button" key={route.id} aria-current={selected === route.id ? 'page' : undefined} onClick={() => select(route)}>{localized(route.title, t('language'))}</button>)}</nav>;
 }
 
 export function WorkflowGoal({ value, fallback, update, save, t }) {

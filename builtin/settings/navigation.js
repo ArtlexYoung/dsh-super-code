@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from '../ui/react.js'
+import { useSlidingSelection } from '../ui/motion.js'
 
 /** Keep one continuous settings document and activate only nearby sections. */
 export function useSettingsNavigation(sections) {
@@ -6,6 +7,7 @@ export function useSettingsNavigation(sections) {
   const [visible, setVisible] = useState([sections[0]])
   const body = useRef(null), navigation = useRef(null), destination = useRef(null)
   const signature = sections.join(',')
+  useSlidingSelection(navigation, current, '[aria-current=location]')
   // Fit the host's scrollport so its outer settings page never scrolls the navigation away.
   useLayoutEffect(() => {
     const container = body.current?.parentElement

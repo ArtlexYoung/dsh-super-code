@@ -1,4 +1,5 @@
 import React, { useId, useRef, useState, useSyncExternalStore } from 'react';
+import { useSlidingSelection } from '../../ui/motion.js';
 import { errorText } from '../locales.js';
 import { actions, keyOf, keyLabel, shortcutOf, conflict, layoutDensities, toolbarHoverDelays } from '../editor/preferences.js';
 import { themeChoices } from '../editor/themes.js';
@@ -16,11 +17,21 @@ export function Settings({ workbench, preferences, Button, Select, t, general = 
   const [error, setError] = useState(''), [query, setQuery] = useState(''), [modifiedOnly, setModifiedOnly] = useState(false);
   const [undoDraft, setUndoDraft] = useState(null), [active, setActive] = useState('appearanceSettings');
   const toolbarHintId = useId();
-  const change = useRef(0), sections = useRef({});
+  const change = useRef(0), sections = useRef({}), navigation = useRef(null), destination = useRef(null);
   const paths = useSyncExternalStore(workbench.subscribe || emptySubscribe, () => workbench.snapshot().environmentPaths || emptyPaths);
   const entries = new Map(settingEntries(preferences, paths).filter(entry => !general || !['languageSettings', 'toolbar', 'shortcut'].includes(entry.group))
     .map(entry => [entry.id, { ...entry, visible: settingMatches(entry, query, modifiedOnly, t) }]));
   const visible = [...entries.values()].filter(entry => entry.visible), groups = settingGroups.filter(group => visible.some(entry => entry.group === group));
+  const selectedGroup = groups.includes(active) ? active : groups[0];
+  useSlidingSelection(navigation, general ? null : selectedGroup, '[aria-current=location]');
+  const jumpToGroup = key => {
+    const section = sections.current[key];
+    if (!section) return;
+    const scroll = section.closest('.sc-wb-settings-content');
+    section.scrollIntoView({ block: 'start' });
+    destination.current = scroll.scrollTop;
+    setActive(key);
+  };
   const save = async operation => {
     const revision = ++change.current; setError('');
     try { await operation(); return true; }
@@ -43,8 +54,10 @@ export function Settings({ workbench, preferences, Button, Select, t, general = 
       <small role="status">{visible.length} {t('settingsCount')}</small>
       {error && <p role="alert">{error}</p>}
     </div>
-    {!general && <nav className="sc-wb-settings-nav" aria-label={t('settings')}>{groups.map(key => <Button key={key} aria-current={(groups.includes(active) ? active : groups[0]) === key ? 'location' : undefined} onClick={() => sections.current[key]?.scrollIntoView({ block: 'start' })}><SettingText>{t(key)}</SettingText></Button>)}</nav>}
+    {!general && <nav ref={navigation} className="sc-wb-settings-nav sc-sliding-selection" aria-label={t('settings')}>{groups.map(key => <Button key={key} aria-current={selectedGroup === key ? 'location' : undefined} onClick={() => jumpToGroup(key)}><SettingText>{t(key)}</SettingText></Button>)}</nav>}
     <div className="sc-wb-settings-content" onScroll={event => {
+      if (event.currentTarget.scrollTop === destination.current) return;
+      destination.current = null;
       const top = event.currentTarget.getBoundingClientRect().top + 24;
       let current = groups[0];
       for (const key of groups) if (sections.current[key]?.getBoundingClientRect().top <= top) current = key;

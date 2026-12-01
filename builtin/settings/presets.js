@@ -279,7 +279,7 @@ function PresetSettings({ workbenchState, workbenchRemote, api, budgetApi: budge
         React.createElement('p', null, t(`settings.${key}Hint`)))), ...children)
   return React.createElement('section', { className: 'dsh-super-code-settings' },
     React.createElement('nav', { className: 'dsh-super-code-settings-navigation', 'aria-label': t('settings.tabs') },
-    React.createElement('div', { className: 'dsh-super-code-settings-tabs', ref: navigation, onKeyDown: event => {
+    React.createElement('div', { className: 'dsh-super-code-settings-tabs sc-sliding-selection', ref: navigation, onKeyDown: event => {
       if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return
       event.preventDefault()
       const selected = event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs[tabs.length - 1] : tabs[(tabs.indexOf(tab) + (['ArrowRight', 'ArrowDown'].includes(event.key) ? 1 : tabs.length - 1)) % tabs.length]

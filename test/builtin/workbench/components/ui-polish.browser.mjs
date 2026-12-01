@@ -23,6 +23,37 @@ const capture = async (page, name) => {
   await page.screenshot({ path: join(process.env.SC_TEST_ARTIFACTS, `${name}.png`), animations: 'disabled' });
 };
 try {
+  await test('三种主题里正在读取的代码标签原处显示反馈，可继续切回其他文件', async () => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    try {
+      await page.goto(`http://127.0.0.1:${server.address().port}`);
+      await page.locator('.sc-wb-start-actions').waitFor();
+      await page.evaluate(async () => {
+        const controller = window.test.controller;
+        await controller.settings({ ...controller.snapshot().preferences, previewTabs: false });
+        await controller.visit({ file: 'b.ts' });
+        await controller.visit({ file: 'a.ts' });
+      });
+      const first = page.locator('[data-file-tab="a.ts"]>button').first();
+      const second = page.locator('[data-file-tab="b.ts"]>button').first();
+      for (const palette of ['idea', 'idea-new', 'vscode']) {
+        await page.evaluate(palette => window.test.theme(palette, false), palette);
+        await page.emulateMedia({ reducedMotion: palette === 'vscode' ? 'reduce' : 'no-preference' });
+        await page.evaluate(() => window.test.holdRead('b.ts'));
+        await second.click();
+        await second.locator('.sc-wb-tab-loading').waitFor();
+        assert.equal(await first.getAttribute('aria-current'), 'page');
+        assert.equal(await second.getAttribute('aria-busy'), 'true');
+        assert.equal(await second.locator('.sc-wb-tab-loading').evaluate(node => getComputedStyle(node, '::before').animationName), palette === 'vscode' ? 'none' : 'sc-action-spin');
+        await first.click();
+        await second.locator('.sc-wb-tab-loading').waitFor({ state: 'detached' });
+        await page.evaluate(() => window.test.releaseReads());
+        assert.equal(await second.getAttribute('aria-busy'), null);
+        assert.equal(await first.getAttribute('aria-current'), 'page');
+      }
+    } finally { await page.close(); }
+  });
+
   await test('直接开始工作、保存强调和操作面板', { timeout: 30000 }, async t => {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } }), errors = [];
     page.setDefaultTimeout(5000);

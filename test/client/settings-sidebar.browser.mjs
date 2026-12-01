@@ -825,9 +825,37 @@ try {
       for(const heading of await headings.all()){
         assert.ok((await heading.locator('h2').innerText()).trim());
         assert.ok((await heading.locator('p').innerText()).trim());
-        const style=await heading.evaluate(node=>{const css=getComputedStyle(node);return{background:css.backgroundColor,border:css.borderTopWidth,padding:css.paddingTop}});
-        assert.notEqual(style.background,'rgba(0, 0, 0, 0)');assert.equal(style.border,'1px');assert.ok(parseFloat(style.padding)>=12);
       }
+      const cards = await body.locator(':scope>section').evaluateAll(nodes => nodes.map(node => {
+        const { backgroundColor, borderRadius } = getComputedStyle(node);
+        const { top, bottom } = node.getBoundingClientRect();
+        return { backgroundColor, borderRadius, top, bottom };
+      }));
+      for (const [index, card] of cards.entries()) {
+        assert.equal(card.backgroundColor, 'rgb(255, 255, 255)');
+        assert.equal(card.borderRadius, '16px');
+        if (index) assert.ok(card.top - cards[index - 1].bottom >= 14);
+      }
+      const tabs = navigation.locator('.dsh-super-code-settings-tabs');
+      const sidebarTabs = page.locator('.dsh-super-code-workspace-navigation');
+      const appearance = node => ({
+        rail: getComputedStyle(node).borderRadius,
+        pill: getComputedStyle(node, '::before').borderRadius,
+        fill: getComputedStyle(node, '::before').backgroundColor,
+      });
+      assert.deepEqual(await tabs.evaluate(appearance), await sidebarTabs.evaluate(appearance));
+      for (const [reducedMotion, duration] of [['no-preference', '0.39s'], ['reduce', '0.16s']]) {
+        await page.emulateMedia({ reducedMotion });
+        await tabs.locator('#super-code-tab-home').click();
+        await tabs.locator('#super-code-tab-preset').click();
+        const animation = await tabs.evaluate(node => {
+          const style = getComputedStyle(node, '::before');
+          return { duration: style.transitionDuration.split(',')[0], easing: style.transitionTimingFunction };
+        });
+        assert.equal(animation.duration, duration);
+        assert.equal(animation.easing.includes('1.037'), reducedMotion === 'no-preference');
+      }
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
       await navigation.getByRole('button',{name:'预设配置',exact:true}).click();
       await page.locator('#super-code-display-name').fill('保留连续滚动前的预设草稿');
       for(const key of [...order,...order.toReversed()]){
@@ -913,7 +941,14 @@ try {
       await page.getByRole('button',{name:'预设 Skill',exact:true}).click();
       const metrics=await page.locator('.dsh-super-code-settings-body').evaluate(node=>({width:node.getBoundingClientRect().width,padding:getComputedStyle(node).paddingInlineStart,title:getComputedStyle(node.querySelector('h2')).fontSize,row:getComputedStyle(node.querySelector('.dsh-super-code-setting-row')).paddingBlockStart}));
       assert.ok(metrics.width<=680); assert.equal(metrics.padding,'32px'); assert.equal(metrics.title,'20px'); assert.equal(metrics.row,'10px');
-      await page.evaluate(()=>window.test.theme(true)); await capture(page,'02-插件设置-Skill-中文深色');
+      await page.evaluate(()=>window.test.theme(true));
+      const darkSurface = await page.locator('#super-code-panel-skills').evaluate(node => ({
+        card: getComputedStyle(node).backgroundColor,
+        canvas: getComputedStyle(node.closest('.dsh-super-code-settings')).backgroundColor,
+      }));
+      assert.equal(darkSurface.card, 'rgb(34, 38, 48)');
+      assert.notEqual(darkSurface.card, darkSurface.canvas);
+      await capture(page,'02-插件设置-Skill-中文深色');
       await page.evaluate(()=>window.test.locale('en')); await capture(page,'03-设置与侧栏-英文深色');
       await page.setViewportSize({width:390,height:844});
       assert.equal(await page.locator('.dsh-super-code-settings').evaluate(node=>node.scrollWidth<=node.clientWidth+1),true);

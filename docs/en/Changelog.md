@@ -6,6 +6,8 @@ Versions are `major.performance.maintenance`. The second number changes when cod
 
 ## 0.4.4 · 2026-11-28
 
+- Adapted to the tool registries, Balanced and Enhanced modes, and workbench navigation in Harness `0.2.3-alpha.3`; later `0.2.3` releases can install alongside the existing version ranges.
+
 - Matt, PStack, and OpenSpec have dedicated workflow pages. Enable the corresponding Skill pack to track prerequisites, results, and acceptance in Matt, keep design and implementation notes in PStack, or read change documents and task progress from the project in OpenSpec. Switching pages preserves the current task or reading position.
 - Prepare and send instructions from a workflow page using the same draft as the full conversation. The conversation pane supports agent switching, keyboard search, navigation by question, and quoting replies in results or notes with a way back to the original. The Skill library supports filtering, search, favorites, and recent items. See the [workflow guide](Workflows.md).
 - The Code Workbench and **Open files in workbench** are on by default. The workbench drops its Beta label. The two switches remain independent and saved choices carry over.

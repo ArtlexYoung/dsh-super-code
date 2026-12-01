@@ -2,6 +2,14 @@
 
 [中文](../Compatibility.md) · English
 
+## Harness 0.2.3-alpha.3 and later 0.2.3 releases (2026-12-01)
+
+`main` supports the Native/PTC tool registries, Balanced and Enhanced modes, file and line navigation, return to Chat, and workflow navigation in `0.2.3-alpha.3`. All 18 optional Harness peers retain the previous 15 versions and accept later alpha, rc, and stable releases through `>=0.2.3-alpha.1 <0.2.4-0`. Cordis and Schemastery retain their older ranges and add `~4.2.0-alpha.1` and `~3.20.0-alpha.1`, respectively. Allowing installation does not mean unreleased versions have been tested.
+
+On macOS ARM64 with Node.js 24.22.3 and the official npm `0.2.3-alpha.3` host, the candidate passed 20 Web lifecycle checks covering official offline installation, settings, Skills, MCP, tasks and memory, cold restarts, and uninstall recovery. All four host exits were normal and released their ports. Browser checks covered opening a file at line 7, returning to Chat, opening the Skill Library from Matt Workflows, and continuing the previous file after reload. Light and dark screenshots were captured without browser errors. Actual PTC Bash and native Bash calls passed in Balanced and Enhanced modes; returning to Balanced restored PTC declarations and withdrew Enhanced instructions.
+
+These checks used a controlled model to verify host integration, without evaluating model capability. Linux, Windows, and native desktop alpha.3 were not tested in this round. Historical version evidence remains below; alpha.2 navigation was checked for this change. The official installation preflight also accepted future `0.2.3-alpha.4`, `0.2.3-rc.1`, and `0.2.3`, and rejected `0.2.4-alpha.1`, `0.2.4`, and `0.3.0`.
+
 ## Harness 0.2.3 alpha support on `main` (2026-11-27)
 
 Packages built from `main` declare `0.2.3-alpha.1` and `0.2.3-alpha.2`. All 18 Harness peers remain optional and retain the previous 15 versions. The component ranges also include Cordis `4.2.0-alpha.1` and Schemastery `3.20.0-alpha.1`, which `alpha.2` uses.

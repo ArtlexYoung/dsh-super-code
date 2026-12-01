@@ -2,12 +2,14 @@ import { createHash } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { Session } from '@deepseek-ai/dsh-session'
+import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { scopeChainOf, scopeOf } from '@deepseek-ai/dsh-scope'
 import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
 import type { DomainTableSpec, KvTable } from '@deepseek-ai/dsh-storage-domain'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { z } from 'zod'
 import { apply as applyHarnessMM } from '../../runtime/harnessmm/adapter.mjs'
+import { registeredToolSchemas } from './tool-access.js'
 
 type PresetStrength = 'balanced' | 'enhanced'
 interface StrengthRecord { readonly strength: PresetStrength; readonly sessionId?: string }
@@ -31,6 +33,9 @@ export function markSuperCodePreset(ctx: Context): void {
   if (!scope) return
   presetScopes.add(scope)
   ctx.effect(() => () => { presetScopes.delete(scope) })
+  if ('setRoot' in ctx.tools) ctx.inject(['superCodeStrengthStatus'], ready => {
+    ready.tools.register(ready.get('superCodeStrengthStatus') as ToolDefinition)
+  })
 }
 
 export class StrengthSettings {
@@ -95,11 +100,16 @@ function applyStrengthRuntime(ctx: Context, settings: Pick<StrengthSettings, 'mo
       enhancedRequests.add(context.agent.session.id)
       return assembly
     }
+    // alpha.3 在展示瀑布完成后才组装工具声明，由根注册表负责过滤。
+    if (!('tools' in assembly)) return assembly
     const tools = assembly.tools.filter(tool => tool.name !== strengthStatusTool)
     return tools.length === assembly.tools.length ? assembly : { ...assembly, tools }
   }, { prepend: true })
   ctx.tools.guard(exec => exec.name === strengthStatusTool && !usesEnhancedTurn(exec.agent) ? 'This tool is available in Enhanced mode.' : undefined)
-  applyHarnessMM(ctx, usesEnhancedTurn, sessionId => sessionId !== undefined && enhancedRequests.has(sessionId))
+  applyHarnessMM(ctx, usesEnhancedTurn, sessionId => sessionId !== undefined && enhancedRequests.has(sessionId), {
+    schemas: () => registeredToolSchemas(ctx),
+    ...'setRoot' in ctx.tools ? { register: (tool: ToolDefinition) => ctx.provide('superCodeStrengthStatus', tool) } : {},
+  })
 }
 
 export async function applyPresetStrength(ctx: Context): Promise<void> {

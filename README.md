@@ -2,7 +2,7 @@
 
 中文 · [English](README.en.md)
 
-[![npm 总下载量](https://img.shields.io/npm/dt/dsh-super-code?label=npm%20downloads)](https://npmtrends.com/dsh-super-code) [![npm 当前发布版本](https://img.shields.io/npm/v/dsh-super-code)](https://www.npmjs.com/package/dsh-super-code) [![支持 17 个 Harness 版本](https://img.shields.io/badge/Harness-17%20versions-blue)](docs/Compatibility.md) [![许可证：Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+[![npm 总下载量](https://img.shields.io/npm/dt/dsh-super-code?label=npm%20downloads)](https://npmtrends.com/dsh-super-code) [![npm 当前发布版本](https://img.shields.io/npm/v/dsh-super-code)](https://www.npmjs.com/package/dsh-super-code) [![支持 18 个 Harness 版本](https://img.shields.io/badge/Harness-18%20versions-blue)](docs/Compatibility.md) [![许可证：Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
 更聪明、更节省、更好用的 DeepSeek Harness 编程工具，包含 Super Code 编程预设、代码工作台、工作流工作台、Windows 兼容、远程支持以及更多功能。
 
@@ -75,7 +75,7 @@
 - 代码工作台：更新为默认开启。新增文件改名与移动、快速定位、搜索替换预览、Git 按段暂存和选区修改审阅。新增持久化，重新打开工作台时可以恢复草稿、文件标签和学习进度。
 - 轻量 SSH 项目：统一通过 `remote_bash` 执行，避免挂载失效时误本地目录。
 - Windows 兼容优化：插件会自动重建不完整的内置 Bash 缓存，也修复了 OpenSpec 在长安装路径下无法启动的问题。支持工作区权限修复的桌面宿主可在「设置 → Windows」扫描和修复沙箱留下的低完整性标签。
-- 兼容适配：增加 Harness `0.2.3-alpha.1` 和 `0.2.3-alpha.2`的适配**（官方的 `0.2.3-alpha.1` 版本有问题，不建议使用）**。
+- 兼容适配：增加 Harness `0.2.3-alpha.1`、`0.2.3-alpha.2` 和 `0.2.3-alpha.3` 的适配，允许后续 `0.2.3` 系列安装。**官方 `0.2.3-alpha.1` 存在启动问题，不建议使用。**
 - 问题修复：修复预设语言同步、子 Agent 首轮工具继承、macOS 持久 Bash 退出超时和全局记忆的参数提示。
 - 内置 Skill 和依赖更新：更新了内置 oil-ui 和 Markdown 解析依赖 `marked`。
 
@@ -89,12 +89,14 @@
 
 # 3 安装
 
-验证过的的 DeepSeek Harness 版本（17个）：
+验证过的 DeepSeek Harness 版本（18 个）：
 
 - `0.1.5-rc.3`、`0.1.7-rc.2`、`0.2.0-rc.2`
 - `0.2.1-rc.1` ～ `0.2.1-rc.5`
 - `0.2.2-alpha.2`、`0.2.2-alpha.3`、`0.2.2-rc.1` ～ `0.2.2-rc.5`
-- `0.2.3-alpha.1`、`0.2.3-alpha.2`
+- `0.2.3-alpha.1`、`0.2.3-alpha.2`、`0.2.3-alpha.3`
+
+后续 `0.2.3` 系列的 alpha、rc 和正式版允许安装；未发布版本仍需实际验证。`0.2.4` 及更高系列不自动放行。
 
 [兼容性记录](docs/Compatibility.md)
 
@@ -106,7 +108,7 @@
 
 ## 3.2 Web / 命令行版
 
-Harness `0.2.2-alpha.2` 至 `0.2.3-alpha.1` 要求 Node.js `24.9.0` 或更新版本。`0.2.3-alpha.2` 需要 24.x 中的 `24.22.3` 及以上版本，或 `26.13.1` 及以上版本。插件单独运行时支持 Node.js `22.0.0`。
+Harness `0.2.2-alpha.2` 至 `0.2.3-alpha.1` 要求 Node.js `24.9.0` 或更新版本。`0.2.3-alpha.2` 和 `0.2.3-alpha.3` 需要 24.x 中的 `24.22.3` 及以上版本，或 `26.13.1` 及以上版本。插件单独运行时支持 Node.js `22.0.0`。
 
 ```bash
 npm install -g @deepseek-ai/dsh            # 已安装 dsh 命令可跳过

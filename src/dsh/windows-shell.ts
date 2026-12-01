@@ -10,7 +10,7 @@ import { findGitBash } from '../core/windows-git-bash.js'
 import type { WindowsRuntime } from '../core/windows-runtime.js'
 import { openspecProvider } from './openspec-shell.js'
 import { creatorOf, applyShellLifecycle, ShellPreparationError, shellPreparationFailure } from './windows-shell-lifecycle.js'
-import { toolRuntime } from './tool-access.js'
+import { toolRuntime, registeredTool } from './tool-access.js'
 import { scopeChainOf, scopeOf } from '@deepseek-ai/dsh-scope'
 import type { ToolProfile } from './tool-profiles.js'
 
@@ -191,7 +191,7 @@ export async function apply(ctx: Context): Promise<void> {
         if (enabled || persistent(agent)) restrictChoice(agent, enabled)
         return
       }
-      if (ctx.tools.get('remote_bash', agent)) return
+      if (registeredTool(ctx, 'remote_bash', agent)) return
       const creator = creatorOf(ctx, agent)
       let enabled = creator ? ownershipChoices.get(creator) : undefined
       for (let current: object | undefined = agent; current; current = scopeParentOf(current)) {
@@ -218,7 +218,7 @@ export async function apply(ctx: Context): Promise<void> {
   attachSelection(agent => choice(agent))
   await ctx.plugin(await hostTool(ctx, '@deepseek-ai/dsh-tool-pwsh'))
   ctx.systemPrompt.section({ name: 'super-code:windows-shell', order: 94,
-    text: ({ agent }) => agent && !ctx.tools.get('remote_bash', agent) && choice(agent)
+    text: ({ agent }) => agent && !registeredTool(ctx, 'remote_bash', agent) && choice(agent)
       ? windowsShellInstructions : '' })
   ctx.on('system-prompt/assemble', async (_assembly, { agent }, next) => {
     const assembled = await next()
@@ -227,7 +227,7 @@ export async function apply(ctx: Context): Promise<void> {
   })
   const install = (agent: Agent): Promise<void> => {
     if (disposed) return Promise.resolve()
-    if (ctx.tools.get('remote_bash', agent)) return Promise.resolve()
+    if (registeredTool(ctx, 'remote_bash', agent)) return Promise.resolve()
     restrictChoice(agent, choice(agent))
     const existing = installed.get(agent)
     if (existing) return existing.ready

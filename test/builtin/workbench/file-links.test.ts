@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { fileResource, fileTarget, createFileNavigation, closingFileMentions } from '../../../builtin/workbench/file-links.js'
+import { fileResource, fileTarget, fileFocusTarget, createFileNavigation, closingFileMentions } from '../../../builtin/workbench/file-links.js'
+import { conversationNavigation } from '../../../builtin/ui/navigation.js'
 import { createWorkbenchPreference } from '../../../builtin/workbench/preference.js'
 
 test('宿主文件地址解码保持中文、空格和特殊文件名，不处理其他资源或非法编码', () => {
@@ -29,8 +30,34 @@ test('导航以原会话为单位，交给官方 openView 等待工作台挂载�
   const release = navigation.bind('a', (...args: unknown[]) => calls.push(args))
   navigation.bind('b', () => assert.fail('不应切换其他会话'))
   assert.equal(navigation.open('a', { file: 'a.ts', line: 2 }), true)
-  assert.deepEqual(calls, [['super-code-workbench', '{"file":"a.ts","line":2}']])
+  assert.deepEqual(calls, [['super-code-workbench', { kind: 'super-code-file', file: 'a.ts', line: 2 }]])
   release(); assert.equal(navigation.has('a'), false)
+})
+
+test('工作台读取带类型的文件定位并保留旧会话请求，拒绝无效请求', () => {
+  for (const focus of [{ kind: 'super-code-file', file: '中文.ts', line: 0 }, '{"file":"中文.ts","line":0}']) {
+    assert.deepEqual(fileFocusTarget(focus), { file: '中文.ts', line: 0 })
+  }
+  assert.deepEqual(fileFocusTarget({ kind: 'super-code-file', file: 'a.ts' }), { file: 'a.ts' })
+  for (const focus of [null, '', '{', 'null', '[]', { file: 'a.ts' }, { kind: 'request', file: 'a.ts' },
+    { kind: 'super-code-file', file: '' }, { kind: 'super-code-file', file: 'a.ts', line: -1 },
+    { kind: 'super-code-file', file: 'a.ts', line: 1.5 }]) assert.equal(fileFocusTarget(focus), undefined)
+})
+
+test('普通切页使用官方 selectView，文件定位使用官方 openView，均绑定当前会话', () => {
+  const calls: unknown[] = [], store = {}
+  const entries = {
+    'conversation.session': [{ store, inject: (id: string, actions: unknown) => ({ openView: (...args: unknown[]) => calls.push(['focus', id, actions, ...args]) }) }],
+    'conversation.session.header': [{ store, inject: (id: string, actions: unknown) => ({ selectView: (view: string) => calls.push(['select', id, actions, view]) }) }],
+  }
+  const navigation = conversationNavigation({ entries: (name: keyof typeof entries) => entries[name] })
+  const actions = {}, props = navigation.inject('a', actions)
+  assert.equal(navigation.store, store)
+  props.navigateView('chat', ''); props.navigateView('super-code-skills', '')
+  const focus = { kind: 'super-code-file', file: 'a.ts', line: 4 }
+  props.navigateView('super-code-workbench', focus)
+  assert.deepEqual(calls, [['select', 'a', actions, 'chat'], ['select', 'a', actions, 'super-code-skills'], ['focus', 'a', actions, 'super-code-workbench', focus]])
+  assert.deepEqual(conversationNavigation({ entries: () => [] }).inject('a', actions), {})
 })
 
 test('导航重新绑定后旧组件清理不会删除新句柄', () => {
@@ -82,7 +109,7 @@ test('对话文件链接默认进入工作台，并实时遵守两个开关', as
   preference.save({ enabled: true }); assert.equal(definitions[0].canOpen(address), true)
   let closed = false
   resource.component({ useTabInfo: () => ({ tab: { visible: true, contentId: address, navigation: { revision: 1, params: { line: 5 } }, actions: { close: () => { closed = true } } } }) })
-  assert.deepEqual(opened, [['super-code-workbench', '{"file":"src/a.ts","line":4}']]); assert.equal(closed, true)
+  assert.equal(JSON.stringify(opened), JSON.stringify([['super-code-workbench', { kind: 'super-code-file', file: 'src/a.ts', line: 4 }]])); assert.equal(closed, true)
   assert.equal(registrations.some(item => item.options.id === 'chat'), false)
   for (const dispose of cleanup) dispose?.()
   assert.equal(definitions[0].canOpen(address), false)

@@ -14,7 +14,7 @@ import { Sidebar, rightPanels } from './Sidebar.jsx';
 import { Icon } from './Icon.jsx';
 import { actions, keyOf, matchesShortcut } from '../editor/preferences.js';
 import { workbenchCommands } from '../commands.js';
-import { fileTarget, WORKBENCH_VIEW } from '../file-links.js';
+import { fileTarget, fileFocusTarget, WORKBENCH_VIEW } from '../file-links.js';
 import { Toolbar } from './Toolbar.jsx';
 import { PanelContent } from './PanelContent.jsx';
 import { RecoveryNotice } from './WorkspaceRecovery.jsx';
@@ -73,7 +73,8 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
     let pending = true;
     const pane = groups.snapshot().active;
     void Promise.resolve(pane.ready).then(() => {
-      if (pending) return pane.workbench.visit(JSON.parse(viewRequest.focus));
+      const target = fileFocusTarget(viewRequest.focus);
+      if (pending && target) return pane.workbench.visit(target);
     }).catch(pane.workbench.fail).finally(() => { if (pending) completeViewRequest(); });
     return () => { pending = false; };
   }, [groups, viewRequest, completeViewRequest]);

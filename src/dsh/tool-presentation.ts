@@ -4,7 +4,8 @@ import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type { ToolSchema } from '@deepseek-ai/dsh-llm'
 import { scopeChainOf, scopeOf } from '@deepseek-ai/dsh-scope'
 import { hostModule } from './windows-shell.js'
-import { toolAllowed, toolRuntime, installToolPresentation } from './tool-access.js'
+import { toolAllowed, toolRuntime, installToolPresentation, registeredTool } from './tool-access.js'
+import { applyToolRegistries } from './tool-registries.js'
 import { projectToolSchemas } from './tool-providers.js'
 import { toolGroups } from './tool-profiles.js'
 import { strengthStatusTool, usesEnhancedTurn } from './preset-strength.js'
@@ -40,7 +41,7 @@ function windowsLongDirectory(agent: Agent): boolean {
 }
 
 export function toolExecution(ctx: Context, agent: Agent, requested: 'native' | 'ptc'): { execution: 'native' | 'ptc'; reason?: string } {
-  if (ctx.tools.get('remote_bash', agent)) return { execution: 'native', reason: 'remote' }
+  if (registeredTool(ctx, 'remote_bash', agent)) return { execution: 'native', reason: 'remote' }
   if (windowsLongDirectory(agent)) return { execution: 'native', reason: 'windows-path' }
   if (usesEnhancedTurn(agent)) return { execution: 'native', reason: 'enhanced' }
   return { execution: requested }
@@ -194,19 +195,20 @@ async function applyLegacy(ctx: Context): Promise<void> {
 
 /** 仅选择宿主执行器，执行和权限检查仍由宿主及远程插件负责。 */
 export async function apply(ctx: Context): Promise<void> {
-  const legacy = !('setExecutor' in ctx.tools)
+  const registry = 'setRoot' in ctx.tools
+  const legacy = !registry && !('setExecutor' in ctx.tools)
   let unavailable = false
   ctx.tools.guard(execution => unavailable && execution.agent
-    && (ctx.tools.get('remote_bash', execution.agent) || windowsLongDirectory(execution.agent))
+    && (registeredTool(ctx, 'remote_bash', execution.agent) || windowsLongDirectory(execution.agent))
     ? 'The required native tool executor is unavailable. No tool was executed; restore the host executor before retrying.' : undefined)
-  ctx.tools.guard(execution => execution.agent && ctx.tools.get('remote_bash', execution.agent) && remoteUnsupported(execution.name)
+  ctx.tools.guard(execution => execution.agent && registeredTool(ctx, 'remote_bash', execution.agent) && remoteUnsupported(execution.name)
     ? 'This tool is unavailable in a lightweight remote project. Use remote_bash for commands and file changes, with its normal DSH approval. No command was run or retried.' : undefined)
   ctx.systemPrompt.section({ name: 'super-code:remote-tools', order: 94, text: ({ agent }) =>
-    agent && ctx.tools.get('remote_bash', agent)
+    agent && registeredTool(ctx, 'remote_bash', agent)
       ? 'This is a lightweight remote project. Call remote_bash directly for commands and file changes on the remote machine. Native file mutation tools are unavailable because the mount is not verified. Use native file tools only for reads through a working mount; if reads fail or search is unexpectedly empty, inspect the remote project through remote_bash before concluding files are absent. Super Code task and memory tools remain available. Local shells, background jobs, interactive terminals, worktrees, workflows and subagent execution are unavailable. CLI programs and Skill scripts must exist on the remote machine; bundled local executables are not installed there. Check recoverable trash commands on the remote machine, such as gio trash or trash-put; if none is available, stop. Inspect existing content before changing it and verify the result afterward. If a command fails or is interrupted, inspect its effects before deciding what remains; never replay a write automatically. Remote command approval, cancellation and disconnection checks still apply. Never fall back to local execution when disconnected.' : '' })
   ctx.on('system-prompt/assemble', async (_assembly, { agent }, next) => {
     const assembled = await next()
-    if (!agent || !ctx.tools.get('remote_bash', agent)) return assembled
+    if (!agent || !registeredTool(ctx, 'remote_bash', agent)) return assembled
     return { ...assembled,
       ...legacy ? { tools: unavailable ? [] : assembled.tools.filter(tool => !remoteUnsupported(tool.name)) } : {},
       sections: assembled.sections.filter(section => section.name !== 'super-code:windows-shell'
@@ -214,8 +216,16 @@ export async function apply(ctx: Context): Promise<void> {
     }
   })
   try {
-    if (!legacy) await applyExecutors(ctx, ctx.tools as unknown as ExecutorTools)
-    else await applyLegacy(ctx)
+    if (registry) {
+      await applyToolRegistries(ctx, {
+        native: agent => !!(agent && (usesEnhancedTurn(agent) || windowsLongDirectory(agent) || registeredTool(ctx, 'remote_bash', agent))),
+        project: (definitions, agent) => projectToolSchemas(ctx, visible(ctx,
+          remoteTools(definitions) ? definitions.filter(tool => !remoteUnsupported(tool.name)) : definitions, agent), agent),
+      })
+      return
+    }
+    if (!legacy) { await applyExecutors(ctx, ctx.tools as unknown as ExecutorTools); return }
+    await applyLegacy(ctx)
   } catch (error) {
     unavailable = true
     ctx.logger.warn('Tool presentation is unavailable; required remote and long-directory execution is disabled.', error)

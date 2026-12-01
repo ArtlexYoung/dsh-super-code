@@ -3,7 +3,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type { ToolSchema } from '@deepseek-ai/dsh-llm'
 import { hostModule, apply as applyShell } from './windows-shell.js'
-import { registerManagedTool } from './tool-access.js'
+import { registerManagedTool, registeredTool, registeredToolSchemas } from './tool-access.js'
 import type { ToolRuntime, ToolRegistration } from './tool-access.js'
 import { isManagedTool, toolGroups } from './tool-profiles.js'
 import type { ToolProfile } from './tool-profiles.js'
@@ -16,7 +16,7 @@ const shellDefinitions = new WeakMap<ToolDefinition, (agent?: Agent) => ToolDefi
 /** 声明和 SDK 使用当前会话的原装参数，与执行时的严格校验保持一致。 */
 export function projectToolSchemas<T extends ToolSchema>(ctx: Context, tools: readonly T[], agent?: Agent): T[] {
   return tools.flatMap(tool => {
-    const registered = ctx.tools.get(tool.name, agent ?? scopeOf(ctx))
+    const registered = registeredTool(ctx, tool.name, agent ?? scopeOf(ctx))
     const select = registered && shellDefinitions.get(registered)
     if (!select) return [tool]
     const selected = select(agent)
@@ -28,10 +28,11 @@ export function projectToolSchemas<T extends ToolSchema>(ctx: Context, tools: re
 async function providerContext(ctx: Context, register: (definition: ToolDefinition, options?: ToolRegistration) => () => void): Promise<Context> {
   const tools = ctx.get('tools')!
   const owner = ctx.isolate('tools')
-  const facade = { register,
-    get: tools.get.bind(tools), schemas: tools.schemas.bind(tools),
-    guard: tools.guard.bind(tools), restrict: tools.restrict.bind(tools), execute: tools.execute.bind(tools),
-  }
+  const facade = { register, ...Object.fromEntries(
+    ['get', 'getAll', 'include', 'setRoot', 'schemas', 'guard', 'restrict', 'execute', 'checkGuards'].flatMap(name => {
+      const method: unknown = Reflect.get(tools, name)
+      return typeof method === 'function' ? [[name, method.bind(tools)]] : []
+    })) }
   // 依赖方只看得到已经激活的服务；每个隔离服务须有独立且已完成初始化的拥有者。
   const provider = await owner.plugin({ apply(scope: Context) {
     scope.provide('tools', facade as unknown as typeof tools)
@@ -132,8 +133,8 @@ export async function mountToolProviders(ctx: Context, runtime: ToolRuntime): Pr
   const available = (name: string): boolean => registered.has(name) && (!shellVariants.has(name) || shellVariants.get(name)!.size > 0)
   return { shellAvailable: kind => [...shellVariants.values()].some(variants => variants.has(kind)),
     catalog: () => [...toolGroups.flatMap(group => group.tools.map(name => ({ name, group: group.id,
-    available: available(name) || group.id === 'super-code' && !!ctx.get('tools')!.get(name, scopeOf(ctx)),
+    available: available(name) || group.id === 'super-code' && !!registeredTool(ctx, name, scopeOf(ctx)),
     ...available(name) ? {} : { reason: reasons.get(group.id) ?? 'The host did not register this tool or its required service is unavailable.' },
-  }))), ...ctx.tools.schemas(scopeOf(ctx)).filter(tool => tool.name !== 'run_code' && !isManagedTool(tool.name))
+  }))), ...registeredToolSchemas(ctx, scopeOf(ctx)).filter(tool => tool.name !== 'run_code' && !isManagedTool(tool.name))
       .map(tool => ({ name: tool.name, group: 'external', available: true, description: tool.description }))] }
 }

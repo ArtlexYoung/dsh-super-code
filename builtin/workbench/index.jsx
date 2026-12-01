@@ -2,12 +2,13 @@ import React, { useMemo, useSyncExternalStore } from 'react';
 import { workspaceApi } from './remote.js';
 export { descriptors } from './remote.js';
 import { featureView } from '../ui/boundary.js';
+import { conversationNavigation } from '../ui/navigation.js';
 import { NS, zh, en } from './locales.js';
 import stylesheet from './style.css';
 import fontStyles from './fonts/style.js';
 import { createWorkbenchPreference, createEditorPreference } from './preference.js';
 import { createLayoutPreference } from './layout.js';
-import { closingFileMentions, registerFileNavigation } from './file-links.js';
+import { closingFileMentions, registerFileNavigation, WORKBENCH_VIEW, FILE_FOCUS } from './file-links.js';
 export { createWorkbenchPreference } from './preference.js';
 
 export function SafeMarkdown(props) {
@@ -26,7 +27,7 @@ export function apply(ctx, { Button, Select, MarkdownText, Conversation, prefere
   });
   function Workbench(props) {
     const { Workbench: WorkbenchView } = require('./components/Workbench.jsx');
-    return featureView(WorkbenchView, { ...props, t: props.t || ctx.locale.bind('dshSuperCode') });
+    return featureView(WorkbenchView, { ...props, openView: props.navigateView || props.openView, t: props.t || ctx.locale.bind('dshSuperCode') });
   }
   function WorkbenchButton({ title, ...props }) { return React.createElement(Button, { ...props, title, 'aria-label': props['aria-label'] || title }); }
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'super-code: workbench locale');
@@ -77,17 +78,23 @@ export function apply(ctx, { Button, Select, MarkdownText, Conversation, prefere
     return { cwd, current: typeof current === 'string' && current ? current : cwd };
   }
   registerFileNavigation(ctx, { preference, fileContext, t });
+  ctx.inject(['uiConversation'], ready => {
+    ready.uiConversation.views.register({ target: WORKBENCH_VIEW, accepts: [FILE_FOCUS],
+      create: () => ({ empty: null, replace: () => null, apply: () => null }) });
+  });
   ctx.inject(['remote.superCodeWorkbench', 'remote.session'], ready => {
-    const contribution = {
-      name: 'conversation.view', id: 'super-code-workbench', order: 20, locale: NS, label: () => t('title'),
-      inject: sessionId => {
-        const workbench = workspace(ready.remote.superCodeWorkbench, sessionId);
-        return { workbench, Button: WorkbenchButton, Select, MarkdownText, Conversation, conversationRemote: ready.remote,
-          conversationT: ctx.locale.bind('dshSuperCode'), fileContext: () => fileContext(sessionId),
-          fileMentions: (chat, openFile) => closingFileMentions(chat, mentions, sessionId, openFile) };
-      },
-    };
     ready.slots.inject('conversation.view', () => {
+      const navigation = conversationNavigation(ready.slots);
+      const contribution = {
+        name: 'conversation.view', id: 'super-code-workbench', order: 20, locale: NS, label: () => t('title'),
+        store: navigation.store,
+        inject: (sessionId, actions) => {
+          const workbench = workspace(ready.remote.superCodeWorkbench, sessionId);
+          return { ...navigation.inject(sessionId, actions), workbench, Button: WorkbenchButton, Select, MarkdownText, Conversation, conversationRemote: ready.remote,
+            conversationT: ctx.locale.bind('dshSuperCode'), fileContext: () => fileContext(sessionId),
+            fileMentions: (chat, openFile) => closingFileMentions(chat, mentions, sessionId, openFile) };
+        },
+      };
       let dispose = () => {};
       let enabled;
       const update = () => {

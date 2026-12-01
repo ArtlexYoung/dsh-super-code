@@ -2,6 +2,18 @@ import React, { useEffect } from 'react';
 
 /** 文件导航沿用宿主资源地址，路径在点击时按原会话的当前目录解析。 */
 export const WORKBENCH_VIEW = 'super-code-workbench';
+export const FILE_FOCUS = 'super-code-file';
+
+/** 定位是外部输入；旧会话保存的 JSON 字符串也在此转换一次。 */
+export function fileFocusTarget(focus) {
+  let target = focus;
+  if (typeof focus === 'string') {
+    try { target = JSON.parse(focus); } catch { return undefined; }
+  } else if (focus?.kind !== FILE_FOCUS) return undefined;
+  if (typeof target?.file !== 'string' || !target.file) return undefined;
+  if (target.line !== undefined && (!Number.isInteger(target.line) || target.line < 0)) return undefined;
+  return { file: target.file, ...(target.line === undefined ? {} : { line: target.line }) };
+}
 
 export function fileResource(address) {
   const prefix = 'dsh-resource://file/session/';
@@ -48,7 +60,7 @@ export function createFileNavigation() {
     open(sessionId, target) {
       const openView = views.get(sessionId);
       if (!openView) return false;
-      openView(WORKBENCH_VIEW, JSON.stringify(target));
+      openView(WORKBENCH_VIEW, { kind: FILE_FOCUS, ...target });
       return true;
     },
   };

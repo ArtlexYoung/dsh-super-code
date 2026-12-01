@@ -1,14 +1,14 @@
 import { isAgentLoopRequest } from '@deepseek-ai/dsh-llm'
 import { apply as applyHarnessMM } from './dsh-plugin/harnessmm-desktop/lib/index.js'
 
-export function apply(ctx, enabledForAgent, enabledForSession) {
+export function apply(ctx, enabledForAgent, enabledForSession, options = {}) {
   applyHarnessMM({
     get: ctx.get.bind(ctx),
     tools: {
-      schemas: () => ctx.tools.schemas(),
-      register: tool => typeof ctx.tools.resolve === 'function'
+      schemas: options.schemas || (() => ctx.tools.schemas()),
+      register: options.register || (tool => typeof ctx.tools.resolve === 'function'
         ? ctx.tools.register(tool, { when: ({ agent }) => enabledForAgent(agent) })
-        : ctx.tools.register(tool),
+        : ctx.tools.register(tool)),
     },
     systemPrompt: {
       section(section) {

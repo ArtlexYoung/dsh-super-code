@@ -16,10 +16,11 @@ import { ToolRuntime } from '@deepseek-ai/dsh-tools'
 import { applyPresetStrength, markSuperCodePreset } from '../../src/dsh/preset-strength.js'
 import type { StrengthSettings } from '../../src/dsh/preset-strength.js'
 
-async function fixture(root: string) {
+async function fixture(root: string, registryHost = false) {
   const ctx = new Context()
   new SystemPrompt(ctx, {})
   new ToolRuntime(ctx)
+  if (registryHost) Object.defineProperty(ctx.tools, 'setRoot', { value: () => () => {} })
   new SessionStore(ctx)
   await ctx.plugin(Storage)
   await ctx.plugin(StorageJson, { root })
@@ -44,6 +45,19 @@ async function fixture(root: string) {
   }
   return { ctx, settings, session }
 }
+
+test('registry hosts register the strength tool only inside Super Code preset scopes', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'super-code-strength-registry-'))
+  const h = await fixture(root, true)
+  t.after(async () => { await h.ctx.fiber.dispose(); await rm(root, { recursive: true, force: true }) })
+  const superCode = h.session('registry-super-code'), official = h.session('registry-standard', false)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(h.ctx.tools.schemas().some(tool => tool.name === 'harnessmm_status'), false)
+  await h.settings.save('registry-super-code', 'enhanced')
+  superCode.start(1); official.start(1)
+  assert.equal((await superCode.assemble()).tools.some(tool => tool.name === 'harnessmm_status'), true)
+  assert.equal((await official.assemble()).tools.some(tool => tool.name === 'harnessmm_status'), false)
+})
 
 test('preset strength records survive restart and session updates preserve other selections', async t => {
   const root = await mkdtemp(join(tmpdir(), 'super-code-strength-'))

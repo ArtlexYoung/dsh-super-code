@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { WorkflowLibrary } from './Library.jsx';
 import { pageMemory, usePageState } from './page-state.js';
-import { fileTarget, WORKBENCH_VIEW } from '../workbench/file-links.js';
+import { fileTarget, WORKBENCH_VIEW, FILE_FOCUS } from '../workbench/file-links.js';
 import { WorkflowAgents, useWorkflowAgents } from './Agents.jsx';
 import { Splitter } from '../workbench/components/Splitter.jsx';
 import { WorkflowConversation } from './Conversation.jsx';
@@ -20,7 +20,7 @@ export function WorkflowWorkspace({ Conversation, conversationRemote, detailT, .
   const cwd = props.useSessions(state => state.byId[sessionId]?.cwd);
   const openFile = (path, options) => {
     if (!props.hasWorkbench()) { setError(t('enableWorkbench')); return; }
-    setError(''); openView(WORKBENCH_VIEW, JSON.stringify(fileTarget(path, options, { cwd })));
+    setError(''); openView(WORKBENCH_VIEW, { kind: FILE_FOCUS, ...fileTarget(path, options, { cwd }) });
   };
   const selectAgent = (id, focus = false) => { agents.select(id); reveal(focus); };
   const navigate = (view, request) => {

@@ -1,6 +1,8 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
+import type { ToolSchema } from '@deepseek-ai/dsh-llm'
+import type { ScopeKey } from '@deepseek-ai/dsh-scope'
 import type { ToolProfile } from './tool-profiles.js'
 import { scopeChainOf, scopeOf } from '@deepseek-ai/dsh-scope'
 
@@ -21,6 +23,35 @@ export interface ToolRuntime {
 }
 const runtimes = new WeakMap<object, ToolRuntime>()
 const presentations = new WeakMap<object, { select(agent: Agent, mode: 'native' | 'ptc'): void }>()
+export interface ToolSource {
+  get(name: string, scope?: ScopeKey): ToolDefinition | undefined
+  getAll(scope?: ScopeKey): readonly ToolDefinition[]
+}
+const sources = new WeakMap<object, ToolSource>()
+
+/** 新宿主的 tools.get 只读取根入口；工具方案仍需查询根收到的原始注册。 */
+export function installToolSource(ctx: Context, source: ToolSource): void {
+  const scope = scopeOf(ctx)!
+  sources.set(scope, source)
+  ctx.effect(() => () => { sources.delete(scope) })
+}
+function sourceOf(ctx: Context, scope?: ScopeKey): ToolSource | undefined {
+  for (const owner of scopeChainOf(scope ?? scopeOf(ctx))) {
+    const source = sources.get(owner)
+    if (source) return source
+  }
+  return undefined
+}
+export function registeredTool(ctx: Context, name: string, scope?: ScopeKey): ToolDefinition | undefined {
+  const source = sourceOf(ctx, scope)
+  return source ? source.get(name, scope) : ctx.tools.get(name, scope)
+}
+export function registeredToolSchemas(ctx: Context, scope?: ScopeKey): readonly ToolSchema[] {
+  const source = sourceOf(ctx, scope)
+  if (source) return source.getAll(scope)
+  if ('getAll' in ctx.tools) return (ctx.tools as unknown as ToolSource).getAll(scope)
+  return ctx.tools.schemas(scope)
+}
 
 export function installToolRuntime(ctx: Context, runtime: ToolRuntime): void {
   const scope = scopeOf(ctx)

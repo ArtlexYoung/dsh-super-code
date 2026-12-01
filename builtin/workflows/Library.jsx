@@ -13,7 +13,7 @@ import { Catalog } from './Catalog.jsx';
 import { Execution } from './Execution.jsx';
 import { executionFacts } from './execution.js';
 import { pageMemory, usePageState, usePageScroll } from './page-state.js';
-import { fileTarget, WORKBENCH_VIEW } from '../workbench/file-links.js';
+import { fileTarget, WORKBENCH_VIEW, FILE_FOCUS } from '../workbench/file-links.js';
 import stylesheet from './style.css';
 
 const allSkills = catalog.flatMap(pack => pack.skills.map(skill => ({ ...skill, pack: pack.id })));
@@ -121,7 +121,7 @@ export function WorkflowLibrary({ api, subscribe, sessionId, useSessions, useInp
   };
   const openFile = path => {
     if (!hasWorkbench()) { setError(t('enableWorkbench')); return; }
-    openView(WORKBENCH_VIEW, JSON.stringify(fileTarget(path, {}, { cwd: facts.cwd })));
+    openView(WORKBENCH_VIEW, { kind: FILE_FOCUS, ...fileTarget(path, {}, { cwd: facts.cwd }) });
   };
   const contextFor = card => taskContext({ route, card, cards, run: persisted, goal: run.goal || facts.goal, language, t });
   const context = mission ? contextFor(step) : '';

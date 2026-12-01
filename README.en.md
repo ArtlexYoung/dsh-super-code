@@ -38,7 +38,7 @@ Preset strength results on 35 development tasks (Dev27 + Pro V2) and DSH-Bench T
 | Test100 · Model requests | 977 | 872 (-10.7%) | 886 (-9.3%) | 962 (-1.5%) |
 | Test100 · Solving time<br>Total / Median per task | 158.2 min<br>68.0 s | 144.0 min (-9.0%)<br>57.6 s (-15.3%) | 162.3 min (+2.6%)<br>59.1 s (-13.1%) | 138.3 min (-12.6%)<br>49.7 s (-26.9%) |
 
-Balanced uses the measured results from the official Super Code 0.4.0 release. Enhanced uses the structured continuation experiment. Parentheses show the relative change from Official Standard. Official Standard passed zero Dev27 tasks, so that row shows the pass-rate difference in percentage points (pp). [Historical summary](#54-historical-summary)
+Balanced uses the measured results from the official Super Code 0.4.0 release. Enhanced uses the structured continuation experiment. Parentheses show the relative change from Official Standard. Official Standard passed zero Dev27 tasks, so that row shows the pass-rate difference in percentage points (pp). [Historical summary](#54-historical-summary) · [Benchmark suites and runner](eval/preset-strength/README.md)
 
 ## 1.2 Extension panels
 

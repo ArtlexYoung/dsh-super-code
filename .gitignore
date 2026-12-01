@@ -32,6 +32,11 @@ VALIDATION.md
 !/eval/glm/*.py
 !/eval/glm/README.md
 !/eval/glm/ScriptProvenance.json
+!/eval/preset-strength/
+/eval/preset-strength/*
+!/eval/preset-strength/README.md
+!/eval/preset-strength/run.py
+!/eval/preset-strength/tasks.json
 
 # Local package/build state.
 node_modules/

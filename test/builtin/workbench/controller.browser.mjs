@@ -46,6 +46,31 @@ try {
       });
       assert.deepEqual(state,{file:'a.ts',back:[2,5],forward:8,afterTyping:[2,5],forwardAfterBranch:false});
     });
+    await t.test('输入一次同步光标和未保存状态，同步视图不重复发送，已有脏标签保持原列表', async () => {
+      const result = await page.evaluate(async () => {
+        const { a, b } = window.test;
+        for (const view of [a, b]) await view.visit({ file: 'a.ts' });
+        const states = [[], []];
+        const stop = [a, b].map((view, index) => view.subscribe(() => {
+          const { cursor, status, tabs, unsaved } = view.snapshot();
+          states[index].push({ character: cursor.character, status, dirty: tabs[0].dirty, preview: tabs[0].preview, unsaved: unsaved.length });
+        }));
+        try {
+          const first = { from: 0, insert: 'xy' };
+          a.view().dispatch({ changes: first, selection: { anchor: 2 }, userEvent: 'input.type' });
+          const edited = states.map(rows => rows.splice(0));
+          const tabs = [a.snapshot().tabs, b.snapshot().tabs];
+          a.view().dispatch({ changes: { from: 2, insert: 'z' }, selection: { anchor: 3 }, userEvent: 'input.type' });
+          const continued = states.map(rows => rows.splice(0));
+          const keptTabs = [a, b].map((view, index) => view.snapshot().tabs === tabs[index]);
+          a.view().dispatch({ changes: { from: 0, to: 3 }, selection: { anchor: 0 }, userEvent: 'delete' });
+          return { edited, continued, keptTabs, restored: states, texts: [a, b].map(view => view.view().state.doc.toString()) };
+        } finally { for (const unsubscribe of stop) unsubscribe(); }
+      });
+      const dirty = character => ({ character, status: 'unsaved', dirty: true, preview: false, unsaved: 1 });
+      const clean = { character: 0, status: 'saved', dirty: false, preview: false, unsaved: 0 };
+      assert.deepEqual(result, { edited: [[dirty(2)], [dirty(0)]], continued: [[dirty(3)], [dirty(0)]], keptTabs: [true, true], restored: [[clean], [clean]], texts: ['0123456789', '0123456789'] });
+    });
     await t.test('在历史位置前插入新行后，后退仍定位原代码字符', async () => {
       const state=await page.evaluate(async()=>{
         const{a}=window.test;await a.visit({file:'a.ts'});

@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useRef, useState } from 'react';
+import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { FileIcon } from './FileIcon.jsx';
 import { Icon } from './Icon.jsx';
 import { Floating, useDialogKeyboard } from './Floating.jsx';
@@ -34,7 +34,7 @@ export function CloseFile({ path, workbench, snapshot, Button, t, inline }) {
 export function Tabs({ snapshot, workbench, Button, t, onlyFile = false, secondary = false, drag, editorViewTitle, closeEditorView, openEditorView, editorWindowPending }) {
   const container = useRef(null), gesture = useRef(null), suppressClick = useRef(false), [drop, setDrop] = useState(null);
   const [overflow, setOverflow] = useState(false);
-  const directories = tabDirectories(snapshot.tabs);
+  const directories = useMemo(() => tabDirectories(snapshot.tabs), [snapshot.tabs]);
   useLayoutEffect(() => () => {
     if (gesture.current?.frame != null) cancelAnimationFrame(gesture.current.frame);
     gesture.current = null;

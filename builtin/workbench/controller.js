@@ -121,7 +121,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
     return { file: current, kind: snapshot.editorKind, line: line.number - 1, character: from - line.from, length: head === null ? range.to - range.from : 0 };
   }
   let selectionGroup = null;
-  function cursor(update) {
+  function cursor(update, patch) {
     const value = position(), previous = history[at];
     if (!moving && at >= 0 && value) {
       const pointer = update?.transactions.some(transaction => transaction.isUserEvent('select.pointer'));
@@ -132,7 +132,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
       } else history[at] = value;
       selectionGroup = group;
     }
-    publish({ cursor: snapshot.editorKind === 'browser' ? null : value, back: at > 0, forward: at < history.length - 1 });
+    publish({ ...patch, cursor: snapshot.editorKind === 'browser' ? null : value, back: at > 0, forward: at < history.length - 1 });
   }
   async function updateIndex(file = current) {
     if (!editor) return;
@@ -167,10 +167,13 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
         autosave.change(current);
       }
       reading.changed(current);
-      publish({ tabs: tabs(), status: doc.dirty ? t('unsaved') : t('saved') });
+      const dirty = doc.dirty, tab = snapshot.tabs.find(item => item.kind === 'file' && item.path === current);
+      const tabsChanged = tab?.dirty !== dirty || tab.preview;
+      cursor(update, { ...(tabsChanged ? { tabs: tabs() } : {}), status: t(dirty ? 'unsaved' : 'saved') });
       clearTimeout(timer); timer = setTimeout(() => { void updateIndex().catch(fail); }, 180);
+      return;
     }
-    if (update.docChanged || update.selectionSet) cursor(update);
+    if (update.selectionSet) cursor(update);
   }
   function rememberEditor() {
     if (!current || !editor?.view) return;
@@ -736,8 +739,10 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
     }
     if (['files', 'directory', 'saved', 'git'].includes(event.kind)) changes.invalidate();
     if (event.kind === 'text' && current === event.path && editor?.view) {
+      const view = editor.view, previous = view.state.doc;
       synchronizing = true; receiving = true;
-      try { editor.view.dispatch({ changes: event.changes }); } finally { synchronizing = false; receiving = false; }
+      try { view.dispatch({ changes: event.changes }); } finally { synchronizing = false; receiving = false; }
+      if (view.state.doc !== previous) return; // changed() 已更新当前文件的界面和索引。
     }
     if (event.kind === 'text' && current !== event.path && states.has(event.path)) states.set(event.path, states.get(event.path).update({ changes: event.changes }).state);
     if (event.kind === 'text') { reading.changed(event.path); if (event.path !== current) void updateIndex(event.path).catch(fail); }

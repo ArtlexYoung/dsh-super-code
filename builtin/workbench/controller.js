@@ -454,9 +454,25 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
       }
       const paths = new Set(listing.files);
       for (const path of [...index.files.keys()]) if (!paths.has(path) && !documents.has(path)) index.remove(path);
-      for (const path of new Set([...listing.files, ...project.documents.keys()])) {
+      const scanPaths = [...new Set([...listing.files, ...project.documents.keys()])];
+      const reads = new Map();
+      let nextRead = 0;
+      // Overlap file requests with parsing, and consume results in project order.
+      function queueReads() {
+        abort.signal.throwIfAborted();
+        while (reads.size < 4 && nextRead < scanPaths.length) {
+          const path = scanPaths[nextRead++], doc = project.documents.get(path);
+          if (doc ? doc.text !== doc.original : cached[path]) continue;
+          const version = doc?.version;
+          const result = Promise.resolve().then(() => api.read(path, abort.signal)).then(file => ({ file }), error => ({ error }));
+          reads.set(path, { doc, version, result });
+        }
+      }
+      queueReads();
+      for (const path of scanPaths) {
         abort.signal.throwIfAborted();
         let doc = project.documents.get(path), text; const version = doc?.version;
+        const queued = reads.get(path);
         try {
           if (!doc && cached[path]) {
             index.restore(path, cached[path]); retained.add(path);
@@ -466,9 +482,19 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
           let disk;
           if (doc && doc.text !== doc.original) text = doc.text;
           else {
-            const loaded = await api.read(path, abort.signal);
-            disk = loaded;
+            let loaded;
+            if (queued && queued.doc === doc && queued.version === version) {
+              const outcome = await queued.result;
+              if ('error' in outcome) throw outcome.error;
+              loaded = outcome.file;
+            } else {
+              if (queued) await queued.result;
+              abort.signal.throwIfAborted();
+              loaded = await api.read(path, abort.signal);
+            }
             abort.signal.throwIfAborted();
+            if (reads.delete(path)) queueReads();
+            disk = loaded;
             doc = project.documents.get(path);
             text = doc && (doc.text !== doc.original || doc.version !== version) ? doc.text : loaded.text;
             if (doc && doc.text === doc.original && doc.version === version && doc.version !== loaded.version) {
@@ -491,6 +517,8 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
           if (error.message.includes('WORKBENCH_NOT_FILE') && doc && doc.text === doc.original && doc.version === version) {
             project.documents.delete(path); project.publish({ kind: 'files', path, source: origin }); forgetFiles(path);
           } else partial = true;
+        } finally {
+          if (reads.delete(path) && !abort.signal.aborted) queueReads();
         }
         if (Date.now() - updated >= 100) { publish({ indexed: index.files.size }); updated = Date.now(); }
       }

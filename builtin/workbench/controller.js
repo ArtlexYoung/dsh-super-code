@@ -271,24 +271,29 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
     cursor(); return true;
   }
   function stopRestoring() { recovery?.stop(); stopRecovery?.(); resuming?.abort(); }
-  function visit(target, restoring = false) {
+  function visit(target, restoring = false, { reportError = !restoring } = {}) {
     if (!restoring) stopRestoring();
-    if (target.library) { controller.panel({ kind: 'library', title: target.file, target }); return Promise.resolve(); }
+    if (target.library) { controller.panel({ kind: 'library', title: target.file, target }); return Promise.resolve(true); }
     const ready = binding, request = ++requested;
     opening?.controller.abort();
     const work = navigation.then(async () => {
       await ready;
-      if (binding !== ready || request !== requested) return;
+      if (binding !== ready || request !== requested) return false;
       const previous = position(true); if (at >= 0 && previous) history[at] = previous;
       moving = true;
-      try { if (await display(target)) { history.splice(at + 1); history.push(position()); at++; } }
+      try {
+        if (!await display(target)) return false;
+        history.splice(at + 1); history.push(position()); at++;
+        return binding === ready && request === requested;
+      }
       finally { moving = false; cursor(); }
     });
-    navigation = work.catch(restoring ? () => {} : fail); return work;
+    navigation = work.catch(reportError ? fail : () => {}); return work;
   }
   function move(direction) {
     stopRestoring();
     const ready = binding;
+    requested++;
     opening?.controller.abort();
     const work = navigation.then(async () => {
       await ready;
@@ -996,12 +1001,18 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
     },
     async openConversation(row, show = true) {
       const ready = binding;
-      try { await visit({ file: row.file, threadId: row.id }); }
+      const openingConversation = visit({ file: row.file, threadId: row.id }, false, { reportError: false });
+      const request = requested;
+      const currentRequest = () => ready === binding && request === requested;
+      try { if (!await openingConversation || !currentRequest()) return false; }
       catch (error) {
-        if (ready === binding && error.message === 'WORKBENCH_NOT_FILE') assistant.validateRestored(row.file);
-        if (!show || error.message !== 'WORKBENCH_NOT_FILE') throw error;
+        if (!currentRequest()) return false;
+        if (error.message !== 'WORKBENCH_NOT_FILE') throw error;
+        assistant.validateRestored(row.file);
+        if (!show) throw error;
       }
-      if (show && ready === binding) assistant.open(row.id);
+      if (show) assistant.open(row.id);
+      return true;
     },
     menu(value) { publish({ fileMenu: value }); },
     copyFile({ path, type }) { publish({ fileClipboard: { path, type }, status: t('fileCopied'), error: '' }); },

@@ -38,6 +38,8 @@ export function EditorPane({ pane, rect, groups, active, hidden, drop, drag, spl
   const editor = useRef(null), tooltips = useRef(null), opened = useRef(false);
   const [previews, setPreviews] = useState(() => pane.previews || new Set(initialPreview ? [initialPreview] : []));
   const [picker, setPicker] = useState(null), closePicker = useCallback(() => setPicker(null), []);
+  const pickerSequence = useRef(0);
+  const choosePicker = useCallback(target => setPicker({ ...target, key: ++pickerSequence.current }), []);
   useLayoutEffect(closePicker, [snapshot.file, hidden, closePicker]);
   const contentMotion = useContentMotion(!hidden && !children ? snapshot.file : '');
   const browser = snapshot.editorKind === 'browser';
@@ -73,7 +75,7 @@ export function EditorPane({ pane, rect, groups, active, hidden, drop, drag, spl
 
   const inlineScope = workbenchTheme(snapshot.preferences.palette).scope === 'top';
   const view = name && !markdown && !browser && workbench.view();
-  const scope = view && <ScopePath view={view} file={file} workbench={workbench} inline={inlineScope} pick={setPicker} Button={Button} t={t} />;
+  const scope = view && <ScopePath view={view} file={file} workbench={workbench} inline={inlineScope} pick={choosePicker} Button={Button} t={t} />;
   const act = callback => () => { Promise.resolve().then(callback).catch(workbench.fail); };
   const preview = name && (markdown || showBoth) && <MarkdownPreview key={file} document={workbench.view()?.state.doc} file={file}
     cwd={cwd} workbench={workbench} list={list} revealDirectory={revealDirectory} t={t} />;
@@ -83,8 +85,8 @@ export function EditorPane({ pane, rect, groups, active, hidden, drop, drag, spl
     {!children && !browser && Boolean(name) && <div className="sc-wb-path">
       <div className="sc-wb-path-row">
         <div className="sc-wb-path-location">
-          {parts.length > 0 && <span className="sc-wb-path-folders" title={parts.join('/')}>{parts.map((part, index) => <React.Fragment key={index}><Button aria-haspopup="listbox" aria-label={message(t, 'browseSiblings', { name: part })} onClick={event => setPicker({ file, anchor: event.currentTarget, directory: parts.slice(0, index).join('/') })}>{part}</Button><i className="sc-wb-path-separator" aria-hidden="true" /></React.Fragment>)}</span>}
-          {name ? <><FileIcon path={name} /><Button className="sc-wb-path-name" title={file} aria-haspopup="listbox" aria-label={message(t, 'browseSiblings', { name })} onClick={event => setPicker({ file, anchor: event.currentTarget, directory: parts.join('/') })}>{name}</Button></> : <span>{t('title')}</span>}
+          {parts.length > 0 && <span className="sc-wb-path-folders" title={parts.join('/')}>{parts.map((part, index) => <React.Fragment key={index}><Button aria-haspopup="listbox" aria-label={message(t, 'browseSiblings', { name: part })} onClick={event => choosePicker({ file, anchor: event.currentTarget, directory: parts.slice(0, index).join('/') })}>{part}</Button><i className="sc-wb-path-separator" aria-hidden="true" /></React.Fragment>)}</span>}
+          {name ? <><FileIcon path={name} /><Button className="sc-wb-path-name" title={file} aria-haspopup="listbox" aria-label={message(t, 'browseSiblings', { name })} onClick={event => choosePicker({ file, anchor: event.currentTarget, directory: parts.join('/') })}>{name}</Button></> : <span>{t('title')}</span>}
         </div>
         {inlineScope && scope}
         {isMarkdown && <Button title={t(markdown ? 'markdownSource' : 'markdownPreview')} aria-label={t(markdown ? 'markdownSource' : 'markdownPreview')}
@@ -107,7 +109,7 @@ export function EditorPane({ pane, rect, groups, active, hidden, drop, drag, spl
       </div>
     </div>
     }
-    {!children && picker?.file === file && picker && <BreadcrumbPicker target={picker} close={closePicker} list={list} workbench={workbench} Button={Button} t={t} />}
+    {!children && picker?.file === file && picker && <BreadcrumbPicker key={picker.key} target={picker} close={closePicker} list={list} workbench={workbench} Button={Button} t={t} />}
     <div ref={contentMotion} className="sc-wb-editor-area" hidden={!!children} data-markdown-split={showBoth}>
       <div ref={editor} className="sc-wb-editor" hidden={markdown || browser} />
       {snapshot.tabs.some(tab => tab.kind === 'browser') && <div className="sc-wb-browser-host" hidden={!browser || hidden}>

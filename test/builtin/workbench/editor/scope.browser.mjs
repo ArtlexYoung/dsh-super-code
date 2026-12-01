@@ -17,7 +17,7 @@ const text = [
   '    return tasks.map(normalize);', '  }', '}', '',
   'function other() {', '  return "done";', '}',
 ].join('\n');
-const tooltipCss = await readFile(join(repo, 'builtin/ui/style.css'), 'utf8');
+const tooltipCss = await readFile(join(repo, 'builtin/ui/style.css'), 'utf8') + await readFile(join(repo, 'builtin/ui/theme.css'), 'utf8');
 const fixture = `import React,{useRef,useEffect}from 'react';import{createRoot}from'react-dom/client';
 import{Workbench}from'./builtin/workbench/components/Workbench.jsx';import{createWorkbench}from'./builtin/workbench/controller.js';
 import{zh}from'./builtin/workbench/locales.js';import css from'./builtin/workbench/style.css';import fonts from'./builtin/workbench/fonts/style.js';
@@ -30,13 +30,16 @@ const texts={'tasks.ts':${JSON.stringify(text)},'empty.txt':'','legacy.sh':'func
 'large.ts':'class Large {\\n  run() {\\n'+Array.from({length:25000},(_,i)=>'    const item'+i+' = '+i+';').join('\\n')+'\\n  }\\n}'};
 const style=document.createElement('style');style.textContent=fonts+css+${JSON.stringify(tooltipCss)};document.head.append(style);
 const api={fileOperation:async()=>({path:'/sample-project'}),list:async()=>({entries:Object.keys(texts).map(path=>({name:path,path,type:'file'})),truncated:false}),read:async path=>({path,text:texts[path],version:'v1'}),project:async()=>({files:Object.keys(texts),truncated:false}),models:async()=>[],fonts:async()=>[],git:async()=>({kind:'state',state:{exists:false,changes:[],branches:[],remoteBranches:[],remotes:[],history:[]},sources:[]})};
+const normalList=api.list,normalRead=api.read;let listing,reading;
+api.list=async path=>{if(path===''&&listing){const held=listing;listing=null;await held.promise}return normalList(path)};
+api.read=async path=>{if(reading?.path===path){const held=reading;reading=null;await held.promise}return normalRead(path)};
 const t=k=>zh[k]||k,c=createWorkbench(api,t),root=createRoot(document.getElementById('root'));
 import { ActionButton } from './builtin/ui/controls.js';
 const Button=ActionButton;
 function Select(){return null}
 c.layout.change({outlineOpen:false,panes:{conversation:false,quick:false,changes:false,learning:false}});
 root.render(<Workbench workbench={c} Button={Button} Select={Select} Conversation={()=>null} sessionId='scope' t={t}/>);
-window.test={c,texts,select:word=>{const v=c.view(),pos=v.state.doc.toString().indexOf(word);v.dispatch({selection:{anchor:pos},effects:EditorView.scrollIntoView(pos,{y:'center'})});v.focus()},
+window.test={c,texts,holdListing(){const {promise,resolve,reject}=Promise.withResolvers();listing={promise};return {resolve,reject}},holdRead(path){const {promise,resolve}=Promise.withResolvers();reading={path,promise};return {resolve}},select:word=>{const v=c.view(),pos=v.state.doc.toString().indexOf(word);v.dispatch({selection:{anchor:pos},effects:EditorView.scrollIntoView(pos,{y:'center'})});v.focus()},
 scroll:word=>{const v=c.view(),pos=v.state.doc.lineAt(v.state.doc.toString().indexOf(word)).from;v.dispatch({effects:EditorView.scrollIntoView(pos,{y:'start'})})},
 settings:patch=>c.settings({...c.snapshot().preferences,...patch}),theme:async(palette,dark)=>{document.body.toggleAttribute('data-ds-dark-theme',dark);await c.settings({...c.snapshot().preferences,palette})},
 fold:()=>foldCode(c.view()),unfold:()=>unfoldAll(c.view()),parsed:()=>syntaxTreeAvailable(c.view().state,c.view().viewport.to)&&!syntaxParserRunning(c.view()),
@@ -50,6 +53,41 @@ const server = createServer((req, res) => {
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const browser = await (process.env.SC_TEST_BROWSER === 'webkit' ? webkit : chromium).launch({ headless: true, ...(process.env.SC_TEST_EXECUTABLE ? { executablePath: process.env.SC_TEST_EXECUTABLE } : {}) });
 try {
+  await test('路径菜单原地重试保留输入，关闭后忽略迟到的读取', async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+    page.setDefaultTimeout(5000);
+    try {
+      await page.goto(`http://127.0.0.1:${server.address().port}`);
+      await page.waitForFunction(() => window.test?.c.snapshot().indexed === 7);
+      await page.evaluate(async () => { await window.test.c.visit({ file: 'tasks.ts' }); window.listing = window.test.holdListing(); });
+      const anchor = page.getByRole('button', { name: '浏览 tasks.ts 的同级项' });
+      const menu = page.locator('.sc-wb-crumb-picker');
+      const filter = menu.getByRole('combobox');
+      await anchor.click(); await filter.fill('tasks.py');
+      await menu.getByRole('status').filter({ hasText: '正在读取' }).waitFor();
+      await page.evaluate(() => window.listing.reject(new Error('WORKBENCH_NOT_FILE')));
+      await menu.getByRole('alert').waitFor();
+      await menu.getByRole('button', { name: '重试', exact: true }).click();
+      assert.equal(await filter.inputValue(), 'tasks.py');
+      assert.equal(await filter.evaluate(element => element === document.activeElement), true);
+      const item = menu.getByRole('option', { name: 'tasks.py', exact: true });
+      await item.waitFor();
+      await page.evaluate(() => { window.heldRead = window.test.holdRead('tasks.py'); });
+      await filter.press('Enter');
+      const status = menu.getByRole('status').filter({ hasText: '正在打开 tasks.py' });
+      await status.waitFor();
+      assert.equal(await status.evaluate(element => getComputedStyle(element, '::before').animationName), 'none');
+      await page.evaluate(() => window.heldRead.resolve());
+      await page.waitForFunction(() => window.test.c.snapshot().file === 'tasks.py');
+      await menu.waitFor({ state: 'detached' });
+      await page.evaluate(async () => { await window.test.c.visit({ file: 'tasks.ts' }); window.listing = window.test.holdListing(); });
+      await anchor.click(); await menu.getByRole('status').filter({ hasText: '正在读取' }).waitFor();
+      await filter.press('Escape');
+      await page.evaluate(() => window.listing.resolve());
+      await menu.waitFor({ state: 'detached' });
+      assert.equal(await anchor.evaluate(element => element === document.activeElement), true);
+    } finally { await page.close(); }
+  });
   await test('当前类、函数与活动代码块', async t => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } }), errors = [];
     page.setDefaultTimeout(5000); page.on('pageerror', error => errors.push(error.message));

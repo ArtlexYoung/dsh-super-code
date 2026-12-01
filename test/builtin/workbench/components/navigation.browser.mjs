@@ -37,6 +37,8 @@ function git(input){
 async function request(path,body,signal){const response=await fetch(path,{method:'POST',body:JSON.stringify(body),signal});if(!response.ok)throw new Error('transport unavailable');return response.json()}
 const windows={open:async(native,signal)=>{if(blocked)throw new Error('WORKBENCH_WINDOW_COMPONENT');return request('/open',{native},signal)},close:id=>request('/close',{id}),send:(id,content,signal)=>request('/send',{id,content},signal),async *events(id,signal){const response=await fetch('/host-events?id='+id,{signal}),reader=response.body.getReader(),decoder=new TextDecoder();let buffer='';for(;;){const result=await reader.read();if(result.done)return;buffer+=decoder.decode(result.value,{stream:true});let at;while((at=buffer.indexOf('\\n'))>=0){const line=buffer.slice(0,at);buffer=buffer.slice(at+1);if(line)yield JSON.parse(line)}}}};
 const api={windows,list:async path=>({entries:path==='src'?[{name:'nested',path:'src/nested',type:'directory'},{name:'main.ts',path:'src/main.ts',type:'file'}]:path==='src/nested'?[{name:'end.ts',path:'src/nested/end.ts',type:'file'}]:path==='docs'?[{name:'guide.md',path:'docs/guide.md',type:'file'}]:roots,truncated:false}),project:async()=>({files:[...texts.keys()],truncated:false}),read:async path=>({path,text:texts.get(path)||'export const row = 1;',version:'v1'}),save:async input=>{texts.set(input.path,input.text);return {...input,version:'v2'}},fileOperation:async()=>({path:'/demo'}),models:async()=>[],assist:async()=>{modelCalls++;return {kind:'text',text:'演示回答'}},async *reading(){modelCalls++;yield {kind:'done'}},git:async input=>git(input),async *searchProject(query){await projectGate;if(query.locations){for(const [path,text]of texts){if(query.buffers?.includes(path))yield{kind:'matches',path,version:'v1',matches:[]};else for(const matches of locationBatches(text,query.search,query.caseSensitive))yield{kind:'matches',path,version:'v1',matches}}yield{kind:'done',scanned:texts.size,skipped:0};return}yield {kind:'file',path:'a.ts',count:1,sample:'export function add',version:'v1'};yield {kind:'done',scanned:1,skipped:0}}};
+const normalRead=api.read;let heldRead;
+api.read=async path=>{if(heldRead?.path===path){const held=heldRead;heldRead=null;await held.promise}return normalRead(path)};
 const controller=createWorkbench(api,t),root=createRoot(document.getElementById('root'));
 function Button({children,...props}){return <button type='button' {...props}>{children}</button>}
 function Select({label,value,choices,onChange}){return <select aria-label={label} value={value} onChange={e=>onChange(e.target.value)}>{choices.map(([v,label])=><option key={v} value={v}>{label}</option>)}</select>}
@@ -44,7 +46,7 @@ function Conversation(){return <div className='sc-wb-conversation'><p>在工作�
 const list=api.list;api.list=async path=>extraDirectories.has(path)?{entries:extraDirectories.get(path),truncated:false}:list(path);
 const HostMarkdown=new URLSearchParams(location.search).has('plain-host-markdown')?({text})=><p>{text}</p>:SafeMarkdown;
 function render(){root.render(shown?<Workbench workbench={controller} Button={Button} Select={Select} Conversation={Conversation} MarkdownText={HostMarkdown} sessionId='demo' fileContext={()=>({cwd:'/demo'})} t={t}/>:<div>对话页面</div>)}render();
-window.test={controller,texts,roots,extraDirectories,difference,show:value=>{shown=value;render()},readingReady:()=>syntaxTreeAvailable(controller.view().state,controller.view().viewport.to),fold:()=>foldCode(controller.view()),folds:()=>{let count=0;foldedRanges(controller.view().state).between(0,controller.view().state.doc.length,()=>count++);return count},conflict:value=>{conflictMode=value},modelCalls:()=>modelCalls,language:value=>{language=value;render()},blocked:value=>{blocked=value},holdSearch:()=>{projectGate=new Promise(resolve=>{releaseProject=resolve})},releaseSearch:()=>{releaseProject();projectGate=null},dispose:()=>{root.unmount();controller.dispose()}};`;
+window.test={controller,holdRead(path){const {promise,resolve,reject}=Promise.withResolvers();heldRead={promise,path};return {resolve,reject}},texts,roots,extraDirectories,difference,show:value=>{shown=value;render()},readingReady:()=>syntaxTreeAvailable(controller.view().state,controller.view().viewport.to),fold:()=>foldCode(controller.view()),folds:()=>{let count=0;foldedRanges(controller.view().state).between(0,controller.view().state.doc.length,()=>count++);return count},conflict:value=>{conflictMode=value},modelCalls:()=>modelCalls,language:value=>{language=value;render()},blocked:value=>{blocked=value},holdSearch:()=>{projectGate=new Promise(resolve=>{releaseProject=resolve})},releaseSearch:()=>{releaseProject();projectGate=null},dispose:()=>{root.unmount();controller.dispose()}};`;
 const worker = await build({ entryPoints: [join(repo, 'builtin/workbench/analysis/worker.js')], bundle: true, write: false, format: 'iife', platform: 'browser' });
 const app = await build({ stdin: { contents: fixture, loader: 'jsx', resolveDir: repo }, bundle: true, write: false, format: 'esm', platform: 'browser', loader: { '.css': 'text' }, define: { __WORKBENCH_ANALYSIS_WORKER__: JSON.stringify(worker.outputFiles[0].text) } });
 const windowScript = await readFile(process.env.SC_TEST_WINDOW_SCRIPT || join(candidate || repo, 'dist/window.js'));
@@ -1218,6 +1220,58 @@ try {
         assert.equal(await page.evaluate(() => window.test.controller.snapshot().cursor.line), 1);
       } finally { await peer?.close(); await page.close(); }
     });
+  });
+  await test('快速对话连续切换时只打开最后一条，定位失败后可以重试', async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 940 } });
+    page.setDefaultTimeout(5000);
+    try {
+      await page.goto(`http://127.0.0.1:${server.address().port}/`);
+      await page.waitForFunction(() => window.test && !window.test.controller.snapshot().indexing);
+      await page.evaluate(async () => {
+        const { controller: c } = window.test;
+        for (const file of ['a.ts', 'b.ts']) {
+          await c.visit({ file }); c.view().dispatch({ selection: { anchor: 0, head: 6 } });
+          c.assistant.select(); c.assistant.draft(file); await c.assistant.send();
+        }
+        await c.visit({ file: 'src/main.ts' });
+        c.layout.change({ panes: { quick: true, conversation: false, changes: false, learning: false } });
+        window.opened = [];
+        c.subscribe(() => { const file = c.snapshot().assistant.thread?.file; if (file) window.opened.push(file); });
+        window.held = window.test.holdRead('a.ts');
+      });
+      const row = file => page.locator('.sc-wb-quick-row').filter({ hasText: `${file}:1` });
+      const conversation = file => row(file).getByTitle('打开快速对话', { exact: true });
+      const jump = file => row(file).getByTitle('跳转对应文件', { exact: true });
+      await conversation('a.ts').click();
+      await page.waitForFunction(() => window.test.controller.snapshot().openingFile === 'a.ts');
+      await conversation('b.ts').click();
+      await page.waitForFunction(() => window.test.controller.snapshot().assistant.thread?.file === 'b.ts');
+      await page.evaluate(() => window.held.resolve());
+      assert.deepEqual(await page.evaluate(() => [...new Set(window.opened)]), ['b.ts']);
+      await page.evaluate(() => { window.held = window.test.holdRead('a.ts'); });
+      await jump('a.ts').click();
+      await row('a.ts').getByRole('status').filter({ hasText: '正在跳转' }).waitFor();
+      assert.equal(await jump('a.ts').getAttribute('aria-disabled'), 'true');
+      await page.evaluate(() => window.held.reject(new Error('WORKBENCH_NOT_FILE')));
+      await row('a.ts').getByRole('alert').waitFor();
+      assert.equal(await jump('a.ts').getAttribute('aria-disabled'), null);
+      await row('a.ts').getByText('跳转失败，点击重试', { exact: true }).click();
+      await page.waitForFunction(() => {
+        const state = window.test.controller.snapshot(); return state.file === 'a.ts' && !state.assistant.visible;
+      });
+      await row('a.ts').getByRole('alert').waitFor({ state: 'detached' });
+      await page.evaluate(async () => {
+        await window.test.controller.visit({ file: 'src/main.ts' });
+        window.held = window.test.holdRead('a.ts');
+      });
+      await conversation('a.ts').click();
+      await row('a.ts').getByRole('status').filter({ hasText: '正在打开' }).waitFor();
+      await page.evaluate(() => window.held.reject(new Error('WORKBENCH_NOT_FILE')));
+      await page.waitForFunction(() => {
+        const state = window.test.controller.snapshot(); return state.file === 'src/main.ts' && state.assistant.thread?.file === 'a.ts';
+      });
+      assert.equal(await row('a.ts').getByRole('alert').count(), 0);
+    } finally { await page.close(); }
   });
   await test('所有操作支持空编辑器快捷键、键盘保存与切换未保存文件', async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 940 } });

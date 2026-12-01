@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { setImmediate } from 'node:timers/promises';
 import { readChanges, readChange, specTasks } from '../../../builtin/workflows/spec-files.js';
 import { fixtureFileApi, specFixtureFiles } from './fixture-files.js';
 
@@ -13,6 +14,26 @@ test('OpenSpec discovers active and archived changes and reads nested specificat
   assert.ok(change.documents.some(file => file.path.endsWith('specs/search/filters/spec.md')));
   assert.equal(change.tasks?.length, 4);
   assert.equal(change.tasks?.filter(task => task.completed).length, 2);
+});
+
+test('OpenSpec reads sibling directories concurrently in bounded batches', async () => {
+  const path = 'openspec/changes/project';
+  const files = Object.fromEntries(Array.from({ length: 12 }, (_, index) => [`${path}/specs/c${index}/spec.md`, '# Spec']));
+  const source = fixtureFileApi({ ...files, [`${path}/tasks.md`]: '- [x] Build' });
+  let active = 0, peak = 0;
+  const api = {
+    ...source,
+    async list(path: string, signal: AbortSignal) {
+      peak = Math.max(peak, ++active);
+      await setImmediate();
+      active--;
+      return source.list(path, signal);
+    },
+  };
+  const change = await readChange(api, path);
+  assert.equal(peak, 6);
+  assert.deepEqual(change.documents.map(file => file.path), [...Object.keys(files).sort((a, b) => a.localeCompare(b)), `${path}/tasks.md`]);
+  assert.deepEqual(change.tasks, [{ text: 'Build', completed: true }]);
 });
 
 test('task progress ignores checkbox examples in fenced code and counts nested tasks once', () => {

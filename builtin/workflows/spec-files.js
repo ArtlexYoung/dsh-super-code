@@ -36,19 +36,25 @@ export function specTasks(markdown) {
 }
 
 async function listDocuments(api, path, signal) {
+  const directoryBatchSize = 6;
   const queue = [{ path, depth: 0 }], documents = [];
   let folders = 0;
   while (queue.length) {
     signal.throwIfAborted();
-    const current = queue.shift();
-    if (++folders > 128 || current.depth > 8) throw new Error('SPEC_DIRECTORY_LIMIT');
-    const listed = await api.list(current.path, signal);
-    if (listed.truncated) throw new Error('SPEC_DIRECTORY_LIMIT');
-    for (const entry of listed.entries) {
-      if (entry.type === 'directory') queue.push({ path: entry.path, depth: current.depth + 1 });
-      if (entry.type === 'file' && /\.md$/i.test(entry.name)) documents.push(entry);
+    const batch = queue.splice(0, directoryBatchSize);
+    folders += batch.length;
+    if (folders > 128 || batch.some(directory => directory.depth > 8)) throw new Error('SPEC_DIRECTORY_LIMIT');
+    const listings = await Promise.all(batch.map(directory => api.list(directory.path, signal)));
+    signal.throwIfAborted();
+    for (const [index, listed] of listings.entries()) {
+      if (listed.truncated) throw new Error('SPEC_DIRECTORY_LIMIT');
+      const depth = batch[index].depth + 1;
+      for (const entry of listed.entries) {
+        if (entry.type === 'directory') queue.push({ path: entry.path, depth });
+        if (entry.type === 'file' && /\.md$/i.test(entry.name)) documents.push(entry);
+      }
+      if (documents.length > 256) throw new Error('SPEC_DIRECTORY_LIMIT');
     }
-    if (documents.length > 256) throw new Error('SPEC_DIRECTORY_LIMIT');
   }
   return documents;
 }

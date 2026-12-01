@@ -54,6 +54,21 @@ test('冷启动复用版本与精简符号，不落盘源码；详细文档仍�
   assert.equal((await create().project('demo', signal)).cached, undefined)
 })
 
+test('JSON 空键和带注释的 JSONC 不会阻止整个项目保存符号缓存', async t => {
+  const { root, create } = await fixture(t), files = create()
+  await writeFile(join(root, 'config.json'), '{"": 1, "validName": 2}')
+  await writeFile(join(root, 'tsconfig.json'), '{\n  // "sample"\n  "compilerOptions": { "strict": true }\n}')
+  await writeFile(join(root, 'main.ts'), 'export function available() {}')
+  const names = ['config.json', 'tsconfig.json', 'main.ts']
+  const entries = await Promise.all(names.map(path => metadata(files, path)))
+  assert.deepEqual(await files.storeIndex('demo', entries, signal), { persisted: true })
+  const listing = await create().project('demo', signal)
+  for (const entry of entries) assert.deepEqual(listing.cached?.[entry.path], entry)
+  assert(entries[0].symbols.some(symbol => symbol.name === 'validName'))
+  assert(entries[1].symbols.some(symbol => symbol.name === 'strict'))
+  assert(entries[2].symbols.some(symbol => symbol.name === 'available'))
+})
+
 test('重启后搜索跳过未变文件，新增、删除与外部修改即时生效，不搜索索引自身', async t => {
   const { root, ctx, options, create } = await fixture(t)
   await writeFile(join(root, 'a.txt'), 'alpha-target')

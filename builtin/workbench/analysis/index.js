@@ -22,7 +22,7 @@ export async function analyze(file, text, detail = true) {
   const parsed = await parseSource(file, text), ext = extension(file), found = new Map(), starts = [0];
   for (let i = 0; i < text.length; i++) if (text[i] === '\n') starts.push(i + 1);
   const add = (name, offset, kind) => {
-    if (excludedAt(parsed.excluded, offset)) return;
+    if (!name || excludedAt(parsed.excluded, offset)) return;
     found.set(offset, { name, offset, kind });
   };
   for (const symbol of sourceDeclarations(parsed.tree, text, ext)) add(symbol.name, symbol.offset, symbol.kind);

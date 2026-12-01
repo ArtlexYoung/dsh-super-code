@@ -39,7 +39,16 @@ export function workspaceApi(remote, sessionId) {
       close: (id, signal) => call('closeWindow', [id], signal),
     },
     list: (path, signal) => call('list', [path], signal),
-    openFile: (path, signal) => call('openFile', [path], signal),
+    async openFile(path, signal) {
+      try {
+        return await call('openFile', [path], signal);
+      } catch (error) {
+        signal?.throwIfAborted();
+        // An updated renderer can load while the running host still has the previous route table.
+        if (!(error instanceof Error) || !error.message.endsWith('transport failure for /api/superCodeWorkbench/openFile: HTTP 404')) throw error;
+        return call('read', [path], signal);
+      }
+    },
     largeBlock: (path, content, signal) => call('largeBlock', [path, JSON.stringify(content)], signal),
     largeLine: (path, content, signal) => call('largeLine', [path, JSON.stringify(content)], signal),
     saveLarge: (path, content, signal) => call('saveLarge', [path, JSON.stringify(content)], signal),

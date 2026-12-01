@@ -19,29 +19,49 @@ interface FileRecord { root: string; path: string; backup: string; before: strin
 interface MoveRecord { root: string; path: string; destination: string; version: string | undefined; undone: boolean }
 export interface FileOperationResult { path: string; previousPath?: string; version?: string; previousVersion?: string; token?: string }
 
-/** 内容指纹不依赖复制后的时间戳，也覆盖二进制、空目录和权限变化。 */
+const FILE_HISTORY_BATCH_SIZE = 6
+
+interface FingerprintPart { metadata: string; names?: string[]; content?: string }
+
+async function fingerprintPart(path: string, relative: string, signal: AbortSignal): Promise<FingerprintPart | null> {
+  const current = relative ? join(path, relative) : path
+  let info
+  try { info = await native.lstat(current, { bigint: true }) }
+  catch (error) { if (!relative && (error as NodeJS.ErrnoException).code === 'ENOENT') return null; throw error }
+  if (info.isSymbolicLink()) {
+    if (!relative) throw new Error('WORKBENCH_FILE_LINK')
+    return { metadata: JSON.stringify([relative, 'link', await native.readlink(current)]) }
+  }
+  if (!info.isDirectory() && !info.isFile()) throw new Error('WORKBENCH_FILE_LINK')
+  const metadata = JSON.stringify([relative, info.isDirectory(), String(info.mode), info.isFile() ? String(info.size) : null])
+  if (info.isDirectory()) return { metadata, names: (await native.readdir(current)).sort() }
+  const content = createHash('sha256')
+  for await (const chunk of createReadStream(current, { signal })) content.update(chunk)
+  const after = await native.stat(current, { bigint: true })
+  if (info.size !== after.size || info.mtimeNs !== after.mtimeNs || info.ino !== after.ino) throw new Error('WORKBENCH_UNDO_CONFLICT')
+  return { metadata, content: content.digest('hex') }
+}
+
+/** 内容指纹忽略复制后的时间戳，覆盖二进制、空目录和权限。 */
 async function fingerprint(path: string, signal: AbortSignal): Promise<string | null> {
-  const hash = createHash('sha256'), queue = [path]
-  while (queue.length) {
+  const hash = createHash('sha256'), queue = ['']
+  // 同时读取一批路径，按固定的目录顺序汇总，与磁盘返回顺序无关。
+  for (let cursor = 0; cursor < queue.length;) {
     signal.throwIfAborted()
-    const current = queue.pop()!
-    let info
-    try { info = await native.lstat(current, { bigint: true }) }
-    catch (error) { if (current === path && (error as NodeJS.ErrnoException).code === 'ENOENT') return null; throw error }
-    if (info.isSymbolicLink()) {
-      if (current === path) throw new Error('WORKBENCH_FILE_LINK')
-      hash.update(JSON.stringify([current.slice(path.length), 'link', await native.readlink(current)])); continue
-    }
-    if (!info.isDirectory() && !info.isFile()) throw new Error('WORKBENCH_FILE_LINK')
-    hash.update(JSON.stringify([current.slice(path.length), info.isDirectory(), String(info.mode), info.isFile() ? String(info.size) : null]))
-    if (info.isDirectory()) {
-      const names = (await native.readdir(current)).sort()
-      hash.update(JSON.stringify(names))
-      for (const name of names.reverse()) queue.push(join(current, name))
-    } else {
-      for await (const part of createReadStream(current, { signal })) hash.update(part)
-      const after = await native.stat(current, { bigint: true })
-      if (info.size !== after.size || info.mtimeNs !== after.mtimeNs || info.ino !== after.ino) throw new Error('WORKBENCH_UNDO_CONFLICT')
+    const batch = queue.slice(cursor, cursor + FILE_HISTORY_BATCH_SIZE)
+    cursor += batch.length
+    const parts = await Promise.allSettled(batch.map(relative => fingerprintPart(path, relative, signal)))
+    signal.throwIfAborted()
+    for (const [index, result] of parts.entries()) {
+      if (result.status === 'rejected') throw result.reason
+      const part = result.value
+      if (!part) return null
+      hash.update(part.metadata)
+      if (part.content) hash.update(part.content)
+      if (part.names) {
+        hash.update(JSON.stringify(part.names))
+        for (const name of part.names) queue.push(join(batch[index]!, name))
+      }
     }
   }
   return hash.digest('hex')
@@ -56,13 +76,23 @@ async function copyExclusive(source: string, target: string, signal: AbortSignal
   const queue = [{ source, target, mode: info.mode }]
   for (let cursor = 0; cursor < queue.length; cursor++) {
     const directory = queue[cursor]!
-    for (const name of await native.readdir(directory.source)) {
+    const names = await native.readdir(directory.source)
+    for (let start = 0; start < names.length; start += FILE_HISTORY_BATCH_SIZE) {
       signal.throwIfAborted()
-      const from = join(directory.source, name), to = join(directory.target, name), item = await native.lstat(from)
-      if (item.isSymbolicLink()) { await native.symlink(await native.readlink(from), to); continue }
-      if (!item.isDirectory() && !item.isFile()) throw new Error('WORKBENCH_FILE_LINK')
-      if (item.isDirectory()) { await native.mkdir(to, { mode: 0o700 }); queue.push({ source: from, target: to, mode: item.mode }) }
-      else { await native.copyFile(from, to, constants.COPYFILE_EXCL); await native.chmod(to, item.mode) }
+      const batch = names.slice(start, start + FILE_HISTORY_BATCH_SIZE)
+      // 等本批写入全部结束再报告失败，避免备份清理和未完成的写入相撞。
+      const copied = await Promise.allSettled(batch.map(async name => {
+        const from = join(directory.source, name), to = join(directory.target, name), item = await native.lstat(from)
+        if (item.isSymbolicLink()) { await native.symlink(await native.readlink(from), to); return }
+        if (!item.isDirectory() && !item.isFile()) throw new Error('WORKBENCH_FILE_LINK')
+        if (item.isDirectory()) { await native.mkdir(to, { mode: 0o700 }); return { source: from, target: to, mode: item.mode } }
+        await native.copyFile(from, to, constants.COPYFILE_EXCL)
+        await native.chmod(to, item.mode)
+      }))
+      for (const entry of copied) {
+        if (entry.status === 'rejected') throw entry.reason
+        if (entry.value) queue.push(entry.value)
+      }
     }
   }
   for (const directory of queue.reverse()) await native.chmod(directory.target, directory.mode)

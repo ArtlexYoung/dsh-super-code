@@ -11,7 +11,7 @@ export function createConversationStore() {
     rows() {
       return [...files.values()].flat().filter(hasMark).map(thread => ({
         id: thread.id, file: thread.file, from: thread.from, to: thread.to, line: thread.line, character: thread.character,
-        preview: (thread.messages[0]?.text || thread.original).replace(/\s+/g, ' ').slice(0, 100),
+        preview: (thread.messages[0]?.text || (['stopped', 'error'].includes(thread.status) ? thread.draft : '') || thread.original).replace(/\s+/g, ' ').slice(0, 100),
         count: thread.messages.length, status: thread.status, stale: thread.stale, kind: thread.kind, pinned: thread.pinned,
       }));
     },

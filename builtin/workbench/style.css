@@ -285,6 +285,7 @@ body[data-ds-dark-theme] .sc-workbench[data-palette=vscode]{
 .sc-wb-quick-content>p{margin:10px 12px;color:var(--wb-muted);font-size:11px}
 .sc-wb-quick-state,.sc-wb-answer-state{display:flex;align-items:center;gap:6px;color:var(--wb-muted);font-size:10px;flex:none}
 .sc-wb-answer-state{padding:8px 16px;border-top:1px solid var(--wb-line);background:var(--wb-surface);font-size:11px}
+.sc-wb-answer-state{flex-wrap:wrap;overflow-wrap:anywhere}
 .sc-wb-quick-state[data-status=running],.sc-wb-answer-state[data-status=running]{color:var(--wb-accent)}
 .sc-wb-quick-state[data-status=error],.sc-wb-answer-state[data-status=error]{color:var(--wb-error)}
 .sc-wb-answer-spinner{display:inline-block;flex:none;width:10px;height:10px;border:1.5px solid currentColor;border-right-color:transparent;border-radius:50%;animation:sc-wb-answer-spin .8s linear infinite}

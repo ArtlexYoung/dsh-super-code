@@ -32,6 +32,7 @@ import { createPanelWindowView, createWindowView } from './windows/view.js';
 import { diffLines } from 'diff';
 import { compareText, MAX_DIFF_LINES } from '../../src/workbench/git/text-diff.ts';
 import { uniqueId } from './id.js';
+import { untilAborted } from './until-aborted.js';
 import { locationBatches, projectSearchDefaults } from '../../src/workbench/search-query.ts';
 import { externalDefinitions } from './analysis/environment.js';
 import { createSharedBrowser } from './browser/session.js';
@@ -177,13 +178,6 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
     const state = editor.capture();
     documents.get(current).state = state; states.set(current, state);
   }
-  async function waitOpening(work, signal) {
-    signal.throwIfAborted();
-    let cancel;
-    const cancelled = new Promise((_resolve, reject) => { cancel = () => reject(signal.reason); signal.addEventListener('abort', cancel, { once: true }); });
-    try { return await Promise.race([work(), cancelled]); }
-    finally { signal.removeEventListener('abort', cancel); }
-  }
   async function loadFile(file, source, signal) {
     const turn = ++generation, abort = new AbortController();
     const pending = { file, controller: abort }, loadingStatus = t('loading');
@@ -198,7 +192,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
       const version = doc?.version;
       if (!doc || !doc.dirty) {
         let result;
-        try { result = source || await waitOpening(() => api.read(file, abort.signal), abort.signal); }
+        try { result = source || await untilAborted(() => api.read(file, abort.signal), abort.signal); }
         catch (error) { if (abort.signal.aborted) return false; throw error; }
         if (turn !== generation || abort.signal.aborted) return false;
         if (doc) { if (doc.version === version && !doc.dirty) acceptDisk(doc, result); }
@@ -211,7 +205,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
         collectBuffers(targetProject, [file]);
       };
       let state;
-      try { state = await waitOpening(() => editor.state(file, () => ({ text: doc.text, saved: states.get(file) }), preferences), abort.signal); }
+      try { state = await untilAborted(() => editor.state(file, () => ({ text: doc.text, saved: states.get(file) }), preferences), abort.signal); }
       catch (error) { abandon(); if (abort.signal.aborted) return false; throw error; }
       if (turn !== generation || abort.signal.aborted) { abandon(); return false; }
       rememberEditor();

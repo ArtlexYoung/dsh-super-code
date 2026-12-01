@@ -2,6 +2,7 @@
 import { randomUUID } from 'node:crypto'
 import { lstat, mkdtemp, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import yaml from 'js-yaml'
 import { displayCopy, type DisplayBaseline } from './preset-metadata.js'
 import { compositionVersion, pluginVersion } from './preset-version.js'
@@ -181,17 +182,17 @@ export class DeclaredPresetInstaller {
   }
 
   async install(id: unknown, name?: string): Promise<PresetInstallationResult> {
-    return this.enqueue(async () => {
+    return this.enqueue(() => this.host.exclusive(async () => {
       try { return await this.replace(false, id, name) }
       catch { return this.reject('install-failed') }
-    })
+    }))
   }
 
   async reinstall(previousId: string, id: unknown, name?: string): Promise<PresetInstallationResult> {
-    return this.enqueue(async () => {
+    return this.enqueue(() => this.host.exclusive(async () => {
       try { return await this.replace(previousId, id, name) }
       catch { return this.reject('install-failed') }
-    })
+    }))
   }
 
   private async reject(error: NonNullable<PresetInstallationResult['error']>): Promise<PresetInstallationResult> {
@@ -232,27 +233,34 @@ export class DeclaredPresetInstaller {
   async synchronize(language: string): Promise<{ changed: boolean }> {
     if (!/^[a-z]{2,8}(?:-[a-z0-9]{1,8})*$/i.test(language)) throw new Error('Invalid language')
     return this.enqueue(async () => {
-      const entry = this.entry()
-      if (!entry || !(await this.registry.list()).some(row => row.id === entry.options.config?.id)) return { changed: false }
-      if (!(await this.status()).reinstallable) return { changed: false }
-      const current = entry.options.config!, copy = displayCopy(language)
-      const previous = this.settings.get().declarationDisplay
-      const baseline: DisplayBaseline = {}, config = { ...current }
-      for (const field of ['name', 'description'] as const) {
-        const defaults = [displayCopy('en')[field], displayCopy('zh')[field]]
-        const managed = previous ? previous[field] !== undefined && current[field] === previous[field]
-          : current[field] !== undefined && defaults.includes(current[field]!)
-        if (managed) { config[field] = copy[field]; baseline[field] = copy[field] }
-      }
-      const changed = config.name !== current.name || config.description !== current.description
-      if (!changed) {
-        await this.settings.update({ declarationDisplay: baseline })
-        return { changed: false }
-      }
-      await this.save({ id: entry.id, name: presetModule, config }, entry,
-        () => this.settings.update({ declarationDisplay: baseline }))
-      return { changed: true }
+      if (!await this.displayUpdate(language)) return { changed: false }
+      return this.host.exclusive(async () => {
+        // Another profile writer may have changed the preset while we waited.
+        const update = await this.displayUpdate(language)
+        if (!update) return { changed: false }
+        const { entry, config, baseline, changed } = update
+        const persist = () => this.settings.update({ declarationDisplay: baseline })
+        if (changed) await this.save({ id: entry.id, name: presetModule, config }, entry, persist)
+        else await persist()
+        return { changed }
+      })
     })
+  }
+
+  private async displayUpdate(language: string) {
+    const entry = this.entry()
+    if (!entry || !(await this.status()).reinstallable) return
+    const current = entry.options.config!, copy = displayCopy(language)
+    const previous = this.settings.get().declarationDisplay
+    const baseline: DisplayBaseline = {}, config = { ...current }
+    for (const field of ['name', 'description'] as const) {
+      const defaults = [displayCopy('en')[field], displayCopy('zh')[field]]
+      const managed = previous ? previous[field] !== undefined && current[field] === previous[field]
+        : current[field] !== undefined && defaults.includes(current[field]!)
+      if (managed) { config[field] = copy[field]; baseline[field] = copy[field] }
+    }
+    const changed = config.name !== current.name || config.description !== current.description
+    if (changed || !isDeepStrictEqual(baseline, previous)) return { entry, config, baseline, changed }
   }
 
   /** Back up first, refuse a stale file, and restore only our own failed write. */
@@ -302,7 +310,7 @@ export class DeclaredPresetInstaller {
   }
 
   private enqueue<T>(run: () => Promise<T>): Promise<T> {
-    const next = this.tail.then(() => this.host.exclusive(run))
+    const next = this.tail.then(run)
     this.tail = next.catch(() => {})
     return next
   }

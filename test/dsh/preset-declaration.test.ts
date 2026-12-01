@@ -80,6 +80,17 @@ test('declarative installation persists a marked preset, follows language and su
   assert.match(f.settings.get().declaration!.token, /^[0-9a-f-]{36}$/)
 })
 
+test('equivalent locales do not acquire the profile lock after the display is synchronized', async t => {
+  const f = await fixture(t), installer = f.create()
+  await installer.synchronize('zh')
+  const previous = await readFile(f.patchPath, 'utf8')
+  f.host.exclusive = async () => { throw new Error('Another profile writer holds the lock') }
+  assert.deepEqual(await installer.synchronize('zh-CN'), { changed: false })
+  assert.equal(await readFile(f.patchPath, 'utf8'), previous)
+  assert.equal((await installer.status()).name, 'Super Code 模式')
+  await assert.rejects(installer.synchronize('en'), /Another profile writer holds the lock/)
+})
+
 test('declarative installation and renamed reinstallation retain deferred bundled skill resolution', async t => {
   const f = await fixture(t, false), installer = f.create()
   assert.equal((await installer.install('frontend-code')).ok, true)

@@ -1,6 +1,7 @@
 /** Host-only preset discovery repair; never part of a model's tool surface. */
 import { cp, lstat, mkdir, mkdtemp, readdir, rm, readFile, writeFile, rename, realpath } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
+import { setTimeout as delay } from 'node:timers/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createRequire } from 'node:module'
@@ -328,9 +329,8 @@ async function declarationHost(owner: Context): Promise<DeclarationHost | false>
     const boot = await import(pathToFileURL(require.resolve('@deepseek-ai/dsh-app-boot')).href)
     if (typeof boot.readProfilePatches !== 'function' || typeof boot.reconcileProfilePatches !== 'function') return false
     const { withFileLock } = await import(pathToFileURL(require.resolve('@deepseek-ai/dsh-atomic-write')).href)
-    const hmr = owner.get('hmr') as { runExclusive<T>(run: () => Promise<T>): Promise<T> } | undefined
-    // ConfigEditor writes the same patch under the profile package lock, even
-    // when HMR is absent. Acquire both locks in the host's order.
+    // ConfigEditor shares this lock. PluginManager can hold it during a
+    // live reload or a package operation.
     const lockPath = join(dirname(profile.patchPath), 'package.json')
     // New Cordis exposes the root on Context.root's symbol key.
     const rootKey = Symbol.for('cordis.root')
@@ -339,9 +339,26 @@ async function declarationHost(owner: Context): Promise<DeclarationHost | false>
       patchPath: profile.patchPath,
       entries: () => [...loader.entries()].map(row => ({ id: row.options.id, disabled: row.disabled, options: row.options })),
       reload: async () => { await boot.reconcileProfilePatches(root, boot.readProfilePatches('dsh', profile), 'dsh') },
-      exclusive: run => {
-        const locked = () => withFileLock(lockPath, run)
-        return hmr ? hmr.runExclusive(locked) : locked()
+      exclusive: async run => {
+        const deadline = Date.now() + 45_000
+        for (;;) {
+          // HMR may become available after Super Code registers this service.
+          const hmr = owner.get('hmr') as { runExclusive<T>(operation: () => Promise<T>): Promise<T> } | undefined
+          let acquired = false
+          const locked = () => withFileLock(lockPath, () => {
+            acquired = true
+            return run()
+          })
+          try {
+            return await (hmr ? hmr.runExclusive(locked) : locked())
+          } catch (error) {
+            // Release the HMR queue between attempts so a package operation
+            // that already holds the file lock can finish its own reload.
+            const timedOut = error instanceof Error && error.message === `atomic-write: timed out waiting for the writer lock at ${lockPath}`
+            if (acquired || !timedOut || Date.now() >= deadline) throw error
+            await delay(100)
+          }
+        }
       },
     }
   } catch { return false }

@@ -25,6 +25,7 @@ interface MoveRecord { root: string; path: string; destination: string; version:
 export interface FileOperationResult { path: string; previousPath?: string; version?: string; previousVersion?: string; token?: string; paths?: string[]; skipped?: number }
 
 const FILE_HISTORY_BATCH_SIZE = 6
+const BUFFERED_FINGERPRINT_LIMIT = 64n * 1024n
 
 interface FingerprintPart { metadata: string; names?: string[]; content?: string }
 
@@ -41,7 +42,23 @@ async function fingerprintPart(path: string, relative: string, signal: AbortSign
   const metadata = JSON.stringify([relative, info.isDirectory(), String(info.mode), info.isFile() ? String(info.size) : null])
   if (info.isDirectory()) return { metadata, names: (await native.readdir(current)).sort() }
   const content = createHash('sha256')
-  for await (const chunk of createReadStream(current, { signal })) content.update(chunk)
+  if (info.size <= BUFFERED_FINGERPRINT_LIMIT) {
+    const file = await native.open(current, 'r')
+    try {
+      const bytes = Buffer.allocUnsafe(Number(info.size))
+      let offset = 0
+      while (offset < bytes.length) {
+        signal.throwIfAborted()
+        const { bytesRead } = await file.read(bytes, offset, bytes.length - offset, offset)
+        if (!bytesRead) throw new Error('WORKBENCH_UNDO_CONFLICT')
+        offset += bytesRead
+      }
+      content.update(bytes)
+    } finally { await file.close() }
+  }
+  if (info.size > BUFFERED_FINGERPRINT_LIMIT) {
+    for await (const chunk of createReadStream(current, { signal })) content.update(chunk)
+  }
   const after = await native.stat(current, { bigint: true })
   if (info.size !== after.size || info.mtimeNs !== after.mtimeNs || info.ino !== after.ino) throw new Error('WORKBENCH_UNDO_CONFLICT')
   return { metadata, content: content.digest('hex') }

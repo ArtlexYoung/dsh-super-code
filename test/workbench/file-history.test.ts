@@ -145,6 +145,27 @@ test('回收和恢复目录时保留内部链接，不读取或修改链接指�
     assert.equal(await readFile(join(root, copy, 'external'), 'utf8'), 'keep')
   })
 
+test('同一目录的并发撤销只移动一次，随后仍可重做', async t => {
+  let trashCalls = 0
+  const { root, run } = await fixture(t, () => { trashCalls++ })
+  await mkdir(join(root, 'source'))
+  const empty = Buffer.alloc(0), limit = Buffer.alloc(64 * 1024, 137)
+  await writeFile(join(root, 'source/empty'), empty)
+  await writeFile(join(root, 'source/limit'), limit)
+  const copied = await run({ action: 'copy', path: 'source', destination: 'copied' })
+  const request = { action: 'undo', token: copied.token }
+  const outcomes = await Promise.allSettled([run(request), run(request)])
+  assert.equal(outcomes[0]?.status, 'fulfilled')
+  const second = outcomes[1]
+  assert.ok(second?.status === 'rejected')
+  assert.match(String(second.reason), /WORKBENCH_UNDO_EXPIRED/)
+  assert.equal(trashCalls, 1)
+  await assert.rejects(stat(join(root, 'copied')), { code: 'ENOENT' })
+  await run({ action: 'redo', token: copied.token })
+  assert.deepEqual(await readFile(join(root, 'copied/empty')), empty)
+  assert.deepEqual(await readFile(join(root, 'copied/limit')), limit)
+})
+
 if (process.platform === 'darwin') test('macOS 系统回收站与文件历史联动，恢复后保留内容和重做能力', async t => {
   const { root, directory, prefix, signal } = await fixture(t)
   const ctx = new Context(); await ctx.plugin(LocalFileSystem, { cwd: root, diffBasisMaxBytes: 1024 })

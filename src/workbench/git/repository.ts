@@ -25,12 +25,16 @@ async function optionalFile(options: Options, file: string): Promise<Buffer> {
   catch (error) { if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return Buffer.alloc(0); throw error }
 }
 
-async function snapshot(options: Options, writable: boolean, signal: AbortSignal, details = true): Promise<GitState> {
+async function hasGitDirectory(options: Options): Promise<boolean> {
   const dotgit = await options.fs.promises.lstat(join(options.dir, '.git')).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error })
   if (dotgit && !dotgit.isDirectory()) throw new Error('WORKBENCH_GIT_LAYOUT')
-  const state: GitState = { exists: !!dotgit, version: '', branch: null, head: null, writable, changes: [], branches: [], remotes: [], history: [], author: { name: '', email: '' }, backend: 'builtin', merging: false, remoteBranches: [] }
+  return !!dotgit
+}
+
+async function snapshot(options: Options, writable: boolean, signal: AbortSignal, details = true): Promise<GitState> {
+  const state: GitState = { exists: await hasGitDirectory(options), version: '', branch: null, head: null, writable, changes: [], branches: [], remotes: [], history: [], author: { name: '', email: '' }, backend: 'builtin', merging: false, remoteBranches: [] }
   const hash = createHash('sha256')
-  if (dotgit) {
+  if (state.exists) {
     const rows = await git.statusMatrix({ ...options, refresh: false })
     state.changes = rows.filter(([, head, worktree, stage]) => head !== worktree || head !== stage).map(([path, head, worktree, stage]) => ({ path, head, worktree, stage }))
     state.branch = await git.currentBranch(options) || null
@@ -65,6 +69,22 @@ async function snapshot(options: Options, writable: boolean, signal: AbortSignal
 }
 
 const READ_ACTIONS = new Set(['status', 'stats', 'diff', 'conflict', 'commitFiles', 'historyDiff', 'lineHistory', 'lineHistoryDiff'])
+type MutationRequest = Exclude<GitRequest, { action: 'status' | 'stats' | 'diff' | 'conflict' | 'init' | 'commitFiles' | 'historyDiff' | 'lineHistory' | 'lineHistoryDiff' }>
+
+function isMutation(request: GitRequest): request is MutationRequest {
+  return request.action !== 'init' && !READ_ACTIONS.has(request.action)
+}
+
+function validateVersion(state: GitState, version: string): void {
+  if (!state.exists) throw new Error('WORKBENCH_GIT_MISSING')
+  if (state.version !== version) throw new Error('WORKBENCH_GIT_STALE')
+}
+
+function validatePaths(state: GitState, request: MutationRequest): void {
+  if (!('paths' in request)) return
+  const changed = new Set(state.changes.map(file => file.path))
+  if (request.paths.some(path => !changed.has(path))) throw new Error('WORKBENCH_GIT_STALE')
+}
 
 /** 读取可并行；写入等待先前读取，后续读取等待写入结束。 */
 export class GitRepository {
@@ -94,6 +114,10 @@ export class GitRepository {
     const writable = !policy || policy.mode === 'danger-full-access' || policy.mode === 'workspace-write' && containsPath(policy.workspaceRoot, root)
     const engine = await this.nativeAvailable ? new NativeGit(root, this.executable, signal, policy, this.confine) : null
     const read = (details = true) => engine ? engine.snapshot(writable, details) : snapshot(options, writable, signal, details)
+    if (!engine && writable && isMutation(request)) {
+      await this.mutateBuiltin(request, options, signal)
+      return { kind: 'state', state: await read() }
+    }
     const state = await read(!['diff', 'conflict', 'stats', 'lineHistory', 'lineHistoryDiff'].includes(request.action))
     signal.throwIfAborted()
     if (request.action === 'status') return { kind: 'state', state }
@@ -104,8 +128,7 @@ export class GitRepository {
       else await git.init({ ...options, defaultBranch: request.branch })
       return { kind: 'state', state: await read() }
     }
-    if (!state.exists) throw new Error('WORKBENCH_GIT_MISSING')
-    if (request.version !== state.version) throw new Error('WORKBENCH_GIT_STALE')
+    validateVersion(state, request.version)
     if (request.action === 'conflict') {
       const conflict = engine ? await engine.conflict(request.path, state) : await builtinConflict(options, state, request.path)
       if ((await read(false)).version !== state.version) throw new Error('WORKBENCH_GIT_STALE')
@@ -147,28 +170,33 @@ export class GitRepository {
       if (!files.includes(request.path)) throw new Error('WORKBENCH_GIT_PATH')
       return { kind: 'diff', diff: engine ? await engine.commitDiff(request.oid, request.path) : await commitDiff(options, request.oid, request.path) }
     }
-    if (!state.writable) throw new Error('WORKBENCH_GIT_READONLY')
-    if ('paths' in request) {
-      const changed = new Set(state.changes.map(file => file.path))
-      if (request.paths.some(path => !changed.has(path))) throw new Error('WORKBENCH_GIT_STALE')
-    }
-    if (engine) { await engine.mutate(request, state); return { kind: 'state', state: await read() } }
-    // Native Git 同样尊重 index.lock，避免覆盖其他进程正在写入的暂存区。
-    const lockPath = join(root, '.git/index.lock')
+    if (!state.writable || !engine) throw new Error('WORKBENCH_GIT_READONLY')
+    validatePaths(state, request)
+    await engine.mutate(request, state)
+    return { kind: 'state', state: await read() }
+  }
+
+  private async mutateBuiltin(request: MutationRequest, options: Options, signal: AbortSignal): Promise<void> {
+    if (!await hasGitDirectory(options)) throw new Error('WORKBENCH_GIT_MISSING')
+    signal.throwIfAborted()
+    // 在锁内核对前端收到的版本，避免写入前重复扫描同一工作树。
+    const lockPath = join(options.dir, '.git/index.lock')
     const lock = await native.open(lockPath, 'wx').catch((error: NodeJS.ErrnoException) => { if (error.code === 'EEXIST') throw new Error('WORKBENCH_GIT_BUSY'); throw error })
     const identity = await lock.stat()
     try {
-      if ((await snapshot(options, state.writable, signal)).version !== state.version) throw new Error('WORKBENCH_GIT_STALE')
+      const state = await snapshot(options, true, signal, false)
+      signal.throwIfAborted()
+      validateVersion(state, request.version)
+      validatePaths(state, request)
       await this.mutate(request, options, state, signal)
     } finally {
       await lock.close()
       const current = await native.lstat(lockPath).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error })
       if (current?.dev === identity.dev && current.ino === identity.ino) await native.unlink(lockPath)
     }
-    return { kind: 'state', state: await snapshot(options, state.writable, signal) }
   }
 
-  private async mutate(request: Exclude<GitRequest, { action: 'status' | 'stats' | 'diff' | 'conflict' | 'init' | 'commitFiles' | 'historyDiff' | 'lineHistory' | 'lineHistoryDiff' }>, options: Options, state: GitState, signal: AbortSignal): Promise<void> {
+  private async mutate(request: MutationRequest, options: Options, state: GitState, signal: AbortSignal): Promise<void> {
     switch (request.action) {
       case 'stageHunk': {
         const file = state.changes.find(file => file.path === request.path)

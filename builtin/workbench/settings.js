@@ -7,7 +7,7 @@ export const environmentLanguages = [['python', 'Python'], ['javascript', 'JavaS
 const fields = {
   appearanceSettings: ['palette', 'keymap', 'density', 'autoHideToolbar', 'toolbarHoverDelay', 'showToolbarShortcuts', 'showToolNames', 'windowMode'],
   readingSettings: ['fontFamily', 'chineseFontFamily', 'fontSize', 'lineHeight', 'stickyScroll', 'readerMode'],
-  editingSettings: ['followFile', 'previewTabs', 'autoSave', 'undoLimit'],
+  editingSettings: ['followFile', 'previewTabs', 'markdownOpen', 'tabRows', 'closeUnusedTabs', 'tabLimit', 'jsonStyle', 'rightMargin', 'methodSeparators', 'autoSave', 'undoLimit'],
   assistantSettings: ['quickModel', 'quickReasoning', 'translationModel', 'translationReasoning'],
 };
 const labels = { fontFamily: 'editorFont', chineseFontFamily: 'chineseFont', fontSize: 'editorFontSize', lineHeight: 'editorLineHeight' };

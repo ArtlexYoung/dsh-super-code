@@ -1,7 +1,7 @@
 import React, { useId, useRef, useState, useSyncExternalStore } from 'react';
 import { useSlidingSelection } from '../../ui/motion.js';
 import { errorText } from '../locales.js';
-import { actions, keyOf, keyLabel, shortcutOf, conflict, layoutDensities, toolbarHoverDelays } from '../editor/preferences.js';
+import { actions, keyOf, keyLabel, shortcutOf, conflict, layoutDensities, toolbarHoverDelays, markdownOpenModes, tabRowChoices, tabLimitChoices, rightMarginChoices, jsonStyles } from '../editor/preferences.js';
 import { themeChoices } from '../editor/themes.js';
 import { settingEntries, settingGroups, settingMatches, resetPreference } from '../settings.js';
 import { ModelSettings } from './TranslationModel.jsx';
@@ -79,6 +79,11 @@ export function Settings({ workbench, preferences, Button, Select, t, general = 
     <SettingGroup id="readingSettings"><ReadingSettings workbench={workbench} preferences={preferences} apply={apply} Select={Select} Button={Button} t={t} /></SettingGroup>
     <SettingGroup id="editingSettings">
     {['followFile', 'previewTabs'].map(key => <Setting id={key} key={key}><span className="sc-wb-setting-toggle"><input aria-label={t(key)} type="checkbox" checked={preferences[key]} onChange={event => apply({ ...preferences, [key]: event.target.checked })} /></span></Setting>)}
+    {[['markdownOpen', markdownOpenModes], ['tabRows', tabRowChoices], ['tabLimit', tabLimitChoices], ['jsonStyle', jsonStyles], ['rightMargin', rightMarginChoices]].map(([key, options]) => <Setting id={key} key={key}>
+      <Select label={t(key)} value={String(preferences[key])} choices={options.map(value => [String(value), t(`${key}_${value}`) === `${key}_${value}` ? String(value) : t(`${key}_${value}`)])}
+        onChange={value => apply({ ...workbench.snapshot().preferences, [key]: typeof options[0] === 'number' ? Number(value) : value })} />
+    </Setting>)}
+    {['closeUnusedTabs', 'methodSeparators'].map(key => <Setting id={key} key={key}><span className="sc-wb-setting-toggle"><input aria-label={t(key)} type="checkbox" checked={preferences[key]} onChange={event => apply({ ...workbench.snapshot().preferences, [key]: event.target.checked })} /></span></Setting>)}
     <Setting id="autoSave"><Select label={t('autoSave')} value={preferences.autoSave} choices={saveDelays.map(value => [value, t(`autoSave_${value}`)])} onChange={autoSave => apply({ ...preferences, autoSave })} /></Setting>
     <Setting id="undoLimit"><input aria-label={t('undoLimit')} type="number" min="1" step="1" value={undoDraft ?? String(preferences.undoLimit)} onChange={event => setUndoDraft(event.target.value)}
       onBlur={async () => { if (undoDraft !== null && await apply({ ...workbench.snapshot().preferences, undoLimit: Number(undoDraft) })) setUndoDraft(value => value === undoDraft ? null : value); }}

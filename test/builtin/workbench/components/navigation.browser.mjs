@@ -37,6 +37,11 @@ function git(input){
 async function request(path,body,signal){const response=await fetch(path,{method:'POST',body:JSON.stringify(body),signal});if(!response.ok)throw new Error('transport unavailable');return response.json()}
 const windows={open:async(native,signal)=>{windowRequests++;await windowGate;if(blocked)throw new Error('WORKBENCH_WINDOW_COMPONENT');return request('/open',{native},signal)},close:id=>request('/close',{id}),send:(id,content,signal)=>request('/send',{id,content},signal),async *events(id,signal){const response=await fetch('/host-events?id='+id,{signal}),reader=response.body.getReader(),decoder=new TextDecoder();let buffer='';for(;;){const result=await reader.read();if(result.done)return;buffer+=decoder.decode(result.value,{stream:true});let at;while((at=buffer.indexOf('\\n'))>=0){const line=buffer.slice(0,at);buffer=buffer.slice(at+1);if(line)yield JSON.parse(line)}}}};
 const api={windows,list:async path=>({entries:path==='src'?[{name:'nested',path:'src/nested',type:'directory'},{name:'main.ts',path:'src/main.ts',type:'file'}]:path==='src/nested'?[{name:'end.ts',path:'src/nested/end.ts',type:'file'}]:path==='docs'?[{name:'guide.md',path:'docs/guide.md',type:'file'}]:roots,truncated:false}),project:async()=>({files:[...texts.keys()],truncated:false}),read:async path=>({path,text:texts.get(path)||'export const row = 1;',version:'v1'}),save:async input=>{texts.set(input.path,input.text);return {...input,version:'v2'}},fileOperation:async()=>({path:'/demo'}),models:async()=>[],assist:async()=>{modelCalls++;return {kind:'text',text:'演示回答'}},async *reading(){modelCalls++;yield {kind:'done'}},git:async input=>git(input),async *searchProject(query){await projectGate;if(query.locations){for(const [path,text]of texts){if(query.buffers?.includes(path))yield{kind:'matches',path,version:'v1',matches:[]};else for(const matches of locationBatches(text,query.search,query.caseSensitive))yield{kind:'matches',path,version:'v1',matches}}yield{kind:'done',scanned:texts.size,skipped:0};return}yield {kind:'file',path:'a.ts',count:1,sample:'export function add',version:'v1'};yield {kind:'done',scanned:1,skipped:0}}};
+const largeReads = [], largeChanges = [], largeSize = 1024 ** 3;
+api.openFile = (...args) => args[0] === 'log.txt' ? Promise.resolve({ path: 'log.txt', version: 'v1', large: { size: largeSize, blockBytes: 65536, writable: true } }) : api.read(...args);
+api.largeBlock = async (_path, { offset }) => { largeReads.push(offset); return { offset, text: ('block ' + offset + '\\r\\n').repeat(500) }; };
+api.saveLarge = async (_path, request) => { largeChanges.push(request.changes); return { version: 'v2', size: largeSize }; };
+window.largeFixture = { largeReads, largeChanges };
 const normalRead=api.read;let heldRead;
 api.read=async path=>{if(heldRead?.path===path){const held=heldRead;heldRead=null;await held.promise}return normalRead(path)};
 const controller=createWorkbench(api,t),root=createRoot(document.getElementById('root'));
@@ -79,6 +84,93 @@ const server = createServer(async (req, res) => {
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const browser = await (process.env.SC_TEST_BROWSER === 'webkit' ? webkit : chromium).launch({ headless: true, ...(process.env.SC_TEST_EXECUTABLE ? { executablePath: process.env.SC_TEST_EXECUTABLE } : {}) });
 try {
+  await test('从设置和文件树打开 Markdown，并保留双击固定的文件', async () => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 880 } });
+    page.setDefaultTimeout(6000);
+    const treeFile = path => page.locator(`[data-tree-path="${path}"] button`);
+    const guide = treeFile('docs/guide.md');
+    const mode = label => page.getByRole('button', { name: label, exact: true });
+    const openSettings = () => page.locator('[data-toolbar-action="settings"]').click();
+    const closeSettings = () => page.keyboard.press('Escape');
+    const defaultMode = page.getByRole('combobox', { name: 'Markdown 默认打开方式' });
+    const verifyMode = async (label, editing, previewing) => {
+      await mode(label).and(page.locator('[aria-pressed="true"]')).waitFor();
+      assert.equal(await page.locator('.sc-wb-editor').isVisible(), editing);
+      assert.equal(await page.locator('.sc-wb-markdown h1').isVisible(), previewing);
+    };
+    try {
+      await page.goto(`http://127.0.0.1:${server.address().port}/`);
+      await page.waitForFunction(() => window.test && !window.test.controller.snapshot().indexing);
+      await treeFile('docs').click();
+      await guide.click();
+      await verifyMode('编辑模式', true, false);
+      await openSettings();
+      assert.equal(await defaultMode.inputValue(), 'recent');
+      await closeSettings();
+      for (const [value, label, editing, previewing] of [
+        ['split', '编辑并预览', true, true], ['preview', '预览模式', false, true], ['edit', '编辑模式', true, false],
+      ]) {
+        if (await treeFile('src').getAttribute('aria-expanded') === 'false') await treeFile('src').click();
+        await treeFile('src/main.ts').click();
+        await openSettings(); await defaultMode.selectOption(value); await closeSettings();
+        await guide.click();
+        await verifyMode(label, editing, previewing);
+        await guide.dblclick();
+        await verifyMode(label, editing, previewing);
+      }
+      const tag = page.locator('[data-file-tab="docs/guide.md"][data-kind="file"]');
+      assert.equal(await tag.getAttribute('data-preview'), 'false');
+      await openSettings(); await defaultMode.selectOption('recent'); await closeSettings();
+      await mode('编辑并预览').click();
+      await verifyMode('编辑并预览', true, true);
+      await treeFile('src/main.ts').click();
+      await guide.click();
+      await verifyMode('编辑并预览', true, true);
+      await treeFile('src/main.ts').click();
+      assert.equal(await tag.count(), 1);
+    } finally { await page.close(); }
+  });
+  await test('编辑器设置控制标签行数、自动关闭和代码参考线', async () => {
+    const page = await browser.newPage({ viewport: { width: 1120, height: 820 } });
+    page.setDefaultTimeout(6000);
+    const treeFile = path => page.locator(`[data-tree-path="${path}"] button`);
+    const settings = () => page.locator('[data-toolbar-action="settings"]').click();
+    const select = label => page.getByRole('combobox', { name: label, exact: true });
+    const rows = async () => page.locator('.sc-wb-tabs').evaluate(node => ({
+      count: new Set([...node.querySelectorAll('.sc-wb-tab')].map(tab => tab.offsetTop)).size,
+      overflow: getComputedStyle(node).overflow,
+    }));
+    try {
+      await page.goto(`http://127.0.0.1:${server.address().port}/`);
+      await page.waitForFunction(() => window.test && !window.test.controller.snapshot().indexing);
+      await settings();
+      await page.getByRole('checkbox', { name: '以预览标签打开文件' }).uncheck();
+      await select('文件标签行数').selectOption('1');
+      await page.keyboard.press('Escape');
+      const paths = await page.locator('.sc-wb-file-tree [data-tree-path^="row-"]').evaluateAll(entries => entries.slice(0, 10).map(entry => entry.dataset.treePath));
+      assert.equal(paths.length, 10);
+      for (const path of paths) {
+        await treeFile(path).click();
+        await page.locator(`[data-file-tab="${path}"][data-active="true"]`).waitFor();
+      }
+      assert.deepEqual(await rows(), { count: 1, overflow: 'clip' });
+      assert.equal(await page.locator('.sc-wb-tab-picker select option:not([disabled])').count(), 10);
+      await settings(); await select('文件标签行数').selectOption('2'); await page.keyboard.press('Escape');
+      assert.deepEqual(await rows(), { count: 2, overflow: 'clip' });
+      await settings(); await select('文件标签数量上限').selectOption('5');
+      await page.getByRole('checkbox', { name: '自动关闭最久未使用的文件标签' }).check();
+      await select('列宽参考线').selectOption('180');
+      await page.getByRole('checkbox', { name: '显示函数分隔线' }).check();
+      await page.keyboard.press('Escape');
+      await page.locator('.sc-wb-file-tree').evaluate(node => { node.scrollTop = 0; });
+      await treeFile('src').click(); await treeFile('src/nested').click(); await treeFile('src/nested/end.ts').click();
+      await page.locator('.cm-line.cm-method-separator').waitFor();
+      assert.match(await page.locator('.cm-content').evaluate(node => getComputedStyle(node).backgroundImage), /linear-gradient/);
+      const { tabs, preferences } = await page.evaluate(() => window.test.controller.snapshot());
+      assert.equal(preferences.rightMargin, 180);
+      assert.deepEqual(tabs.map(tab => tab.path), [...paths.slice(-4), 'src/nested/end.ts']);
+    } finally { await page.close(); }
+  });
   await test('工作台目录、标签、侧栏和定向独立窗口', { timeout: 180000 }, async t => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 940 } }), errors = [];
     page.setDefaultTimeout(8000);
@@ -484,7 +576,7 @@ try {
       await t.test('拖出文件标签只显示该文件，编辑保存返回后内容一致', async () => {
         await visit('a.ts');
         const tab = page.locator('.sc-wb-tab[data-file-tab="a.ts"][data-kind=file] button').first(), rect = await tab.boundingBox();
-        const peer = await popup(async () => { await page.mouse.move(rect.x + rect.width / 2, rect.y + 12); await page.mouse.down(); await page.mouse.move(rect.x + rect.width / 2, rect.y + 120, { steps: 10 }); await page.mouse.up(); });
+        const peer = await popup(async () => { await tab.hover(); await page.mouse.down(); await page.mouse.move(rect.x + rect.width / 2, 6, { steps: 10 }); await page.mouse.up(); });
         assert.equal(await peer.locator('.sc-wb-explorer').count(), 0); assert.equal(await peer.locator('.sc-wb-toolbar').count(), 0);
         assert.equal(await peer.locator('.sc-wb-tab').count(), 1);
         await peer.locator('.cm-content[contenteditable=true]').click(); await peer.keyboard.press('Control+End'); await peer.keyboard.type('// external edit');
@@ -585,8 +677,32 @@ try {
           await back(peer);
         } finally { if (!blank.isClosed()) await blank.close(); await page.emulateMedia({ reducedMotion: 'no-preference' }); await page.evaluate(() => { window.test.releaseWindow(); window.test.blocked(false); }); }
       });
+      await t.test('大文件首尾预读去重，来回切换保留缓存和 CRLF 改动', async () => {
+        await visit('log.txt');
+        const text = page.getByRole('textbox', { name: '大文件正文', exact: true });
+        await text.waitFor();
+        await text.evaluate(node => { node.scrollTop = node.scrollHeight; });
+        await page.waitForFunction(() => window.largeFixture.largeReads.includes(65536));
+        await text.evaluate(node => {
+          for (let index = 0; index < 12; index++) node.dispatchEvent(new WheelEvent('wheel', { deltaY: 5, bubbles: true }));
+        });
+        assert.deepEqual(await page.evaluate(() => window.largeFixture.largeReads), [0, 65536]);
+        await text.hover(); await page.mouse.wheel(0, 140);
+        await page.waitForFunction(() => document.querySelector('.sc-wb-large-file textarea')?.value.startsWith('block 65536'));
+        await text.hover(); await page.mouse.wheel(0, -140);
+        await page.waitForFunction(() => document.querySelector('.sc-wb-large-file textarea')?.value.startsWith('block 0'));
+        assert.deepEqual(await page.evaluate(() => window.largeFixture.largeReads), [0, 65536]);
+        await capture('large-file-prefetch');
+        await text.fill('changed' + (await text.inputValue()).slice(7));
+        await page.locator('.sc-wb-large-controls').getByRole('button', { name: '保存文件', exact: true }).click();
+        await page.waitForFunction(() => window.largeFixture.largeChanges.length === 1);
+        const changes = await page.evaluate(() => window.largeFixture.largeChanges[0]);
+        assert.equal(changes[0].offset, 0);
+        assert.equal(changes[0].text, 'changed' + ('block 0\r\n').repeat(500).slice(7));
+        await controller(() => window.test.controller.closeFile('log.txt'));
+      });
       await t.test('Markdown源码与渲染是不同标签，独立文件窗口也可渲染且不执行HTML脚本', async () => {
-        await visit('docs/guide.md'); await page.getByRole('button', { name: '渲染预览', exact: true }).click();
+        await visit('docs/guide.md'); await page.getByRole('button', { name: '预览模式', exact: true }).click();
         assert.equal(await page.locator('.sc-wb-markdown h1').textContent(), '阅读指南');
         assert.equal(await page.locator('.sc-wb-tab[data-file-tab="docs/guide.md"]').count(), 2);
         assert.equal(await page.locator('.sc-wb-editor').isVisible(), false); assert.equal(await controller(() => window.markdownAttacked), undefined);
@@ -599,10 +715,10 @@ try {
         assert.equal(await page.locator('.sc-wb-tab[data-file-tab="docs/guide.md"]').count(), 1);
         assert.equal(await page.locator('.sc-wb-editor').isVisible(), true);
         await page.locator('.sc-wb-tab[data-file-tab="docs/guide.md"][data-kind=file] button').first().click();
-        await page.getByRole('button', { name: '渲染预览', exact: true }).click();
+        await page.getByRole('button', { name: '预览模式', exact: true }).click();
         await page.locator('.sc-wb-tab[data-file-tab="docs/guide.md"][data-kind=file] .sc-wb-tab-close').click();
         assert.equal(await page.locator('.sc-wb-tab[data-file-tab="docs/guide.md"][data-kind=file]').count(), 0);
-        await page.getByRole('button', { name: '查看源码', exact: true }).click();
+        await page.getByRole('button', { name: '编辑模式', exact: true }).click();
         assert.equal(await page.locator('.sc-wb-tab[data-file-tab="docs/guide.md"][data-kind=file]').count(), 1);
         assert.equal(await page.locator('.sc-wb-editor').isVisible(), true);
       });
@@ -684,7 +800,7 @@ try {
           const c = window.test.controller;
           c.view().dispatch({ changes: { from: 0, insert: '// 中英混排 long source line '.repeat(80) + '\n' }, selection: { anchor: 0 } });
         });
-        await page.getByRole('button', { name: '阅读器模式', exact: true }).click();
+        await page.getByRole('button', { name: '阅读优化', exact: true }).click();
         const peer = await popup(() => controller(() => { void window.test.controller.openWindow({ kind: 'file', file: 'a.ts', editorKind: 'file' }); }));
         try {
           await peer.setViewportSize({ width: 720, height: 760 });
@@ -693,10 +809,10 @@ try {
           await peer.locator('.cm-content').click(); await peer.keyboard.press('Control+End');
           assert.equal(await controller(() => window.test.controller.view().state.selection.main.head), 0);
           for (const [editor, readerMode] of [[peer, false], [page, true]]) {
-            await editor.getByRole('button', { name: '阅读器模式', exact: true }).click();
+            await editor.getByRole('button', { name: '阅读优化', exact: true }).click();
             await peer.waitForFunction(value => document.querySelector('.cm-content').classList.contains('cm-lineWrapping') === value, readerMode);
             await page.waitForFunction(value => document.querySelector('.sc-wb-code .cm-content').classList.contains('cm-lineWrapping') === value, readerMode);
-            assert.equal(await editor.getByRole('button', { name: '阅读器模式', exact: true }).getAttribute('aria-pressed'), String(readerMode));
+            assert.equal(await editor.getByRole('button', { name: '阅读优化', exact: true }).getAttribute('aria-pressed'), String(readerMode));
           }
           await peer.keyboard.press('Control+Home');
           await peer.waitForFunction(() => { const s = document.querySelector('.cm-scroller'); return s.scrollWidth <= s.clientWidth + 1; });
@@ -779,7 +895,7 @@ try {
         for (const palette of ['idea', 'idea-new', 'vscode']) for (const dark of [false, true]) {
           await page.evaluate(palette => window.test.controller.settings({ ...window.test.controller.snapshot().preferences, palette }), palette);
           await page.evaluate(dark => document.body.toggleAttribute('data-ds-dark-theme', dark), dark);
-          await visit('docs/guide.md'); await page.getByRole('button', { name: '渲染预览', exact: true }).click(); await capture('markdown-' + palette + (dark ? '-dark' : '-light'));
+          await visit('docs/guide.md'); await page.getByRole('button', { name: '预览模式', exact: true }).click(); await capture('markdown-' + palette + (dark ? '-dark' : '-light'));
         }
         await controller(() => window.test.language('en'));
         const explorer = leftRail.getByRole('button', { name: 'Files', exact: true });

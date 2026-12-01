@@ -59,7 +59,7 @@ export function createHistory(release = () => {}) {
     },
     peek(owner, direction, path) {
       const entries = stack(owner)[direction];
-      return entries.findLast(entry => path && (entry.path === path || entry.kind === 'file' && path.startsWith(`${entry.path}/`))) || entries.at(-1) || null;
+      return entries.findLast(entry => path && (entry.path === path || entry.kind === 'format' && entry.paths.includes(path) || entry.kind === 'file' && path.startsWith(`${entry.path}/`))) || entries.at(-1) || null;
     },
     complete(owner, direction, entry, reverse) {
       const history = stack(owner), source = history[direction], position = source.indexOf(entry);

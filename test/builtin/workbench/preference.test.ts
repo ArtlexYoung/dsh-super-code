@@ -42,9 +42,9 @@ test('旧学习开关迁移到统一工作台，关闭后不会被旧开关重�
   data.clear(); preference.refresh({ key: null }); assert.equal(preference.snapshot().enabled, true)
 })
 
-test('编辑器默认 IDEA，支持独立配色、VS Code 绑定及无冲突的自定义快捷键', () => {
+test('编辑器默认 IntelliJ IDEA New，支持独立配色、VS Code 绑定及无冲突的自定义快捷键', () => {
   const preferences = defaults()
-  assert.equal(preferences.keymap, 'idea'); assert.equal(preferences.palette, 'idea')
+  assert.equal(preferences.keymap, 'idea'); assert.equal(preferences.palette, 'idea-new')
   const updated = readPreferences({ ...preferences, palette: 'vscode', shortcuts: { definition: 'Ctrl-Shift-b' } })
   assert.equal(updated.keymap, 'idea')
   const newTheme = readPreferences(JSON.parse(JSON.stringify({ ...updated, palette: 'idea-new', keymap: 'vscode' })))
@@ -77,17 +77,17 @@ test('主题单独回退并保留其他设置，保存的新主题带有旧版�
   assert.equal(JSON.parse(saved).theme, 'future-vscode')
   store.save(resetPreference(store.snapshot().preferences, 'palette'))
   assert.equal(JSON.parse(saved).palette, 'idea')
-  assert.equal(Object.hasOwn(JSON.parse(saved), 'theme'), false)
+  assert.equal(JSON.parse(saved).theme, 'idea-new')
 
-  saved = JSON.stringify({ ...JSON.parse(saved), palette: 'constructor', fontSize: 20 })
+  saved = JSON.stringify({ ...JSON.parse(saved), theme: undefined, palette: 'constructor', fontSize: 20 })
   store.refresh()
   assert.equal(store.snapshot().invalid, false)
-  assert.equal(store.snapshot().preferences.palette, 'idea')
+  assert.equal(store.snapshot().preferences.palette, 'idea-new')
   assert.equal(store.snapshot().preferences.fontSize, 20)
   saved = JSON.stringify({ ...JSON.parse(saved), palette: null })
   store.refresh()
   assert.equal(store.snapshot().invalid, false)
-  assert.equal(store.snapshot().preferences.palette, 'idea')
+  assert.equal(store.snapshot().preferences.palette, 'idea-new')
 })
 
 test('新增多光标与扩词动作可配置，Ctrl+/ 保留单行注释绑定', () => {

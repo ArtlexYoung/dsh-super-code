@@ -36,8 +36,10 @@ function SaveResult({ result, workbench, Button, t }) {
 
 function RecoveryCopies({ state, unsaved, workbench, busy, run, Button, t }) {
   const download = async path => {
-    const text = await workbench.draftText(path), url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
-    const link = document.createElement('a'); link.href = url; link.download = path.split('/').at(-1); link.click();
+    const draft = await workbench.draftText(path), text = typeof draft === 'string' ? draft : draft.text;
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
+    const link = document.createElement('a'); link.href = url;
+    link.download = path.split('/').at(-1) + (typeof draft === 'string' ? '' : draft.extension); link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
   const status = state.loading ? 'loading' : state.busy ? 'draftBackingUp' : state.updatedAt ? 'draftBackedUp' : 'draftNoBackup';

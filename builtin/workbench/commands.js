@@ -8,7 +8,7 @@ export function workbenchCommandState(snapshot, current = snapshot.tabs?.find(it
   return {
     file: snapshot.file, editorKind: snapshot.editorKind, saveConflict: snapshot.saveConflict,
     canReopenTab: snapshot.canReopenTab, back: snapshot.back, forward: snapshot.forward, indexing: snapshot.indexing,
-    hasFile: Boolean(current), dirty: Boolean(current?.dirty),
+    hasFile: Boolean(current), dirty: Boolean(current?.dirty), saving: Boolean(current && current.path === snapshot.savingPath),
     canSaveAll: Boolean(snapshot.unsaved?.length && !snapshot.saveBatch?.busy),
   };
 }
@@ -44,7 +44,7 @@ export function commandsForState(workbench, state, t, toggleFocus) {
     window: { run: workbench.external ? workbench.returnToHost : workbench.openWindow },
     drafts: { run: () => workbench.panel({ kind: 'drafts' }) },
     saveAll: { run: () => { workbench.panel({ kind: 'drafts' }); return workbench.saveAll(); }, disabled: !state.canSaveAll },
-    save: { run: () => { workbench.view()?.focus(); return workbench.save(); }, disabled: !state.dirty },
+    save: { run: () => { workbench.view()?.focus(); return workbench.save(); }, disabled: !state.dirty || state.saving },
     git: { run: () => workbench.panel({ kind: 'git' }) },
     settings: { run: () => workbench.panel({ kind: 'settings' }) },
     undo: { run: () => workbench.undo() }, redo: { run: () => workbench.undo('redo') },

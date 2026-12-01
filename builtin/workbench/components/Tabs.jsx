@@ -33,42 +33,30 @@ export function CloseFile({ path, workbench, snapshot, Button, t, inline }) {
 
 export function Tabs({ snapshot, workbench, Button, t, onlyFile = false, secondary = false, drag, editorViewTitle, closeEditorView, openEditorView, editorWindowPending }) {
   const container = useRef(null), gesture = useRef(null), suppressClick = useRef(false), [drop, setDrop] = useState(null);
-  const [overflow, setOverflow] = useState(false);
+  const [width, setWidth] = useState(0);
   const directories = useMemo(() => tabDirectories(snapshot.tabs), [snapshot.tabs]);
   useLayoutEffect(() => () => {
     if (gesture.current?.frame != null) cancelAnimationFrame(gesture.current.frame);
     gesture.current = null;
   }, []);
   useLayoutEffect(() => {
-    const nav = container.current;
-    const reveal = () => {
-      const active = nav.querySelector('[data-active=true]'); if (!active) return;
-      const bounds = nav.getBoundingClientRect(), tab = active.getBoundingClientRect();
-      if (tab.left < bounds.left || tab.width > nav.clientWidth) nav.scrollLeft += tab.left - bounds.left;
-      else if (tab.right > bounds.right) nav.scrollLeft += tab.right - bounds.right;
-    };
-    reveal();
-    const observer = new ResizeObserver(reveal); observer.observe(nav);
-    return () => observer.disconnect();
-  }, [snapshot.file, snapshot.editorKind, snapshot.tabs.length, Boolean(closeEditorView)]);
-  useLayoutEffect(() => {
-    const nav = container.current;
-    const measure = () => setOverflow(nav.scrollWidth > nav.parentElement.clientWidth + 1);
+    const row = container.current.parentElement;
+    const measure = () => setWidth(row.clientWidth);
     const observer = new ResizeObserver(measure);
-    observer.observe(nav.parentElement);
-    for (const tab of nav.children) observer.observe(tab);
+    observer.observe(row);
     measure();
-    const wheel = event => {
-      if (event.ctrlKey || event.shiftKey || event.deltaX || !event.deltaY) return;
-      const before = nav.scrollLeft;
-      const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? nav.clientWidth : 1;
-      nav.scrollLeft += event.deltaY * unit;
-      if (nav.scrollLeft !== before) event.preventDefault();
-    };
-    nav.addEventListener('wheel', wheel, { passive: false });
-    return () => { observer.disconnect(); nav.removeEventListener('wheel', wheel); };
-  }, [snapshot.tabs, closeEditorView]);
+    return () => observer.disconnect();
+  }, []);
   const isActive = item => !closeEditorView && snapshot.file === item.path && (snapshot.editorKind || 'file') === item.kind;
+  const items = snapshot.tabs.filter(item => !onlyFile || item.path === snapshot.file);
+  const rows = snapshot.preferences.tabRows || 2;
+  const toolTabs = Number(Boolean(closeEditorView));
+  const columnsFor = available => Math.max(1, Math.floor((available - 8) / 144));
+  const overflow = items.length + toolTabs > columnsFor(width) * rows;
+  const columns = columnsFor(width - (overflow ? 30 : 0));
+  const capacity = Math.max(0, columns * rows - toolTabs);
+  const visible = items.slice(0, capacity), selected = items.find(isActive);
+  if (capacity && selected && !visible.includes(selected)) visible[visible.length - 1] = selected;
   const act = callback => () => { Promise.resolve().then(callback).catch(workbench.fail); };
   const close = item => { void workbench.closeFile(item.path, 'check', item.kind).catch(workbench.fail); };
   const reset = event => {
@@ -90,7 +78,7 @@ export function Tabs({ snapshot, workbench, Button, t, onlyFile = false, seconda
   };
   return <>
     <div className="sc-wb-tab-row">
-    <nav ref={container} className="sc-wb-tabs" aria-label={t('files')} onClickCapture={event => {
+    <nav ref={container} className="sc-wb-tabs" style={{ '--wb-tab-columns': columns }} aria-label={t('files')} onClickCapture={event => {
       if (suppressClick.current) { event.preventDefault(); event.stopPropagation(); suppressClick.current = false; }
     }} onPointerDown={event => {
       if (gesture.current?.target.isConnected) return;
@@ -101,7 +89,7 @@ export function Tabs({ snapshot, workbench, Button, t, onlyFile = false, seconda
       const target = event.target.closest('button') || tab;
       // 从按下起捕获，快速移出标签栏也能收到后续移动；按钮仍保留正常点击。
       target.setPointerCapture(event.pointerId);
-      gesture.current = { path: tab.dataset.fileTab, id: tab.dataset.tabId, kind: tab.dataset.kind, x: event.clientX, y: event.clientY, target, moved: false, pointer: event.pointerId, frame: null };
+      gesture.current = { path: tab.dataset.fileTab, id: tab.dataset.tabId, kind: tab.dataset.kind, markdownMode: visible.find(item => item.id === tab.dataset.tabId)?.markdownMode, x: event.clientX, y: event.clientY, target, moved: false, pointer: event.pointerId, frame: null };
     }} onPointerMove={event => {
       const start = gesture.current; if (!start || start.pointer !== event.pointerId) return;
       if (!start.moved && Math.hypot(event.clientX - start.x, event.clientY - start.y) < 6) return;
@@ -118,10 +106,6 @@ export function Tabs({ snapshot, workbench, Button, t, onlyFile = false, seconda
         const next = targetAt(nav, clientX, hit);
         setDrop(previous => previous?.id === next?.id && previous?.after === next?.after ? previous : next);
         drag?.moved(local ? { type: 'tabs' } : drag.targetAt(start.point, hit));
-        if (!local) return;
-        const { left, right } = nav.getBoundingClientRect();
-        if (clientX < left + 24) nav.scrollBy(-24, 0);
-        if (clientX > right - 24) nav.scrollBy(24, 0);
       });
     }} onPointerUp={event => {
       const start = gesture.current;
@@ -134,7 +118,7 @@ export function Tabs({ snapshot, workbench, Button, t, onlyFile = false, seconda
       }
       reset(event);
     }} onPointerCancel={reset} onLostPointerCapture={reset}>
-      {snapshot.tabs.filter(item => !onlyFile || item.path === snapshot.file).map(item => <div key={item.id} data-file-tab={item.path} data-tab-id={item.id} data-kind={item.kind} data-active={isActive(item)}
+      {visible.map(item => <div key={item.id} data-file-tab={item.path} data-tab-id={item.id} data-kind={item.kind} data-active={isActive(item)}
         data-preview={item.preview} data-drop={drop?.id === item.id ? drop.after ? 'after' : 'before' : undefined} className="sc-wb-tab"
         onDoubleClick={() => workbench.keepTab(item.path)}
         onContextMenu={event => { event.preventDefault(); workbench.menu({ path: item.path, kind: item.kind, type: item.kind === 'browser' ? 'browser' : 'file', source: 'tab', x: event.clientX, y: event.clientY }); }}
@@ -157,7 +141,7 @@ export function Tabs({ snapshot, workbench, Button, t, onlyFile = false, seconda
         if (item) { closeEditorView?.(); void workbench.visit({ file: item.path, kind: item.kind, useOpenBuffer: true }).catch(workbench.fail); }
       }}>
         <option hidden disabled value="">{editorViewTitle || t('switchOpenTab')}</option>
-        {snapshot.tabs.filter(item => !onlyFile || item.path === snapshot.file).map(item => <option key={item.id} value={item.id}>
+        {items.map(item => <option key={item.id} value={item.id}>
           {item.kind === 'browser' ? t('browserTitle') : item.path}{item.kind === 'markdown' && ` · ${t('markdownPreview')}`}{item.dirty && ' •'}
         </option>)}
       </select>

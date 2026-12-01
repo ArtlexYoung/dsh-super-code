@@ -99,7 +99,7 @@ const WorkbenchToolbar = memo(function WorkbenchToolbar({ workbench, secondLevel
     const shortcut = item.shortcut && keyOf(preferences, item.shortcut);
     const hint = [t(item.title || label), shortcut && keyLabel(shortcut, t('space'))].filter(Boolean).join(' · ');
     return <Button key={item.id} data-toolbar-action={item.id} data-emphasis={item.id === 'save' && state.dirty} {...panelControls[item.id]} aria-label={hint} title={hint} disabled={command.disabled}
-      aria-busy={item.id === 'window' && windowPending || undefined}
+      aria-busy={item.id === 'save' ? state.saving : item.id === 'window' && windowPending || undefined}
       aria-disabled={item.id === 'window' && windowPending || undefined}
       onClick={() => {
         if (PANEL_ACTIONS[item.id] && panelKind === PANEL_ACTIONS[item.id]) {

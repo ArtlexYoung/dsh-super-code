@@ -31,9 +31,9 @@ export async function createWindowView(view, source, presentation) {
     const snapshot = source.snapshot();
     await view.attach(parent, tooltips);
     view.setSearchQuery(snapshot.searchQuery);
-    const target = ['file', 'browser'].includes(presentation.kind) ? { file: presentation.file, kind: presentation.editorKind } : snapshot.cursor || (snapshot.file ? { file: snapshot.file, kind: snapshot.editorKind } : null);
-    if (presentation.kind === 'workbench') for (const tab of snapshot.tabs) { await view.visit({ file: tab.path, kind: tab.kind }); view.keepTab(tab.path); }
-    if (target) { await view.visit(target); view.keepTab(target.file); }
+    const target = ['file', 'browser'].includes(presentation.kind) ? { file: presentation.file, kind: presentation.editorKind, markdownMode: presentation.markdownSplit ? 'split' : undefined } : snapshot.cursor || (snapshot.file ? { file: snapshot.file, kind: snapshot.editorKind } : null);
+    if (presentation.kind === 'workbench') for (const tab of snapshot.tabs) { await view.visit({ file: tab.path, kind: tab.kind, markdownMode: tab.markdownMode }); view.keepTab(tab.path); }
+    if (target) { await view.visit({ ...target, markdownMode: target.markdownMode ?? snapshot.tabs.find(tab => tab.path === target.file && tab.kind === target.kind)?.markdownMode }); view.keepTab(target.file); }
     if (snapshot.closingFile && presentation.kind === 'closeFile') await view.closeFile(snapshot.closingFile);
     if (snapshot.assistant?.thread) view.assistant.open(snapshot.assistant.thread.id);
     if (snapshot.panel) {

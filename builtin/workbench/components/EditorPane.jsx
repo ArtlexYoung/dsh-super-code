@@ -10,6 +10,7 @@ import { FileIcon } from './FileIcon.jsx';
 import { BreadcrumbPicker } from './BreadcrumbPicker.jsx';
 import { message } from '../locales.js';
 import { ScopePath } from './ScopePath.jsx';
+import { LargeEditor } from './LargeEditor.jsx';
 import { MarkdownPreview } from './MarkdownPreview.jsx';
 import { EmptyWorkspace } from './WorkspaceRecovery.jsx';
 import { groupRect } from '../editor/groups.js';
@@ -17,7 +18,7 @@ import { groupRect } from '../editor/groups.js';
 export async function openGroupTab(pane, item) {
   const workbench = pane.workbench;
   await pane.ready;
-  await workbench.visit({ ...item.cursor, file: item.path, kind: item.kind });
+  await workbench.visit({ ...item.cursor, file: item.path, kind: item.kind, markdownMode: item.markdownMode });
   const { file, editorKind } = workbench.snapshot();
   if (file !== item.path || editorKind !== item.kind) return false;
   workbench.keepTab(item.path);
@@ -36,7 +37,6 @@ export function EditorPane({ pane, rect, groups, active, hidden, drop, drag, spl
   }, [snapshot.file, snapshot.editorKind]);
   const switcher = useTabSwitcher(snapshot, workbench, active && !hidden && !children && !fileOnly && !closeOnly && !snapshot.closingFile && !snapshot.fileMenu, t);
   const editor = useRef(null), tooltips = useRef(null), opened = useRef(false);
-  const [previews, setPreviews] = useState(() => pane.previews || new Set(initialPreview ? [initialPreview] : []));
   const [picker, setPicker] = useState(null), closePicker = useCallback(() => setPicker(null), []);
   const pickerSequence = useRef(0);
   const choosePicker = useCallback(target => setPicker({ ...target, key: ++pickerSequence.current }), []);
@@ -45,7 +45,9 @@ export function EditorPane({ pane, rect, groups, active, hidden, drop, drag, spl
   const browser = snapshot.editorKind === 'browser';
   const markdown = snapshot.editorKind === 'markdown';
   const file = snapshot.file, parts = !browser && file?.split('/') || [], name = parts.pop();
-  const isMarkdown = /\.(md|markdown|mdown)$/i.test(name || ''), showBoth = isMarkdown && !markdown && previews.has(file);
+  const isMarkdown = !snapshot.largeFile && /\.(md|markdown|mdown)$/i.test(name || '');
+  const markdownMode = markdown ? 'preview' : snapshot.markdownMode ?? (pane.previews?.has(file) || initialPreview === file ? 'split' : 'edit');
+  const showBoth = isMarkdown && markdownMode === 'split';
   const { fileMenu, panel, closingFile, assistant } = snapshot;
 
   useLayoutEffect(() => {
@@ -89,32 +91,31 @@ export function EditorPane({ pane, rect, groups, active, hidden, drop, drag, spl
           {name ? <><FileIcon path={name} /><Button className="sc-wb-path-name" title={file} aria-haspopup="listbox" aria-label={message(t, 'browseSiblings', { name })} onClick={event => choosePicker({ file, anchor: event.currentTarget, directory: parts.join('/') })}>{name}</Button></> : <span>{t('title')}</span>}
         </div>
         {inlineScope && scope}
-        {isMarkdown && <Button title={t(markdown ? 'markdownSource' : 'markdownPreview')} aria-label={t(markdown ? 'markdownSource' : 'markdownPreview')}
-          onClick={act(() => workbench.visit({ file, kind: markdown ? 'file' : 'markdown' }))}>
-          <Icon name="reading" /><span>{t(markdown ? 'markdownSource' : 'markdownPreview')}</span>
-        </Button>}
-        {isMarkdown && !markdown && <Button className="sc-wb-markdown-mode" title={t('markdownSplit')} aria-label={t('markdownSplit')} aria-pressed={showBoth}
-          onClick={() => {
-            const next = new Set(previews);
-            if (!next.delete(file)) next.add(file);
-            pane.previews = next; setPreviews(next);
-          }}><Icon name="splitRight" /><span>{t('markdownSplit')}</span></Button>}
-        {name && !markdown && <Button className="sc-wb-reader-toggle" title={t('readerMode')} aria-label={t('readerMode')} aria-pressed={snapshot.preferences.readerMode}
-          onClick={act(() => {
+        {/\.json$/i.test(name) && workbench.formatJson && <Button title={t('formatJson')} aria-label={t('formatJson')} aria-busy={snapshot.formattingJson === file} disabled={Boolean(snapshot.formattingJson) || snapshot.largeFile?.buffer.large.writable === false} onClick={act(() => workbench.formatJson())}><Icon name="edit" /><span>{t('formatJson')}</span></Button>}
+        {isMarkdown && ['edit', 'split', 'preview'].map((mode, index) => {
+          const label = ['markdownSource', 'markdownSplit', 'markdownPreview'][index];
+          return <Button key={mode} className="sc-wb-markdown-mode" title={t(label)} aria-label={t(label)} aria-pressed={markdownMode === mode} onClick={act(() => workbench.visit({ file, markdownMode: mode, rememberMarkdownMode: true }))}>
+            <Icon name={['edit', 'splitRight', 'reading'][index]} /><span>{t(label)}</span>
+          </Button>;
+        })}
+        {name && (!markdown || isMarkdown) && toggleFocus && active && <Button className="sc-wb-reading-focus" title={t('readingFocus')} aria-label={t('readingFocus')} aria-pressed={focus}
+          onClick={toggleFocus}><Icon name={focus ? 'focusReturn' : 'focus'} /><span>{t('readingFocus')}</span></Button>}
+        {name && (!markdown || isMarkdown) && <Button className="sc-wb-reader-toggle" title={t('readerMode')} aria-label={t('readerMode')} aria-pressed={snapshot.preferences.readerMode}
+          onClick={act(async () => {
+            if (markdown) await workbench.visit({ file, markdownMode: 'edit', rememberMarkdownMode: true });
             const { preferences } = workbench.snapshot();
             workbench.settings({ ...preferences, readerMode: !preferences.readerMode });
           })}><Icon name="reader" /><span>{t('readerMode')}</span></Button>}
-        {name && toggleFocus && active && <Button className="sc-wb-reading-focus" title={t('readingFocus')} aria-label={t('readingFocus')} aria-pressed={focus}
-          onClick={toggleFocus}><Icon name={focus ? 'focusReturn' : 'focus'} /><span>{t('readingFocus')}</span></Button>}
       </div>
     </div>
     }
     {!children && picker?.file === file && picker && <BreadcrumbPicker key={picker.key} target={picker} close={closePicker} list={list} workbench={workbench} Button={Button} t={t} />}
     <div ref={contentMotion} className="sc-wb-editor-area" hidden={!!children} data-markdown-split={showBoth}>
-      <div ref={editor} className="sc-wb-editor" hidden={markdown || browser} />
+      <div ref={editor} className="sc-wb-editor" hidden={markdown || browser || Boolean(snapshot.largeFile)} />
       {snapshot.tabs.some(tab => tab.kind === 'browser') && <div className="sc-wb-browser-host" hidden={!browser || hidden}>
         <BrowserPanel api={workbench.browser} active={browser && !hidden && !children} resizing={active} Button={Button} t={t} revealConversation={revealConversation} />
       </div>}
+      {snapshot.largeFile && <LargeEditor key={file} path={file} {...snapshot.largeFile} saving={snapshot.savingPath === file} workbench={workbench} Button={Button} t={t} />}
       {preview}
       {snapshot.openingFile && <div aria-hidden="true" className="sc-wb-file-opening"><span className="sc-action-wait">
         <span>{message(t, 'openingFile', { file: snapshot.openingFile.split('/').at(-1) })}</span>

@@ -5,12 +5,12 @@ const vscodeLayout = {
 };
 
 const themes = {
+  'idea-new': { label: 'IntelliJ IDEA New', ...ideaLayout, collapsibleToolbar: true },
   idea: { label: 'IntelliJ IDEA', ...ideaLayout },
-  'idea-new': { label: 'Intellij IDEA New', ...ideaLayout, collapsibleToolbar: true },
   vscode: { label: 'VS Code', ...vscodeLayout },
 };
 
-export const defaultPalette = 'idea';
+export const defaultPalette = 'idea-new';
 export const hasTheme = id => typeof id === 'string' && Object.hasOwn(themes, id);
 export const workbenchTheme = id => themes[hasTheme(id) ? id : defaultPalette];
 export const themeChoices = Object.entries(themes).map(([id, theme]) => [id, theme.label]);

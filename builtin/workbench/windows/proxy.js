@@ -107,7 +107,8 @@ export function createWindowProxy(send, t, { child, initial, canSplit = false } 
   }
   const proxy = {
     ...stores.snapshot, documents, index, assistant, t, external: true, browser: createWindowBrowser(requests),
-    ...Object.fromEntries(['move', 'list', 'refresh', 'save', 'saveAll', 'recoverDraft', 'discardDraft', 'draftText', 'retryDrafts', 'fileOperation', 'submitFileAction', 'undo', 'closeFile', 'closeTabs', 'reopenTab', 'openConversation', 'pinFile'].map(method => [method, (...args) => call(method, args)])),
+    locateLargeLine: (path, line, signal) => call('locateLargeLine', [path, line], { signal }),
+    ...Object.fromEntries(['formatJson', 'formatFileProperties', 'readLarge', 'editLarge', 'move', 'list', 'refresh', 'save', 'saveAll', 'recoverDraft', 'discardDraft', 'draftText', 'retryDrafts', 'fileOperation', 'submitFileAction', 'undo', 'closeFile', 'closeTabs', 'reopenTab', 'openConversation', 'pinFile'].map(method => [method, (...args) => call(method, args)])),
     visit: (target, restoring = false, { signal, ...options } = {}) => call('visit', [target, restoring, options], { signal }),
     definition,
     ...Object.fromEntries(['cancelCloseFile', 'moveTab', 'keepTab', 'menu', 'copyFile'].map(method => [method, (...args) => invoke(method, args)])),

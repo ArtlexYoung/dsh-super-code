@@ -16,7 +16,7 @@ function createHost(workbench, transmit, close, metadata, onReady) {
   const push = value => !stopped && initialized ? transmit(value).catch(close) : Promise.resolve();
   const edits = createEditHost(workbench.view, push);
   const calls = Object.fromEntries(['move', 'list', 'refresh', 'save', 'saveAll', 'recoverDraft', 'discardDraft', 'draftText', 'retryDrafts', 'settings', 'environmentPaths', 'definition', 'fileOperation', 'undo', 'closeFile', 'closeTabs', 'reopenTab', 'cancelCloseFile',
-    'openBrowser', 'moveTab', 'keepTab', 'setSearchQuery', 'openConversation', 'menu', 'copyFile', 'pinFile', 'panel', 'submitFileAction', 'applySaveConflict'].map(name => [name, args => workbench[name](...args)]));
+    'formatJson', 'formatFileProperties', 'readLarge', 'editLarge', 'openBrowser', 'moveTab', 'keepTab', 'setSearchQuery', 'openConversation', 'menu', 'copyFile', 'pinFile', 'panel', 'submitFileAction', 'applySaveConflict'].map(name => [name, args => workbench[name](...args)]));
   for (const [name, target, methods] of [
     ['assistant', workbench.assistant, ['open', 'select', 'close', 'send', 'stop', 'remove', 'draft', 'mode', 'pin', 'review']],
     ['reading', workbench.reading, ['goal', 'plan', 'file', 'retry', 'step', 'stop', 'open', 'stopReference', 'verify']],
@@ -36,6 +36,7 @@ function createHost(workbench, transmit, close, metadata, onReady) {
     list: (args, signal) => workbench.list(args[0], signal),
     fail: args => workbench.fail(new Error(args[0])),
     models: (_args, signal) => workbench.models(signal),
+    locateLargeLine: ([path, line], signal) => workbench.locateLargeLine(path, line, signal),
     fonts: (_args, signal) => workbench.fonts(signal),
     environments: (_args, signal) => workbench.environments(signal),
     git: (args, signal) => workbench.git(args[0], signal),
@@ -78,11 +79,15 @@ function createHost(workbench, transmit, close, metadata, onReady) {
     const sources = { snapshot: workbench.snapshot(), changes: workbench.changes.snapshot(), files: workbench.files.snapshot(), reading: workbench.reading.snapshot(), layout: workbench.layout.snapshot() };
     const patch = {};
     for (const [name, value] of Object.entries(sources)) if (seen.get(name) !== value) { seen.set(name, value); patch[name] = value; }
-    const file = sources.snapshot.editorKind === 'browser' ? null : sources.snapshot.file;
+    const file = sources.snapshot.editorKind === 'browser' || sources.snapshot.largeFile ? null : sources.snapshot.file;
     if (editorFile !== file) { editorFile = file; patch.editor = edits.initial(file); }
     if (patch.snapshot) {
       // 窗口状态属于原界面，外部视图不再递归创建窗口。
       patch.snapshot = { ...patch.snapshot, window: null };
+      if (patch.snapshot.largeFile) {
+        const { buffer, version, revision, jump } = patch.snapshot.largeFile;
+        patch.snapshot.largeFile = { version, revision, jump, buffer: { large: buffer.large, block: buffer.block, dirty: buffer.dirty } };
+      }
       patch.threads = workbench.assistant.threads();
       patch.documents = [...workbench.documents].map(([path, doc]) => [path, { dirty: doc.dirty }]);
     }

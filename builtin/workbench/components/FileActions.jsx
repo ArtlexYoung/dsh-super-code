@@ -99,6 +99,7 @@ export function FileActions({ snapshot, workbench, Button, t, splitTab, detachTa
 
 function fileEntries({ target, snapshot, workbench, closeMenu, show, copyPath, act, t }) {
   return [
+    ...(target.type === 'directory' && workbench.formatFileProperties ? [{ id: 'directoryFormat', run: () => { closeMenu(); workbench.panel({ kind: 'directoryFormat', path: target.path, title: t('directoryFormat') }); } }] : []),
     { id: 'fileNew', run: () => show('createFile') }, { id: 'fileNewDirectory', run: () => show('createDirectory') },
     { id: 'fileCopy', disabled: !target.path, run: () => { workbench.copyFile(target); closeMenu(); } },
     { id: 'filePaste', disabled: !snapshot.fileClipboard, run: () => show('copy') },

@@ -36,7 +36,7 @@ export function createDraftRecovery(store, t) {
       }
       void flush(tracker); return;
     }
-    if (['text', 'saved', 'files'].includes(event.kind)) schedule(tracker);
+    if (['text', 'largeEdit', 'saved', 'files'].includes(event.kind)) schedule(tracker);
   }
   function capture(tracker) {
     const entries = new Map(tracker.candidates);
@@ -45,9 +45,10 @@ export function createDraftRecovery(store, t) {
       return [...entries.values()];
     }
     for (const [path, doc] of tracker.project.documents) {
-      if (!tracker.candidates.has(path) && doc.dirty && doc.writers.has(tracker.owner)) {
-        entries.set(path, { path, text: doc.text, original: doc.original, diskVersion: doc.version });
-      }
+      if (tracker.candidates.has(path) || !doc.dirty || !doc.writers.has(tracker.owner)) continue;
+      const common = { path, diskVersion: doc.version };
+      entries.set(path, doc.large ? { kind: 'large', ...common, block: doc.block, changes: doc.changes() }
+        : { ...common, text: doc.text, original: doc.original });
     }
     return [...entries.values()];
   }

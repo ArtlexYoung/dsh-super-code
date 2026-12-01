@@ -73,15 +73,15 @@ try {
     });
     await t.test('阅读字体、字号、行距和开关在全局、编辑器与其他会话同步', async () => {
       await select(global, '英文代码字体', 'Menlo'); await select(editor, '中文回退字体', 'Songti SC'); await select(editor, '代码字号', '16 px'); await select(global, '代码行距', '1.7');
-      await global.getByRole('checkbox', { name: '阅读器模式', exact: true }).check();
+      await global.getByRole('checkbox', { name: '阅读优化', exact: true }).check();
       await editor.getByRole('checkbox', { name: '滚动时保留作用域标题', exact: true }).uncheck();
       assert.match(await editor.getByRole('combobox', { name: '英文代码字体', exact: true }).innerText(), /Menlo/);
       assert.match(await global.getByRole('combobox', { name: '中文回退字体', exact: true }).innerText(), /Songti SC/);
-      assert.equal(await editor.getByRole('checkbox', { name: '阅读器模式', exact: true }).isChecked(), true);
+      assert.equal(await editor.getByRole('checkbox', { name: '阅读优化', exact: true }).isChecked(), true);
       const preferences = await page.evaluate(() => window.test.second.snapshot().preferences);
       assert.equal(preferences.fontFamily, 'menlo'); assert.equal(preferences.chineseFontFamily, 'local:Songti SC'); assert.equal(preferences.fontSize, 16); assert.equal(preferences.lineHeight, 1.7); assert.equal(preferences.readerMode, true); assert.equal(preferences.stickyScroll, false);
-      await page.reload(); await global.getByRole('checkbox', { name: '阅读器模式', exact: true }).waitFor();
-      assert.equal(await global.getByRole('checkbox', { name: '阅读器模式', exact: true }).isChecked(), true);
+      await page.reload(); await global.getByRole('checkbox', { name: '阅读优化', exact: true }).waitFor();
+      assert.equal(await global.getByRole('checkbox', { name: '阅读优化', exact: true }).isChecked(), true);
       assert.equal(await page.evaluate(() => window.test.second.snapshot().preferences.stickyScroll), false);
       assert.equal(await page.evaluate(() => window.test.second.snapshot().preferences.chineseFontFamily), 'local:Songti SC');
     });

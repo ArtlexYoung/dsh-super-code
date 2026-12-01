@@ -36,14 +36,13 @@ export function useTabLayout(groups, openWindow, canSplit) {
   }
   function detach(pane, item) {
     if (!openWindow) return;
-    const presentation = { kind: item.kind === 'browser' ? 'browser' : 'file', file: item.path, editorKind: item.kind, markdownSplit: !!pane.previews?.has(item.path) };
+    const presentation = { kind: item.kind === 'browser' ? 'browser' : 'file', file: item.path, editorKind: item.kind, markdownSplit: item.markdownMode === 'split' };
     void windowLaunch.launch(() => openWindow(presentation), item.kind === 'browser' ? undefined : item.path, `${item.kind}:${item.path}`);
   }
   function split(origin, item, direction, destination = origin, moving = false) {
     const { file, editorKind, cursor, tabs } = origin.workbench.snapshot();
     groups.split(destination, direction, {
       item: { ...item, cursor: file === item.path && editorKind === item.kind ? cursor : undefined },
-      preview: !!origin.previews?.has(item.path),
       async opened(pane) {
         if (moving && (origin !== destination || tabs.length > 1)) await origin.workbench.closeFile(item.path, 'move', item.kind);
         groups.activate(pane);

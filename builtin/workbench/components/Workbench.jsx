@@ -3,6 +3,7 @@ import { WorkspaceFrame } from '../../ui/WorkspaceFrame.jsx';
 import { useAmbientMotion } from '../../ui/motion.js';
 import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { navigationPointer, workbenchKeydown } from '../editor/input.js';
+import { FileFormatStatus } from './FileFormat.jsx';
 import { Floating, FloatingBoundary, useDialogKeyboard } from './Floating.jsx';
 import { Selection } from './Selection.jsx';
 import { message } from '../locales.js';
@@ -242,7 +243,7 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
     <FloatingBoundary preferences={snapshot.preferences}>
     {focused ? <header className="sc-wb-focused-toolbar"><strong>{fileOnly && !inlinePanel ? snapshot.file : inlinePanel || closingConflict ? panel?.title || panel?.path || t(panel?.kind || 'title') : t(closeOnly ? 'closeFile' : 'selection')}</strong><nav>
       {fileOnly && inlinePanel && <Button disabled={panel?.busy} onClick={() => { workbench.panel(null); workbench.view()?.focus(); }}><Icon name="back" />{t('editorReturn')}</Button>}
-      {fileOnly && !inlinePanel && <Button disabled={!current?.dirty} onClick={action(() => workbench.save())}><Icon name="save" />{t('save')}</Button>}
+      {fileOnly && !inlinePanel && <Button disabled={!current?.dirty || current.path === snapshot.savingPath} aria-busy={Boolean(current && current.path === snapshot.savingPath)} onClick={action(() => workbench.save())}><Icon name="save" />{t('save')}</Button>}
       <Button onClick={workbench.returnToHost}><Icon name="back" />{t('windowReturn')}</Button></nav></header>
       : <Toolbar key={String(autoHideToolbar)} autoHide={autoHideToolbar} workbench={workbench} snapshot={snapshot} current={current} secondLevel={secondLevel} Button={Button} t={t} toggleFocus={toggleFocus} launchWindow={mainWindow} windowPending={workbenchWindow.status?.pending} />}
     <RecoveryNotice workbench={primary} state={base.recovery} Button={Button} t={t} />
@@ -304,7 +305,7 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
       {(snapshot.unsaved?.length > 0 || snapshot.drafts?.candidates.length > 0 || snapshot.drafts?.error) && <Button onClick={() => workbench.panel({ kind: 'drafts' })}>{message(t, 'draftCount', { count: snapshot.unsaved?.length || 0 })}{snapshot.drafts?.error ? ' !' : snapshot.drafts?.candidates.length ? ` · ${t('draftAvailable')}` : ''}</Button>}
       {diskCheck?.error && <Button onClick={action(() => { workbench.view()?.focus(); return workbench.checkCurrentFile(); })}>{t('retryOperation')}</Button>}
       {snapshot.saveConflict && <Button className="sc-wb-conflict-link" onClick={() => workbench.panel({ kind: 'saveConflict', path: snapshot.saveConflict })}>{t('saveConflict')}</Button>}
-      {cursorLabel && (snapshot.editorKind === 'file' ? <Button className="sc-wb-position" title={t('goToLine')} onClick={() => workbenchCommands(workbench, snapshot, t).goToLine.run()}>{cursorLabel}</Button> : <span>{cursorLabel}</span>)}</footer>
+      {cursorLabel && (snapshot.editorKind === 'file' ? <Button className="sc-wb-position" title={t('goToLine')} onClick={() => workbenchCommands(workbench, snapshot, t).goToLine.run()}>{cursorLabel}</Button> : <span>{cursorLabel}</span>)}{snapshot.largeFile && <Button className="sc-wb-position" onClick={() => workbenchCommands(workbench, snapshot, t).goToLine.run()}>{t('goToLine')}</Button>}<FileFormatStatus workbench={workbench} snapshot={snapshot} t={t} /></footer>
     {(placement === 'dialog' || quickInput) && <Floating key={panel.id || panel.kind} openWindow={workbench.openWindow ? () => workbench.openWindow({ kind: 'panel' }) : undefined} title={panel.kind === 'goToLine' ? t('goToLine') : panel.title || panel.path || t(panel.kind)} close={() => { if (panel.busy) return; workbench.panel(null); if (panel.kind === 'navigate' || panel.kind === 'goToLine' || quickInput) workbench.view()?.focus(); }} t={t} Button={Button} palette={snapshot.preferences.palette} quickInput={quickInput || panel.kind === 'goToLine'}
       docked={searchDocked} toggleDock={!focused && panel.kind === 'search' ? () => workbench.panel({ ...panel, docked: !searchDocked }) : undefined}
       className={panel.kind === 'goToLine' ? 'sc-wb-line-dialog' : ['git', 'diff', 'lineHistory', 'fileCompare', 'saveConflict'].includes(panel.kind) ? 'sc-wb-git-window' : panel.kind === 'fileAction' ? 'sc-wb-file-dialog' : ''}

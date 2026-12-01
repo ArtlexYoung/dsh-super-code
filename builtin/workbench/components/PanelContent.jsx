@@ -5,6 +5,7 @@ import { Settings } from './Settings.jsx';
 import { GitPanel } from '../git/Panel.jsx';
 import { CodeHistory } from '../git/History.jsx';
 import { Replace } from './Replace.jsx';
+import { DirectoryFormat } from './FileFormat.jsx';
 import { FileAction } from './FileActions.jsx';
 import { Comparison } from '../git/Changes.jsx';
 import { Icon } from './Icon.jsx';
@@ -112,6 +113,7 @@ export function PanelContent({ panel, workbench, Button, Select, t, toggleFocus,
     case 'commands': return <Commands {...props} launchWindow={launchWindow} />;
     case 'settings': return <Settings {...props} preferences={preferences} />;
     case 'library': return <LibrarySource target={panel.target} preferences={preferences} t={t} />;
+    case 'directoryFormat': return <DirectoryFormat {...props} dialog={panel} />;
     case 'fileAction': return <FileAction {...props} dialog={panel} />;
     case 'diff': return <Comparison {...props} comparison={panel} />;
     default: return <Locations {...props} lang={t('languageTag')} data={panel} search={panel.kind === 'search'} onVisit={onVisit} sidebar={sidebar} />;

@@ -8,7 +8,8 @@ import { Icon } from './Icon.jsx';
 function File({ path, current, workbench, Button, children, tree = false, ...props }) {
   return <Button {...props} className="sc-wb-file" title={path} aria-current={current === path ? 'page' : undefined}
     onContextMenu={event => { event.preventDefault(); event.stopPropagation(); workbench.menu({ path, type: 'file', x: event.clientX, y: event.clientY }); }}
-    onClick={() => { void workbench.visit({ file: path }).catch(workbench.fail); }}>
+    onDoubleClick={() => { void workbench.visit({ file: path, keep: true }).catch(workbench.fail); }}
+    onClick={event => { if (event.detail <= 1) void workbench.visit({ file: path }).catch(workbench.fail); }}>
     {tree && <span className="sc-wb-tree-arrow" aria-hidden />}<FileIcon path={path} />{children}
   </Button>;
 }

@@ -17,6 +17,29 @@ const readGates=new Map(),readSignals=new Map();
 let saveGate,saveStarted=false;
 const versions={},versionOf=path=>versions[path]||'v1';let revision=1;
 const api={windows,fonts:async()=>['Menlo','Songti SC'],list:async path=>({entries:path==='folder'?[{name:'test.py',path:'folder/test.py',type:'file'}]:[{name:'folder',path:'folder',type:'directory'},{name:'a.ts',path:'a.ts',type:'file'},{name:'b.ts',path:'b.ts',type:'file'}],truncated:false}),read:async(path,signal)=>{readSignals.set(path,signal);await readGates.get(path)?.promise;if(!(path in texts))throw new Error('WORKBENCH_NOT_FILE');return{path,text:texts[path],version:versionOf(path)}},save:async input=>{if(input.version!==versionOf(input.path))throw new Error('WORKBENCH_CONFLICT');texts[input.path]=input.text;versions[input.path]='v'+(++revision);return{path:input.path,text:input.text,version:versionOf(input.path)}},project:async()=>({files:Object.keys(texts),truncated:false}),fileOperation:async()=>({path:query.get('root')||'/demo'}),git:async()=>({kind:'snapshot',snapshot:{version:'v',files:[],branches:[],commits:[],remotes:[],status:{}}}),models:async()=>[{provider:'demo',model:'configured',name:'演示模型',current:true,efforts:[{id:'high',name:'High'},{id:'max',name:'Max'}]},{provider:'demo',model:'controllable',name:'可关闭思考的演示模型',efforts:[{id:'off',name:'Off'},{id:'high',name:'High'}]}],assist:(input,signal)=>new Promise((resolve,reject)=>{answerRequests.push({input,signal,resolve,reject})}),async *reading(input){window.lastReading=input;yield{kind:'status',stage:'catalog'};yield{kind:'sources',sources:[{id:'S1',file:'a.ts',fromLine:1,toLine:1,text:texts['a.ts'].split('\\n')[0],version:'v1'}],partial:false};yield{kind:'plan',plan:{title:'项目阅读',summary:'从项目入口开始',steps:[{title:'入口',reason:'了解输入输出',refs:[{file:'a.ts',fromLine:1,toLine:1,quote:texts['a.ts'].split('\\n')[0]}]}]}};yield{kind:'done'}}};
+if(query.has('large-drafts')){
+ const path='large.log',blockBytes=65536,large={size:1024**3,blockBytes,writable:true};
+ const list=api.list;
+ api.list=async dir=>dir===''?{entries:[...(await list(dir)).entries,{name:path,path,type:'file'}],truncated:false}:list(dir);
+ const version=()=>sessionStorage.getItem('large-version')||'v1';
+ const saved=()=>JSON.parse(sessionStorage.getItem('large-changes')||'{}');
+ api.openFile=(target,signal)=>target===path?Promise.resolve({path,version:version(),large}):api.read(target,signal);
+ api.largeBlock=async (_path,{offset,version:expected})=>{
+   if(expected!==version())throw new Error('WORKBENCH_CONFLICT');
+   return {offset,text:saved()[offset]??('block '+offset+'\\r\\n').repeat(500)};
+ };
+ api.largeLine=async (_path,{line})=>{
+   if(line>1000)throw new Error('WORKBENCH_LARGE_LINE_RANGE');
+   return {block:Math.floor((line-1)/500),line:(line-1)%500};
+ };
+ api.saveLarge=async (_path,input)=>{
+   if(input.version!==version())throw new Error('WORKBENCH_CONFLICT');
+   const result=Object.assign(saved(),Object.fromEntries(input.changes.map(item=>[item.offset,item.text])));
+   sessionStorage.setItem('large-changes',JSON.stringify(result));sessionStorage.setItem('large-version','v2');
+   return {version:version(),size:large.size};
+ };
+}
+
 if(query.has('themeComparison')) api.git=async input=>{
   const before='export function add(value: number): number { return value; }',added='export function add(value: number): number { return value + 1; }';
   if(input.action==='diff')return{kind:'diff',diff:{path:input.path,binary:false,before,after:added,lines:[{kind:'removed',text:before,before:1,after:null},{kind:'added',text:added,before:null,after:1}]}};

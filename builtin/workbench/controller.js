@@ -12,6 +12,7 @@ import { message, errorText } from './locales.js';
 import { createReading } from './reading/controller.js';
 import { createAnalyzer } from './analysis/background.js';
 import { createBuffer } from './buffer.js';
+import { createLargeBuffer } from './editing/large-buffer.js';
 import { createChanges, isGitRead } from './git/changes.js';
 import { createFileSearch } from './file-search.js';
 import { createProject } from './editing/project.js';
@@ -81,6 +82,17 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
   const drafts = draftRecovery || (draftStore ? createDraftRecovery(draftStore, t) : null);
   const unsubscribeDrafts = drafts?.subscribe(() => publish({ drafts: drafts.snapshot(projectPath) }));
   const fileTabs = createTabs(documents), tabs = fileTabs.list;
+  function limitTabs(path, kind, selectedPreferences = preferences) {
+    fileTabs.touch(path, kind);
+    if (!selectedPreferences.closeUnusedTabs) return;
+    const items = tabs().filter(item => item.kind !== 'browser');
+    const candidates = items.filter(item => !item.pinned && !item.dirty && item.path !== path && !documents.get(item.path)?.dirty)
+      .sort((first, second) => fileTabs.lastUsed(first) - fileTabs.lastUsed(second));
+    for (const item of candidates.slice(0, Math.max(0, items.length - selectedPreferences.tabLimit))) {
+      fileTabs.close(item.path, item.kind);
+      closedTabs.record({ file: item.path, kind: item.kind, location: locations.get(item.path) });
+    }
+  }
   const browser = sharedBrowser || (api.browser && createSharedBrowser(api.browser));
   const unsubscribeClosedTabs = closedTabs.subscribe(() => publish({ canReopenTab: Boolean(closedTabs.peek()) }));
   const assistant = createSelectionAssistant({ editor: { file: () => current, view: () => editor?.view }, api, t, changed: value => publish({ assistant: value }),
@@ -114,6 +126,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
 
   function position(reading = false) {
     if (snapshot.editorKind === 'browser') return { file: BROWSER_TAB, kind: 'browser' };
+    if (current && documents.get(current)?.large) return { file: current, kind: 'file', line: 0, character: 0, length: 0 };
     const view = editor?.view;
     if (!view || !current) return null;
     const range = view.state.selection.main, head = reading && preferences.readerMode && snapshot.editorKind === 'file' ? readingScopeHead(view) : null;
@@ -132,7 +145,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
       } else history[at] = value;
       selectionGroup = group;
     }
-    publish({ ...patch, cursor: snapshot.editorKind === 'browser' ? null : value, back: at > 0, forward: at < history.length - 1 });
+    publish({ ...patch, cursor: snapshot.editorKind === 'browser' || snapshot.largeFile ? null : value, back: at > 0, forward: at < history.length - 1 });
   }
   async function updateIndex(file = current) {
     if (!editor) return;
@@ -188,7 +201,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
   }
   async function checkCurrentFile() {
     const file = current, doc = documents.get(file);
-    if (!doc || diskRequest) return;
+    if (!doc || doc.large || diskRequest) return;
     const target = project, version = doc.version, request = new AbortController();
     diskRequest = request;
     publish({ diskCheck: { file } });
@@ -227,22 +240,34 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
     try {
       let doc = documents.get(file) || targetProject.documents.get(file);
       const version = doc?.version;
-      if (!useOpenBuffer && (!doc || !doc.dirty)) {
+      if (!useOpenBuffer && !doc?.dirty && (!doc?.large || fileTabs.isClosed(file))) {
         let result;
-        try { result = source || await untilAborted(() => api.read(file, abort.signal), abort.signal); }
+        try { result = source || await untilAborted(() => (api.openFile || api.read)(file, abort.signal), abort.signal); }
         catch (error) { if (abort.signal.aborted) return false; throw error; }
         if (turn !== generation || abort.signal.aborted) return false;
-        if (doc) { if (doc.version === version && !doc.dirty) acceptDisk(doc, result); }
-        else { doc = project.documents.get(file) || createBuffer(result); project.documents.set(file, doc); }
+        if (result.large && !doc?.dirty) {
+          if (!doc?.large || result.version !== version) {
+            doc = createLargeBuffer(result, api); targetProject.documents.set(file, doc);
+            targetProject.publish({ kind: 'largeEdit', path: file, source: origin });
+          }
+        } else if (doc?.large && doc.version === version && !doc.dirty) {
+          doc = createBuffer(result); targetProject.documents.set(file, doc);
+        } else if (doc) { if (!doc.large && doc.version === version && !doc.dirty) acceptDisk(doc, result); }
+        else { doc = targetProject.documents.get(file) || createBuffer(result); targetProject.documents.set(file, doc); }
       }
       const fresh = !documents.has(file);
       documents.set(file, doc);
+      if (doc.large) {
+        rememberEditor(); assistant.switchFile(); editor.dispose(); clearTimeout(timer);
+        current = file; fileTabs.open(file, preferences.previewTabs, fresh);
+        return true;
+      }
       const abandon = () => {
         if (fresh && documents.get(file) === doc) { documents.delete(file); fileTabs.forget(path => path === file); publish({ tabs: tabs() }); }
         collectBuffers(targetProject, [file]);
       };
       let state;
-      try { state = await untilAborted(() => editor.state(file, () => ({ text: doc.text, saved: states.get(file) }), preferences), abort.signal); }
+      try { state = await untilAborted(() => editor.state(file, () => ({ text: doc.text, saved: states.get(file), format: doc.format }), preferences), abort.signal); }
       catch (error) { abandon(); if (abort.signal.aborted) return false; throw error; }
       if (turn !== generation || abort.signal.aborted) { abandon(); return false; }
       rememberEditor();
@@ -278,23 +303,41 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
       if (!browser || file !== BROWSER_TAB) throw new Error('WORKBENCH_BROWSER_UNAVAILABLE');
       cancelDiskCheck(); rememberEditor(); assistant.switchFile(); current = null; editor?.dispose(); clearTimeout(timer);
       fileTabs.browser();
-      publish({ file: BROWSER_TAB, editorKind: 'browser', tabs: tabs(), cursor: null, symbols: [], status: t('ready'), error: '' });
+      publish({ file: BROWSER_TAB, largeFile: null, editorKind: 'browser', tabs: tabs(), cursor: null, symbols: [], status: t('ready'), error: '' });
       return true;
     }
     if (!editor) return false;
+    const previousFile = current;
     const cached = documents.get(file);
-    if (target.source && cached && cached.text === cached.original && cached.version !== target.source.version) {
+    if (target.source && cached && !cached.large && cached.text === cached.original && cached.version !== target.source.version) {
       acceptDisk(cached, target.source);
       await updateIndex(file); reading.changed(file);
     }
     const useOpenBuffer = current !== file && target.useOpenBuffer && !target.source && cached && !fileTabs.isClosed(file);
     if (signal?.aborted || current !== file && !await loadFile(file, target.source, signal, useOpenBuffer)) return false;
+    const document = documents.get(file);
+    if (document?.large && !signal?.aborted && current === file) {
+      if (target.keep) fileTabs.keep(file);
+      limitTabs(file, 'file');
+      publish({ file, recentFiles: [file, ...snapshot.recentFiles.filter(path => path !== file)].slice(0, 50), largeFile: { buffer: document, version: document.version }, editorKind: 'file', markdownMode: undefined, tabs: tabs(), symbols: [], cursor: null, status: t(document.dirty ? 'unsaved' : 'saved'), error: '' });
+      return true;
+    }
     const view = editor?.view;
     if (signal?.aborted || current !== file || !view) return false;
-    const editorKind = target.kind === 'markdown' ? 'markdown' : 'file';
+    const markdownFile = /\.(md|markdown|mdown)$/i.test(file);
+    const openMarkdownMode = preferences.markdownOpen === 'recent' ? preferences.lastMarkdownMode : preferences.markdownOpen;
+    const currentMarkdownMode = (!target.kind && file === previousFile ? snapshot.markdownMode : undefined) ?? fileTabs.markdownMode(file);
+    const markdownMode = !markdownFile ? undefined : target.markdownMode ?? (target.kind === 'markdown' ? 'preview' :
+      (target.useOpenBuffer || (!target.kind && file === previousFile)) ? currentMarkdownMode ?? 'edit' : target.kind ? undefined : openMarkdownMode);
+    const editorKind = target.kind === 'markdown' || markdownMode === 'preview' ? 'markdown' : 'file';
     if (editorKind === 'markdown') fileTabs.render(file);
     else if (fileTabs.isClosed(file)) fileTabs.open(file, preferences.previewTabs);
-    publish({ editorKind, tabs: tabs(), status: documents.get(file).dirty ? t('unsaved') : t('saved') });
+    if (target.keep) fileTabs.keep(file);
+    if (markdownMode && editorKind === 'file') fileTabs.markdownMode(file, markdownMode);
+    if (target.rememberMarkdownMode && markdownMode && preferences.lastMarkdownMode !== markdownMode) settings({ ...preferences, lastMarkdownMode: markdownMode });
+    limitTabs(file, editorKind);
+    const status = document.dirty ? 'unsaved' : 'saved';
+    publish({ editorKind, markdownMode, largeFile: null, fileFormat: { ...document.format, encoding: document.encoding }, tabs: tabs(), status: t(status) });
     assistant.validateRestored(file, view.state);
     const thread = target.threadId && assistant.threads(file).find(item => item.id === target.threadId);
     const location = thread && !thread.stale ? { line: thread.line, character: thread.character, length: thread.to - thread.from } : target;
@@ -355,7 +398,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
     }
     cancelDiskCheck(); rememberEditor();
     assistant.switchFile(); current = null; editor?.dispose(); clearTimeout(timer);
-    publish({ file: null, editorKind: 'file', cursor: null, symbols: [], status: t('ready') });
+    publish({ file: null, largeFile: null, editorKind: 'file', cursor: null, symbols: [], status: t('ready') });
     return true;
   }
   async function confirmClose(path, mode) {
@@ -550,17 +593,18 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
   async function persist(path) {
     const target = project, doc = target.documents.get(path);
     if (!doc || !doc.dirty) return;
+    publish({ savingPath: path, error: '' });
     let result;
-    try { result = await api.save({ path, text: doc.text, version: doc.version }); }
+    try { if (doc.large) await doc.save(); else result = await api.save({ path, text: doc.text, version: doc.version, ...(doc.encoding.startsWith('utf16') ? { encoding: doc.encoding } : {}) }); }
     catch (error) {
-      if (error.message.includes('WORKBENCH_CONFLICT') && project === target) publish({ saveConflict: path });
+      if (project === target) publish({ savingPath: null, ...(!doc.large && error.message.includes('WORKBENCH_CONFLICT') ? { saveConflict: path } : {}) });
       throw error;
     }
-    doc.original = result.text; doc.version = result.version; doc.saveReview = false;
+    if (result) { doc.original = result.text; doc.version = result.version; doc.saveReview = false; }
     if (!doc.dirty) doc.writers.clear();
     target.publish({ kind: 'saved', path, source: origin });
     if (project === target) {
-      publish({ tabs: tabs(), status: doc.dirty ? t('unsaved') : t('saved'), error: '', saveConflict: snapshot.saveConflict === path ? null : snapshot.saveConflict });
+      publish({ savingPath: null, ...(doc.large && current === path ? { largeFile: { buffer: doc, version: doc.version } } : {}), tabs: tabs(), status: doc.dirty ? t('unsaved') : t('saved'), error: '', saveConflict: snapshot.saveConflict === path ? null : snapshot.saveConflict });
       changes.invalidate();
     }
   }
@@ -656,6 +700,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
   function configureSettings(value) {
     preferences = value; editor?.preferences(preferences); autosave.configure(preferences.autoSave);
     if (!preferences.previewTabs) for (const path of documents.keys()) fileTabs.keep(path);
+    if (snapshot.file) limitTabs(snapshot.file, snapshot.editorKind, value);
     if (project) { const target = project; void target.run(() => target.history.limit(value.undoLimit)).catch(fail); }
     publish({ preferences, tabs: tabs() });
     for (const [path, doc] of documents) if (doc.dirty) autosave.change(path);
@@ -703,7 +748,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
       saveConflict: snapshot.saveConflict && affected(snapshot.saveConflict) ? null : snapshot.saveConflict });
     const next = history.slice(0, at + 1).filter(item => !affected(item.file)).length - 1;
     history = history.filter(item => !affected(item.file)); at = next;
-    if (current && affected(current)) { assistant.switchFile(); current = null; editor?.dispose(); publish({ file: null, cursor: null, symbols: [] }); }
+    if (current && affected(current)) { assistant.switchFile(); current = null; editor?.dispose(); publish({ file: null, largeFile: null, cursor: null, symbols: [] }); }
     if (snapshot.fileClipboard && affected(snapshot.fileClipboard.path)) publish({ fileClipboard: null });
     if (snapshot.closingFile && affected(snapshot.closingFile)) publish({ closingFile: null });
     cursor();
@@ -798,7 +843,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
   }
   function acceptDisk(doc, loaded, target = project) {
     const before = doc.state?.doc || asText(doc.text), after = asText(loaded.text);
-    doc.original = loaded.text; doc.version = loaded.version; doc.saveReview = false;
+    doc.original = loaded.text; doc.version = loaded.version; doc.encoding = loaded.encoding || 'utf8'; doc.saveReview = false;
     doc.writers.clear();
     if (!before.eq(after)) {
       let changes;
@@ -806,13 +851,25 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
       catch (error) { if (error.message !== 'WORKBENCH_UNDO_CONFLICT') throw error; changes = { from: 0, to: before.length, insert: after }; }
       applyText(doc.path, changes, target);
     }
+    if (project === target && doc.path === current) {
+      editor?.fileFormat(doc.format);
+      publish({ fileFormat: { ...doc.format, encoding: doc.encoding } });
+    }
   }
   function projectChanged(event) {
     if (event.kind === 'beforeMove') { scanning?.abort(); clearTimeout(timer); publish({ indexing: false }); return; }
     if (event.kind === 'move') { moveViewFile(event.from, event.to); return; }
     if (event.kind === 'environment') { publish({ environmentPaths: project.environment.snapshot().paths }); return; }
+    if (event.kind === 'formatTabs' && event.source !== origin) { void refreshFormats(event.paths).catch(fail); return; }
     if (event.kind === 'lock') { if (event.locked) assistant.switchFile(); editor?.readonly(event.locked); return; }
     if (event.source === origin) return;
+    if (event.kind === 'largeEdit' && documents.has(event.path)) {
+      const buffer = project.documents.get(event.path);
+      if (buffer?.large && buffer !== documents.get(event.path)) {
+        documents.set(event.path, buffer);
+        if (current === event.path) { rememberEditor(); editor?.dispose(); states.delete(event.path); }
+      }
+    }
     if (event.kind === 'saved' && snapshot.saveConflict === event.path) publish({ saveConflict: null, error: '' });
     if (event.kind === 'files') { forgetFiles(event.path); files.reset(); }
     if (event.kind === 'directory') {
@@ -828,11 +885,29 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
     }
     if (event.kind === 'text' && current !== event.path && states.has(event.path)) states.set(event.path, states.get(event.path).update({ changes: event.changes }).state);
     if (event.kind === 'text') { reading.changed(event.path); if (event.path !== current) void updateIndex(event.path).catch(fail); }
-    publish({ tabs: tabs(), ...(event.kind === 'saved' && event.path === current ? { status: documents.get(current)?.dirty ? t('unsaved') : t('saved') } : {}) });
+    const large = current === event.path ? documents.get(current) : null;
+    publish({ tabs: tabs(), ...(large?.large ? { largeFile: { buffer: large, version: large.version, revision: large.editRevision }, cursor: null, fileFormat: null } : {}),
+      ...(event.kind === 'saved' && event.path === current ? { status: documents.get(current)?.dirty ? t('unsaved') : t('saved') } : {}) });
+  }
+  async function refreshFormats(paths) {
+    const target = project;
+    for (const path of paths) {
+      const doc = documents.get(path);
+      if (!doc || doc.dirty) continue;
+      const value = await api.read(path);
+      if (target !== project || documents.get(path) !== doc || doc.dirty) continue;
+      acceptDisk(doc, value, target);
+      if (path !== current) states.delete(path);
+    }
   }
   const editing = {
     api, owner, documents, get project() { return project; }, get current() { return current; }, get binding() { return binding; },
-    applyText, acceptDisk, persist, schedule: path => autosave.change(path), cancel: path => autosave.cancel(path),
+    applyText, acceptDisk, persist,
+    async formatChanged(paths, target) {
+      if (target !== project) return;
+      target.publish({ kind: 'formatTabs', paths, source: origin });
+      await refreshFormats(paths).catch(fail);
+    }, schedule: path => autosave.change(path), cancel: path => autosave.cancel(path),
     async remove(path, target = project) {
       const affected = value => value === path || value.startsWith(`${path}/`);
       for (const file of target.documents.keys()) if (affected(file)) target.documents.delete(file);
@@ -880,7 +955,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
       const paths = [...documents.keys()]; projectViews.get(previous)?.delete(documents); documents.clear(); collectBuffers(previous, paths);
       states.clear(); locations.clear(); fileTabs.clear(); closedTabs.clear(); pendingClose = null; directories.clear(); listings.clear(); current = null; history = []; at = -1; editor?.dispose();
       changes.reset();
-      publish({ file: null, openingFile: null, searchQuery: { ...projectSearchDefaults }, recentFiles: [], tabs: [], symbols: [], cursor: null, closingFile: null, fileClipboard: null, fileMenu: null, panel: null, saveConflict: null, saveBatch: null, directories: new Map(directories), error: '', status: t('ready') });
+      publish({ file: null, largeFile: null, openingFile: null, searchQuery: { ...projectSearchDefaults }, recentFiles: [], tabs: [], symbols: [], cursor: null, closingFile: null, fileClipboard: null, fileMenu: null, panel: null, saveConflict: null, saveBatch: null, savingPath: null, directories: new Map(directories), error: '', status: t('ready') });
     }
     if (!projectViews.has(project)) projectViews.set(project, new Set());
     projectViews.get(project).add(documents);
@@ -904,7 +979,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
     fileTabs.keep(item.path);
     if (item.kind === 'browser') fileTabs.browser(item.pinned);
     else documents.get(item.path).pinned ||= item.pinned;
-    if (item.kind === 'file') await editor.restoreViewport?.(item.location?.viewport, signal);
+    if (item.kind === 'file' && !documents.get(item.path)?.large) await editor.restoreViewport?.(item.location?.viewport, signal);
   }
   async function* searchProject(query, signal) {
     await binding;
@@ -935,7 +1010,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
           editor.move(parent, tooltipParent); retainedParent = parent;
           if (current && editor.view) {
             const file = current, doc = documents.get(file), attached = editor;
-            const state = await attached.state(file, () => ({ text: doc.text, saved: states.get(file) }), preferences);
+            const state = await attached.state(file, () => ({ text: doc.text, saved: states.get(file), format: doc.format }), preferences);
             if (editor !== attached || current !== file) return;
             editor.show(state); editor.readonly(project.locked);
           }
@@ -994,7 +1069,10 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
       if (!entry) throw new Error('WORKBENCH_RECOVERY_CHANGED');
       await restoreDraft(editing, entry);
       await drafts.consume(root, path, entry);
-      if (project === target) await visit({ file: path });
+      if (project === target && await visit({ file: path }) && entry.kind === 'large') {
+        const buffer = documents.get(path);
+        publish({ largeFile: { buffer, version: buffer.version, jump: { block: buffer.block, line: 0 } } });
+      }
     },
     async discardDraft(path) {
       const entry = drafts?.entry(projectPath, path);
@@ -1004,7 +1082,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
     draftText(path) {
       const entry = drafts?.entry(projectPath, path);
       if (!entry) throw new Error('WORKBENCH_RECOVERY_CHANGED');
-      return entry.text;
+      return entry.kind === 'large' ? { text: JSON.stringify(entry, null, 2), extension: '.super-code-draft.json' } : entry.text;
     },
     retryDrafts: () => drafts?.retry(projectPath),
     async readSaveConflict(path, signal) {
@@ -1061,6 +1139,70 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
       publish({ searchQuery: { ...snapshot.searchQuery, ...patch }, panel });
     },
     cancelCloseFile() { pendingClose = null; publish({ closingFile: null }); },
+    async formatFileProperties(path, format, recursive = false) {
+      if (!project || snapshot.formattingProperties) throw new Error('WORKBENCH_FILE_BUSY');
+      publish({ formattingProperties: true, error: '' });
+      try {
+        const result = await fileOperation({ action: 'format', path, format, recursive });
+        publish({ status: message(t, 'fileFormatApplied', { count: result.paths.length, skipped: result.skipped }) });
+      } finally { publish({ formattingProperties: false }); }
+    },
+    async formatJson() {
+      const path = current, target = project, doc = documents.get(path), style = preferences.jsonStyle;
+      if (!doc || snapshot.formattingJson || !api.formatJson || operation || target.locked) return;
+      if (doc.large && doc.dirty) throw new Error('WORKBENCH_JSON_SAVE_FIRST');
+      const view = editor?.view, start = view?.state.doc;
+      const text = doc.large ? null : doc.text, version = doc.version;
+      publish({ formattingJson: path, error: '' });
+      try {
+        if (!doc.large) {
+          try {
+            const result = await api.formatJson(path, { kind: 'buffer', text, style });
+            if (project !== target || path !== current || editor?.view !== view || view.state.doc !== start || doc.text !== text) throw new Error('WORKBENCH_TAB_CHANGED');
+            const formatted = asText(result.text);
+            if (!start.eq(formatted)) view.dispatch({ changes: { from: 0, to: start.length, insert: formatted } });
+            return;
+          } catch (failure) {
+            if (!failure.message.includes('WORKBENCH_FILE_SIZE')) throw failure;
+            if (doc.dirty) throw new Error('WORKBENCH_JSON_SAVE_FIRST');
+            if (doc.encoding.startsWith('utf16')) throw failure;
+          }
+        }
+        await target.exclusive(async () => {
+          if (doc.dirty || doc.version !== version || project !== target || target.documents.get(path) !== doc) throw new Error('WORKBENCH_TAB_CHANGED');
+          const result = await api.formatJson(path, { kind: 'file', version, style });
+          if (doc.large) doc.replace(result);
+          else {
+            if (!result.large) throw new Error('WORKBENCH_TAB_CHANGED');
+            target.documents.set(path, createLargeBuffer({ path, version: result.version, large: result.large }, api));
+            target.publish({ kind: 'largeEdit', path });
+          }
+          target.publish({ kind: 'saved', path });
+        });
+      } finally { publish({ formattingJson: null }); }
+    },
+    async locateLargeLine(path, line, signal) {
+      const doc = documents.get(path);
+      if (path !== current || !doc?.large) throw new Error('WORKBENCH_TAB_CHANGED');
+      const jump = await doc.locate(line, signal);
+      signal?.throwIfAborted();
+      if (path !== current || documents.get(path) !== doc) throw new Error('WORKBENCH_TAB_CHANGED');
+      doc.block = jump.block;
+      publish({ largeFile: { buffer: doc, version: doc.version, jump } });
+    },
+    readLarge(path, block) {
+      const doc = documents.get(path);
+      if (!doc?.large) throw new Error('WORKBENCH_FILE_SIZE');
+      return doc.read(block);
+    },
+    editLarge(path, version, block, previous, text) {
+      const doc = documents.get(current);
+      if (path !== current || doc?.version !== version) throw new Error('WORKBENCH_TAB_CHANGED');
+      if (!doc.large?.writable || snapshot.savingPath === current || operation || project.locked) throw new Error('WORKBENCH_FILE_BUSY');
+      doc.edit(block, previous, text); if (doc.dirty) doc.writers.add(owner); else doc.writers.clear();
+      project.publish({ kind: 'largeEdit', path: current, source: origin });
+      publish({ tabs: tabs(), status: t(doc.dirty ? 'unsaved' : 'saved') });
+    },
     keepTab(path) { fileTabs.keep(path); publish({ tabs: tabs() }); },
     moveTab(path, target, after) { fileTabs.move(path, target, after); publish({ tabs: tabs() }); },
     async previewReplacement(match, query, signal) {

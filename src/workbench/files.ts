@@ -159,26 +159,41 @@ export class WorkbenchFiles {
     const options = await this.rootOf(sessionId, signal), active = signal ?? new AbortController().signal
     const cache = await this.index(options, active), cached: Record<string, IndexEntry> = Object.create(null)
     const queue = [{ target: root, path: '' }], seen = new Set([root.targetKey]), files: string[] = []
-    while (queue.length) {
-      signal?.throwIfAborted()
-      const folder = queue.pop()!
-      const entries = await this.fs.listDir(folder.target, signal)
-      // 虚拟环境可以取任意目录名，按 Python 的环境标记识别，避免索引依赖副本。
-      if (folder.path && entries.some(entry => entry.name === 'pyvenv.cfg' && entry.type === 'file')) continue
-      for (const entry of entries) {
-        signal?.throwIfAborted()
-        if (skipped.has(entry.name) || !this.fs.contains(root, entry.target)) continue
-        const path = folder.path ? `${folder.path}/${entry.name}` : entry.name
-        if (path === '.dsh-super-code/index') continue
-        if (entry.type === 'directory' && !seen.has(entry.target.targetKey)) {
-          seen.add(entry.target.targetKey); queue.push({ target: entry.target, path })
-        } else if (entry.type === 'file' && sourceExtension.test(entry.name) && (entry.size ?? 0) <= MAX_FILE_BYTES) {
-          files.push(path)
-          const found = cache.get(path, entry.version)
-          if (found?.symbols) cached[path] = found
+    const stopReads = new AbortController(), readSignal = AbortSignal.any([active, stopReads.signal])
+    const pending = new Map<string, Promise<{ entries: Awaited<ReturnType<FileSystem['listDir']>> } | { error: unknown }>>()
+    const directoryLookahead = 4
+    try {
+      while (queue.length) {
+        active.throwIfAborted()
+        // 沿用深度优先的处理顺序。预读失败等到该目录被取出后再返回。
+        for (const folder of queue.slice(-directoryLookahead).reverse()) {
+          if (pending.size === directoryLookahead) break
+          if (pending.has(folder.target.targetKey)) continue
+          pending.set(folder.target.targetKey, this.fs.listDir(folder.target, readSignal).then(entries => ({ entries }), (error: unknown) => ({ error })))
+        }
+        const folder = queue.pop()!
+        const result = await pending.get(folder.target.targetKey)!
+        pending.delete(folder.target.targetKey)
+        active.throwIfAborted()
+        if ('error' in result) throw result.error
+        const { entries } = result
+        // 虚拟环境可以取任意目录名，按 Python 的环境标记识别，避免索引依赖副本。
+        if (folder.path && entries.some(entry => entry.name === 'pyvenv.cfg' && entry.type === 'file')) continue
+        for (const entry of entries) {
+          active.throwIfAborted()
+          if (skipped.has(entry.name) || !this.fs.contains(root, entry.target)) continue
+          const path = folder.path ? `${folder.path}/${entry.name}` : entry.name
+          if (path === '.dsh-super-code/index') continue
+          if (entry.type === 'directory' && !seen.has(entry.target.targetKey)) {
+            seen.add(entry.target.targetKey); queue.push({ target: entry.target, path })
+          } else if (entry.type === 'file' && sourceExtension.test(entry.name) && (entry.size ?? 0) <= MAX_FILE_BYTES) {
+            files.push(path)
+            const found = cache.get(path, entry.version)
+            if (found?.symbols) cached[path] = found
+          }
         }
       }
-    }
+    } finally { stopReads.abort() }
     cache.retryWrite(options, active)
     return { files, truncated: false, ...(Object.keys(cached).length ? { cached } : {}) }
   }

@@ -354,7 +354,10 @@ async function declarationHost(owner: Context): Promise<DeclarationHost | false>
           } catch (error) {
             // Release the HMR queue between attempts so a package operation
             // that already holds the file lock can finish its own reload.
-            const timedOut = error instanceof Error && error.message === `atomic-write: timed out waiting for the writer lock at ${lockPath}`
+            const failure = error as { code?: string; message?: string } | null | undefined
+            const timedOut = failure?.code === 'FILE_LOCK_TIMEOUT'
+              // Older hosts throw a plain Error and print the .lock sibling, not its target.
+              || failure?.message === `atomic-write: timed out waiting for the writer lock at ${lockPath}.lock`
             if (acquired || !timedOut || Date.now() >= deadline) throw error
             await delay(100)
           }

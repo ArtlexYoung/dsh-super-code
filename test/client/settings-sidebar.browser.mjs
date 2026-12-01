@@ -29,8 +29,14 @@ const sheet = document.createElement('style'); sheet.textContent = theme + style
 const ok = value => ({ ok: true, value });
 let configuration = { deletionProtection: 'relaxed', oilUiSkill: true, mattpocockSkills: true, pstackSkills: true, openspecSkills: true, budgets: {} };
 let revision = 1;
-const budgetSnapshot = () => ({ configuration, revision, defaults: {}, writable: true, skills: { canOpen: false, state: 'ready' }, skillPackages: {} });
-const budgetApi = createBudgetEditors({ readConfig: async () => ok(budgetSnapshot()), saveConfig: async value => { configuration = JSON.parse(value); revision++; return ok({ ok: true, snapshot: budgetSnapshot() }); }, openSkillsDirectory: async () => ok({opened:false}), syncSkills:async()=>ok({}) });
+let skillState = location.search === '?skillFeedback' ? 'error' : 'ready';
+let skillSyncGate, skillDirectoryGate;
+window.skillSyncCalls = 0;
+window.skillDirectoryCalls = 0;
+window.holdSkillSync = () => { skillSyncGate = new Promise(resolve => { window.releaseSkillSync = resolve; }); };
+window.holdSkillDirectory = () => { skillDirectoryGate = new Promise(resolve => { window.releaseSkillDirectory = resolve; }); };
+const budgetSnapshot = () => ({ configuration, revision, defaults: {}, writable: true, skills: { canOpen: location.search === '?skillFeedback', state: skillState }, skillPackages: {} });
+const budgetApi = createBudgetEditors({ readConfig: async () => ok(budgetSnapshot()), saveConfig: async value => { configuration = JSON.parse(value); revision++; return ok({ ok: true, snapshot: budgetSnapshot() }); }, openSkillsDirectory: async () => { window.skillDirectoryCalls++; return ok({ opened: await skillDirectoryGate }); }, syncSkills: async () => { window.skillSyncCalls++; const result = await skillSyncGate; if (result === 'offline') return { ok: false }; skillState = result; return ok(budgetSnapshot()); } });
 const connectionSnapshot = { revision:1, writable:true, state:'disabled', configuration:{enabled:false,port:23457,maxConnections:5,allowedDirectories:[],directoriesConfigured:true} };
 const connectionApi = { readConfig:async()=>ok(connectionSnapshot), overview:async()=>ok({connections:[],sessions:[]}), directories:async()=>ok({items:[],picker:'unavailable'}), revealToken:async()=>ok({token:''}) };
 const connectionSettings = createSettingsEditors(connectionApi, {connection:createConnectionAutosave});
@@ -150,6 +156,61 @@ try {
       }
       await capture(page,'任务-工具调用',tools);
     }finally{await page.close()}
+  });
+  await test('预设 Skill 重试显示进度，区分连接与同步失败，并保留焦点', async () => {
+    const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: 'reduce' });
+    page.setDefaultTimeout(2400);
+    try {
+      await page.goto('http://127.0.0.1:' + server.address().port + '/?skillFeedback');
+      await page.locator('#super-code-tab-skills').click();
+      const skills = page.locator('#super-code-panel-skills');
+      const retry = skills.getByRole('button', { name: '重试同步', exact: true });
+      const waiting = skills.getByRole('button', { name: '正在同步 Skill…', exact: true });
+      for (const [result, message] of [['offline', '无法连接 DSH，请重试同步。'], ['error', '部分 Skill 未能同步'], ['ready', 'Skill 已同步']]) {
+        await page.evaluate(() => window.holdSkillSync());
+        const calls = await page.evaluate(() => window.skillSyncCalls);
+        await retry.focus();
+        await page.keyboard.press('Enter');
+        await waiting.waitFor();
+        assert.equal(await waiting.evaluate(node => node === document.activeElement), true);
+        assert.equal(await waiting.locator('.sc-action-wait').evaluate(node => getComputedStyle(node, '::before').animationName), 'none');
+        await page.keyboard.press('Enter');
+        assert.equal(await page.evaluate(() => window.skillSyncCalls), calls + 1);
+        if (result === 'ready') {
+          await page.locator('#super-code-tab-protection').click();
+          await page.locator('#super-code-tab-skills').click();
+          await waiting.waitFor();
+          await waiting.focus();
+        }
+        await page.evaluate(value => window.releaseSkillSync(value), result);
+        const feedback = skills.getByText(message, { exact: result !== 'error' });
+        await feedback.waitFor();
+        assert.equal(await (result === 'ready' ? feedback : retry).evaluate(node => node === document.activeElement), true);
+        assert.equal(await skills.getByText('无法打开 Skill 目录', { exact: false }).count(), 0);
+      }
+    } finally { await page.close(); }
+  });
+  await test('打开 Skill 目录显示等待、失败和成功，并保留键盘焦点', async () => {
+    const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: 'no-preference' });
+    page.setDefaultTimeout(2400);
+    try {
+      await page.goto('http://127.0.0.1:' + server.address().port + '/?skillFeedback');
+      await page.locator('#super-code-tab-skills').click();
+      const skills = page.locator('#super-code-panel-skills');
+      for (const [opened, label] of [[false, '打开 Skill 目录'], [true, '重试打开目录']]) {
+        const button = skills.getByRole('button', { name: label, exact: true });
+        await page.evaluate(() => window.holdSkillDirectory());
+        await button.focus();
+        await page.keyboard.press('Enter');
+        const waiting = skills.getByRole('button', { name: '正在打开 Skill 目录…', exact: true });
+        await waiting.waitFor();
+        assert.equal(await waiting.evaluate(node => node === document.activeElement), true);
+        assert.equal(await waiting.locator('.sc-action-wait').evaluate(node => getComputedStyle(node, '::before').animationName), 'sc-action-spin');
+        await page.evaluate(value => window.releaseSkillDirectory(value), opened);
+        await skills.getByText(opened ? '已打开 Skill 目录' : '无法打开 Skill 目录，请确认 DSH 所在设备支持文件管理器。', { exact: true }).waitFor();
+      }
+      assert.equal(await page.evaluate(() => window.skillDirectoryCalls), 2);
+    } finally { await page.close(); }
   });
   await test('任务刷新等待所有请求完成，只重试失败的 Agent', async () => {
     const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: 'reduce' });

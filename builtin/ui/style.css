@@ -143,6 +143,10 @@
 .dsh-super-code-settings-footer-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-left:auto;font-size:12px;color:var(--sc-muted)}
 .dsh-super-code-settings-footer-actions button{display:inline-flex;align-items:center;min-height:28px;border:1px solid var(--sc-line);border-radius:var(--sc-radius);background:var(--sc-bg);padding:3px 12px;font-size:12px}
 .dsh-super-code-settings-footer-actions button:hover:not(:disabled){background:var(--sc-hover)}
+.dsh-super-code-directory-feedback{margin:0;color:var(--sc-text)}
+.dsh-super-code-budgets .dsh-super-code-callout[data-tone=success] p[tabindex="-1"]:focus{outline:none}
+.dsh-super-code-budgets .dsh-super-code-callout>.dsh-super-code-primary-button{border-width:1px;border-style:solid;border-radius:var(--sc-radius);cursor:pointer}
+.dsh-super-code-budgets :is(.dsh-super-code-settings-footer-actions,.dsh-super-code-callout)>button[aria-busy=true]{cursor:progress}
 .dsh-super-code-settings .dsh-super-code-danger-button{color:var(--sc-error);border-color:color-mix(in srgb,var(--sc-error) 35%,var(--sc-line))}
 .dsh-super-code-settings .dsh-super-code-danger-button:hover:not(:disabled){background:color-mix(in srgb,var(--sc-error) 8%,var(--sc-bg))}
 .dsh-super-code-choice-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}

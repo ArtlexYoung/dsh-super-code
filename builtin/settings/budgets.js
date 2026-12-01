@@ -110,19 +110,52 @@ function BudgetSettings({ api, t, active, section = 'context', presetStatus, onS
   const { snapshot, draft } = editing
   const [loading, setLoading] = useState(false), [failure, setFailure] = useState(''), [notice, setNotice] = useState('')
   const [confirmReset, setConfirmReset] = useState(false)
-  const [openingSkills, setOpeningSkills] = useState(false), [directoryError, setDirectoryError] = useState(false)
+  const [directoryAction, setDirectoryAction] = useState('')
+  const [syncAction, setSyncAction] = useState('')
+  const alive = useRef(false), pending = useRef(false), openingSkills = useRef(false), syncingSkills = useRef(false)
+  const syncButton = useRef(null), syncResult = useRef(null), focusSyncResult = useRef(false)
+  useLayoutEffect(() => {
+    if (syncAction === 'synced' && focusSyncResult.current) syncResult.current?.focus({ preventScroll: true })
+    focusSyncResult.current = false
+  }, [syncAction])
   const openSkills = async () => {
-    if (openingSkills) return
-    setOpeningSkills(true); setDirectoryError(false)
+    if (openingSkills.current) return
+    openingSkills.current = true
+    setDirectoryAction('opening')
     try {
       const result = await api.openSkillsDirectory()
       if (!result.ok || !result.value?.opened) throw new Error('Open failed')
-    } catch { if (alive.current) setDirectoryError(true) }
-    finally { if (alive.current) setOpeningSkills(false) }
+      if (alive.current) setDirectoryAction('opened')
+    } catch { if (alive.current) setDirectoryAction('openFailed') }
+    finally { openingSkills.current = false }
   }
-  const alive = useRef(false), pending = useRef(false)
+  const synchronizeSkills = async () => {
+    if (pending.current || syncingSkills.current) return
+    syncingSkills.current = true
+    setSyncAction('syncing')
+    try {
+      await editor.flush()
+      if (!alive.current) return
+      if (editor.hasChanges()) { setSyncAction(''); return }
+      const response = await api.syncSkills()
+      if (!response.ok || !response.value.skills) throw new Error('Sync failed')
+      if (!alive.current) return
+      const current = editor.getSnapshot().snapshot
+      if (settingsRevision(current) === settingsRevision(response.value)) {
+        // Update directory status without replacing a draft or a newer settings revision.
+        editor.revision({ ...current, skills: response.value.skills })
+      }
+      if (response.value.skills.state === 'ready') {
+        focusSyncResult.current = syncButton.current === document.activeElement
+        setSyncAction('synced')
+        return
+      }
+      setSyncAction(response.value.skills.state === 'error' ? 'directoryError' : 'syncIncomplete')
+    } catch { if (alive.current) setSyncAction('syncConnectionError') }
+    finally { syncingSkills.current = false }
+  }
   const load = async (discard = false) => {
-    if (pending.current) return
+    if (pending.current || syncingSkills.current) return
     pending.current = true; setLoading(true); setFailure('')
     try {
       const response = await api.readConfig()
@@ -187,19 +220,35 @@ function BudgetSettings({ api, t, active, section = 'context', presetStatus, onS
   const shellStatus = snapshot?.shell
   const windowsHost = shellStatus?.platform === 'win32'
   const shellTooltip = shellStatus && !windowsHost ? t('shell.windowsOnly') : undefined
+  const openingDirectory = directoryAction === 'opening'
+  const syncing = syncAction === 'syncing'
+  const directoryAvailable = snapshot?.skills?.canOpen
+  const syncMessage = syncing || syncAction === 'syncConnectionError' || syncAction === 'syncIncomplete' ? syncAction
+    : snapshot?.skills?.state === 'error' ? 'directoryError' : syncAction === 'directoryError' ? '' : syncAction
+  const actionLabel = (key, waiting) => waiting ? React.createElement('span', { className: 'sc-action-wait' }, t(key)) : t(key)
   const content = skills ? React.createElement(React.Fragment, null,
     React.createElement('div', { className: 'dsh-super-code-settings-footer-actions' },
-      button(t('skills.openDirectory'), openSkills, { disabled: openingSkills || !snapshot?.skills?.canOpen, title: snapshot?.skills?.canOpen ? t('skills.openDirectory') : t('skills.directoryUnavailable') })),
-    directoryError && React.createElement(Callout, { tone: 'error' }, React.createElement('p', null, t('skills.openFailed'))),
-    snapshot?.skills?.state === 'error' && React.createElement(Callout, { tone: 'warning', action: button(t('skills.retry'), async () => {
-      try { await editor.flush(); const result = await api.syncSkills(); if (!result.ok) throw new Error('Sync failed'); if (alive.current) await load() }
-      catch { if (alive.current) setDirectoryError(true) }
-    }) }, React.createElement('p', null, t('skills.directoryError'))),
+      React.createElement('p', { className: 'dsh-super-code-directory-feedback', role: 'status' },
+        openingDirectory ? React.createElement('span', { className: 'sc-action-announcement' }, t('skills.opening'))
+          : directoryAction === 'opened' && React.createElement('span', { className: 'sc-action-result' }, t('skills.opened'))),
+      button(actionLabel(openingDirectory ? 'skills.opening' : directoryAction === 'openFailed' ? 'skills.retryOpen' : 'skills.openDirectory', openingDirectory), openSkills,
+        { disabled: !directoryAvailable, 'aria-disabled': openingDirectory || undefined, 'aria-busy': openingDirectory || undefined,
+          title: directoryAvailable ? undefined : t('skills.directoryUnavailable') })),
+    directoryAction === 'openFailed' && React.createElement(Callout, { tone: 'error' }, React.createElement('p', { className: 'sc-action-result' }, t('skills.openFailed'))),
+    syncMessage && React.createElement(Callout, { tone: syncing ? 'info' : syncMessage === 'synced' ? 'success' : syncMessage === 'syncConnectionError' ? 'error' : 'warning',
+      action: syncMessage !== 'synced' && button(actionLabel(syncing ? 'skills.syncing' : 'skills.retry', syncing), synchronizeSkills,
+        { ref: syncButton, className: 'dsh-super-code-primary-button', 'aria-disabled': syncing || undefined, 'aria-busy': syncing || undefined }) },
+      React.createElement('p', { key: syncMessage, className: 'sc-action-result', role: syncing ? 'status' : undefined,
+        ...(syncMessage === 'synced' ? { ref: syncResult, tabIndex: -1 } : {}) },
+        t(syncing ? 'skills.syncingHint' : `skills.${syncMessage}`))),
     ...skillGroups.map((group, index) => React.createElement(SettingsSection, { key: group.id, id: `super-code-skills-${group.id}`, title: t(`skills.${group.id}`), description: index === 0 ? t('skills.scope') : undefined },
       ...group.keys.map(key => React.createElement(SettingRow, { key, id: `super-code-skill-${key}`,
         label: React.createElement(React.Fragment, null, t(`skills.${key}`), snapshot?.skillPackages?.[key]?.version &&
           React.createElement('span', { className: 'dsh-super-code-skill-version' }, `v${snapshot.skillPackages[key].version}`)), hint: t(`skills.${key}Hint`) }, described =>
-        React.createElement(ConnectionSwitch, { id: `super-code-skill-${key}`, checked: draft[key], disabled, 'aria-describedby': described, onChange: value => edit(key, value) }))))),
+        React.createElement(ConnectionSwitch, { id: `super-code-skill-${key}`, checked: draft[key], disabled: disabled || syncing, 'aria-describedby': described, onChange: value => {
+          if (syncingSkills.current) return
+          setSyncAction(''); edit(key, value)
+        } }))))),
     !snapshot?.skills && presetStatus && !presetStatus.skillPacks && React.createElement(Callout, { tone: 'warning' }, React.createElement('p', null, t(presetStatus.state === 'missing' ? 'skills.missing' : 'skills.upgrade'))),
     React.createElement('div', { className: 'dsh-super-code-settings-guidance' },
       ...['commands', 'openspecRequirement', 'pstackRequirement'].map(key =>

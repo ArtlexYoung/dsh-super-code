@@ -292,3 +292,48 @@ test('缓存读取返回时检查取消，另一次读取和重试仍可复用�
   assert.deepEqual((await independent).get(value.path, value.version), value)
   assert.deepEqual((await ProjectIndex.open(ctx.fs, options, signal)).get(value.path, value.version), value)
 })
+
+for (const reason of [undefined, new Error('stop first index request')]) {
+  test(`首个读取取消后仍在等待的请求共用一次缓存重读（${reason ? '自定义理由' : '默认理由'}）`, { timeout: 5000 }, async t => {
+    const { root, ctx, options, create } = await fixture(t)
+    await writeFile(join(root, 'main.ts'), 'export const value = 1')
+    const value = await metadata(create(), 'main.ts')
+    assert.equal((await create().storeIndex('demo', [value], signal)).persisted, true)
+    const files = create(), first = new AbortController()
+    const entered = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>()
+    const read = ctx.fs.readBytes.bind(ctx.fs)
+    let reads = 0
+    ctx.fs.readBytes = async (...args) => {
+      reads++
+      if (args[1] === first.signal) {
+        entered.resolve()
+        await resume.promise
+      }
+      return read(...args)
+    }
+    const cancelled = assert.rejects(files.index(options, first.signal), reason ? { message: reason.message } : { name: 'AbortError' })
+    await entered.promise
+    const waiters = Array.from({ length: 4 }, () => new AbortController().signal)
+    const waiting = new Set(waiters)
+    const resolved = Promise.withResolvers<void>(), resolve = ctx.fs.resolve.bind(ctx.fs)
+    ctx.fs.resolve = async (...args) => {
+      const target = await resolve(...args)
+      if (args[1]?.signal && waiting.delete(args[1].signal) && !waiting.size) resolved.resolve()
+      return target
+    }
+    const active = Promise.all(waiters.map(signal => files.index(options, signal)))
+    // 等并发调用拿到项目路径后，再取消最先开始读盘的请求。
+    await resolved.promise
+    first.abort(reason)
+    resume.resolve()
+    const indexes = await active
+    await cancelled
+    assert.equal(reads, 2)
+    for (const index of indexes) {
+      assert.equal(index, indexes[0])
+      assert.deepEqual(index.get(value.path, value.version), value)
+    }
+    assert.equal(await files.index(options, signal), indexes[0])
+    assert.equal(reads, 2)
+  })
+}

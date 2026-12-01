@@ -27,21 +27,28 @@ export interface WorkbenchEntry { name: string; path: string; type: 'file' | 'di
 
 export class WorkbenchFiles {
   private readonly lines: LargeFileLines
-  private readonly indexes = new Map<string, Promise<ProjectIndex>>()
+  private readonly indexes = new Map<string, { result: Promise<ProjectIndex>; signal: AbortSignal }>()
   constructor(private readonly fs: FileSystem, private readonly rootOf: (sessionId: string, signal?: AbortSignal) => Promise<WorkbenchRoot>) { this.lines = new LargeFileLines(fs) }
 
   async index(root: WorkbenchRoot, signal: AbortSignal): Promise<ProjectIndex> {
-    const base = await this.fs.resolve(root.cwd, { signal })
-    let work = this.indexes.get(base.targetKey)
+    const { targetKey } = await this.fs.resolve(root.cwd, { signal })
+    signal.throwIfAborted()
+    let work = this.indexes.get(targetKey)
     if (!work) {
-      work = ProjectIndex.open(this.fs, root, signal)
-      this.indexes.set(base.targetKey, work)
-      void work.catch(() => { if (this.indexes.get(base.targetKey) === work) this.indexes.delete(base.targetKey) })
+      work = { result: ProjectIndex.open(this.fs, root, signal), signal }
+      this.indexes.set(targetKey, work)
       // 只限制可复用缓存的项目数，项目扫描不受影响。
       if (this.indexes.size > 4) this.indexes.delete(this.indexes.keys().next().value!)
     }
-    try { const index = await work; signal.throwIfAborted(); return index }
-    catch (error) { if (!signal.aborted && (error as Error).name === 'AbortError') { this.indexes.delete(base.targetKey); return this.index(root, signal) }; throw error }
+    const index = await work.result.catch((error: unknown) => {
+      if (this.indexes.get(targetKey) === work) this.indexes.delete(targetKey)
+      signal.throwIfAborted()
+      // 发起读取的请求取消后，仍在等待的请求共用下一次读取。
+      if (work.signal.aborted) return this.index(root, signal)
+      throw error
+    })
+    signal.throwIfAborted()
+    return index
   }
 
   async storeIndex(sessionId: string, value: unknown, signal: AbortSignal): Promise<{ persisted: boolean }> {

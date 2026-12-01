@@ -66,17 +66,17 @@ test('preset settings registration does not wait on the Remote mount lifecycle',
     remote: { $mount: (contribution: any) => { mounts.push(contribution); return new Promise(() => {}) } },
     inject: (dependencies: string[]) => {
       if (dependencies[0] === 'sessions') {
-        assert.deepEqual([...dependencies], ['sessions', 'sidebarRightTabs'])
+        assert.ok(dependencies.length === 1 || dependencies.length === 2 && dependencies[1] === 'sidebarRightTabs')
         return
       }
-      assert.ok(['remote.superCodePresets', 'remote.superCodeMemory', 'remote.superCodeConnection', 'remote.superCodeBudgets', 'remote.superCodeToolSettings', 'remote.superCodeWorkbench', 'remote.skills', 'uiWorkspace', 'remote.session'].includes(dependencies[0]!))
+      assert.ok(['remote.superCodePresets', 'remote.superCodeMemory', 'remote.superCodeConnection', 'remote.superCodeBudgets', 'remote.superCodeToolSettings', 'remote.superCodeWorkbench', 'remote.superCodeStrength', 'remote.skills', 'uiWorkspace', 'remote.session'].includes(dependencies[0]!))
       if (dependencies[0] === 'remote.superCodePresets') injected = true
     },
     slots: { inject: () => {} }, sidebarRightTabs: { register: () => () => {} }, sessions: {}, sidebarRight: {},
   })
   assert.equal(injected, true)
   assert.equal(mounts.length, 1, 'The registry accepts one contribution per package')
-  assert.deepEqual([...new Set(mounts[0].descriptors.map((row: any) => row.namespace))].sort(), ['superCodeBudgets', 'superCodeConnection', 'superCodeMemory', 'superCodePresets', 'superCodeToolSettings', 'superCodeWorkbench'])
+  assert.deepEqual([...new Set(mounts[0].descriptors.map((row: any) => row.namespace))].sort(), ['superCodeBudgets', 'superCodeConnection', 'superCodeMemory', 'superCodePresets', 'superCodeStrength', 'superCodeToolSettings', 'superCodeWorkbench'])
   for (const descriptor of mounts[0].descriptors) for (const parameter of descriptor.parameters) {
     assert.equal(parameter.codec.create().parse('valid'), 'valid')
     assert.equal(parameter.codec.schema.parse('legacy'), 'legacy')

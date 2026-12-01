@@ -25,9 +25,11 @@ import { configurationOf, validateConfiguration } from './budgets.js'
 import { applyPtcBudget } from './ptc-budget.js'
 import { actionHelp, assertActionInput, prepareTaskRecord, prepareMemoryRecord, invalidInput } from './tool-contracts.js'
 import { registerManagedTool, toolAllowed } from './tool-access.js'
+import { markSuperCodePreset } from './preset-strength.js'
 
 export const name = 'super-code'
 export const inject: readonly string[] = ['tools', 'systemPrompt', 'sessions', 'sessionProjections']
+
 export interface Config { readonly maxTasks?: number; readonly maxContextBytes?: number; readonly guidedRoutes?: GuidedRoute[]; readonly presetVersion?: string; readonly presetInstallation?: string }
 export const Config: z<Config> = z.object({
   maxTasks: z.number().step(1).min(1).max(128),
@@ -46,6 +48,7 @@ function assertSource(session: Session, source: TaskSource): void {
 
 /** Installs no agent loop and starts no model calls. */
 export function apply(ctx: Context, config: Config = {}): void {
+  markSuperCodePreset(ctx)
   validateConfiguration({ maxTasks: config.maxTasks, maxContextBytes: config.maxContextBytes })
   const resources = new WeakMap<Agent, { memory: TaskMemoryStore; maxTasks: number; maxContextBytes: number }>()
   const resourcesFor = (agent: Agent) => {

@@ -41,7 +41,7 @@ await writeFile(new URL('dist/client.js', root), bundle);
 await writeFile(new URL('dist/git.cjs', root), git.outputFiles[0].contents);
 await writeFile(new URL('dist/window.js', root), windowClient.outputFiles[0].contents);
 const packages = [...new Set([built, workbench, git, worker, windowClient].flatMap(result => Object.keys(result.metafile.inputs)).map(path => path.match(/^(.*node_modules\/(?:@[^/]+\/)?[^/]+)\//)?.[1]).filter(Boolean))].sort();
-const notices = [`JetBrains Mono\nSIL Open Font License 1.1\n\n${await readFile(new URL('builtin/workbench/fonts/OFL.txt', root), 'utf8')}`];
+const notices = [`HarnessMM f8c95a8558ec998bf8d31376e783cbea6b9d48c2\n\n${await readFile(new URL('runtime/harnessmm/LICENSE', root), 'utf8')}`, `JetBrains Mono\nSIL Open Font License 1.1\n\n${await readFile(new URL('builtin/workbench/fonts/OFL.txt', root), 'utf8')}`];
 for (const path of packages) {
   const directory = new URL(path + '/', root), manifest = JSON.parse(await readFile(new URL('package.json', directory), 'utf8'));
   const license = (await readdir(directory)).find(name => /^licen[cs]e(?:[.-]|$)/i.test(name));

@@ -47,6 +47,10 @@ test('npm ships every runtime resource once and retains public exports and third
   }
   for (const target of Object.values(pkg.bin)) assert.ok(files.has(target as string), String(target))
   for (const path of ['presets/super-code/tool-presentation.js', 'lib/dsh/tool-presentation.js']) assert.ok(files.has(path), path)
+  for (const path of ['runtime/harnessmm/LICENSE', 'runtime/harnessmm/UPSTREAM.txt', 'runtime/harnessmm/adapter.mjs',
+    'runtime/harnessmm/dsh-plugin/harnessmm-desktop/lib/index.js', 'runtime/harnessmm/dsh-plugin/harnessmm-desktop/lib/controller.mjs']) {
+    assert.ok(files.has(path), path)
+  }
   assert.ok(files.has('builtin/README.md'))
   for (const font of ['JetBrainsMono[wght].woff2', 'JetBrainsMono-Italic[wght].woff2', 'OFL.txt', 'upstream.json']) assert.ok(files.has('builtin/workbench/fonts/' + font), font)
   assert.ok(files.has('builtin/skills/oil-ui/SKILL.md'))

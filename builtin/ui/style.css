@@ -666,3 +666,8 @@
 .dsh-super-code-tooltip{position:fixed;z-index:1400;max-width:min(260px,calc(100vw - 16px));padding:5px 8px;border:1px solid var(--sc-line);border-radius:6px;background:var(--sc-bg);color:var(--sc-text);box-shadow:0 2px 8px var(--sc-shadow);font-size:12px;line-height:1.5;font-weight:400;text-align:left;overflow-wrap:anywhere;pointer-events:none}
 .dsh-super-code-tooltip:after{content:"";position:absolute;left:var(--sc-tooltip-arrow-left);width:7px;height:7px;box-sizing:border-box;background:inherit;border-right:1px solid var(--sc-line);border-bottom:1px solid var(--sc-line);transform:translateX(-50%) rotate(45deg)}
 .dsh-super-code-tooltip[data-side=top]:after{bottom:-4px}
+
+.dsh-super-code-strength-home{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;font-size:13px;color:var(--dsw-alias-label-secondary,#6a707a)}
+.dsh-super-code-strength-sessions{margin-top:14px}
+.dsh-super-code-strength-rows{padding:0;margin:0 0 8px;list-style:none}
+.dsh-super-code-strength-rows .dsh-super-code-setting-row-text{min-width:0;overflow-wrap:anywhere}

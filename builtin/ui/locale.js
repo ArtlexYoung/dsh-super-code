@@ -2,6 +2,14 @@
 import { zh as toolZh, en as toolEn } from './tool-locale.js'
 const LOCALE_NS = 'dshSuperCode'
 const zh = {
+  'strength.title': '预设强度', 'strength.default': '默认预设强度',
+  'strength.balanced': '均衡模式', 'strength.balancedHint': '沿用 Super Code 0.4.0 的默认行为。',
+  'strength.enhanced': '增强模式', 'strength.enhancedHint': '使用结构化续接，以接近均衡模式的 Token 用量提升复杂任务的解决能力。',
+  'strength.defaultHint': '未单独设置模式的 Super Code 对话使用此默认值。', 'strength.inherit': '跟随默认', 'strength.settingsHint': '可为每个 Super Code 对话单独选择模式。正在生成的回答完成后，下一轮使用新设置。',
+  'strength.sessions': '按对话设置', 'strength.search': '搜索对话标题或内容',
+  'strength.noMatches': '没有匹配的对话', 'strength.noSessions': '暂无对话', 'strength.loading': '正在加载对话…',
+  'strength.more': '显示更多对话', 'strength.searchFailed': '暂时无法搜索正文，已显示标题等匹配结果。',
+  'strength.searchMore': '还有更多正文匹配，请缩小搜索范围。', 'strength.failed': '预设强度操作失败，请重试。',
   'directory.title': '当前回答目录不可用', 'directory.switch': '切换回答目录',
   'directory.explain': '当前回答目录已被移除或不再是文件夹。选择其他目录后，将保留已完成的对话历史并创建续聊副本；原对话保留，不会自动重发问题。',
   'directory.choose': '选择其他目录…', 'directory.continue': '在此目录继续', 'directory.failed': '目录操作未能完成，请重试。',
@@ -235,6 +243,14 @@ const zh = {
   'detail.path': 'Agent 路径', 'detail.title': 'Agent 详情', 'detail.refresh': '刷新对话详情', 'detail.task': '任务', 'detail.agent': 'Agent', 'detail.interrupted': 'Agent · 已中断', 'detail.error': '执行错误', 'detail.incomplete': '执行未完成，请稍后重试。', 'detail.input': '输入', 'detail.output': '输出', 'detail.cacheRead': '缓存读取', 'detail.cacheWrite': '缓存写入', 'detail.total': 'Token 总量', 'detail.hitRate': '缓存命中率', 'detail.moreUsage': '用量详情', 'detail.unavailable': '未提供', 'detail.reading': '正在读取对话…', 'detail.read': '读取中…', 'detail.older': '加载更早记录', 'detail.latest': '回到最新', 'detail.empty': '暂无执行内容', 'detail.new': '有新内容 · 查看最新', 'detail.loadError': '对话详情读取失败', 'detail.connection': '连接中断，正在重连', 'detail.historyError': '历史记录读取失败', 'detail.open': '展开全文', 'detail.noAccess': '无法打开详情，请重试', 'tree.loadError': '部分执行记录读取失败，请刷新重试', 'detail.unknown': '用量未知', 'main.agent': '主 Agent', 'tree.open': '点击查看详情', 'tree.expand': '展开', 'tree.collapse': '收起', 'image': '[图片]'
 }
 const en = {
+  'strength.title': 'Preset strength', 'strength.default': 'Default preset strength',
+  'strength.balanced': 'Balanced', 'strength.balancedHint': 'Uses the default behavior of Super Code 0.4.0.',
+  'strength.enhanced': 'Enhanced', 'strength.enhancedHint': 'Uses structured continuation to improve results on complex tasks with token use close to Balanced.',
+  'strength.defaultHint': 'Super Code conversations without an override use this mode.', 'strength.inherit': 'Use default', 'strength.settingsHint': 'Choose a mode for each Super Code conversation. After the current response finishes, the next turn uses the new setting.',
+  'strength.sessions': 'Per-conversation settings', 'strength.search': 'Search conversation titles or messages',
+  'strength.noMatches': 'No matching conversations', 'strength.noSessions': 'No conversations yet', 'strength.loading': 'Loading conversations…',
+  'strength.more': 'Show more conversations', 'strength.searchFailed': 'Message search is unavailable. Title and other local matches are shown.',
+  'strength.searchMore': 'More messages match. Narrow your search to see them.', 'strength.failed': 'Could not apply preset strength. Try again.',
   'directory.title': 'Working directory unavailable', 'directory.switch': 'Change working directory',
   'directory.explain': 'This conversation’s directory was removed or is no longer a folder. Choose another directory to continue in a new conversation with completed history. The original is kept; no question is resent automatically.',
   'directory.choose': 'Choose another directory…', 'directory.continue': 'Continue here', 'directory.failed': 'The directory operation failed. Please retry.',

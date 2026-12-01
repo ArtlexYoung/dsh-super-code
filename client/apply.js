@@ -4,11 +4,12 @@ import { connectRemote } from '../builtin/ui/remote.js'
 import { WorkbenchConversation } from './workbench/conversation.js'
 import { DirectoryRecovery } from './workbench/directory.js'
 import { LOCALE_NS, en, zh } from '../builtin/ui/locale.js'
-import { budgetRemoteContribution, connectionRemoteContribution, memoryRemoteContribution, presetRemoteContribution, toolRemoteContribution } from '../builtin/settings/remote.js'
+import { budgetRemoteContribution, connectionRemoteContribution, memoryRemoteContribution, presetRemoteContribution, strengthRemoteContribution, toolRemoteContribution } from '../builtin/settings/remote.js'
 import { skillPackageSource, synchronizeSkillMenus } from '../builtin/settings/skills.js'
 import { ConnectionConsent } from '../builtin/settings/connection.js'
 import { createSettingsServices } from '../builtin/settings/services.js'
 import { PresetSettings, synchronizePresetDisplay } from '../builtin/settings/presets.js'
+import { createStrengthSettings, HomeStrength } from '../builtin/settings/strength.js'
 import { applySidebar } from '../builtin/sidebar/apply.js'
 import stylesheet from '../builtin/ui/style.css'
 import { applyWorkflows } from '../builtin/workflows/apply.jsx'
@@ -22,7 +23,7 @@ function apply(ctx) {
   // $mount creates a lifecycle effect on this same fiber; awaiting it from
   // another effect would stall the namespace and the settings contribution.
   void ctx.remote.$mount({ package: 'dsh-super-code', descriptors: [
-    ...presetRemoteContribution.descriptors, ...memoryRemoteContribution.descriptors, ...budgetRemoteContribution.descriptors, ...connectionRemoteContribution.descriptors, ...toolRemoteContribution.descriptors, ...workbenchDescriptors,
+    ...presetRemoteContribution.descriptors, ...memoryRemoteContribution.descriptors, ...budgetRemoteContribution.descriptors, ...connectionRemoteContribution.descriptors, ...toolRemoteContribution.descriptors, ...strengthRemoteContribution.descriptors, ...workbenchDescriptors,
   ] }).catch(error => console.warn('Super Code Remote:', error))
   const navigation = { openSession: () => {} }
   ctx.inject(['uiWorkspace', 'sessions'], ready => {
@@ -73,10 +74,23 @@ function apply(ctx) {
       inject: () => ({ api: ready.remote.superCodeWorkbench, directoryApi: ready.remote.superCodeConnection, openSession: id => navigation.openSession(id) }),
     }, DirectoryRecovery))
   })
+  const strengthStore = createStrengthSettings(ctx)
   const settings = createSettingsServices(ctx)
+  let strengthSessions
+  ctx.inject(['sessions'], ready => {
+    strengthSessions = ready.sessions
+    ready.effect(() => () => { strengthSessions = undefined })
+  })
+  ctx.inject(['remote.superCodeStrength'], ready => {
+    if (!ready.remote.superCodeStrength) return
+    ready.slots.inject('conversation.hero.options', () => ready.slots.register({
+      name: 'conversation.hero.options', id: 'super-code-strength', order: 120, locale: LOCALE_NS,
+      inject: () => ({ store: strengthStore }),
+    }, HomeStrength))
+  })
   ctx.slots.inject('settings.section', () => ctx.slots.register({
     name: 'settings.section', id: 'super-code', order: 120, label: () => t('preset.title'), locale: LOCALE_NS,
-    inject: () => ({ ...settings, workbenchState, workbenchRemote, openSession: id => navigation.openSession(id) }),
+    inject: () => ({ ...settings, strengthStore, strengthSessions, workbenchState, workbenchRemote, openSession: id => navigation.openSession(id) }),
   }, PresetSettings))
   ctx.effect(() => {
     const style = document.createElement('style')

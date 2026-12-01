@@ -51,4 +51,12 @@ const toolRemoteContribution = {
   })),
 }
 
-export { budgetRemoteContribution, connectionRemoteContribution, memoryRemoteContribution, presetRemoteContribution, toolRemoteContribution }
+const strengthRemoteContribution = {
+  package: 'dsh-super-code', descriptors: ['read', 'save'].map(method => ({
+    id: `dsh-super-code:superCodeStrength/${method}`, service: 'superCodeStrength', namespace: 'superCodeStrength', method,
+    invocation: { kind: 'direct' }, result: { mode: 'src-json' },
+    parameters: (method === 'save' ? ['sessionId', 'mode'] : []).map(name => ({ name, wire: name, source: 'json', codec: remoteStringCodec })),
+  })),
+}
+
+export { budgetRemoteContribution, connectionRemoteContribution, memoryRemoteContribution, presetRemoteContribution, strengthRemoteContribution, toolRemoteContribution }

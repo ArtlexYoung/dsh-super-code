@@ -7,6 +7,7 @@ import { hostModule } from './windows-shell.js'
 import { toolAllowed, toolRuntime, installToolPresentation } from './tool-access.js'
 import { projectToolSchemas } from './tool-providers.js'
 import { toolGroups } from './tool-profiles.js'
+import { strengthStatusTool, usesEnhancedTurn } from './preset-strength.js'
 
 export const name = 'super-code-tool-presentation'
 export const inject: readonly string[] = ['tools', 'systemPrompt', 'agents']
@@ -41,7 +42,13 @@ function windowsLongDirectory(agent: Agent): boolean {
 export function toolExecution(ctx: Context, agent: Agent, requested: 'native' | 'ptc'): { execution: 'native' | 'ptc'; reason?: string } {
   if (ctx.tools.get('remote_bash', agent)) return { execution: 'native', reason: 'remote' }
   if (windowsLongDirectory(agent)) return { execution: 'native', reason: 'windows-path' }
+  if (usesEnhancedTurn(agent)) return { execution: 'native', reason: 'enhanced' }
   return { execution: requested }
+}
+
+function visible<T extends { readonly name: string }>(ctx: Context, tools: readonly T[], agent?: Agent): T[] {
+  const enhanced = usesEnhancedTurn(agent)
+  return tools.filter(tool => (tool.name !== strengthStatusTool || enhanced) && toolAllowed(ctx, agent, tool.name))
 }
 
 // rc.3 将执行器从工具注册表中拆出；旧版仍使用 presentAs。
@@ -70,22 +77,25 @@ async function applyExecutors(ctx: Context, tools: ExecutorTools): Promise<void>
     ptc = new PtcExecutor(ctx)
     ptcAvailable = true
   } catch (error) { ctx.logger.warn('PTC is unavailable; using the native tool executor.', error) }
-  const visible = (definitions: readonly ToolDefinition[], agent?: Agent): readonly ToolDefinition[] => projectToolSchemas(ctx, definitions.filter(tool => toolAllowed(ctx, agent, tool.name)), agent)
-  const executor = (nativeOnly: boolean, agent?: Agent): HostExecutor => ({
-    sections: nativeOnly ? [] : ptc.sections?.map(section => ({ ...section, text: definitions => remoteTools(definitions) ? ''
-      : typeof section.text === 'function' ? section.text(visible(definitions, agent)) : section.text })),
-    describe: definitions => {
-      const filtered = visible(definitions, agent)
-      return remoteTools(definitions)
-        ? { ...native.describe(filtered.filter(tool => !remoteUnsupported(tool.name))), knownNames: definitions.map(tool => tool.name) }
-        : { ...(nativeOnly ? native : ptc).describe(filtered), knownNames: definitions.map(tool => tool.name) }
-    },
-    execute: input => (nativeOnly || ctx.tools.get('remote_bash', input.agent) ? native : ptc).execute(input),
-  })
+  const executor = (nativeOnly: boolean, agent?: Agent): HostExecutor => {
+    const useNative = () => nativeOnly || usesEnhancedTurn(agent)
+    return {
+      sections: nativeOnly ? [] : ptc.sections?.map(section => ({ ...section, text: definitions => useNative() || remoteTools(definitions) ? ''
+        : typeof section.text === 'function' ? section.text(projectToolSchemas(ctx, visible(ctx, definitions, agent), agent)) : section.text })),
+      describe: definitions => {
+        const filtered = projectToolSchemas(ctx, visible(ctx, definitions, agent), agent)
+        return remoteTools(definitions)
+          ? { ...native.describe(filtered.filter(tool => !remoteUnsupported(tool.name))), knownNames: definitions.map(tool => tool.name) }
+          : { ...(useNative() ? native : ptc).describe(filtered), knownNames: definitions.map(tool => tool.name) }
+      },
+      execute: input => (useNative() || ctx.tools.get('remote_bash', input.agent) ? native : ptc).execute(input),
+    }
+  }
   tools.setExecutor(executor(false))
   const selected = new Map<Agent, { mode: boolean; release: () => void }>(), scope = scopeOf(ctx)
   const select = (agent: Agent, mode: 'native' | 'ptc'): void => {
-    const nativeOnly = toolExecution(ctx, agent, mode).execution === 'native'
+    // Enhanced is evaluated when the executor is used, never stored in the profile.
+    const nativeOnly = mode === 'native' || !!ctx.tools.get('remote_bash', agent) || windowsLongDirectory(agent)
     if (!nativeOnly && !ptcAvailable) throw new Error('The selected PTC executor is unavailable')
     const previous = selected.get(agent)
     if (previous?.mode === nativeOnly) return
@@ -112,12 +122,15 @@ async function applyExecutors(ctx: Context, tools: ExecutorTools): Promise<void>
 async function applyLegacy(ctx: Context): Promise<void> {
   const presentation = await hostModule(ctx, '@deepseek-ai/dsh-agent-tool-presentation')
   await ctx.plugin(presentation as unknown as Plugin.Object, { mode: 'ptc' })
-  const selected = new Map<Agent, () => void>(), disposed = new WeakSet<Agent>(), scope = scopeOf(ctx)
+  const selected = new Map<Agent, () => void>(), tracked = new WeakSet<Agent>(), disposed = new WeakSet<Agent>()
+  const enhanced = new WeakSet<Agent>(), scope = scopeOf(ctx)
   const requested = new WeakMap<Agent, 'native' | 'ptc'>(), applied = new WeakMap<Agent, 'native' | 'ptc'>()
   let refreshing = false, active = true
   const refreshAgent = (agent: Agent): void => {
     if (disposed.has(agent) || !scopeChainOf(agent).includes(scope!)) return
-    const mode = ctx.tools.get('remote_bash', agent) || windowsLongDirectory(agent) ? 'native' : requested.get(agent)
+    const preferred = requested.get(agent)
+    const execution = toolExecution(ctx, agent, preferred ?? 'ptc')
+    const mode = execution.reason ? execution.execution : preferred
     if (mode) {
       if (applied.get(agent) === mode && selected.has(agent)) return
       selected.get(agent)?.()
@@ -126,7 +139,14 @@ async function applyLegacy(ctx: Context): Promise<void> {
       const release = agent.ctx.get('tools')!.presentAs(mode)
       selected.set(agent, release)
       applied.set(agent, mode)
-      agent.ctx.effect(() => () => { disposed.add(agent); selected.delete(agent); release() })
+      if (tracked.has(agent)) return
+      tracked.add(agent)
+      agent.ctx.effect(() => () => {
+        disposed.add(agent)
+        const disposePresentation = selected.get(agent)
+        selected.delete(agent)
+        disposePresentation?.()
+      })
     } else {
       const release = selected.get(agent)
       selected.delete(agent)
@@ -143,16 +163,28 @@ async function applyLegacy(ctx: Context): Promise<void> {
   }
   ctx.on('tools/change', () => refresh())
   installToolPresentation(ctx, (agent, mode) => { requested.set(agent, mode); refresh(agent) })
+  // Legacy hosts collect tool schemas before the prompt assembly waterfall.
+  ctx.on('agent/inbox/claimed', ({ agent }) => {
+    if (usesEnhancedTurn(agent)) {
+      enhanced.add(agent)
+      refresh(agent)
+      return
+    }
+    if (enhanced.delete(agent)) refresh(agent)
+  })
   ctx.on('system-prompt/assemble', async (_assembly, { agent }, next) => {
     const assembled = await next()
     if (!agent || !toolRuntime(ctx, agent)) return assembled
     const hostTools = await hostModule(ctx, '@deepseek-ai/dsh-tools')
-    const schemas = projectToolSchemas(ctx, ctx.tools.schemas(agent).filter(tool => toolAllowed(ctx, agent, tool.name)), agent)
+    const schemas = projectToolSchemas(ctx, visible(ctx, ctx.tools.schemas(agent), agent), agent)
     const runtime = ctx.get('codeRuntime') as { language?: string } | undefined
     const render = hostTools[runtime?.language === 'python' ? 'renderToolsSdkPy' : 'renderToolsSdk']
     if (typeof render !== 'function') throw new Error('The host SDK renderer is unavailable')
     return { ...assembled, tools: projectToolSchemas(ctx, assembled.tools, agent), sections: assembled.sections.map(section => section.name === 'tools:sdk'
       ? { ...section, text: String(render(schemas)) } : section) }
+  })
+  ctx.on('agent/status', ({ agent, status }) => {
+    if (status === 'idle' && enhanced.delete(agent)) refresh(agent)
   })
   ctx.on('agent/created', ({ agent }) => { refresh(agent); return undefined })
   ctx.on('agent/pre-step', ({ agent }, next) => { refresh(agent); return next() })

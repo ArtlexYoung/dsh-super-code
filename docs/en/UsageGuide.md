@@ -102,6 +102,12 @@ Unavailable components are marked and are not downloaded by saving. Host permiss
 - Preset files on one host share one language; different clients can't show different languages at the same time.
 - A read-only install directory or YAML the plugin can't safely parse may block syncing. Refresh and retry from Settings.
 
+## Preset strength
+
+Super Code starts in **Balanced** mode. **Enhanced** enables structured continuation so the model can reuse planned actions during complex tasks. Enhanced uses the host’s native tool executor and keeps the conversation’s tool permissions, model, and reasoning effort.
+
+After choosing a workspace for a new conversation, select a mode for the draft on the main screen. In Settings → Super Code, change the default on Home or in Preset configuration. Search by title or message in Preset configuration to set a mode for a conversation or choose **Use default**. Message search uses the DSH full-text index. When the host disables it, you can still search by title and workspace path. The current response keeps the mode it started with. Saved defaults and conversation overrides apply on the next turn. A conversation override takes precedence over the default.
+
 ## Preset version and reinstall
 
 Settings shows the **plugin version** and the **preset version** separately.

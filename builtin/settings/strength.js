@@ -1,0 +1,162 @@
+import React, { useEffect, useState, useSyncExternalStore } from '../ui/react.js'
+import { ActionButton, SelectControl } from '../ui/controls.js'
+import { Callout, ChoiceCards, SettingsSection } from './controls.js'
+
+const emptyList = { phase: 'pending', ids: [], byId: {} }
+const unavailableList = { getSnapshot: () => emptyList, subscribe: () => () => {} }
+const modes = ['balanced', 'enhanced']
+
+export function createStrengthSettings(ctx) {
+  const listeners = new Set()
+  let state = { configuration: null, pending: null, error: false }
+  let current
+  const update = changes => {
+    state = { ...state, ...changes }
+    for (const listener of listeners) listener()
+  }
+  const read = async connection => {
+    const request = ++connection.request
+    try {
+      const response = await connection.api.read()
+      if (!response.ok) throw new Error('Preset strength is unavailable')
+      if (current === connection && connection.request === request) update({ configuration: response.value, error: false })
+    } catch {
+      if (current === connection && connection.request === request) update({ error: true })
+    }
+  }
+  ctx.inject(['remote.superCodeStrength'], owner => {
+    const api = owner.remote.superCodeStrength
+    if (!api) return
+    const connection = { api, request: 0 }
+    current = connection
+    void read(connection)
+    owner.effect(() => {
+      const stop = owner.on('connection/reset', () => {
+        if (current === connection && !state.pending) void read(connection)
+      })
+      return () => {
+        stop()
+        if (current !== connection) return
+        current = undefined
+        update({ configuration: null, pending: null, error: false })
+      }
+    })
+  })
+  ctx.inject(['remote.superCodePresets'], owner => {
+    const api = owner.remote.superCodePresets
+    if (typeof api?.status !== 'function') return
+    let active = true
+    owner.effect(() => () => { active = false })
+    void Promise.resolve().then(() => api.status()).then(result => {
+      if (active && result.ok && ['installed', 'available'].includes(result.value.state)) update({ presetId: result.value.id })
+    }).catch(() => {})
+  })
+  return {
+    getSnapshot: () => state,
+    subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener) },
+    reload() { if (current && !state.pending) void read(current) },
+    async save(sessionId, mode) {
+      const connection = current
+      if (!connection || state.pending || !state.configuration) return
+      ++connection.request
+      update({ pending: { sessionId, mode }, error: false })
+      try {
+        const response = await connection.api.save(sessionId, mode)
+        if (!response.ok) throw new Error('Preset strength could not be saved')
+        if (current === connection) update({ configuration: response.value, pending: null })
+      } catch {
+        if (current === connection) update({ pending: null, error: true })
+      }
+    },
+  }
+}
+
+function useContentSearch(sessions, query) {
+  const [result, setResult] = useState(null)
+  useEffect(() => {
+    if (!query || typeof sessions?.search !== 'function') return
+    const controller = new AbortController()
+    const timer = setTimeout(async () => {
+      try {
+        const response = await sessions.search(query, controller.signal)
+        if (!controller.signal.aborted) setResult({ query, items: response.ok ? response.value.items : [],
+          more: response.ok && response.value.hasMore, failed: !response.ok })
+      } catch {
+        if (!controller.signal.aborted) setResult({ query, items: [], failed: true })
+      }
+    }, 250)
+    return () => { clearTimeout(timer); controller.abort() }
+  }, [sessions, query])
+  return result?.query === query ? result : null
+}
+
+export function strengthSessionRows(list, query, matches, presetId) {
+  const searchIds = new Set(matches.map(match => match.sessionId))
+  const normalized = query.toLocaleLowerCase()
+  return list.ids.map(id => list.byId[id]).filter(row => {
+    if (!row || row.parentId || row.origin === 'subagent' || row.blank && row.id !== list.current) return false
+    const preset = row.projectionValues?.agentPreset
+    if (typeof preset === 'string' && preset !== 'super-code' && preset !== presetId) return false
+    return !normalized || searchIds.has(row.id) || [row.displayTitle, row.title, row.cwd, row.id]
+      .some(value => value?.toLocaleLowerCase().includes(normalized))
+  })
+}
+
+function modeFor(configuration, sessionId) {
+  return Object.hasOwn(configuration.overrides, sessionId) ? configuration.overrides[sessionId] : 'inherit'
+}
+
+export function StrengthSettingsPanel({ store, sessions, presetId, t }) {
+  const { configuration, pending, error } = useSyncExternalStore(store.subscribe, store.getSnapshot)
+  const list = sessions?.list ?? unavailableList
+  const snapshot = useSyncExternalStore(list.subscribe, list.getSnapshot)
+  const [input, setInput] = useState(''), [limit, setLimit] = useState(30)
+  const query = input.trim()
+  const result = useContentSearch(sessions, query)
+  const choices = modes.map(mode => [mode, t(`strength.${mode}`), t(`strength.${mode}Hint`)])
+  const rows = strengthSessionRows(snapshot, query, result?.items ?? [], presetId)
+  const perSession = [['inherit', t('strength.inherit')], ...choices]
+  if (!configuration && !error) return null
+  const searchPending = query && typeof sessions?.search === 'function' && !result
+  return React.createElement(SettingsSection, { id: 'super-code-strength', title: t('strength.title'), description: t(sessions ? 'strength.settingsHint' : 'strength.defaultHint') },
+    error && React.createElement(Callout, { tone: 'error', action: React.createElement(ActionButton, { onClick: store.reload }, t('preset.refresh')) }, t('strength.failed')),
+    configuration && React.createElement(ChoiceCards, { name: 'super-code-default-strength', label: t('strength.default'),
+      value: pending?.sessionId === '' ? pending.mode : configuration.defaultStrength,
+      choices, disabled: Boolean(pending), onChange: value => void store.save('', value) }),
+    configuration && sessions && React.createElement('div', { className: 'dsh-super-code-strength-sessions' },
+      React.createElement('div', { className: 'dsh-super-code-settings-field' },
+        React.createElement('label', { htmlFor: 'super-code-strength-search' }, t('strength.sessions')),
+        React.createElement('input', { id: 'super-code-strength-search', type: 'search', value: input, placeholder: t('strength.search'), maxLength: 200,
+          onChange: event => { setInput(event.target.value); setLimit(30) } })),
+      rows.length > 0 && React.createElement('ul', { className: 'dsh-super-code-strength-rows' }, ...rows.slice(0, limit).map(row => {
+        const title = row.displayTitle || row.title || row.id
+        return React.createElement('li', { key: row.id, className: 'dsh-super-code-setting-row' },
+          React.createElement('div', { className: 'dsh-super-code-setting-row-text' },
+            React.createElement('span', { title }, title), row.cwd && React.createElement('p', { title: row.cwd }, row.cwd)),
+          React.createElement(SelectControl, { label: `${t('strength.title')} · ${title}`,
+            value: pending?.sessionId === row.id ? pending.mode : modeFor(configuration, row.id), choices: perSession,
+            disabled: Boolean(pending), onChange: value => void store.save(row.id, value) }))
+      })),
+      rows.length > limit && React.createElement(ActionButton, { onClick: () => setLimit(limit + 30) }, t('strength.more')),
+      (snapshot.phase === 'pending' || searchPending) && React.createElement('p', { role: 'status' }, t('strength.loading')),
+      !rows.length && snapshot.phase !== 'pending' && !searchPending && React.createElement('p', { role: 'status' }, t(query ? 'strength.noMatches' : 'strength.noSessions')),
+      result?.failed && React.createElement('p', { role: 'status' }, t('strength.searchFailed')),
+      result?.more && React.createElement('p', { role: 'status' }, t('strength.searchMore'))))
+}
+
+export function HomeStrength({ store, useSessions, sessionId, t }) {
+  const summary = useSessions(state => state.byId[sessionId])
+  const { configuration, pending, error, presetId } = useSyncExternalStore(store.subscribe, store.getSnapshot)
+  if (summary?.blank !== true || !configuration) return null
+  const preset = summary.projectionValues?.agentPreset
+  if (typeof preset === 'string' && preset !== 'super-code' && preset !== presetId) return null
+  const override = modeFor(configuration, sessionId)
+  const value = pending?.sessionId === sessionId ? pending.mode : override === 'inherit' ? configuration.defaultStrength : override
+  return React.createElement('div', { className: 'dsh-super-code-strength-home' },
+    React.createElement('span', null, t('strength.title')),
+    React.createElement('span', { title: t(`strength.${value}Hint`) }, React.createElement(SelectControl, {
+      label: t('strength.title'), value, choices: modes.map(mode => [mode, t(`strength.${mode}`)]), disabled: Boolean(pending),
+      onChange: mode => void store.save(sessionId, mode),
+    })),
+    error && React.createElement('span', { role: 'alert' }, t('strength.failed')))
+}

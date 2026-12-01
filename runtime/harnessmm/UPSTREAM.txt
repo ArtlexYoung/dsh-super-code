@@ -1,0 +1,11 @@
+HarnessMM f8c95a8558ec998bf8d31376e783cbea6b9d48c2
+
+d645695673349e3947e8e5ae42332d0ac3164cd7  LICENSE
+e25ef00c526b4a209ae18dfb393e97aa64eb2a87  dsh-plugin/harnessmm-desktop/package.json
+5efb6717640178069d179be638e79c3f7248f533  dsh-plugin/harnessmm-desktop/lib/index.js
+d530ca6a47a756c20858083a95bc114459be1810  dsh-plugin/harnessmm-desktop/lib/controller.mjs
+a370bb8d4161eb4dbc1f5d89f5618ce58e542032  dsh-plugin/harnessmm-desktop/test/controller.test.mjs
+b0c3da48cc350101c1aa2bc401258e86abb31561  dsh-plugin/harnessmm-desktop/test/host.test.mjs
+
+Super Code integration: index.js accepts an optional writeReceipts flag.
+The original hash above identifies the upstream file before this change.

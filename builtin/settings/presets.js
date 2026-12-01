@@ -6,6 +6,7 @@ import { ActionButton, Glyph, IconRefreshOutline16 } from '../ui/controls.js'
 import { ConnectionSwitch, SegmentedControl, SettingRow, SettingsSection } from './controls.js'
 import { ConnectionSettings, connectionSessions } from './connection.js'
 import { ToolSettings } from './tools.js'
+import { StrengthSettingsPanel } from './strength.js'
 import { localeCode } from '../ui/locale.js'
 
 // Old hosts render file metadata. Synchronize through our own Remote, then
@@ -155,7 +156,7 @@ function WorkbenchSettings({ preference, workbenchUi, workbenchRemote, t }) {
     workbenchUi && workbenchRemote && featureView(workbenchUi.Settings, { remote: workbenchRemote, t }))
 }
 
-function PresetSettings({ workbenchState, workbenchRemote, api, budgetApi: budgets, connectionApi, connectionSettings, toolApi, toolEditor, openSession = () => {}, t }) {
+function PresetSettings({ strengthStore, strengthSessions, workbenchState, workbenchRemote, api, budgetApi: budgets, connectionApi, connectionSettings, toolApi, toolEditor, openSession = () => {}, t }) {
   const workbench = useSyncExternalStore(workbenchState.subscribe, workbenchState.snapshot, workbenchState.snapshot)
   const workbenchPreference = workbench?.preference, workbenchUi = workbench?.ui
   const [tab, setTab] = useState('home')
@@ -269,8 +270,10 @@ function PresetSettings({ workbenchState, workbenchRemote, api, budgetApi: budge
           versionProblem && versionState === 'mismatch' && React.createElement('p', { className: 'dsh-super-code-preset-notice-fix' },
             t(reinstall && status.authorable ? 'preset.versionReinstallHint' : 'preset.versionReloadHint'))),
         status.authorable && React.createElement(ActionButton, { type: 'button', className: 'dsh-super-code-primary-button', onClick: () => setTab('preset') },
-          t(status.state === 'missing' ? status.delivery === 'declaration' ? 'preset.installDeclared' : 'preset.install' : 'home.managePreset'))))),
+          t(status.state === 'missing' ? status.delivery === 'declaration' ? 'preset.installDeclared' : 'preset.install' : 'home.managePreset'))),
+      strengthStore && tab === 'home' && featureView(StrengthSettingsPanel, { store: strengthStore, t }))),
       React.createElement('div', { role: 'tabpanel', id: 'super-code-panel-preset', 'aria-labelledby': 'super-code-tab-preset', hidden: tab !== 'preset' },
+      strengthStore && tab === 'preset' && featureView(StrengthSettingsPanel, { store: strengthStore, sessions: strengthSessions, presetId: status?.id, t }),
       status?.authorable && React.createElement('form', { onSubmit: event => { event.preventDefault(); submit() } },
         React.createElement('div', { className: 'dsh-super-code-settings-field' },
           React.createElement('label', { htmlFor: 'super-code-display-name' }, t('preset.displayName')),

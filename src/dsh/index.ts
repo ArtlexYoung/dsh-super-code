@@ -21,6 +21,9 @@ export async function apply(ctx: Context, config: Configuration = {}): Promise<v
       if (typeof owner.settings.register === 'function' && !owner.get('superCodeTools'))
         (await import('./tool-settings.js')).apply(owner)
     }],
+    ['preset-strength', ['storageDomain', 'tools', 'systemPrompt', 'llm', 'sessions'], async owner => {
+      await (await import('./preset-strength.js')).applyPresetStrength(owner)
+    }],
     ['skills', [], async owner => { (await import('./skill-directory.js')).applySkillDirectory(owner) }],
     ['shell', [], async owner => { (await import('./windows-shell.js')).applyWindowsShell(owner) }],
     ['official-shell', ['agentPresets'], async owner => { (await import('./official-windows-shell.js')).applyOfficialWindowsShell(owner) }],

@@ -8,16 +8,21 @@ import { z } from 'zod'
 import { operateFile, operationSchema } from './operations.js'
 import type { WorkbenchRoot } from './files.js'
 import { containsPath } from './git/filesystem.js'
+import { applyFormatBatch, fileFormatSchema, prepareFormatBatch } from './file-format.js'
+import type { FormatBatchItem } from './file-format.js'
+import { pathSchema } from './files.js'
 import { moveToTrash } from './trash.js'
 
 const tokenSchema = z.string().uuid()
 const schema = z.union([operationSchema,
+  z.object({ action: z.literal('format'), path: pathSchema, format: fileFormatSchema, recursive: z.boolean(), version: z.string().min(1).max(4096).optional() }).strict(),
   z.object({ action: z.enum(['undo', 'redo']), token: tokenSchema, version: z.string().min(1).max(4096).optional() }).strict(),
   z.object({ action: z.literal('releaseHistory'), tokens: z.array(tokenSchema).max(100) }).strict(),
 ])
 interface FileRecord { root: string; path: string; backup: string; before: string | null; after: string | null; undone: boolean }
+interface FormatRecord { root: string; path: string; items: FormatBatchItem[]; undone: boolean }
 interface MoveRecord { root: string; path: string; destination: string; version: string | undefined; undone: boolean }
-export interface FileOperationResult { path: string; previousPath?: string; version?: string; previousVersion?: string; token?: string }
+export interface FileOperationResult { path: string; previousPath?: string; version?: string; previousVersion?: string; token?: string; paths?: string[]; skipped?: number }
 
 const FILE_HISTORY_BATCH_SIZE = 6
 
@@ -100,7 +105,7 @@ async function copyExclusive(source: string, target: string, signal: AbortSignal
 
 /** 恢复令牌只在本次宿主进程内有效，备份放在项目之外。 */
 export class FileHistory {
-  private readonly records = new Map<string, FileRecord | MoveRecord>()
+  private readonly records = new Map<string, FileRecord | MoveRecord | FormatRecord>()
   private pending: Promise<unknown> = Promise.resolve()
   private closed = false
   constructor(private readonly fs: FileSystem, private readonly storage: string = tmpdir(), private readonly trash: typeof moveToTrash = moveToTrash) {}
@@ -116,6 +121,14 @@ export class FileHistory {
         return { path: '' }
       }
       if ('token' in input) return this.restore(root, base.path, input, signal)
+      if (input.action === 'format') {
+        const { items, skipped } = await prepareFormatBatch(this.fs, root, input.path, input.format, input.recursive, input.version, signal)
+        if (!items.length) return { path: input.path, paths: [], skipped }
+        await applyFormatBatch(this.fs, root, items, false, signal)
+        const token = randomUUID()
+        this.records.set(token, { root: base.path, path: input.path, items, undone: false })
+        return { path: input.path, token, skipped, paths: items.map(item => item.path) }
+      }
       if (input.action === 'absolutePath') return operateFile(this.fs, root, input, signal)
       if (input.action === 'move') {
         const result = await operateFile(this.fs, root, input, signal), token = randomUUID()
@@ -170,6 +183,11 @@ export class FileHistory {
   private async restore(root: WorkbenchRoot, base: string, input: { action: 'undo' | 'redo'; token: string; version?: string }, signal: AbortSignal): Promise<FileOperationResult> {
     const entry = this.records.get(input.token)
     if (!entry || entry.root !== base || entry.undone === (input.action === 'undo')) throw new Error('WORKBENCH_UNDO_EXPIRED')
+    if ('items' in entry) {
+      await applyFormatBatch(this.fs, root, entry.items, input.action === 'undo', signal)
+      entry.undone = !entry.undone
+      return { path: entry.path, paths: entry.items.map(item => item.path) }
+    }
     if ('destination' in entry) {
       const result = await operateFile(this.fs, root, { action: 'move', path: entry.undone ? entry.path : entry.destination, destination: entry.undone ? entry.destination : entry.path, version: input.version || entry.version }, signal)
       this.moved(base, result)

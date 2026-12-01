@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, writeFile, readFile, symlink, rm } from 'node:fs/promises'
+import { mkdtemp, mkdir, writeFile, readFile, symlink, rm, open, stat, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
@@ -103,4 +103,57 @@ test('索引跳过依赖和循环链接，保留中文源文件并限制大文�
   await assert.rejects(files.read('session', 'big.ts'), /WORKBENCH_FILE_SIZE/)
   const abort = new AbortController(); abort.abort()
   await assert.rejects(files.project('session', abort.signal))
+})
+
+
+test('工作台以 64 KiB 块打开和编辑 1 GiB 文件，保留跨界 Unicode、CRLF 和未修改的内容', { timeout: 120_000 }, async t => {
+  const { files, root } = await fixture(t)
+  const path = 'large.txt', bytes = 1024 ** 3, disk = join(root, path)
+  const pattern = Buffer.from('abcdefgh0123456\n'.repeat(65_536))
+  const output = await open(disk, 'w')
+  try {
+    for (let offset = 0; offset < bytes; offset += pattern.length) await output.writeFile(pattern)
+    await output.write(Buffer.from('🧪'), 0, 4, 65_534)
+    await output.write(Buffer.from('\r\n'), 0, 2, 131_071)
+  } finally { await output.close() }
+  const file = await files.open('session', path)
+  assert.ok('large' in file)
+  assert.deepEqual(file.large, { size: bytes, blockBytes: 65_536, writable: true })
+  const first = await files.largeBlock('session', path, { offset: 0, version: file.version })
+  const second = await files.largeBlock('session', path, { offset: 65_536, version: file.version })
+  const third = await files.largeBlock('session', path, { offset: 131_072, version: file.version })
+  const last = await files.largeBlock('session', path, { offset: bytes - 65_536, version: file.version })
+  assert.equal(first.end, second.start)
+  assert.equal(second.end, third.start)
+  assert.ok(first.text.endsWith('🧪'))
+  assert.ok(second.text.endsWith('\r\n'))
+  const changes = [{ offset: first.offset, text: '#' + first.text.slice(1) }, { offset: last.offset, text: last.text.slice(0, -1) + '!' }]
+  const saved = await files.saveLarge('session', path, { version: file.version, changes })
+  assert.notEqual(saved.version, file.version)
+  assert.equal((await stat(disk)).size, bytes)
+  for (const change of changes) assert.equal((await files.largeBlock('session', path, { offset: change.offset, version: saved.version })).text, change.text)
+  assert.equal((await files.largeBlock('session', path, { offset: second.offset, version: saved.version })).text, second.text)
+  await assert.rejects(files.saveLarge('session', path, { version: file.version, changes }), /WORKBENCH_CONFLICT/)
+  assert.deepEqual(await readdir(root), [path])
+})
+
+test('工作台长 JSON 分块格式化保留数字和重复键，语法错误时保留原文件', async t => {
+  const { files, root } = await fixture(t)
+  const path = 'long.json', disk = join(root, path)
+  const item = '{"value":12345678901234567890,"value":"🧪"}'
+  const content = '[' + (item + ',').repeat(60_000) + item + ']'
+  await writeFile(disk, content)
+  const file = await files.open('session', path)
+  assert.ok('large' in file)
+  const formatted = await files.formatJson('session', path, { kind: 'file', version: file.version, style: 'idea' })
+  assert.ok('version' in formatted)
+  const result = await readFile(disk, 'utf8')
+  assert.ok(result.startsWith('[\n  {\n    "value": 12345678901234567890,\n    "value": "🧪"'))
+  assert.equal(result.match(/🧪/gu)?.length, 60_001)
+  const invalid = content.slice(0, -1) + ',]'
+  await writeFile(disk, invalid)
+  const latest = await files.open('session', path)
+  await assert.rejects(files.formatJson('session', path, { kind: 'file', version: latest.version, style: 'compact' }), /WORKBENCH_JSON_INVALID/)
+  assert.equal(await readFile(disk, 'utf8'), invalid)
+  assert.deepEqual(await readdir(root), [path])
 })

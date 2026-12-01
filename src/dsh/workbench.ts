@@ -6,6 +6,7 @@ import type {} from '@deepseek-ai/dsh-fs'
 import type {} from '@deepseek-ai/dsh-sandbox-policy'
 import type { Session } from '@deepseek-ai/dsh-session'
 import { z } from 'zod'
+import type { LargeBlock, LargeFileInfo } from '../workbench/large-file.js'
 import { WorkbenchFiles, MAX_FILE_BYTES } from '../workbench/files.js'
 import type { WorkbenchEntry, WorkbenchFile, WorkbenchRoot, WorkbenchProject } from '../workbench/files.js'
 import { INDEX_BYTES } from '../workbench/project-index.js'
@@ -140,6 +141,26 @@ export class SuperCodeWorkbench extends TypertRemoteService {
   async list(sessionId: string, path: string, signal: AbortSignal): Promise<{ entries: WorkbenchEntry[]; truncated: boolean }> {
     signal.throwIfAborted()
     return this.files.list(sessionId, path, AbortSignal.any([signal, this.lifetime.signal]))
+  }
+
+  @Remote
+  async openFile(sessionId: string, path: string, signal: AbortSignal): Promise<WorkbenchFile | (Omit<WorkbenchFile, 'text'> & { large: LargeFileInfo })> {
+    return this.files.open(sessionId, path, AbortSignal.any([signal, this.lifetime.signal]))
+  }
+
+  @Remote
+  async largeBlock(sessionId: string, path: string, content: string, signal: AbortSignal): Promise<LargeBlock> {
+    return this.files.largeBlock(sessionId, path, JSON.parse(z.string().max(8192).parse(content)), AbortSignal.any([signal, this.lifetime.signal]))
+  }
+
+  @Remote
+  async saveLarge(sessionId: string, path: string, content: string, signal: AbortSignal): Promise<{ version: string; size: number }> {
+    return this.files.saveLarge(sessionId, path, JSON.parse(z.string().max(16 * 1024 ** 2).parse(content)), AbortSignal.any([signal, this.lifetime.signal]))
+  }
+
+  @Remote
+  async formatJson(sessionId: string, path: string, content: string, signal: AbortSignal): Promise<{ text: string } | { version: string; size: number }> {
+    return this.files.formatJson(sessionId, path, JSON.parse(saveRequestSchema.parse(content)), AbortSignal.any([signal, this.lifetime.signal]))
   }
 
   @Remote

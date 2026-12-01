@@ -232,3 +232,23 @@ test('连续移动未打开文件后逐项撤销与重做，不因移动产生�
   await run({ action: 'redo', token: first.token }); await run({ action: 'redo', token: second.token })
   assert.equal(await readFile(join(root, 'c.ts'), 'utf8'), 'same content')
 })
+
+
+test('目录的换行和编码转换分别生成撤销记录，可连续撤销与重做', async t => {
+  const { root, run } = await fixture(t)
+  await mkdir(join(root, 'docs'))
+  const a = join(root, 'docs', 'a.md'), b = join(root, 'docs', 'b.txt'), binary = join(root, 'docs', 'binary.bin')
+  await writeFile(a, '文字\n第二行\n'); await writeFile(b, 'sample\n'); await writeFile(binary, Buffer.from([0, 1, 2]))
+  const eol = await run({ action: 'format', path: 'docs', format: { kind: 'eol', value: 'crlf' }, recursive: true })
+  assert.ok(eol.token); assert.equal(eol.skipped, 1); assert.equal(await readFile(a, 'utf8'), '文字\r\n第二行\r\n')
+  const encoding = await run({ action: 'format', path: 'docs', format: { kind: 'encoding', value: 'utf16le' }, recursive: true })
+  assert.ok(encoding.token); assert.deepEqual((await readFile(a)).subarray(0, 2), Buffer.from([0xff, 0xfe]))
+  await run({ action: 'undo', token: encoding.token }); await run({ action: 'undo', token: eol.token })
+  assert.equal(await readFile(a, 'utf8'), '文字\n第二行\n'); assert.equal(await readFile(b, 'utf8'), 'sample\n')
+  await run({ action: 'redo', token: eol.token }); await run({ action: 'redo', token: encoding.token })
+  assert.deepEqual((await readFile(b)).subarray(0, 2), Buffer.from([0xff, 0xfe]))
+  assert.deepEqual(await readFile(binary), Buffer.from([0, 1, 2]))
+  await writeFile(b, 'an external change')
+  await assert.rejects(run({ action: 'undo', token: encoding.token }), /WORKBENCH_CONFLICT/)
+  assert.deepEqual((await readFile(a)).subarray(0, 2), Buffer.from([0xff, 0xfe]))
+})

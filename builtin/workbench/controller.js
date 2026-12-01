@@ -484,14 +484,21 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
     if (sharedIndex) { await list(''); await updateIndex(); return; }
     files.reset();
     scanning?.abort(); const abort = new AbortController(); scanning = abort;
+    const target = project;
+    const waitForFileChanges = async () => {
+      while (target.locked) await untilAborted(() => target.run(() => {}), abort.signal);
+    };
     index.progress({ indexing: true, indexPartial: true });
     publish({ indexing: true, indexed: 0, error: '' });
     try {
+      if (target.locked) await waitForFileChanges();
       await list('', abort.signal);
+      if (target.locked) await waitForFileChanges();
       const listing = await api.project(abort.signal), retained = new Set(); let partial = false, updated = Date.now();
       const cached = listing.cached || {}, metadata = []; let yielding = performance.now();
       abort.signal.throwIfAborted();
       for (const path of [...directories.keys()].filter(Boolean)) {
+        if (target.locked) await waitForFileChanges();
         try { await list(path, abort.signal); }
         catch (error) { if (abort.signal.aborted) throw error; directories.delete(path); partial = true; }
       }
@@ -500,10 +507,10 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
       const scanPaths = [...new Set([...listing.files, ...project.documents.keys()])];
       const reads = new Map();
       let nextRead = 0;
-      // Overlap file requests with parsing, and consume results in project order.
+      // 已发出的读取可以结束。前台写入期间不再补充预读，完成后从原进度继续。
       function queueReads() {
         abort.signal.throwIfAborted();
-        while (reads.size < 4 && nextRead < scanPaths.length) {
+        while (!target.locked && reads.size < 4 && nextRead < scanPaths.length) {
           const path = scanPaths[nextRead++], doc = project.documents.get(path);
           if (doc ? doc.text !== doc.original : cached[path]) continue;
           const version = doc?.version;
@@ -513,6 +520,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
       }
       queueReads();
       for (const path of scanPaths) {
+        if (target.locked) { await waitForFileChanges(); queueReads(); }
         abort.signal.throwIfAborted();
         let doc = project.documents.get(path), text; const version = doc?.version;
         const queued = reads.get(path);
@@ -563,6 +571,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
         if (Date.now() - updated >= 100) { publish({ indexed: index.files.size }); updated = Date.now(); }
       }
       for (const path of index.files.keys()) if (!retained.has(path) && path !== current) index.remove(path);
+      if (target.locked) await waitForFileChanges();
       await updateIndex();
       abort.signal.throwIfAborted();
       index.progress({ indexing: false, indexPartial: listing.truncated || partial });
@@ -570,6 +579,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
       if (!metadata.length) return;
       // 让索引状态先呈现，再为缓存上传分批编码，避免同时保留多批符号副本。
       await new Promise(resolve => setTimeout(resolve, 0));
+      if (target.locked) await waitForFileChanges();
       const encoder = new TextEncoder(), uploadLimit = 8 * 1024 * 1024;
       let batch = [], bytes = 2;
       for (const { path, version, key } of metadata) {
@@ -580,13 +590,17 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
         const size = encoder.encode(JSON.stringify(value)).length;
         if (size + 2 > uploadLimit) continue;
         if (bytes + size + Number(batch.length > 0) > uploadLimit) {
+          if (target.locked) await waitForFileChanges();
           await api.storeIndex(batch, abort.signal);
           batch = []; bytes = 2;
         }
         bytes += size + Number(batch.length > 0); batch.push(value);
       }
       abort.signal.throwIfAborted();
-      if (batch.length) await api.storeIndex(batch, abort.signal);
+      if (batch.length) {
+        if (target.locked) await waitForFileChanges();
+        await api.storeIndex(batch, abort.signal);
+      }
     } catch (error) { if (!abort.signal.aborted) fail(error); }
     finally { if (scanning === abort && index.snapshot().indexing) index.progress({ indexing: false }); }
   }

@@ -46,7 +46,30 @@ if(location.search==='?tools')state.byId.demo.projectionValues.superCodeFeedback
 if(location.search==='?agents'){state.byId.demo.running=true;state.subagentsByParent.demo.entries=['核对翻译','检查界面','更新文档','验证构建'].map((label,index)=>({id:'worker-'+index,label,activity:'inactive',mode:'continuable'}))}
 if(location.search==='?largeAgents')state.subagentsByParent.demo.entries=Array.from({length:190},(_,index)=>({id:'worker-'+index,label:'Worker '+index,activity:'running',mode:'continuable'}));
 const memories=[{id:'build',topic:'开发',summary:'提交之前先运行类型检查，并保留测试报告方便复查',kind:'constraint'},{id:'layout',topic:'界面',summary:'在窄侧栏里保留完整的操作名称',kind:'experience'}];
-const memoryApi = {list:async()=>ok({items:location.search==='?memories'?memories:[]}),read:async(session,scope,topic,id)=>ok({kind:'found',entry:{...memories.find(item=>item.id===id),detail:'通过后再提交。',source:{kind:'user',sessionId:session}}})};
+const memoryReadGates = new Map();
+window.memoryReads = [];
+window.holdMemoryRead = key => {
+  let release;
+  const waiting = new Promise(resolve => { release = resolve });
+  memoryReadGates.set(key, waiting);
+  return release;
+};
+const finishMemoryRead = async key => {
+  window.memoryReads.push(key);
+  const waiting = memoryReadGates.get(key);
+  memoryReadGates.delete(key);
+  return waiting;
+};
+const memoryApi = {
+  async list() {
+    if (await finishMemoryRead('list')) return { ok: false };
+    return ok({ items: location.search === '?memories' ? memories : [] });
+  },
+  async read(session, scope, topic, id) {
+    if (await finishMemoryRead(id)) return { ok: false };
+    return ok({kind:'found',entry:{detail:'通过后再提交。',...memories.find(item=>item.id===id),token:'memory-version',source:{kind:'user',sessionId:session}}});
+  },
+};
 if(location.search==='?gitEvents')state.subagentsByParent.demo.entries=[{id:'worker',mode:'continuable',activity:'running'}];
 let changedFiles = [{path:'src/manual.ts',head:1,worktree:2},{path:'src/agent.ts',head:1,worktree:2}];
 const changes = createChanges(async input => input.action === 'stats' ? {kind:'stats',version:'one',stats:input.paths.map(path=>({path,added:2,removed:1}))} : {kind:'state',state:{version:'one',exists:true,changes:changedFiles},sources:[]}, error=>error.message);
@@ -191,6 +214,72 @@ try {
       await sidebar.getByRole('button',{name:'清除筛选'}).click();
       assert.equal(await sidebar.locator('[data-entry-id]').count(),2);
       assert.equal(await search.inputValue(),'');
+    } finally { await page.close(); }
+  });
+  await test('记忆详情快速切换忽略过期结果，失败后可以键盘原处重试', async () => {
+    const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: 'reduce' });
+    page.setDefaultTimeout(2000);
+    try {
+      await page.goto('http://127.0.0.1:' + server.address().port + '/?memories');
+      const sidebar = page.locator('main>aside');
+      await sidebar.locator('[data-workspace-section=memory]').click();
+      await page.evaluate(() => {
+        window.finishBuild = window.holdMemoryRead('build');
+        window.failLayout = window.holdMemoryRead('layout');
+      });
+      const build = sidebar.locator('[data-entry-id=build]');
+      await build.click();
+      const waiting = sidebar.getByRole('status').filter({ hasText: '正在读取：提交之前先运行类型检查' });
+      await waiting.waitFor();
+      assert.equal(await waiting.locator('.sc-action-wait').evaluate(element => getComputedStyle(element, '::before').animationName), 'none');
+      const back = sidebar.getByRole('button', { name: /返回列表/ });
+      await back.press('Escape');
+      assert.equal(await build.evaluate(element => element === document.activeElement), true);
+      await sidebar.locator('[data-entry-id=layout]').click();
+      await sidebar.getByRole('status').filter({ hasText: '正在读取：在窄侧栏里保留完整的操作名称' }).waitFor();
+      await page.evaluate(() => window.finishBuild(false));
+      await sidebar.getByRole('status').filter({ hasText: '正在读取：在窄侧栏里保留完整的操作名称' }).waitFor();
+      assert.equal(await sidebar.getByRole('article').count(), 0);
+      await page.evaluate(() => window.failLayout(true));
+      await sidebar.getByRole('alert').filter({ hasText: '无法读取这条记忆' }).waitFor();
+      assert.equal(await sidebar.getByRole('article').count(), 0);
+      await capture(page, '记忆详情读取失败', sidebar);
+      await page.evaluate(() => { window.finishLayout = window.holdMemoryRead('layout'); });
+      const retry = sidebar.getByRole('button', { name: '重试读取' });
+      await retry.press('Enter');
+      await sidebar.getByRole('status').filter({ hasText: '正在读取：在窄侧栏里保留完整的操作名称' }).waitFor();
+      assert.equal(await back.evaluate(element => element === document.activeElement), true);
+      await page.evaluate(() => window.finishLayout(false));
+      await sidebar.getByRole('heading', { name: '在窄侧栏里保留完整的操作名称' }).waitFor();
+      assert.deepEqual(await page.evaluate(() => window.memoryReads), ['list', 'build', 'layout', 'layout']);
+    } finally { await page.close(); }
+  });
+  await test('刷新记忆失败后保留已有条目和筛选，可以原处重试', async () => {
+    const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+    page.setDefaultTimeout(2000);
+    try {
+      await page.goto('http://127.0.0.1:' + server.address().port + '/?memories');
+      const sidebar = page.locator('main>aside');
+      await sidebar.locator('[data-workspace-section=memory]').click();
+      const build = sidebar.locator('[data-entry-id=build]');
+      await build.waitFor();
+      const search = sidebar.getByRole('searchbox');
+      await search.fill('类型检查');
+      await page.evaluate(() => { window.finishList = window.holdMemoryRead('list'); });
+      await sidebar.getByRole('button', { name: '刷新记忆库' }).click();
+      await sidebar.getByRole('status').filter({ hasText: '正在刷新记忆…' }).waitFor();
+      await build.waitFor();
+      await page.evaluate(() => window.finishList(true));
+      await sidebar.getByRole('alert').filter({ hasText: '刷新失败，仍显示上次读取的记忆。' }).waitFor();
+      await build.waitFor();
+      assert.equal(await search.inputValue(), '类型检查');
+      await sidebar.getByRole('button', { name: '重试刷新' }).press('Enter');
+      await sidebar.getByRole('status').filter({ hasText: '记忆已刷新' }).waitFor();
+      await build.waitFor();
+      assert.equal(await search.evaluate(element => element === document.activeElement), true);
+      await search.press('Enter');
+      await sidebar.getByText('通过后再提交。').waitFor();
+      assert.deepEqual(await page.evaluate(() => window.memoryReads), ['list', 'list', 'list', 'build']);
     } finally { await page.close(); }
   });
   await test('DSH 侧栏极光和 Agent 状态动画只在宿主标签可见且在视口内时流动', async () => {

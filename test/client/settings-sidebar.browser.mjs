@@ -826,7 +826,7 @@ try {
       assert.equal(await navigation.locator('.dsh-super-code-glyph:visible').count(),8);
       assert.match(await navigation.getByRole('button',{name:'预设 Skill',exact:true}).getAttribute('title'),/工作流/);
       const before=await navigation.boundingBox(),content=await body.boundingBox();
-      assert.ok(before.y+before.height<=content.y+1);
+      assert.ok(content.y-before.y-before.height>=12);
       assert.ok(before.height<=64);
       const order=['home','preset','tools','skills','workbench','context','protection','connection'];
       assert.deepEqual(await body.locator(':scope>section').evaluateAll(nodes=>nodes.map(node=>node.dataset.section)),order);
@@ -881,12 +881,25 @@ try {
       await navigation.getByRole('button',{name:'Windows 配置',exact:true}).click();
       await page.locator('#super-code-display-name').fill('保留连续滚动前的预设草稿');
       for(const key of [...order,...order.toReversed()]){
-        await body.evaluate((node,key)=>node.scrollTop=node.querySelector('[data-section='+key+']').offsetTop-16,key);
+        await body.evaluate((node,key)=>node.scrollTop=node.querySelector('[data-section='+key+']').offsetTop,key);
         await page.locator('#super-code-tab-'+key+'[aria-current=location]').waitFor();
       }
       await navigation.getByRole('button',{name:'Windows 配置',exact:true}).click();
       assert.equal(await page.locator('#super-code-display-name').inputValue(),'保留连续滚动前的预设草稿');
       const position=await body.evaluate(node=>node.scrollTop);
+      assert.ok(Math.abs(await body.locator('#super-code-panel-preset').evaluate(node=>node.offsetTop)-position)<=1);
+      await body.evaluate(node=>{node.scrollTop+=80;});
+      const heading=body.locator('#super-code-panel-preset .dsh-super-code-settings-page-heading');
+      assert.equal(await heading.evaluate(node=>{
+        const bounds=node.getBoundingClientRect();
+        const viewport=node.closest('.dsh-super-code-settings-body').getBoundingClientRect();
+        const card=node.parentElement.getBoundingClientRect();
+        return Math.abs(bounds.top-viewport.top)<=1 && Math.abs(bounds.left-card.left)<=1 && Math.abs(bounds.right-card.right)<=1 &&
+          [bounds.left+1,bounds.right-2].every(x=>node.contains(document.elementFromPoint(x,viewport.top+1)) &&
+            !node.parentElement.contains(document.elementFromPoint(x,viewport.top-1)));
+      }),true);
+      await heading.locator('h2>button').click();
+      assert.ok(Math.abs(await body.evaluate(node=>node.scrollTop)-position)<=1);
       await body.hover();await page.mouse.wheel(0,500);
       await page.waitForFunction(previous=>document.querySelector('.dsh-super-code-settings-body').scrollTop>previous,position);
       const after=await navigation.boundingBox();assert.equal(after.y,before.y);assert.equal(after.height,before.height);
@@ -904,7 +917,7 @@ try {
       });
       await page.waitForFunction(()=>{
         const body=document.querySelector('.dsh-super-code-settings-body'),target=body.querySelector('[data-section=skills]');
-        return Math.abs(target.offsetTop-body.scrollTop-16)<2;
+        return Math.abs(target.offsetTop-body.scrollTop)<2;
       });
       assert.equal(await navigation.getByRole('button',{name:'预设 Skill',exact:true}).getAttribute('aria-current'),'location');
       const position=await body.evaluate(node=>node.scrollTop);

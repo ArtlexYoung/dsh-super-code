@@ -35,7 +35,7 @@ export function useSettingsNavigation(sections) {
       const target = destination.current
       if (target) {
         const panel = panels.find(panel => panel.dataset.section === target.section)
-        const top = Math.max(0, panel.offsetTop - 16)
+        const top = panel.offsetTop
         if (top !== target.top) {
           destination.current = { ...target, top }
           root.scrollTo({ top })
@@ -109,7 +109,7 @@ export function useSettingsNavigation(sections) {
     setCurrent(value)
     const panel = body.current?.querySelector(`#super-code-panel-${value}`)
     if (!panel) return
-    const top = Math.max(0, panel.offsetTop - 16)
+    const top = panel.offsetTop
     destination.current = { section: value, top }
     body.current.scrollTo({ top })
   }

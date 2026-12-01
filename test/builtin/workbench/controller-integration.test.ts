@@ -696,6 +696,60 @@ test('替换审阅拒绝扫描后的磁盘变化和未保存缓冲，旧预览�
   assert.equal(text(controller), '// draft\nold outside\n'); assert.equal(await read(), 'old outside\n')
 })
 
+test('真实磁盘：批量替换预读下一文件，但停止后只提交正在保存的文件', async t => {
+  const { create, read, api } = await fixture(t, { 'main.ts': 'old one\n', 'other.ts': 'old two\n' })
+  const started = Promise.withResolvers<void>(), pending = Promise.withResolvers<void>()
+  const readPaths: string[] = [], savedPaths: string[] = []
+  const controller = await create({
+    async read(path: string, signal?: AbortSignal) { readPaths.push(path); return api.read(path, signal) },
+    async save(input: Parameters<typeof api.save>[0]) {
+      savedPaths.push(input.path); started.resolve(); await pending.promise; return api.save(input)
+    },
+  })
+  const rows = await Promise.all(['main.ts', 'other.ts'].map(async path => ({ path, version: (await api.read(path)).version })))
+  readPaths.length = 0
+  const abort = new AbortController()
+  const applying = controller.replaceProject(rows, { search: 'old', replace: 'new', caseSensitive: true }, () => {}, abort.signal)
+  const stopped = assert.rejects(applying, { name: 'AbortError' })
+  try {
+    await started.promise
+    assert.deepEqual(readPaths, ['main.ts', 'other.ts'])
+    assert.deepEqual(savedPaths, ['main.ts'])
+  } finally { abort.abort(); pending.resolve(); await stopped }
+  assert.deepEqual(savedPaths, ['main.ts'])
+  assert.equal(await read(), 'new one\n'); assert.equal(await read('other.ts'), 'old two\n')
+  await controller.undo(); assert.equal(await read(), 'old one\n')
+})
+
+test('真实磁盘：批量替换合并进度更新，停止后立即补齐预览与撤销记录', async t => {
+  const paths = ['main.ts', 'second.ts', 'third.ts', 'fourth.ts']
+  const { create, read, api } = await fixture(t, Object.fromEntries(paths.map(path => [path, 'old\n'])))
+  const thirdSave = Promise.withResolvers<void>(), pending = Promise.withResolvers<void>()
+  const controller = await create({
+    async save(input: Parameters<typeof api.save>[0]) {
+      if (input.path === 'third.ts') { thirdSave.resolve(); await pending.promise }
+      return api.save(input)
+    },
+  })
+  const rows = await Promise.all(paths.map(async path => ({ path, version: (await api.read(path)).version })))
+  const query = { search: 'old', replace: 'new', caseSensitive: true }
+  const preview = { id: 'batch', query, rows, selected: paths, active: 'main.ts', scanned: paths.length, skipped: 0 }
+  controller.panel({ kind: 'projectReplace', id: 'review', state: { replacePreview: preview } })
+  t.mock.method(performance, 'now', () => 0)
+  const updates: Array<{ changed: string[] }> = [], abort = new AbortController()
+  const applying = controller.replaceProject(rows, query, (result: { changed: string[] }) => updates.push(result), abort.signal, preview.id)
+  const stopped = assert.rejects(applying, { name: 'AbortError' })
+  try {
+    await thirdSave.promise
+    assert.equal(await read('second.ts'), 'new\n')
+    assert.deepEqual(updates.map(result => result.changed), [['main.ts']])
+  } finally { abort.abort(); pending.resolve(); await stopped }
+  assert.deepEqual(updates.map(result => result.changed), [['main.ts'], paths.slice(0, 3)])
+  assert.deepEqual(controller.snapshot().panel.state.replacePreview.selected, ['fourth.ts'])
+  assert.deepEqual(await Promise.all(paths.map(path => read(path))), ['new\n', 'new\n', 'new\n', 'old\n'])
+  await controller.undo(); assert.equal(await read('third.ts'), 'old\n')
+})
+
 for (const newerPreview of [false, true]) test(`真实磁盘：停止替换后${newerPreview ? '晚到结果不改动新预览' : '原控制器记录已完成写入并保留剩余文件'}`, async t => {
   const { create, read, api } = await fixture(t, { 'main.ts': 'old one\n', 'other.ts': 'old two\n' })
   const started = Promise.withResolvers<void>(), pending = Promise.withResolvers<void>()

@@ -59,10 +59,11 @@ async function listDocuments(api, path, signal) {
   return documents;
 }
 
-export async function readChange(api, path, signal = new AbortController().signal) {
+export async function readChange(api, path, signal = new AbortController().signal, onDocuments) {
   const documents = await listDocuments(api, path, signal);
   documents.sort((a, b) => artifactOrder(a, path) - artifactOrder(b, path) || a.path.localeCompare(b.path));
   const taskFile = documents.find(entry => entry.path === `${path}/tasks.md`);
+  if (taskFile) onDocuments?.(documents);
   const tasks = taskFile ? specTasks((await api.read(taskFile.path, signal)).text) : null;
   return { documents, tasks };
 }

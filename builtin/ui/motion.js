@@ -23,7 +23,7 @@ export function useAmbientMotion(region, enabled) {
 }
 
 /** Move the selected surface without delaying selection or moving the controls. */
-export function useSlidingSelection(region, selection, selector = '[aria-pressed=true]') {
+export function useSlidingSelection(region, selection, selector = '[aria-pressed=true]', items) {
   const previous = useRef(null)
   useLayoutEffect(() => {
     const node = region.current
@@ -53,7 +53,7 @@ export function useSlidingSelection(region, selection, selector = '[aria-pressed
     resize.observe(node)
     for (const button of node.children) resize.observe(button)
     return () => resize.disconnect()
-  }, [region, selection, selector])
+  }, [region, selection, selector, items])
 }
 
 /** Animate content identity changes without remounting inputs, editors or drafts. */

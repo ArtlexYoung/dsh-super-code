@@ -18,7 +18,9 @@ import themeStyle from './builtin/ui/theme.css';
 const theme=document.createElement('style');theme.textContent=themeStyle;document.head.appendChild(theme);
 const readSpecDocument = filesApi.read;
 let documentGate;
+window.specDocumentReads = [];
 filesApi.read = async (path, signal) => {
+  window.specDocumentReads.push({ path, signal });
   if (documentGate?.path === path) await documentGate.promise;
   return readSpecDocument(path, signal);
 };
@@ -35,7 +37,11 @@ const useInput=select=>select(useSyncExternalStore(fn=>{listeners.add(fn);return
 let sessions={byId:{sample:{cwd:'/demo',projectionValues:{superCodeFeedback:{phase:'running',request:'让订单导出保留编号前导零，并验证金额排序',todos:[{content:'复现编号 007 导出后变成 7',status:'completed'},{content:'修改 CSV 导出的字段处理',status:'in_progress'},{content:'验证编号与金额的导出结果',status:'pending'}],activities:[{callId:'edit-1',tool:'edit',description:'修改导出字段的格式',status:'succeeded'}],files:[{path:'/demo/src/export.ts',operation:'edit',seq:1}]} }}}};const sessionListeners=new Set();let workbench=true;
 const useSessions=select=>select(useSyncExternalStore(fn=>{sessionListeners.add(fn);return()=>sessionListeners.delete(fn)},()=>sessions));
 const inputActions={setDraft(value){if(draftFailure)throw Error('draft unavailable');draft={...draft,draft:value};listeners.forEach(fn=>fn())}};
-function render(){const Component=inline?WorkflowWorkspace:WorkflowLibrary;root.render(<Component Conversation={Conversation} filesApi={filesApi} MarkdownText={SafeMarkdown} key={language+'-'+sessionId+'-'+workflowPage} packageState={packageState} page={workflowPage} sessionId={sessionId} api={api} subscribe={subscribe} useSessions={useSessions} useInput={useInput} inputActions={inputActions} openView={(view,request)=>{window.lastView=view;window.lastRequest=request}} inspectCall={id=>{window.lastCall=id}} hasWorkbench={()=>workbench} storage={{getItem:key=>localStorage.getItem(key),setItem:(key,value)=>{if(failWrites)throw Error('quota');localStorage.setItem(key,value)}}} t={key=>(language==='zh'?zh:en)[key]||key}/>)}render();
+let agentRefreshProbe;
+window.agentRefreshProbe = () => { agentRefreshProbe = []; render(); };
+const agentActions = { watch: () => () => {}, refresh: id => new Promise((resolve, reject) => agentRefreshProbe.push({ id, resolve, reject })) };
+window.agentRefreshes = () => agentRefreshProbe;
+function render(){const Component=inline?WorkflowWorkspace:WorkflowLibrary;root.render(<Component Conversation={Conversation} agentActions={agentRefreshProbe ? agentActions : undefined} filesApi={filesApi} MarkdownText={SafeMarkdown} key={language+'-'+sessionId+'-'+workflowPage} packageState={packageState} page={workflowPage} sessionId={sessionId} api={api} subscribe={subscribe} useSessions={useSessions} useInput={useInput} inputActions={inputActions} openView={(view,request)=>{window.lastView=view;window.lastRequest=request}} inspectCall={id=>{window.lastCall=id}} hasWorkbench={()=>workbench} storage={{getItem:key=>localStorage.getItem(key),setItem:(key,value)=>{if(failWrites)throw Error('quota');localStorage.setItem(key,value)}}} t={key=>(language==='zh'?zh:en)[key]||key}/>)}render();
 window.fixture={reply:value=>{replyText=value;render()},draftFailure:value=>{draftFailure=value},input:value=>{draft={...draft,...value};listeners.forEach(fn=>fn())},agents:value=>{sessions=value;sessionListeners.forEach(fn=>fn())},inline:value=>{inline=value;render()},hold:()=>{holdNextList=true},pending:()=>Boolean(releaseList),release:()=>{releaseList?.();releaseList=null},leave:()=>root.render(null),files,filesFail:value=>{fileFailure=value},page:value=>{workflowPage=value;localStorage.setItem('fixture-page',value);render()},enabled:value=>{enabled=value;packageListeners.forEach(fn=>fn())},feedback:value=>{sessions={byId:{...sessions.byId,[sessionId]:{...sessions.byId[sessionId],projectionValues:{superCodeFeedback:value}}}};sessionListeners.forEach(fn=>fn())},workbench:value=>{workbench=value},count:()=>count,draft:()=>draft,disable:()=>{skills=[];notify()},restore:()=>{skills=source;notify()},offline:()=>{fail=true;notify()},online:()=>{fail=false;notify()},locale:value=>{language=value;render()},session:value=>{sessionId=value;render()},rich:()=>{draft={...draft,attachmentIds:['file']};listeners.forEach(fn=>fn())},plain:()=>{draft={...draft,attachmentIds:[]};listeners.forEach(fn=>fn())},failWrites:value=>{failWrites=value},store:()=>JSON.parse(localStorage.getItem('dsh-super-code.workflows.v4'))};`;
 const app = await build({ stdin: { contents: fixture, loader: 'jsx', resolveDir: root }, bundle: true, write: false, format: 'esm', platform: 'browser', minify: true, loader: { '.css': 'text' }, define: { 'process.env.NODE_ENV': '"production"' } });
 const server = createServer((req, res) => {
@@ -95,6 +101,82 @@ try {
       await routes.evaluate(node => Promise.all(node.getAnimations({ subtree: true }).map(animation => animation.finished)));
       assert.equal(await current.textContent(), await last.textContent());
       assert.equal(await routes.evaluate(node => Math.abs(new DOMMatrix(getComputedStyle(node, '::before').transform).m41 - node.querySelector('[aria-current=page]').offsetLeft) < 1), true);
+    } finally { await page.close(); }
+  });
+
+  await test('OpenSpec 先显示文档，任务进度慢读时仍可切换并取消旧文档读取', async context => {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(5000);
+    try {
+      await page.goto(`http://127.0.0.1:${server.address().port}`);
+      await page.evaluate(() => {
+        window.holdSpecDocument('openspec/changes/saved-search/tasks.md');
+        window.fixture.page('openspec');
+      });
+      const document = page.locator('.sc-spec-document');
+      await document.getByRole('heading', { name: '保存项目搜索条件', exact: true }).waitFor();
+      await page.getByText('正在读取任务进度…', { exact: true }).waitFor();
+      assert.equal(await page.getByRole('progressbar').count(), 0);
+      await page.evaluate(() => window.releaseSpecDocument());
+      await page.getByRole('progressbar').waitFor();
+
+      const designPath = 'openspec/changes/saved-search/design.md';
+      await page.evaluate(path => window.holdSpecDocument(path), designPath);
+      const tabs = page.locator('.sc-spec-document-tabs[data-selection-ready]');
+      const feedback = await tabs.evaluate(async node => {
+        const design = [...node.querySelectorAll('button')].find(button => button.textContent === 'design.md');
+        const start = performance.now();
+        design.click();
+        await new Promise(resolve => {
+          const observer = new MutationObserver(() => {
+            if (design.getAttribute('aria-pressed') !== 'true') return;
+            observer.disconnect();
+            requestAnimationFrame(resolve);
+          });
+          observer.observe(design, { attributes: true });
+        });
+        const motion = node.getAnimations({ subtree: true }).find(item => item.transitionProperty === 'transform');
+        return { elapsed: performance.now() - start, duration: motion?.effect.getTiming().duration };
+      });
+      context.diagnostic(JSON.stringify({ openSpecDesignSelection: feedback }));
+      assert.equal(feedback.duration, 390);
+      await document.getByText('正在读取文档…', { exact: true }).waitFor();
+      await tabs.getByRole('button', { name: 'proposal.md', exact: true }).click();
+      await document.getByRole('heading', { name: '保存项目搜索条件', exact: true }).waitFor();
+      assert.deepEqual(await page.evaluate(path => window.specDocumentReads.filter(read => read.path === path).map(read => read.signal.aborted), designPath), [true]);
+      await page.evaluate(() => window.releaseSpecDocument());
+      assert.equal(await tabs.getByRole('button', { name: 'proposal.md', exact: true }).getAttribute('aria-pressed'), 'true');
+    } finally { await page.close(); }
+  });
+
+  await test('刷新工作流 Agent 时仍可切换对话，等所有刷新结束后显示结果', async () => {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(5000);
+    try {
+      await page.goto(`http://127.0.0.1:${server.address().port}`);
+      await page.evaluate(() => {
+        window.fixture.inline(true);
+        window.fixture.agents({ current: 'sample', byId: { sample: { id: 'sample', cwd: '/demo' } }, subagentsByParent: {
+          sample: { state: 'ready', entries: [{ id: 'reviewer', label: '检查代码', mode: 'continuable', kind: 'child', activity: 'inactive', hasChildren: true }] },
+          reviewer: { state: 'ready', entries: [] },
+        }});
+        window.agentRefreshProbe();
+      });
+      const section = page.locator('.sc-flow-agents'), refresh = section.getByRole('button', { name: '刷新', exact: true });
+      await refresh.click();
+      assert.equal(await refresh.getAttribute('aria-busy'), 'true');
+      assert.equal(await section.getByRole('status').textContent(), '正在刷新 Agent 列表…');
+      const agents = section.locator('nav[data-selection-ready]');
+      await agents.getByRole('button', { name: /检查代码/ }).click();
+      assert.equal(await page.locator('[data-conversation-agent=reviewer]').count(), 1);
+      await page.evaluate(() => window.agentRefreshes()[0].reject(new Error('offline')));
+      assert.equal(await refresh.isDisabled(), true);
+      await page.evaluate(() => window.agentRefreshes()[1].resolve());
+      await section.getByRole('alert').waitFor();
+      await refresh.click();
+      await page.evaluate(() => window.agentRefreshes().slice(2).forEach(operation => operation.resolve()));
+      await section.getByText('Agent 列表已更新。', { exact: true }).waitFor();
+      assert.equal(await refresh.textContent(), '✓');
     } finally { await page.close(); }
   });
 

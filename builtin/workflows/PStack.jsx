@@ -1,5 +1,5 @@
-import { useContentMotion } from '../ui/motion.js';
-import React, { useState } from 'react';
+import { useContentMotion, useSlidingSelection } from '../ui/motion.js';
+import React, { useRef, useState } from 'react';
 import { localized } from './recipes.js';
 import { cardsFor } from './deck.js';
 import { emptyStage, skillAvailability } from './model.js';
@@ -15,7 +15,9 @@ function playbookContext({ recipe, topic, topics, run, goal, tool, t, text }) {
 }
 
 function JournalTopics({ topics, run, topic, text, language, choose }) {
-  return <nav aria-label={text('笔记主题', 'Note topics')}><span>{text('选择要记录的内容', 'Choose a topic')}</span>{topics.map(item => <button key={item.id} type="button" aria-pressed={topic.id === item.id} onClick={() => choose(item.id)}><strong>{localized(item.title, language)}</strong><small>{run.stages[item.id]?.result || run.stages[item.id]?.files.length ? text('有笔记', 'Has notes') : text('还没有笔记', 'No notes yet')}</small></button>)}</nav>;
+  const navigation = useRef(null);
+  useSlidingSelection(navigation, topic.id, undefined, topics.map(item => item.id).join(','));
+  return <nav ref={navigation} className="sc-sliding-selection" aria-label={text('笔记主题', 'Note topics')}><span>{text('选择要记录的内容', 'Choose a topic')}</span>{topics.map(item => <button key={item.id} type="button" aria-pressed={topic.id === item.id} onClick={() => choose(item.id)}><strong>{localized(item.title, language)}</strong><small>{run.stages[item.id]?.result || run.stages[item.id]?.files.length ? text('有笔记', 'Has notes') : text('还没有笔记', 'No notes yet')}</small></button>)}</nav>;
 }
 
 function JournalNote({ id, topic, note, unsaved, update, openFile, t, children }) {
@@ -47,6 +49,8 @@ export function PStack({ memory, recipe, run, goal, facts, saveNotes, openFile, 
     if (!saveNotes(notes)) return false;
     setDrafts(previous => { const next = { ...previous }; for (const id of Object.keys(notes)) delete next[`${recipe.id}/${id}`]; return next; }); setNotice(t('recordSaved')); return true;
   };
+  const toolsNavigation = useRef(null);
+  useSlidingSelection(toolsNavigation, tool, undefined, recipe.tools);
   return <div className="sc-pstack-workspace">
     <section className="sc-pstack-journal" aria-label={text('工作笔记', 'Working notes')}>
       <div className="sc-pstack-notebook"><JournalTopics topics={topics} run={workingRun} topic={topic} text={text} language={language} choose={id => { setSelected(previous => ({ ...previous, [recipe.id]: id })); setNotice(''); }} />
@@ -58,7 +62,7 @@ export function PStack({ memory, recipe, run, goal, facts, saveNotes, openFile, 
           </footer>
         </JournalNote>
       </div>
-      <div className="sc-pstack-tools"><span>{t('tools')}</span><button type="button" aria-pressed={tool === 'poteto-mode'} onClick={() => setTool('poteto-mode')}>{text('使用完整工作流', 'Use the full workflow')}</button>{recipe.tools.map(item => <button key={item.skill} type="button" title={localized(item.when, language)} aria-pressed={tool === item.skill} onClick={() => setTool(item.skill)}>{localized(item.label, language)}</button>)}</div>
+      <div ref={toolsNavigation} className="sc-pstack-tools sc-sliding-selection"><span>{t('tools')}</span><button type="button" aria-pressed={tool === 'poteto-mode'} onClick={() => setTool('poteto-mode')}>{text('使用完整工作流', 'Use the full workflow')}</button>{recipe.tools.map(item => <button key={item.skill} type="button" title={localized(item.when, language)} aria-pressed={tool === item.skill} onClick={() => setTool(item.skill)}>{localized(item.label, language)}</button>)}</div>
       <details className="sc-flow-method"><summary>{recipe.source.label}<span>{t('authorMethod')}</span></summary><p>{localized(recipe.guidance, language)}</p><a href={recipe.source.url} target="_blank" rel="noreferrer">{t('readMethod')} ↗</a></details>
     </section>
     <Execution facts={facts} openFile={openFile} inspectCall={inspectCall} openChat={openChat} t={name => ({ attachFile: text('关联到当前笔记', 'Attach to current notes'), filesHint: text('可以打开文件查看，也可以关联到笔记中。', 'Open a file to inspect it, or attach it to your notes.'), executionSource: text('这里显示 AI 在当前对话中记录的进度。', 'Progress recorded by AI in this conversation.') })[name] || t(name)} attachFile={path => {

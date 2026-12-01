@@ -43,21 +43,47 @@ function TaskSummary({ tasks, text }) {
     </section>);
 }
 
-function ChangeDocuments({ memory, api, change, revision, openFile, text, MarkdownText }) {
-  const [state, setState] = useState({ path: '', status: 'loading' }), [selected, select] = usePageState(memory, `document/${change.path}`, '');
+function useChangeDocuments(api, path, revision) {
+  const [state, setState] = useState({ status: 'loading' });
   useEffect(() => {
-    const abort = new AbortController(); setState({ path: change.path, status: 'loading' });
-    void readChange(api, change.path, abort.signal).then(value => { if (!abort.signal.aborted) setState({ path: change.path, status: 'ready', ...value }); })
-      .catch(() => { if (!abort.signal.aborted) setState({ path: change.path, status: 'error' }); });
+    if (!path) return;
+    const abort = new AbortController();
+    const request = { path, api, revision };
+    const showDocuments = documents => {
+      if (!abort.signal.aborted) setState({ ...request, status: 'loading-tasks', documents });
+    };
+    void readChange(api, path, abort.signal, showDocuments)
+      .then(value => { if (!abort.signal.aborted) setState({ ...request, status: 'ready', ...value }); })
+      .catch(() => {
+        if (abort.signal.aborted) return;
+        setState(previous => {
+          if (previous.path !== path || previous.api !== api) return { ...request, status: 'error' };
+          return { ...previous, ...request, status: previous.revision === revision && previous.status === 'loading-tasks' ? 'tasks-error' : 'error' };
+        });
+      });
     return () => abort.abort();
-  }, [api, change.path, revision]);
-  if (state.path !== change.path || state.status === 'loading') return <p role="status">{text('正在读取变更文档…', 'Reading change documents…')}</p>;
-  if (state.status === 'error') return <p role="alert">{text('未能读取变更文档，请刷新重试。', 'Could not read change documents. Refresh to retry.')}</p>;
-  const document = state.documents.find(file => file.path === selected) || state.documents.find(file => file.name === 'proposal.md') || state.documents[0];
+  }, [api, path, revision]);
+  if (state.path !== path || state.api !== api) return { status: 'loading' };
+  return state.revision === revision ? state : { ...state, status: 'loading' };
+}
+
+function ChangeDocuments({ memory, api, change, revision, openFile, text, MarkdownText }) {
+  const state = useChangeDocuments(api, change.path, revision);
+  const [selected, select] = usePageState(memory, `document/${change.path}`, '');
+  const tabs = useRef(null);
+  const document = state.documents?.find(file => file.path === selected)
+    || state.documents?.find(file => file.name === 'proposal.md') || state.documents?.[0];
+  useSlidingSelection(tabs, document?.path, undefined, state.documents);
+  const feedback = state.status === 'loading' ? <p className="sc-action-wait" role="status">{text('正在读取变更文档…', 'Reading change documents…')}</p>
+    : state.status === 'error' ? <p role="alert">{text('未能读取变更文档，请刷新重试。', 'Could not read change documents. Refresh to retry.')}</p> : null;
+  if (!state.documents) return feedback;
   return <>
-    <TaskSummary tasks={state.tasks} text={text} />
-    <nav className="sc-spec-document-tabs" aria-label={text('变更文档', 'Change documents')}>{state.documents.map(file => <button key={file.path} type="button" aria-pressed={document?.path === file.path} onClick={() => select(file.path)}>{file.path.slice(change.path.length + 1)}</button>)}</nav>
-    {document ? <Document api={api} path={document.path} revision={revision} openFile={openFile} text={text} MarkdownText={MarkdownText} /> : <p>{text('这个变更还没有 Markdown 文档。', 'This change has no Markdown documents yet.')}</p>}
+    {feedback}
+    <nav ref={tabs} className="sc-spec-document-tabs sc-sliding-selection" aria-label={text('变更文档', 'Change documents')}>{state.documents.map(file => <button key={file.path} type="button" aria-pressed={document?.path === file.path} onClick={() => select(file.path)}>{file.path.slice(change.path.length + 1)}</button>)}</nav>
+    {state.tasks !== undefined && <TaskSummary tasks={state.tasks} text={text} />}
+    {state.status === 'loading-tasks' && <p className="sc-action-wait" role="status">{text('正在读取任务进度…', 'Reading task progress…')}</p>}
+    {state.status === 'tasks-error' && <p role="alert">{text('未能读取任务进度，请刷新重试。', 'Could not read task progress. Refresh to retry.')}</p>}
+    {document ? <Document api={api} path={document.path} revision={state.revision} openFile={openFile} text={text} MarkdownText={MarkdownText} /> : <p>{text('这个变更还没有 Markdown 文档。', 'This change has no Markdown documents yet.')}</p>}
   </>;
 }
 

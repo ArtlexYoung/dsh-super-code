@@ -1,12 +1,22 @@
 import { createRequire } from 'node:module'
 import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
+import type { Agent } from '@deepseek-ai/dsh-agent'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
+import type { ToolCallBlock } from '@deepseek-ai/dsh-llm'
 import { BROWSER_MINIMUM_VERSION, browserVersionSupported } from '../workbench/browser/types.js'
 import type { BrowserAction, BrowserAvailability, BrowserCommandResult, BrowserEvent } from '../workbench/browser/types.js'
 import { BrowserRelay } from '../workbench/browser/relay.js'
 import { browserDriverCode } from '../workbench/browser/driver.js'
+import { toolAllowed } from './tool-access.js'
+
+interface BatchToolRuntime {
+  registered(name: string, agent: Agent): unknown
+  execute(input: { calls: readonly ToolCallBlock[]; agent: Agent; signal: AbortSignal }): Promise<{
+    results: readonly { callId: ToolCallId; result: { isError?: boolean } }[]
+  }>
+}
 
 function hostVersion(ctx: Context): string {
   const profile = ctx.get('profileContext') as { installAnchor?: string } | undefined
@@ -40,7 +50,10 @@ export class WorkbenchBrowser {
   private tool(sessionId: string): string | undefined {
     const agent = this.ctx.get('agents')?.get(SessionId(sessionId)), tools = this.ctx.get('tools')
     if (!agent || !tools) return
-    return ['mcp__playwright-mcp__browser_run_code_unsafe', 'mcp__playwright-mcp__browser_run_code'].find(name => tools.get(name, agent))
+    const batch = 'registered' in tools ? tools as unknown as BatchToolRuntime : undefined
+    // New PTC hosts bind the Agent's registered tools inside run_code.
+    return ['mcp__playwright-mcp__browser_run_code_unsafe', 'mcp__playwright-mcp__browser_run_code'].find(name =>
+      toolAllowed(this.ctx, agent, name) && (tools.get(name, agent) || batch && tools.get('run_code', agent) && batch.registered(name, agent)))
   }
 
   async connect(sessionId: string, signal: AbortSignal): Promise<string> {
@@ -65,15 +78,22 @@ export class WorkbenchBrowser {
   }
 
   private async start(sessionId: string, relay: BrowserRelay, signal: AbortSignal): Promise<void> {
-    const endpoint = await relay.open(), agent = this.ctx.agents.get(SessionId(sessionId)), name = this.tool(sessionId)
-    if (!agent || !name) throw new Error('WORKBENCH_BROWSER_SESSION')
-    const code = browserDriverCode(endpoint, relay.token)
-    // PTC-only hosts require their public transport; never fabricate a nested-call token or change the Agent's mode.
-    const request = this.ctx.tools.get('run_code', agent)
-      ? { name: 'run_code', arguments: { code: `return await tools[${JSON.stringify(name)}](${JSON.stringify({ code })})`, description: 'Connect the workbench to the current browser page' } }
+    const agent = this.ctx.get('agents')?.get(SessionId(sessionId)), tools = this.ctx.get('tools'), name = this.tool(sessionId)
+    if (!agent || !tools || !name) throw new Error('WORKBENCH_BROWSER_SESSION')
+    const endpoint = await relay.open(), code = browserDriverCode(endpoint, relay.token)
+    const batch = 'registered' in tools ? tools as unknown as BatchToolRuntime : undefined
+    // The new PTC runner uses a persistent REPL. Legacy hosts evaluate a function body.
+    const request = tools.get('run_code', agent)
+      ? { name: 'run_code', arguments: { code: `${batch ? '' : 'return '}await tools[${JSON.stringify(name)}](${JSON.stringify({ code })})`, description: 'Connect the workbench to the current browser page' } }
       : { name, arguments: { code } }
-    const result = await this.ctx.tools.execute({ callId: ToolCallId(`super-code-browser-${randomUUID()}`), agent, ...request, signal })
-    if (result.isError) throw new Error('WORKBENCH_BROWSER_CONNECT')
+    const callId = ToolCallId(`super-code-browser-${randomUUID()}`)
+    // The scoped registry in newer hosts executes batches, even for one call outside a conversation turn.
+    const result = batch
+      ? (await batch.execute({ agent, signal, calls: [{
+        type: 'tool-call', id: callId, name: request.name, arguments: JSON.stringify(request.arguments),
+      }] })).results.find(call => call.callId === callId)?.result
+      : await tools.execute({ callId, agent, ...request, signal })
+    if (!result || result.isError) throw new Error('WORKBENCH_BROWSER_CONNECT')
     signal.throwIfAborted()
   }
 

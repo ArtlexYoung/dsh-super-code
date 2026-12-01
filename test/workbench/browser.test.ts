@@ -1,6 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Context } from '@deepseek-ai/cordis'
+import { createScope } from '@deepseek-ai/dsh-scope'
+import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
+import { installToolRuntime } from '../../src/dsh/tool-access.js'
+import { builtinToolProfiles } from '../../src/dsh/tool-profiles.js'
 import { BrowserRelay } from '../../src/workbench/browser/relay.js'
 import { browserVersionSupported, browserActionSchema } from '../../src/workbench/browser/types.js'
 import { WorkbenchBrowser } from '../../src/dsh/workbench-browser.js'
@@ -80,4 +84,43 @@ test('PTC 模式通过宿主 run_code 连接原工具，保留 Agent 和权限�
     assert.match(calls[0]!.arguments.code, /^return await tools\["mcp__playwright-mcp__browser_run_code_unsafe"\]\(/)
     assert.match(calls[0]!.arguments.description!, /current browser/)
   } finally { await ctx.fiber.dispose() }
+})
+
+test('alpha.3 从当前会话的原始注册表发现 PTC 浏览器工具，并尊重停用设置', async () => {
+  const owner = new Context(), agent = { id: 'ptc' }, other = { id: 'other' }, presetKey = {}
+  const preset = createScope(owner, presetKey)
+  const agentScope = createScope(preset.ctx, agent, { parent: presetKey })
+  const browserTool = 'mcp__playwright-mcp__browser_run_code_unsafe'
+  const definition = { name: browserTool, description: 'Playwright', parameters: {} } as ToolDefinition
+  const calls: string[] = []
+  let allowed = true
+  owner.provide('browserUse', { providerName: 'playwright-mcp' })
+  owner.provide('agents', { get: (id: string) => id === agent.id ? agent : other })
+  owner.provide('tools', {
+    get: (name: string) => name === 'run_code' ? {} : undefined,
+    registered: (name: string, scope: unknown) => name === browserTool && scope === agent ? definition : undefined,
+    execute: async ({ calls: batch, agent: owner, signal }: { calls: { id: string; name: string; arguments: string }[]; agent: unknown; signal: AbortSignal }) => {
+      assert.equal(owner, agent)
+      assert.equal(signal.aborted, false)
+      assert.equal(batch.length, 1)
+      const [call] = batch
+      calls.push(call!.name)
+      assert.match(JSON.parse(call!.arguments).code, /^await tools\["mcp__playwright-mcp__browser_run_code_unsafe"\]/)
+      return { results: [{ callId: call!.id, result: { isError: false } }] }
+    },
+  })
+  installToolRuntime(preset.ctx, { profile: () => builtinToolProfiles[0]!, allows: () => allowed, refresh: () => {}, status: () => [] })
+  const service = new WorkbenchBrowser(owner, '0.2.3-alpha.3')
+  try {
+    assert.equal(service.availability(agent.id).available, true)
+    assert.equal(service.availability(other.id).reason, 'tool')
+    const signal = new AbortController().signal
+    const id = await service.connect(agent.id, signal)
+    assert.deepEqual(calls, ['run_code'])
+    await service.disconnect(agent.id, id)
+    allowed = false
+    assert.equal(service.availability(agent.id).reason, 'tool')
+    await assert.rejects(service.connect(agent.id, signal), /WORKBENCH_BROWSER_TOOL/)
+    assert.deepEqual(calls, ['run_code'])
+  } finally { await agentScope.dispose(); await owner.fiber.dispose() }
 })

@@ -279,6 +279,7 @@ try {
       assert.equal(await search.evaluate(element => element === document.activeElement), true);
       await search.press('Enter');
       await sidebar.getByText('通过后再提交。').waitFor();
+      assert.equal(await sidebar.getByRole('status').filter({ hasText: '记忆已刷新' }).count(), 0);
       assert.deepEqual(await page.evaluate(() => window.memoryReads), ['list', 'list', 'list', 'build']);
     } finally { await page.close(); }
   });

@@ -224,6 +224,9 @@ function MemoryLibrary({ useTabInfo, useSessions, sessionId: scopeSessionId, api
     saved.detailTop = 0
     if (detailBody.current) detailBody.current.scrollTop = 0
     setDetail(null)
+    if (visibleState.manualRefresh && !visibleState.loading && !visibleState.error) {
+      setState(previous => ({ ...previous, manualRefresh: false }))
+    }
     saved.selected = value
     setSelected(value)
   }

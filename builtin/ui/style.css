@@ -457,6 +457,8 @@
 .dsh-super-code-memory-read-state:empty{position:absolute;inline-size:1px;block-size:1px;padding:0;overflow:hidden;clip-path:inset(50%)}
 .dsh-super-code-memory-read-state{min-width:0;padding:8px 12px;color:var(--sc-muted);font-size:12px;line-height:1.5;overflow-wrap:anywhere}
 .dsh-super-code-memory-read-state>p{margin:0 0 6px}
+.dsh-super-code-memory-read-state>.dsh-super-code-view-button{background:var(--sc-selected);color:var(--sc-accent-ink)}
+.dsh-super-code-memory-read-state>.dsh-super-code-view-button:hover{background:var(--sc-hover);color:var(--sc-text)}
 .dsh-super-code-memory-body>.dsh-super-code-memory-read-state{padding-inline:0}
 .dsh-super-code-memory-empty{padding:24px 8px;color:var(--sc-muted);font-size:13px;line-height:1.8}
 .dsh-super-code-memory-body{flex:1;min-height:0;overflow:auto;padding:16px;background:var(--sc-surface)}

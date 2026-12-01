@@ -201,8 +201,9 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
   const cursorLabel = snapshot.cursor && (message(t, 'position', { line: snapshot.cursor.line + 1, column: snapshot.cursor.character + 1 }) + (snapshot.cursor.length ? ` · ${message(t, 'selected', { count: snapshot.cursor.length })}` : ''));
   const localWindowWaiting = workbenchWindow.status?.pending || panelWindow.status?.pending || tabLayout.windowLaunch.status?.pending;
   const waitingStatus = base.window?.opening && !localWindowWaiting ? 'windowLaunching' : '';
-  const statusError = waitingStatus ? '' : snapshot.error || base.studyError;
-  const openingText = snapshot.openingFile && message(t, 'openingFile', { file: snapshot.openingFile });
+  const diskCheck = snapshot.diskCheck?.file === snapshot.file ? snapshot.diskCheck : null;
+  const statusError = waitingStatus ? '' : snapshot.error || diskCheck?.error || base.studyError;
+  const openingText = snapshot.openingFile ? message(t, 'openingFile', { file: snapshot.openingFile }) : diskCheck && t('checkingDisk');
   const statusText = waitingStatus ? t(waitingStatus) : statusError || openingText || snapshot.status;
   const action = callback => () => { Promise.resolve().then(callback).catch(workbench.fail); };
   return <WorkspaceFrame focused={focused || Boolean(primary.external)} language={t('languageTag').startsWith('en') ? 'en' : 'zh'}><section ref={container} className="sc-workbench sc-wb-main" lang={t('languageTag')} tabIndex={-1} data-conversation-composer-overlay="" data-palette={snapshot.preferences.palette} data-density={snapshot.preferences.density} data-search-docked={searchDocked} data-tool-names={snapshot.preferences.showToolNames} aria-label={t('title')}
@@ -301,6 +302,7 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
     <WindowLaunchNotice feedback={tabLayout.windowLaunch} Button={Button} t={t} />
     <footer className="sc-wb-status" role="status"><span className={statusError ? 'sc-wb-error' : ''} title={statusText}>{waitingStatus ? <span className="sc-action-wait">{statusText}</span> : statusText}</span>
       {(snapshot.unsaved?.length > 0 || snapshot.drafts?.candidates.length > 0 || snapshot.drafts?.error) && <Button onClick={() => workbench.panel({ kind: 'drafts' })}>{message(t, 'draftCount', { count: snapshot.unsaved?.length || 0 })}{snapshot.drafts?.error ? ' !' : snapshot.drafts?.candidates.length ? ` · ${t('draftAvailable')}` : ''}</Button>}
+      {diskCheck?.error && <Button onClick={action(() => { workbench.view()?.focus(); return workbench.checkCurrentFile(); })}>{t('retryOperation')}</Button>}
       {snapshot.saveConflict && <Button className="sc-wb-conflict-link" onClick={() => workbench.panel({ kind: 'saveConflict', path: snapshot.saveConflict })}>{t('saveConflict')}</Button>}
       {cursorLabel && (snapshot.editorKind === 'file' ? <Button className="sc-wb-position" title={t('goToLine')} onClick={() => workbenchCommands(workbench, snapshot, t).goToLine.run()}>{cursorLabel}</Button> : <span>{cursorLabel}</span>)}</footer>
     {(placement === 'dialog' || quickInput) && <Floating key={panel.id || panel.kind} openWindow={workbench.openWindow ? () => workbench.openWindow({ kind: 'panel' }) : undefined} title={panel.kind === 'goToLine' ? t('goToLine') : panel.title || panel.path || t(panel.kind)} close={() => { if (panel.busy) return; workbench.panel(null); if (panel.kind === 'navigate' || panel.kind === 'goToLine' || quickInput) workbench.view()?.focus(); }} t={t} Button={Button} palette={snapshot.preferences.palette} quickInput={quickInput || panel.kind === 'goToLine'}

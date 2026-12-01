@@ -56,7 +56,84 @@ try {
     });
     t.afterEach(async () => { await page.evaluate(() => window.test?.dispose()); await page.close(); assert.deepEqual(errors, []); });
 
+    const selectFileTab = path => tab(page, path).locator('> button').first().click();
+    const editor = () => page.locator('.cm-content:visible');
+    const status = () => page.locator('.sc-wb-status:visible');
+    const holdFileCheck = (path = 'a.ts') => page.evaluate(path => window.test.holdRead(path), path);
+    const releaseFileChecks = () => page.evaluate(() => window.test.releaseReads());
+    const waitForFileCheck = path => page.waitForFunction(path => window.test.controller.snapshot().diskCheck?.file === path, path);
+    const waitForFileCheckEnd = () => page.waitForFunction(() => !window.test.controller.snapshot().diskCheck);
+
+    await t.test('后台核对时保留新编辑并直接打开磁盘变更比较', async () => {
+      await open(['a.ts', 'b.ts']);
+      await holdFileCheck();
+      await page.evaluate(() => window.test.external('a.ts', 'export const diskChange = 7;'));
+      await selectFileTab('a.ts');
+      await waitForFileCheck('a.ts');
+      await editor().focus();
+      await page.keyboard.press('End');
+      await page.keyboard.insertText(' // my draft');
+      await releaseFileChecks();
+      await waitForFileCheckEnd();
+      assert.match(await editor().innerText(), /my draft/);
+      assert.equal(await page.evaluate(() => window.test.texts['a.ts']), 'export const diskChange = 7;');
+      const comparison = status().locator('.sc-wb-conflict-link');
+      await comparison.waitFor();
+      await page.evaluate(async () => {
+        try { await window.test.controller.save('a.ts'); }
+        catch (error) { if (error.message.includes('WORKBENCH_CONFLICT')) return; throw error; }
+        throw new Error('Save replaced a different disk version');
+      });
+      await comparison.click();
+      await page.getByRole('dialog').filter({ hasText: 'export const diskChange = 7;' }).waitFor();
+      assert.equal(await page.evaluate(() => window.test.texts['a.ts']), 'export const diskChange = 7;');
+    });
+    await t.test('文件消失时提示保留已打开的内容，文件恢复后可以就地重试', async () => {
+      await open(['a.ts', 'b.ts']);
+      await holdFileCheck();
+      await page.evaluate(() => { delete window.test.texts['a.ts']; });
+      await selectFileTab('a.ts');
+      await waitForFileCheck('a.ts');
+      await releaseFileChecks();
+      const retry = status().getByRole('button', { name: '重试', exact: true });
+      await retry.waitFor();
+      assert.match(await status().innerText(), /仍在显示已打开的内容/);
+      assert.match(await editor().innerText(), /export function add/);
+      await page.evaluate(() => window.test.external('a.ts', 'export const restored = 9;'));
+      await retry.click();
+      await waitForFileCheckEnd();
+      assert.equal((await editor().innerText()).trim(), 'export const restored = 9;');
+    });
+    await t.test('快速切回另一标签会取消上一个磁盘核对', async () => {
+      await open(['a.ts', 'b.ts']);
+      await holdFileCheck();
+      await selectFileTab('a.ts');
+      await waitForFileCheck('a.ts');
+      await page.evaluate(() => { delete window.test.texts['a.ts']; });
+      await selectFileTab('b.ts');
+      await page.waitForFunction(() => window.test.readAborted('a.ts') && window.test.controller.snapshot().file === 'b.ts');
+      await releaseFileChecks();
+      await waitForFileCheckEnd();
+      assert.equal(await status().getByRole('button', { name: '重试', exact: true }).count(), 0);
+      assert.match(await editor().innerText(), /Another add/);
+    });
+
     for (const palette of ['vscode', 'idea', 'idea-new']) {
+      await t.test(`${palette} 已打开的代码在慢读结束前可见可编辑，磁盘改动会更新干净的编辑器`, async () => {
+        await page.evaluate(palette => window.test.theme(palette, false), palette);
+        await open(['a.ts', 'b.ts']);
+        await holdFileCheck();
+        await page.evaluate(() => window.test.external('a.ts', 'export const fromDisk = 4;'));
+        await selectFileTab('a.ts');
+        await waitForFileCheck('a.ts');
+        assert.equal(await tab(page, 'a.ts').locator('> button').first().getAttribute('aria-current'), 'page');
+        assert.equal(await editor().getAttribute('contenteditable'), 'true');
+        assert.match(await editor().innerText(), /export function add/);
+        assert.match(await status().innerText(), /正在核对磁盘上的文件/);
+        await releaseFileChecks();
+        await waitForFileCheckEnd();
+        assert.equal((await editor().innerText()).trim(), 'export const fromDisk = 4;');
+      });
       await t.test(`${palette} 按行列定位并保留取消前的选区`, async () => {
         await page.evaluate(palette => window.test.theme(palette, false), palette);
         await open(['a.ts']);

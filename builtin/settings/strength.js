@@ -1,5 +1,6 @@
-import React, { useEffect, useState, useSyncExternalStore } from '../ui/react.js'
+import React, { useEffect, useMemo, useState, useSyncExternalStore } from '../ui/react.js'
 import { ActionButton, SelectControl } from '../ui/controls.js'
+import { localeCode } from '../ui/locale.js'
 import { Callout, ChoiceCards, SettingsSection } from './controls.js'
 
 const emptyList = { phase: 'pending', ids: [], byId: {} }
@@ -111,6 +112,10 @@ export function StrengthSettingsPanel({ store, sessions, presetId, t }) {
   const list = sessions?.list ?? unavailableList
   const snapshot = useSyncExternalStore(list.subscribe, list.getSnapshot)
   const [input, setInput] = useState(''), [limit, setLimit] = useState(30)
+  const language = localeCode(t)
+  const dateFormat = useMemo(() => new Intl.DateTimeFormat(language, {
+    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  }), [language])
   const query = input.trim()
   const result = useContentSearch(sessions, query)
   const choices = modes.map(mode => [mode, t(`strength.${mode}`), t(`strength.${mode}Hint`)])
@@ -130,10 +135,15 @@ export function StrengthSettingsPanel({ store, sessions, presetId, t }) {
           onChange: event => { setInput(event.target.value); setLimit(30) } })),
       rows.length > 0 && React.createElement('ul', { className: 'dsh-super-code-strength-rows' }, ...rows.slice(0, limit).map(row => {
         const title = row.displayTitle || row.title || row.id
+        const updatedAt = new Date(row.updatedAt)
+        const updatedLabel = Number.isFinite(updatedAt.getTime()) ? dateFormat.format(updatedAt) : ''
         return React.createElement('li', { key: row.id, className: 'dsh-super-code-setting-row' },
           React.createElement('div', { className: 'dsh-super-code-setting-row-text' },
-            React.createElement('span', { title }, title), row.cwd && React.createElement('p', { title: row.cwd }, row.cwd)),
-          React.createElement(SelectControl, { label: `${t('strength.title')} · ${title}`,
+            React.createElement('span', { title }, title),
+            updatedLabel && React.createElement('p', null, `${t('strength.updatedAt')} `,
+              React.createElement('time', { dateTime: updatedAt.toISOString() }, updatedLabel)),
+            row.cwd && React.createElement('p', { title: row.cwd }, row.cwd)),
+          React.createElement(SelectControl, { label: [t('strength.title'), title, updatedLabel].filter(Boolean).join(' · '),
             value: pending?.sessionId === row.id ? pending.mode : modeFor(configuration, row.id), choices: perSession,
             disabled: Boolean(pending), onChange: value => void store.save(row.id, value) }))
       })),

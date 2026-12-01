@@ -32,11 +32,11 @@ Preset strength results on 35 development tasks (Dev27 + Pro V2) and DSH-Bench T
 | ↳ Pro V2 | 5/8 | 4/8 (-20.0%) | 5/8 (0.0%) | **6/8** (+20.0%) |
 | Development 35 · Total tokens | 1,889.18 × 10⁴ | 1,950.02 × 10⁴ (+3.2%) | 1,655.38 × 10⁴ (-12.4%) | 1,897.11 × 10⁴ (+0.4%) |
 | Development 35 · Model requests | 584 | 566 (-3.1%) | 471 (-19.3%) | 616 (+5.5%) |
-| Development 35 · Solving time<br>Total / Median per task | 92.8 min<br>61.0 s | 73.0 min (-21.3%)<br>52.9 s (-13.3%) | 74.3 min (-19.9%)<br>74.8 s (+22.6%) | 141.3 min (+52.3%)<br>141.6 s (+132.1%) |
+| Development 35 · Total solving time | 92.8 min | 73.0 min (-21.3%) | 74.3 min (-19.9%) | 141.3 min (+52.3%) |
 | **Test100 · Passed** | 86/100 | 83/100 (-3.5%) | 86/100 (0.0%) | **89/100** (+3.5%) |
 | Test100 · Total tokens | 1,840.89 × 10⁴ | 1,915.94 × 10⁴ (+4.1%) | 1,713.09 × 10⁴ (-6.9%) | 1,729.85 × 10⁴ (-6.0%) |
 | Test100 · Model requests | 977 | 872 (-10.7%) | 886 (-9.3%) | 962 (-1.5%) |
-| Test100 · Solving time<br>Total / Median per task | 158.2 min<br>68.0 s | 144.0 min (-9.0%)<br>57.6 s (-15.3%) | 162.3 min (+2.6%)<br>59.1 s (-13.1%) | 138.3 min (-12.6%)<br>49.7 s (-26.9%) |
+| Test100 · Total solving time | 158.2 min | 144.0 min (-9.0%) | 162.3 min (+2.6%) | 138.3 min (-12.6%) |
 
 Balanced uses the measured results from the official Super Code 0.4.0 release. Enhanced uses the structured continuation experiment. Parentheses show the relative change from Official Standard. Official Standard passed zero Dev27 tasks, so that row shows the pass-rate difference in percentage points (pp). [Historical summary](#54-historical-summary) · [Benchmark suites and runner](eval/preset-strength/README.md)
 

@@ -12,11 +12,24 @@ export function symbolAt(entry, i, file) {
 export async function projectSymbols(files, query, limit, signal) {
   signal?.throwIfAborted();
   const words = query.trim().toLowerCase().split(/\s+/u), matches = [];
-  let checked = 0;
+  let checked = 0, started = performance.now();
   for (const [file, entry] of files) {
+    const path = file.toLowerCase();
+    const nameWords = words.filter(word => !path.includes(word));
     for (const [i, name] of entry.symbols.entries()) {
-      if (++checked % 500 === 0) { await new Promise(resolve => setTimeout(resolve, 0)); signal?.throwIfAborted(); }
-      if (!words.every(word => `${name} ${file}`.toLowerCase().includes(word))) continue;
+      // 按主线程实际占用时间让出执行机会，避免每批查询都等待定时器。
+      if (++checked % 500 === 0) {
+        signal?.throwIfAborted();
+        if (performance.now() - started >= 8) {
+          await new Promise(resolve => setTimeout(resolve, 0));
+          signal?.throwIfAborted();
+          started = performance.now();
+        }
+      }
+      if (nameWords.length) {
+        const lowerName = name.toLowerCase();
+        if (!nameWords.every(word => lowerName.includes(word))) continue;
+      }
       if (matches.length >= limit) return { matches, truncated: true, indexed: files.size };
       matches.push(symbolAt(entry, i, file));
     }

@@ -19,7 +19,7 @@ export function BreadcrumbPicker({ target, list, workbench, close, Button, t }) 
     node.showPopover(); place(); input.current.focus();
     const toggled = event => { if (event.newState === 'closed') close(); };
     node.addEventListener('toggle', toggled); window.addEventListener('resize', place);
-    return () => { action.current = null; node.removeEventListener('toggle', toggled); window.removeEventListener('resize', place); };
+    return () => { action.current?.controller.abort(); action.current = null; node.removeEventListener('toggle', toggled); window.removeEventListener('resize', place); };
   }, [target, close]);
   useEffect(() => {
     if (directory === undefined) return;
@@ -35,22 +35,24 @@ export function BreadcrumbPicker({ target, list, workbench, close, Button, t }) 
   }, [target, result, query]);
   const index = Math.min(chosen, rows.length - 1), active = rows[index];
   function enterDirectory(path) {
-    action.current = null; setOpening(null); setOpenError('');
+    action.current?.controller.abort(); action.current = null; setOpening(null); setOpenError('');
     setDirectory(path); setResult(null); setReadError(''); setQuery(''); setChosen(0); input.current.focus();
   }
   async function open(item) {
     if (!item) return;
     if (item.type === 'directory') { enterDirectory(item.path); return; }
-    if (action.current?.key === item.key) return;
-    action.current = item; setOpening(item); setOpenError('');
+    if (action.current?.item.key === item.key) return;
+    action.current?.controller.abort();
+    const request = { item, controller: new AbortController() };
+    action.current = request; setOpening(item); setOpenError('');
     try {
-      const opened = await workbench.visit(target.symbols ? item : { file: item.path }, false, { reportError: false });
-      if (action.current !== item || !opened) return;
+      const opened = await workbench.visit(target.symbols ? item : { file: item.path }, false, { reportError: false, signal: request.controller.signal });
+      if (action.current !== request || !opened) return;
       close(); workbench.view()?.focus();
     } catch (failure) {
-      if (action.current === item) setOpenError(errorText(failure, t));
+      if (action.current === request) setOpenError(errorText(failure, t));
     } finally {
-      if (action.current === item) { action.current = null; setOpening(null); }
+      if (action.current === request) { action.current = null; setOpening(null); }
     }
   }
   function keydown(event) {

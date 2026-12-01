@@ -36,7 +36,7 @@ export const Locations = memo(function Locations({ data, search, workbench, Butt
   const scope = search ? `${data.id}:${project.attempt}:${project.key}` : data.id;
   const pendingVisit = useRef(null), [navigation, setNavigation] = useState(null);
   const visitState = navigation?.scope === scope ? navigation : null;
-  useLayoutEffect(() => () => { pendingVisit.current = null; }, [scope, workbench]);
+  useLayoutEffect(() => () => { pendingVisit.current?.controller.abort(); pendingVisit.current = null; }, [scope, workbench]);
   const grouped = useResultGroups(search ? hits : emptyResults.matches, scope), rows = search ? grouped.rows : hits;
   const [context, setContext] = useState(false);
   const index = selection?.scope === scope ? Math.max(0, rows.findIndex(row => row.key === selection.key)) : 0, active = rows[index];
@@ -49,16 +49,17 @@ export const Locations = memo(function Locations({ data, search, workbench, Butt
   async function visit(item) {
     if (pendingVisit.current?.item === item) return;
     const panel = workbench.snapshot().panel;
-    const request = { scope, item };
+    pendingVisit.current?.controller.abort();
+    const request = { scope, item, controller: new AbortController() };
     pendingVisit.current = request;
     setNavigation(request);
     try {
-      const opened = await workbench.visit(item, false, { reportError: false });
+      const opened = await workbench.visit(item, false, { reportError: false, signal: request.controller.signal });
       if (!opened || pendingVisit.current !== request || workbench.snapshot().panel?.id !== panel?.id) return;
       if (onVisit) onVisit();
       if (!search) workbench.panel(null);
     } catch (failure) {
-      if (pendingVisit.current === request) setNavigation({ ...request, failure });
+      if (pendingVisit.current === request && !request.controller.signal.aborted) setNavigation({ ...request, failure });
     } finally {
       if (pendingVisit.current === request) {
         pendingVisit.current = null;

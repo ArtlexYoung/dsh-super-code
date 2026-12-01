@@ -32,7 +32,7 @@ const style=document.createElement('style');style.textContent=fonts+css+${JSON.s
 const api={fileOperation:async()=>({path:'/sample-project'}),list:async()=>({entries:Object.keys(texts).map(path=>({name:path,path,type:'file'})),truncated:false}),read:async path=>({path,text:texts[path],version:'v1'}),project:async()=>({files:Object.keys(texts),truncated:false}),models:async()=>[],fonts:async()=>[],git:async()=>({kind:'state',state:{exists:false,changes:[],branches:[],remoteBranches:[],remotes:[],history:[]},sources:[]})};
 const normalList=api.list,normalRead=api.read;let listing,reading;
 api.list=async path=>{if(path===''&&listing){const held=listing;listing=null;await held.promise}return normalList(path)};
-api.read=async path=>{if(reading?.path===path){const held=reading;reading=null;await held.promise}return normalRead(path)};
+api.read=async (path,signal)=>{if(reading?.path===path){const held=reading;reading=null;window.heldReadSignal=signal;await held.promise}return normalRead(path)};
 const t=k=>zh[k]||k,c=createWorkbench(api,t),root=createRoot(document.getElementById('root'));
 import { ActionButton } from './builtin/ui/controls.js';
 const Button=ActionButton;
@@ -85,6 +85,17 @@ try {
       await filter.press('Escape');
       await page.evaluate(() => window.listing.resolve());
       await menu.waitFor({ state: 'detached' });
+      await anchor.click();
+      await filter.fill('tasks.py');
+      await item.waitFor();
+      await page.evaluate(() => { window.heldRead = window.test.holdRead('tasks.py'); });
+      await filter.press('Enter');
+      await status.waitFor();
+      await filter.press('Escape');
+      await page.waitForFunction(() => window.heldReadSignal?.aborted);
+      await page.evaluate(() => window.heldRead.resolve());
+      await menu.waitFor({ state: 'detached' });
+      assert.equal(await page.evaluate(() => window.test.c.snapshot().file), 'tasks.ts');
       assert.equal(await anchor.evaluate(element => element === document.activeElement), true);
     } finally { await page.close(); }
   });

@@ -24,11 +24,12 @@ api.searchProject = async function* (input, signal) {
   }
 };
 api.read = async (path, signal) => {
-  if (contextRead?.path === path) { const blocked = contextRead; contextRead = null; window.contextReadStarted = true; await blocked.promise; }
+  if (contextRead?.path === path) { const blocked = contextRead; contextRead = null; window.contextReadStarted = true; window.contextReadSignal = signal; await blocked.promise; }
   return read(path, signal);
 };
 window.holdSearch = () => { interruption = Promise.withResolvers(); return interruption.reject; };
 window.holdContext = path => { window.contextReadStarted = false; contextRead = { path, ...Promise.withResolvers() }; return contextRead.reject; };
+window.holdSearchResult = path => { window.holdContext(path); return contextRead.resolve; };
 window.resultRenders = 0;
 function Button({children,...p})`).replace("return <button type='button' {...p}>", "if (p.role === 'option' && p.title?.includes(':')) window.resultRenders++; return <button type='button' {...p}>");
 const app = await build({ stdin: { contents: searchFixture, loader: 'jsx', resolveDir: repo }, bundle: true, write: false, format: 'esm', platform: 'browser', loader: { '.css': 'text', '.woff2': 'dataurl' } });
@@ -144,6 +145,21 @@ try {
       await row.click();
       await page.waitForFunction(() => window.test.controller.snapshot().file === 'outside.ts');
       await panel.getByRole('alert').waitFor({ state: 'detached' });
+    });
+
+    await t.test('输入新的搜索关键词会取消尚未完成的文件跳转', async () => {
+      const panel = search(page), input = panel.getByRole('combobox');
+      await input.fill('token34');
+      const row = panel.getByRole('option').filter({ hasText: 'outside.ts' });
+      await row.waitFor();
+      await page.evaluate(() => { window.releaseResult = window.holdSearchResult('outside.ts'); });
+      await row.click();
+      await page.waitForFunction(() => window.contextReadStarted);
+      await input.fill('no result');
+      await page.waitForFunction(() => window.contextReadSignal?.aborted);
+      await page.evaluate(() => window.releaseResult());
+      assert.equal(await page.evaluate(() => window.test.controller.snapshot().file), 'src/main.ts');
+      await panel.getByRole('status').filter({ hasText: '正在打开' }).waitFor({ state: 'detached' });
     });
 
     await t.test('1201 处命中可定位并查看上下文，独立搜索支持按文件折叠', async () => {

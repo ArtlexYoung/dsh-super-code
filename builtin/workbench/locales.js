@@ -67,6 +67,7 @@ export const zh = {
   navigate: '快速导航', navigateFiles: '快速打开文件', navigateSymbols: '当前文件符号', commandPalette: '所有操作',
   navigateProjectSymbols: '项目符号', navigateSymbolSource: '来源：项目声明索引 · {count} 个文件', navigateIndexReady: '索引完成', navigateIndexPartial: '索引未完成', navigateSymbolLimit: '显示前 1000 个符号，请增加名称或路径关键词缩小范围',
   goToLine: '跳转到行', action_goToLine: '跳转到行', lineInput: '行号或行号:列号', columnRange: '这一行的列号范围是 1–{count}', lineRange: '行号范围 1–{count}', jump: '跳转',
+  navigateOpenFailed: '无法打开 {file}。{error}。按回车或再次点击结果重试。',
   navigateHint: '文件:行:列 · @ 当前符号 · # 项目符号 · > 操作', navigateCount: '{count} 项', navigateClose: 'Esc 返回编辑区',
   action_navigateProjectSymbols: '查找项目符号', action_navigateFiles: '快速打开文件', action_navigateSymbols: '查找当前文件符号', action_commandPalette: '搜索所有操作', action_readingFocus: '切换专注阅读',
 
@@ -296,6 +297,7 @@ export const en = {
   navigate: 'Quick navigation', navigateFiles: 'Open file', navigateSymbols: 'File symbols', commandPalette: 'All actions',
   navigateProjectSymbols: 'Project symbols', navigateSymbolSource: 'Source: project declarations · {count} files', navigateIndexReady: 'Index ready', navigateIndexPartial: 'Index incomplete', navigateSymbolLimit: 'Showing the first 1,000 symbols. Add name or path keywords to narrow results.',
   goToLine: 'Go to Line', action_goToLine: 'Go to Line', lineInput: 'Line or line:column', columnRange: 'Columns on this line: 1–{count}', lineRange: 'Line range: 1–{count}', jump: 'Go',
+  navigateOpenFailed: 'Could not open {file}. {error}. Press Enter or select the result again to retry.',
   navigateHint: 'file:line:column · @ file symbols · # project symbols · > actions', navigateCount: '{count} results', navigateClose: 'Esc returns to editor',
   action_navigateProjectSymbols: 'Find project symbol', action_navigateFiles: 'Quick open file', action_navigateSymbols: 'Find file symbol', action_commandPalette: 'Search all actions', action_readingFocus: 'Toggle reading focus',
 

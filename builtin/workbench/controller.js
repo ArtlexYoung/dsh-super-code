@@ -184,11 +184,13 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
     try { return await Promise.race([work(), cancelled]); }
     finally { signal.removeEventListener('abort', cancel); }
   }
-  async function loadFile(file, source) {
+  async function loadFile(file, source, signal) {
     const turn = ++generation, abort = new AbortController();
     const pending = { file, controller: abort }, loadingStatus = t('loading');
     opening?.controller.abort();
     opening = loadingFile = pending;
+    const cancel = () => abort.abort(signal.reason);
+    signal?.addEventListener('abort', cancel, { once: true });
     publish({ openingFile: file, status: loadingStatus, error: '' });
     const targetProject = project;
     try {
@@ -198,7 +200,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
         let result;
         try { result = source || await waitOpening(() => api.read(file, abort.signal), abort.signal); }
         catch (error) { if (abort.signal.aborted) return false; throw error; }
-        if (turn !== generation) return false;
+        if (turn !== generation || abort.signal.aborted) return false;
         if (doc) { if (doc.version === version && !doc.dirty) acceptDisk(doc, result); }
         else { doc = project.documents.get(file) || createBuffer(result); project.documents.set(file, doc); }
       }
@@ -211,7 +213,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
       let state;
       try { state = await waitOpening(() => editor.state(file, () => ({ text: doc.text, saved: states.get(file) }), preferences), abort.signal); }
       catch (error) { abandon(); if (abort.signal.aborted) return false; throw error; }
-      if (turn !== generation) { abandon(); return false; }
+      if (turn !== generation || abort.signal.aborted) { abandon(); return false; }
       rememberEditor();
       doc.state = state;
       states.set(file, state);
@@ -226,6 +228,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
       publish({ file, openingFile: null, recentFiles: [file, ...snapshot.recentFiles.filter(path => path !== file)].slice(0, 50), tabs: tabs(), status: doc.dirty ? t('unsaved') : t('saved') });
       return true;
     } finally {
+      signal?.removeEventListener('abort', cancel);
       if (opening === pending) opening = undefined;
       if (loadingFile === pending) {
         loadingFile = undefined;
@@ -236,7 +239,8 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
       }
     }
   }
-  async function display(target) {
+  async function display(target, signal) {
+    if (signal?.aborted) return false;
     if (operation) throw new Error('WORKBENCH_FILE_BUSY');
     const file = target.file;
     if (target.kind === 'browser') {
@@ -252,9 +256,9 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
       acceptDisk(cached, target.source);
       await updateIndex(file); reading.changed(file);
     }
-    if (current !== file && !await loadFile(file, target.source)) return false;
+    if (signal?.aborted || current !== file && !await loadFile(file, target.source, signal)) return false;
     const view = editor?.view;
-    if (current !== file || !view) return false;
+    if (signal?.aborted || current !== file || !view) return false;
     const editorKind = target.kind === 'markdown' ? 'markdown' : 'file';
     if (editorKind === 'markdown') fileTabs.render(file);
     else if (fileTabs.isClosed(file)) fileTabs.open(file, preferences.previewTabs);
@@ -271,18 +275,19 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
     cursor(); return true;
   }
   function stopRestoring() { recovery?.stop(); stopRecovery?.(); resuming?.abort(); }
-  function visit(target, restoring = false, { reportError = !restoring } = {}) {
+  function visit(target, restoring = false, { reportError = !restoring, signal } = {}) {
+    if (signal?.aborted) return Promise.resolve(false);
     if (!restoring) stopRestoring();
     if (target.library) { controller.panel({ kind: 'library', title: target.file, target }); return Promise.resolve(true); }
     const ready = binding, request = ++requested;
     opening?.controller.abort();
     const work = navigation.then(async () => {
       await ready;
-      if (binding !== ready || request !== requested) return false;
+      if (signal?.aborted || binding !== ready || request !== requested) return false;
       const previous = position(true); if (at >= 0 && previous) history[at] = previous;
       moving = true;
       try {
-        if (!await display(target)) return false;
+        if (!await display(target, signal)) return false;
         history.splice(at + 1); history.push(position()); at++;
         return binding === ready && request === requested;
       }

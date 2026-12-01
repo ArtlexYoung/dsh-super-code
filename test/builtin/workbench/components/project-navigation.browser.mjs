@@ -51,6 +51,84 @@ try {
     });
     t.afterEach(async () => { await page.evaluate(() => window.test.dispose()); await page.close(); assert.deepEqual(errors, []); });
 
+    await t.test('慢文件显示打开状态，改查询或按 Esc 都会取消旧读取', async () => {
+      await start();
+      await page.evaluate(() => window.test.holdRead('b.ts'));
+      await choose('b.ts');
+      const status = page.locator('.sc-wb-navigator').getByRole('status').filter({ hasText: '正在打开 b.ts' });
+      await status.waitFor({ timeout: 1800 });
+      await page.waitForFunction(() => window.test.controller.snapshot().openingFile === 'b.ts');
+      await page.evaluate(() => {
+        const controller = window.test.controller, visit = controller.visit;
+        window.quickVisits = 0;
+        controller.visit = (...args) => { window.quickVisits++; return visit(...args); };
+      });
+      await capture(page, 'quick-navigation-opening');
+      await input(page).press('Enter');
+      assert.equal(await page.evaluate(() => window.quickVisits), 0);
+      await input(page).fill('test.py');
+      await page.waitForFunction(() => window.test.readAborted('b.ts'));
+      await results(page).filter({ hasText: 'test.py' }).waitFor();
+      await input(page).press('Enter');
+      await page.waitForFunction(() => window.test.controller.snapshot().file === 'folder/test.py');
+      await page.evaluate(() => window.test.releaseReads());
+      await start();
+      await page.evaluate(() => window.test.holdRead('b.ts'));
+      await choose('b.ts');
+      await status.waitFor();
+      await input(page).press('Escape');
+      await input(page).waitFor({ state: 'detached' });
+      await page.waitForFunction(() => window.test.readAborted('b.ts'));
+      await page.evaluate(() => window.test.releaseReads());
+      assert.equal(await page.evaluate(() => window.test.controller.snapshot().file), 'folder/test.py');
+    });
+
+    await t.test('项目符号查询失败后可以原地重试并保留查询', async () => {
+      await start();
+      await page.evaluate(() => {
+        const index = window.test.controller.index, original = index.symbols;
+        index.symbols = (...args) => { index.symbols = original; throw new Error('WORKBENCH_REMOTE'); };
+      });
+      await input(page).fill('#add');
+      const alert = page.locator('.sc-wb-navigator').getByRole('alert');
+      await alert.waitFor();
+      await alert.getByRole('button', { name: '重试', exact: true }).click({ timeout: 1800 });
+      assert.equal(await input(page).inputValue(), '#add');
+      assert.equal(await input(page).evaluate(node => node === document.activeElement), true);
+      await results(page).filter({ hasText: 'b.ts' }).waitFor();
+    });
+
+    await t.test('快速打开失败后可用回车重试，保留查询和焦点', async () => {
+      await start();
+      await page.evaluate(() => { delete window.test.texts['b.ts']; });
+      await choose('b.ts');
+      const error = page.locator('.sc-wb-navigator').getByRole('alert').filter({ hasText: '无法打开 b.ts' });
+      await error.waitFor();
+      assert.equal(await input(page).inputValue(), 'b.ts');
+      assert.equal(await input(page).evaluate(node => node === document.activeElement), true);
+      await page.evaluate(() => { window.test.external('b.ts', 'const ready = true;'); });
+      await input(page).press('Enter');
+      await input(page).waitFor({ state: 'detached' });
+      assert.equal(await page.evaluate(() => window.test.controller.snapshot().file), 'b.ts');
+    });
+
+    await t.test('独立窗口按 Esc 取消的文件读取不会替换编辑器内容', async () => {
+      const opened = page.waitForEvent('popup'); await page.locator('[data-toolbar-action=window]').click(); const popup = await opened;
+      try {
+        await start(popup);
+        await page.evaluate(() => window.test.holdRead('b.ts'));
+        await choose('b.ts', popup);
+        await popup.locator('.sc-wb-navigator').getByRole('status').filter({ hasText: '正在打开 b.ts' }).waitFor();
+        await page.waitForFunction(() => window.test.readAborted('b.ts') === false);
+        await input(popup).press('Escape');
+        await input(popup).waitFor({ state: 'detached' });
+        await page.waitForFunction(() => window.test.readAborted('b.ts'));
+        await page.evaluate(() => window.test.releaseReads());
+        assert.equal(await popup.locator('[data-file-tab="a.ts"][data-active=true]').count(), 1);
+        assert.equal(await popup.locator('[data-file-tab="b.ts"]').count(), 0);
+      } finally { await popup.close(); }
+    });
+
     await t.test('输入文件行列、当前文件行列和超出范围位置，确认后才跳转', async () => {
       await start(); await choose('a.ts:120:8');
       await page.waitForFunction(() => window.test.controller.snapshot().cursor.line === 119);

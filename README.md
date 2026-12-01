@@ -270,6 +270,7 @@ M 表示百万 Token，其中包含思考 Token。耗时包含部分运行内服
 | [Matt Pocock Skills](https://github.com/mattpocock/skills)（MIT） | 工程工作流 Skill 包 |
 | [PStack](https://github.com/cursor/plugins/tree/main/pstack)（MIT） | 架构、开发、验证与评审的协作 Skill 包 |
 | [SWE-bench](https://github.com/SWE-bench/SWE-bench)、[SWE-bench Pro](https://github.com/scaleapi/SWE-bench_Pro-os)（代码 MIT） | 调优题与评测题 |
+| [LarryE135/dsh-bench](https://github.com/LarryE135/dsh-bench) | DSH-Bench Test100 的题目来源 |
 | [js-yaml](https://github.com/nodeca/js-yaml)、[Zod](https://github.com/colinhacks/zod)（MIT） | YAML 解析、数据校验 |
 
 [详细致谢与许可证](docs/Acknowledgements.md) · 本项目采用 [Apache-2.0](LICENSE) 许可证。

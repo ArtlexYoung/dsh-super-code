@@ -271,6 +271,7 @@ Thanks to the [LINUX DO](https://linux.do) community.
 | [Matt Pocock Skills](https://github.com/mattpocock/skills) (MIT) | Engineering workflow Skill package |
 | [PStack](https://github.com/cursor/plugins/tree/main/pstack) (MIT) | Collaborative architecture, development, verification and review Skills |
 | [SWE-bench](https://github.com/SWE-bench/SWE-bench), [SWE-bench Pro](https://github.com/scaleapi/SWE-bench_Pro-os) (code MIT) | Tuning and evaluation tasks |
+| [LarryE135/dsh-bench](https://github.com/LarryE135/dsh-bench) | Task source for DSH-Bench Test100 |
 | [js-yaml](https://github.com/nodeca/js-yaml), [Zod](https://github.com/colinhacks/zod) (MIT) | YAML parsing, data validation |
 
 [Detailed acknowledgements and licenses](docs/en/Acknowledgements.md) · This project is licensed under [Apache-2.0](LICENSE).

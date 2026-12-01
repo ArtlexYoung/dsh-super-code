@@ -57,6 +57,10 @@ Thanks to Scale AI and the maintainers for long-horizon tasks and grading tools.
 
 Both evaluation code bases are MIT, but datasets, tested repositories, images, and other assets have their own terms that the code license does not cover.
 
+## DSH-Bench
+
+Thanks to [LarryE135/dsh-bench](https://github.com/LarryE135/dsh-bench) for the DeepSeek Harness benchmark tasks. This project uses 100 tasks from DSH-Bench v1.1.0 as a fixed regression suite called Test100.
+
 ## Runtime dependencies
 
 - [js-yaml](https://github.com/nodeca/js-yaml) (MIT): YAML parsing

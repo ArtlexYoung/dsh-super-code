@@ -57,6 +57,10 @@
 
 两个评测项目的代码采用 MIT 许可证，但数据集、被测仓库和镜像等各有其条款，不在代码许可证覆盖范围内。
 
+## DSH-Bench
+
+感谢 [LarryE135/dsh-bench](https://github.com/LarryE135/dsh-bench) 提供 DeepSeek Harness 的评测题目。本项目从 DSH-Bench v1.1.0 划出 100 道题作为固定回归集 Test100。
+
 ## 运行依赖
 
 - [js-yaml](https://github.com/nodeca/js-yaml)（MIT）：YAML 解析

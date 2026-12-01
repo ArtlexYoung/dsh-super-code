@@ -119,6 +119,42 @@ try {
       assert.equal(await page.evaluate(() => window.test.texts['a.ts']), 'old new one\nold new tail\n');
     });
 
+    await check('读取预览失败后原地重试，保留当前文件、查询和勾选', async () => {
+      await scan(); await choose(page, 'b.ts').uncheck();
+      await page.evaluate(() => {
+        const controller = window.test.controller, preview = controller.previewReplacement;
+        let attempt = 0;
+        controller.previewReplacement = async (...args) => {
+          if (attempt++ === 0) throw new Error('temporary read failure');
+          return preview(...args);
+        };
+        window.test.holdRead('a.ts');
+      });
+      await inspect(page, 'a.ts');
+      const view = panel(page);
+      await view.getByRole('alert').getByText('temporary read failure', { exact: true }).waitFor();
+      await view.getByRole('button', { name: '重试', exact: true }).click();
+      await view.getByRole('status').getByText('正在读取 a.ts 的替换预览…', { exact: true }).waitFor();
+      assert.equal(await choose(page, 'b.ts').isChecked(), false);
+      assert.equal(await view.getByRole('textbox', { name: '替换为', exact: true }).inputValue(), 'new');
+      assert.equal(await view.getByRole('button', { name: '查看 a.ts 的替换预览', exact: true }).getAttribute('aria-pressed'), 'true');
+      await page.evaluate(() => window.test.releaseReads());
+      await view.getByRole('textbox', { name: '修改后 a.ts', exact: true }).waitFor();
+    });
+
+    await check('文件版本变化后提示重新检查，保留原有勾选', async () => {
+      await scan(); await choose(page, 'b.ts').uncheck();
+      await page.evaluate(() => window.test.external('a.ts', 'old latest\n'));
+      await inspect(page, 'a.ts');
+      const view = panel(page);
+      await view.getByRole('alert').getByText('请重新检查剩余文件，核对最新内容后再替换。', { exact: true }).waitFor();
+      assert.equal(await view.getByRole('button', { name: '重试', exact: true }).count(), 0);
+      await view.getByRole('button', { name: '重新检查剩余文件', exact: true }).click();
+      await choose(page, 'b.ts').waitFor(); assert.equal(await choose(page, 'b.ts').isChecked(), false);
+      await inspect(page, 'a.ts');
+      assert.match(await view.getByRole('textbox', { name: '修改后 a.ts', exact: true }).textContent(), /new latest/);
+    });
+
     await check('切换审阅文件和查询后，晚到的差异不覆盖当前内容', async () => {
       await scan(); await page.evaluate(() => window.test.holdRead('a.ts')); await inspect(page, 'a.ts');
       await inspect(page, 'b.ts'); await panel(page).getByRole('textbox', { name: '修改后 b.ts', exact: true }).waitFor();

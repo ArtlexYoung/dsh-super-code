@@ -1,4 +1,4 @@
-import React, { useMemo, useSyncExternalStore } from 'react';
+import React, { useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { message } from '../locales.js';
 import stylesheet from './style.css';
 import { Icon } from '../components/Icon.jsx';
@@ -31,12 +31,19 @@ function ReadingNotice({ state, reading, Button, t, busy }) {
 }
 
 function ReferenceNotice({ detail, reading, Button, t }) {
+  const notice = useRef(null);
+  useLayoutEffect(() => {
+    if (!notice.current) return;
+    const content = notice.current.parentElement;
+    const top = content.getBoundingClientRect().top;
+    if (notice.current.getBoundingClientRect().top < top) content.scrollTop = 0;
+  }, [detail?.ref]);
   if (!detail) return null;
   const opening = detail.kind === 'opening';
   const label = t(opening ? 'stop' : 'readingRetryReference');
   const error = detail.kind === 'error';
   const text = message(t, error ? 'readingReferenceFailed' : opening ? 'readingReferenceOpening' : 'readingReferenceStopped', { path: detail.ref.file, error: detail.message });
-  return <div className="sc-reading-notice sc-reading-reference-notice">
+  return <div className="sc-reading-notice sc-reading-reference-notice" ref={notice}>
     <span role={error ? 'alert' : 'status'} className={opening ? 'sc-reading-progress' : undefined}>
       {opening && <i aria-hidden="true" />}<span>{text}</span>
     </span>
@@ -56,8 +63,8 @@ export function ReadingPanel({ workbench, file, Button, MarkdownText, t }) {
         {busy ? <Button type="button" onClick={event => { event.preventDefault(); reading.stop(); }} title={t('stop')}>{t('stop')}</Button>
           : <Button type="submit" className="sc-wb-primary" disabled={!state.goal.trim()} title={t('readingStart')}>{t('readingStart')}</Button>}</div>
     </form>
-    <ReferenceNotice detail={state.referenceOpen} reading={reading} Button={Button} t={t} />
     <div className="sc-reading-content" aria-busy={busy}>
+      <ReferenceNotice detail={state.referenceOpen} reading={reading} Button={Button} t={t} />
       <ReadingPath state={state} reading={reading} Button={Button} t={t} busy={busy} />
       <ReadingNotice state={state} reading={reading} Button={Button} t={t} busy={busy} />
       {state.sections.map((section, i) => <article key={`${state.target?.file}:${i}`} className="sc-reading-section" data-stale={state.stale || undefined}>

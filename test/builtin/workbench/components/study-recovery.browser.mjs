@@ -123,6 +123,7 @@ try {
       await t.test('源码引用立即反馈，减少动效、键盘停止和错误重试保留说明', async () => {
         await page.emulateMedia({ reducedMotion: 'reduce' });
         await ready(page);
+        await reading.evaluate(panel => { panel.style.maxBlockSize = '190px'; });
         await page.evaluate(() => window.test.controller.reading.verify());
         const reference = reading.locator('.sc-reading-sources button').first();
         const notice = reading.locator('.sc-reading-reference-notice');
@@ -142,6 +143,11 @@ try {
         await page.keyboard.press('Enter');
         await notice.getByRole('alert').filter({ hasText: '该路径不是可编辑文件' }).waitFor();
         assert.equal(await retry.evaluate(button => button === document.activeElement), true);
+        assert.equal(await retry.evaluate(button => {
+          const content = button.closest('.sc-reading-content');
+          const bounds = button.getBoundingClientRect(), clip = content.getBoundingClientRect();
+          return bounds.top >= clip.top && bounds.bottom <= clip.bottom;
+        }), true);
         await reading.getByText('入口为 add 函数。', { exact: true }).waitFor();
         assert.equal(await page.evaluate(() => window.test.controller.snapshot().file), 'b.ts');
         await page.evaluate(original => window.test.external('a.ts', original), original);
@@ -149,6 +155,7 @@ try {
         await notice.waitFor({ state: 'detached' });
         assert.equal(await page.evaluate(() => window.test.controller.snapshot().file), 'a.ts');
         assert.equal(await page.evaluate(() => window.studyTest.requests), 0);
+        await reading.evaluate(panel => { panel.style.maxBlockSize = ''; });
         await page.emulateMedia({ reducedMotion: 'no-preference' });
       });
       await t.test('同客户端的其他会话与项目没有原记录', async () => {

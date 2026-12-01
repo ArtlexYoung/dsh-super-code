@@ -38,7 +38,7 @@ export async function analyze(file, text, detail = true) {
     }
     if (ext === 'sh') for (const match of text.matchAll(new RegExp(`^\\s*(?:function\\s+)?(${word})\\s*\\(\\s*\\)\\s*\\{`, 'gmu'))) add(match[1], match.index + match[0].indexOf(match[1]), 'function');
   }
-  parsed.tree?.iterate({ enter(cursor) {
+  if (['json', 'css', 'html'].includes(ext)) parsed.tree?.iterate({ enter(cursor) {
     if (ext === 'json' && cursor.name === 'PropertyName') add(text.slice(cursor.from, cursor.to).replace(/^"|"$/g, ''), cursor.from, 'property');
     if (ext === 'css' && /^(?:ClassSelector|IdSelector|TagSelector)$/.test(cursor.name)) add(text.slice(cursor.from, cursor.to), cursor.from, 'selector');
     if (ext === 'html' && cursor.name === 'TagName' && cursor.node.parent?.name === 'OpenTag') add(text.slice(cursor.from, cursor.to), cursor.from, 'tag');

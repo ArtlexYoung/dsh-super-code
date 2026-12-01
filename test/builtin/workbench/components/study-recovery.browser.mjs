@@ -120,6 +120,37 @@ try {
           await page.screenshot({ path: join(process.env.SC_TEST_ARTIFACTS, 'restored-conversation-and-reading.png') });
         }
       });
+      await t.test('源码引用立即反馈，减少动效、键盘停止和错误重试保留说明', async () => {
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        await ready(page);
+        await page.evaluate(() => window.test.controller.reading.verify());
+        const reference = reading.locator('.sc-reading-sources button').first();
+        const notice = reading.locator('.sc-reading-reference-notice');
+        await page.evaluate(() => window.test.holdRead('a.ts'));
+        await reference.press('Enter');
+        await reading.getByText('正在打开 a.ts 的代码引用…', { exact: true }).waitFor({ timeout: 1500 });
+        assert.equal(await notice.locator('i').evaluate(element => getComputedStyle(element).animationName), 'none');
+        await notice.getByRole('button', { name: '停止', exact: true }).press('Enter');
+        await notice.getByText('已停止打开 a.ts 的代码引用。', { exact: true }).waitFor();
+        assert.equal(await page.evaluate(() => window.test.readAborted('a.ts')), true);
+        const retry = notice.getByRole('button', { name: '重试打开引用' });
+        assert.equal(await retry.evaluate(button => button === document.activeElement), true);
+        const original = await page.evaluate(() => {
+          const { texts, releaseReads } = window.test;
+          const original = texts['a.ts']; delete texts['a.ts']; releaseReads(); return original;
+        });
+        await page.keyboard.press('Enter');
+        await notice.getByRole('alert').filter({ hasText: '该路径不是可编辑文件' }).waitFor();
+        assert.equal(await retry.evaluate(button => button === document.activeElement), true);
+        await reading.getByText('入口为 add 函数。', { exact: true }).waitFor();
+        assert.equal(await page.evaluate(() => window.test.controller.snapshot().file), 'b.ts');
+        await page.evaluate(original => window.test.external('a.ts', original), original);
+        await page.keyboard.press('Enter');
+        await notice.waitFor({ state: 'detached' });
+        assert.equal(await page.evaluate(() => window.test.controller.snapshot().file), 'a.ts');
+        assert.equal(await page.evaluate(() => window.studyTest.requests), 0);
+        await page.emulateMedia({ reducedMotion: 'no-preference' });
+      });
       await t.test('同客户端的其他会话与项目没有原记录', async () => {
         for (const location of ['?study=other', '?study=demo&root=/other']) {
           await ready(page, origin + '/' + location);

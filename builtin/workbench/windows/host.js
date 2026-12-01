@@ -19,7 +19,7 @@ function createHost(workbench, transmit, close, metadata, onReady) {
     'openBrowser', 'moveTab', 'keepTab', 'setSearchQuery', 'openConversation', 'menu', 'copyFile', 'pinFile', 'panel', 'submitFileAction', 'applySaveConflict'].map(name => [name, args => workbench[name](...args)]));
   for (const [name, target, methods] of [
     ['assistant', workbench.assistant, ['open', 'select', 'close', 'send', 'stop', 'remove', 'draft', 'mode', 'pin', 'review']],
-    ['reading', workbench.reading, ['goal', 'plan', 'file', 'retry', 'step', 'stop', 'open', 'verify']],
+    ['reading', workbench.reading, ['goal', 'plan', 'file', 'retry', 'step', 'stop', 'open', 'stopReference', 'verify']],
     ['changes', workbench.changes, ['refresh', 'invalidate', 'visible', 'forget']],
     ['files', workbench.files, ['activate', 'reset']],
     ['layout', workbench.layout, ['change', 'save']],

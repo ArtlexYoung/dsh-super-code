@@ -30,6 +30,20 @@ function ReadingNotice({ state, reading, Button, t, busy }) {
   </div>;
 }
 
+function ReferenceNotice({ detail, reading, Button, t }) {
+  if (!detail) return null;
+  const opening = detail.kind === 'opening';
+  const label = t(opening ? 'stop' : 'readingRetryReference');
+  const error = detail.kind === 'error';
+  const text = message(t, error ? 'readingReferenceFailed' : opening ? 'readingReferenceOpening' : 'readingReferenceStopped', { path: detail.ref.file, error: detail.message });
+  return <div className="sc-reading-notice sc-reading-reference-notice">
+    <span role={error ? 'alert' : 'status'} className={opening ? 'sc-reading-progress' : undefined}>
+      {opening && <i aria-hidden="true" />}<span>{text}</span>
+    </span>
+    <Button type="button" title={label} onClick={opening ? reading.stopReference : () => { void reading.open(detail.ref); }}>{label}</Button>
+  </div>;
+}
+
 export function ReadingPanel({ workbench, file, Button, MarkdownText, t }) {
   const reading = workbench.reading, state = useSyncExternalStore(reading.subscribe, reading.snapshot), busy = state.status === 'running';
   const labels = useMemo(() => ({ code: { copyLabel: t('readingCopy'), copiedLabel: t('readingCopied') }, footnotes: t('readingFootnotes') }), [t]);
@@ -42,6 +56,7 @@ export function ReadingPanel({ workbench, file, Button, MarkdownText, t }) {
         {busy ? <Button type="button" onClick={event => { event.preventDefault(); reading.stop(); }} title={t('stop')}>{t('stop')}</Button>
           : <Button type="submit" className="sc-wb-primary" disabled={!state.goal.trim()} title={t('readingStart')}>{t('readingStart')}</Button>}</div>
     </form>
+    <ReferenceNotice detail={state.referenceOpen} reading={reading} Button={Button} t={t} />
     <div className="sc-reading-content" aria-busy={busy}>
       <ReadingPath state={state} reading={reading} Button={Button} t={t} busy={busy} />
       <ReadingNotice state={state} reading={reading} Button={Button} t={t} busy={busy} />

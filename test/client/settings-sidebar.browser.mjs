@@ -632,6 +632,16 @@ try {
       });
       assert.ok(position.scrolled > 0);
       assert.ok(position.distance < 1, JSON.stringify(position));
+      await page.mouse.move(0,0);
+      const navigation = tabs.locator('..');
+      const idleHeight = (await navigation.boundingBox()).height;
+      await tabs.hover();
+      assert.equal(await tabs.evaluate(node=>getComputedStyle(node).scrollbarWidth),'auto');
+      assert.equal((await navigation.boundingBox()).height,idleHeight);
+      await page.mouse.move(0,0);
+      assert.equal(await tabs.evaluate(node=>getComputedStyle(node).scrollbarWidth),'none');
+      assert.equal((await navigation.boundingBox()).height,idleHeight);
+      assert.equal(await last.evaluate(node=>document.activeElement===node),true);
       await tabs.evaluate(node => { node.style.maxWidth = ''; });
       await page.keyboard.press('Home');
       assert.equal(await tabs.getByRole('button').first().getAttribute('aria-current'), 'location');
@@ -831,6 +841,17 @@ try {
       const order=['home','preset','tools','skills','workbench','context','protection','connection'];
       assert.deepEqual(await body.locator(':scope>section').evaluateAll(nodes=>nodes.map(node=>node.dataset.section)),order);
       assert.equal(await body.locator(':scope>section[hidden]').count(),0);
+      const scrollLayout = () => body.evaluate(node => {
+        const {x,width}=node.querySelector('section').getBoundingClientRect();
+        return {x,width,scrollbar:getComputedStyle(node).scrollbarWidth};
+      });
+      await page.mouse.move(0,0);
+      const withoutScrollbar=await scrollLayout();
+      assert.equal(withoutScrollbar.scrollbar,'none');
+      await body.hover();
+      assert.deepEqual(await scrollLayout(),{...withoutScrollbar,scrollbar:'thin'});
+      await page.mouse.move(0,0);
+      assert.deepEqual(await scrollLayout(),withoutScrollbar);
       const headings=body.locator('.dsh-super-code-settings-page-heading');
       assert.equal(await headings.count(),7);
       for(const heading of await headings.all()){
@@ -885,7 +906,14 @@ try {
         await page.locator('#super-code-tab-'+key+'[aria-current=location]').waitFor();
       }
       await navigation.getByRole('button',{name:'Windows 配置',exact:true}).click();
-      assert.equal(await page.locator('#super-code-display-name').inputValue(),'保留连续滚动前的预设草稿');
+      const nameInput=body.locator('#super-code-display-name');
+      assert.equal(await nameInput.inputValue(),'保留连续滚动前的预设草稿');
+      await nameInput.focus();
+      await body.hover();
+      assert.deepEqual(await scrollLayout(),{...withoutScrollbar,scrollbar:'thin'});
+      await page.mouse.move(0,0);
+      assert.deepEqual(await scrollLayout(),withoutScrollbar);
+      assert.equal(await nameInput.evaluate(node=>document.activeElement===node),true);
       const position=await body.evaluate(node=>node.scrollTop);
       assert.ok(Math.abs(await body.locator('#super-code-panel-preset').evaluate(node=>node.offsetTop)-position)<=1);
       const heading=body.locator('#super-code-panel-preset .dsh-super-code-settings-page-heading');
@@ -994,8 +1022,8 @@ try {
     });
     await t.test('Vetta 设置尺寸、明暗主题和窄栏适配',async()=>{
       await page.getByRole('button',{name:'预设 Skill',exact:true}).click();
-      const metrics=await page.locator('.dsh-super-code-settings-body').evaluate(node=>({width:node.getBoundingClientRect().width,padding:getComputedStyle(node).paddingInlineStart,title:getComputedStyle(node.querySelector('h2')).fontSize,row:getComputedStyle(node.querySelector('.dsh-super-code-setting-row')).paddingBlockStart}));
-      assert.ok(metrics.width<=680); assert.equal(metrics.padding,'32px'); assert.equal(metrics.title,'20px'); assert.equal(metrics.row,'10px');
+      const metrics=await page.locator('.dsh-super-code-settings-body').evaluate(node=>({width:node.getBoundingClientRect().width,inset:node.querySelector('section').getBoundingClientRect().left-node.getBoundingClientRect().left,title:getComputedStyle(node.querySelector('h2')).fontSize,row:getComputedStyle(node.querySelector('.dsh-super-code-setting-row')).paddingBlockStart}));
+      assert.ok(metrics.width<=680); assert.equal(metrics.inset,32); assert.equal(metrics.title,'20px'); assert.equal(metrics.row,'10px');
       await page.evaluate(()=>window.test.theme(true));
       const darkSurface = await page.locator('#super-code-panel-skills').evaluate(node => ({
         card: getComputedStyle(node).backgroundColor,

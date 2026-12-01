@@ -36,7 +36,10 @@
 .dsh-super-code-settings-head-text{display:grid;gap:4px;min-width:0}
 .dsh-super-code-settings-name{font-size:20px;font-weight:700;line-height:1.4;margin:0}
 .dsh-super-code-skill-version{margin-left:8px;font-size:12px;font-weight:400;color:var(--sc-muted);font-variant-numeric:tabular-nums}
-.dsh-super-code-settings-body{position:relative;width:100%;max-width:680px;min-width:0;margin:0 auto;padding:0 32px 16px;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--sc-text) 40%,transparent) transparent}
+.dsh-super-code-settings-body{--sc-settings-inline-space:32px;--sc-settings-body-width:min(100cqi,680px);position:relative;width:100%;max-width:680px;min-width:0;margin:0 auto;padding-bottom:16px;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:none}
+.dsh-super-code-settings-body:hover{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--sc-text) 40%,transparent) transparent}
+/* Keep the scrollbar inside the card's outer spacing on platforms where it takes up layout space. */
+.dsh-super-code-settings-body::before,.dsh-super-code-settings-body>[role=region]{margin-inline:var(--sc-settings-inline-space) max(0px,calc(100% - var(--sc-settings-body-width) + var(--sc-settings-inline-space)))}
 /* Clip the corners against the settings surface without covering the scrollbar or pop-ups. */
 .dsh-super-code-settings-body::before{
   content:'';position:sticky;top:0;z-index:3;display:block;pointer-events:none;
@@ -88,7 +91,14 @@
 .dsh-super-code-settings-guidance p{margin:0 0 4px}
 .dsh-super-code-settings-tabs,.dsh-super-code-workspace-navigation{column-gap:var(--sc-tab-gap)}
 .dsh-super-code-settings-tabs{display:flex;align-items:center;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
-.dsh-super-code-settings-tabs:is(:hover,:focus-within){scrollbar-width:thin;scrollbar-color:var(--sc-line) transparent}
+.dsh-super-code-settings-tabs:hover{scrollbar-width:thin;scrollbar-color:var(--sc-line) transparent}
+@supports selector(::-webkit-scrollbar){
+  .dsh-super-code-settings-navigation{--sc-settings-tabs-scrollbar:4px;min-height:56px}
+  .dsh-super-code-settings-navigation:has(.dsh-super-code-settings-tabs:hover){padding-bottom:calc(8px - var(--sc-settings-tabs-scrollbar))}
+  .dsh-super-code-settings-tabs:hover{overflow-x:scroll;scrollbar-width:auto;scrollbar-color:auto}
+  .dsh-super-code-settings-tabs::-webkit-scrollbar{height:var(--sc-settings-tabs-scrollbar)}
+  .dsh-super-code-settings-tabs::-webkit-scrollbar-thumb{background:var(--sc-line);border-radius:4px}
+}
 .dsh-super-code-settings-tabs>button{display:flex;align-items:center;gap:6px;min-width:0;flex:none;border:0;border-radius:var(--sc-selection-radius);background:transparent;color:var(--sc-muted);padding:5px 9px;font-size:13px;font-weight:500;line-height:20px;text-align:left;cursor:pointer}
 .dsh-super-code-settings-tabs>button>.dsh-super-code-glyph{width:16px;height:16px;color:inherit}
 .dsh-super-code-settings-tab-copy{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -211,7 +221,7 @@
 .dsh-super-code-budgets .dsh-super-code-settings-form-actions{border-top:1px solid var(--sc-line);padding-top:16px}
 @container(max-width:420px){.dsh-super-code-budget-grid{grid-template-columns:1fr}}
 .dsh-super-code-settings [role=alert],.dsh-super-code-detail [role=alert],.dsh-super-code-tree-error{font-size:13px;color:var(--sc-error);overflow-wrap:anywhere}
-@container(max-width:420px){.dsh-super-code-settings-header{padding-bottom:16px;margin-bottom:16px}.dsh-super-code-settings-body{padding-inline:16px}.dsh-super-code-settings-status-row{gap:8px}.dsh-super-code-preset-status{flex-basis:100%}.dsh-super-code-settings-form-actions>small{min-width:0;flex-basis:100%}}
+@container(max-width:420px){.dsh-super-code-settings-header{padding-bottom:16px;margin-bottom:16px}.dsh-super-code-settings-status-row{gap:8px}.dsh-super-code-preset-status{flex-basis:100%}.dsh-super-code-settings-form-actions>small{min-width:0;flex-basis:100%}}
 
 .dsh-super-code-connection-activity{display:grid;gap:10px;border:1px solid var(--sc-line);border-radius:var(--sc-radius);padding:14px}
 .dsh-super-code-connection-activity h3{margin:0;font-size:13px;font-weight:600}
@@ -743,7 +753,8 @@
 
 /* Keep readable navigation inside the narrower DSH settings window. */
 @container super-code-settings (max-width:760px){
-  :is(.dsh-super-code-settings-navigation,.dsh-super-code-settings-body){padding-inline:16px}
+  .dsh-super-code-settings-navigation{padding-inline:16px}
+  .dsh-super-code-settings-body{--sc-settings-inline-space:16px}
 }
 
 .dsh-super-code-select-detail{flex:none;margin-left:auto;color:var(--sc-muted);font-size:11px!important;font-weight:400;white-space:nowrap}

@@ -9,10 +9,10 @@ import { chromium } from 'playwright';
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
 const fixture = `import React from 'react';import{createRoot}from'react-dom/client';
-import{AgentDetail}from'./builtin/sidebar/detail.js';import{detailRecord}from'./builtin/sidebar/messages.js';
+import{AgentDetail,createAgentInspector}from'./builtin/sidebar/detail.js';import{detailRecord}from'./builtin/sidebar/messages.js';
 import{icons}from'./builtin/ui/controls.js';import{zh,en}from'./builtin/ui/locale.js';import{SafeMarkdown}from'./builtin/workbench/windows/markdown.jsx';
-import uiStyle from'./builtin/ui/style.css';import workbenchStyle from'./builtin/workbench/style.css';
-for(const content of [uiStyle,workbenchStyle]){const style=document.createElement('style');style.textContent=content;document.head.appendChild(style)}
+import theme from'./builtin/ui/theme.css';import uiStyle from'./builtin/ui/style.css';import workbenchStyle from'./builtin/workbench/style.css';
+for(const content of [theme,uiStyle,workbenchStyle]){const style=document.createElement('style');style.textContent=content;document.head.appendChild(style)}
 icons.MarkdownText=SafeMarkdown;icons.CodeBlock=({code})=><pre>{code}</pre>;
 const prompt='请检查订单导出，保留编号前导零。\\n'+Array.from({length:12},(_,i)=>'检查项 '+i+'：核对金额、列顺序和空值，记录实际结果。').join('\\n');
 const event=(seq,type,data)=>({event:{seq,type,time:1700000000000+seq,data}});
@@ -22,8 +22,36 @@ const initial=[question(1,prompt),reply(2,'先核对输入数据。'),event(3,'t
 const stores=new Map(),states=new WeakMap(),tabs=new Map();let selected='designer',language='zh',compact=true,starts=0;
 for(const id of ['designer','reviewer']){const entries=id==='designer'?initial:[question(1,'检查多行输入。\\n1\\n2\\n3\\n4\\n5\\n6'),reply(2,'多行输入已检查。')];const listeners=new Set();const store={snapshot:{status:'ready',items:entries.map(entry=>detailRecord(entry)),projections:{},hasMore:false,earlier:false},listeners};stores.set(id,store);tabs.set(id,{signal:new AbortController().signal,visible:true,contentId:'dsh-resource://super-agent/'+id})}
 const inspector=(address)=>{const store=stores.get(new URL(address).pathname.slice(1));return{getSnapshot:()=>store.snapshot,subscribe:fn=>{store.listeners.add(fn);return()=>store.listeners.delete(fn)},start:()=>{starts++},dispose:()=>{},older:()=>{throw Error('Unexpected history read')}}};
+const failReads = location.search === '?read-failures';
+const journal = { opens: 0, pending: [], requests: [], onReplace: null };
+if (failReads) {
+  compact = false;
+  window.detailJournal = {
+    settle(success) { journal.pending.shift()(success) },
+    append() { journal.onReplace?.({ type: 'replace', entries: [...initial, reply(10, '最新回复到达。')], hasMore: true, page: {} }) },
+    get opens() { return journal.opens },
+    get requests() { return journal.requests },
+  };
+}
+const controlledInspector = (address, saved) => createAgentInspector((_target, callbacks) => {
+  const lifetime = new AbortController();
+  return {
+    signal: lifetime.signal,
+    async open() {
+      journal.opens++;
+      journal.onReplace = callbacks.publish;
+      if (!await new Promise(resolve => journal.pending.push(resolve))) throw Error('Open interrupted');
+      callbacks.publish({ type: 'replace', entries: initial, hasMore: true, page: {} });
+    },
+    async dispose() { lifetime.abort(); },
+  };
+}, address, async request => {
+  journal.requests.push({ beforeSeq: request.beforeSeq, throughSeq: request.throughSeq });
+  const succeeds = await new Promise(resolve => journal.pending.push(resolve));
+  return succeeds ? { ok: true, value: { records: [reply(0, '更早一页的执行记录。')], hasMore: false } } : { ok: false };
+}, saved);
 const sessions={byId:{designer:{id:'designer',title:'方案设计'},reviewer:{id:'reviewer',title:'实现检查'}}};
-const app=createRoot(document.getElementById('root'));const render=()=>app.render(<main className='sc-workbench'><nav><button onClick={()=>{selected='designer';render()}}>方案设计</button><button onClick={()=>{selected='reviewer';render()}}>实现检查</button></nav><div className={compact?'sc-wb-conversation':'plain-detail'}><AgentDetail key={selected} useTabInfo={()=>({tab:tabs.get(selected)})} useSessions={select=>select(sessions)} sessionId={selected} createInspector={inspector} detailStates={states} openMemory={()=>{}} compact={compact} t={key=>(language==='zh'?zh:en)[key]||key}/></div></main>);
+const app=createRoot(document.getElementById('root'));const render=()=>app.render(<main className='sc-workbench'><nav><button onClick={()=>{selected='designer';render()}}>方案设计</button><button onClick={()=>{selected='reviewer';render()}}>实现检查</button></nav><div className={compact?'sc-wb-conversation':'plain-detail'}><AgentDetail key={selected} useTabInfo={()=>({tab:tabs.get(selected)})} useSessions={select=>select(sessions)} sessionId={selected} createInspector={failReads?controlledInspector:inspector} detailStates={states} openMemory={()=>{}} compact={compact} t={key=>(language==='zh'?zh:en)[key]||key}/></div></main>);
 render();window.fixture={prompt,starts:()=>starts,locale:value=>{language=value;render()},compact:value=>{compact=value;render()},append:()=>{const store=stores.get(selected);store.snapshot={...store.snapshot,items:[...store.snapshot.items,detailRecord(reply(10,'执行到一半的记录。',true))]};store.listeners.forEach(fn=>fn())},orphan:()=>{const store=stores.get(selected);store.snapshot={...store.snapshot,items:[detailRecord(reply(20,'只有这一段历史回复。'))]};store.listeners.forEach(fn=>fn())}};`;
 const app = await build({ stdin: { contents: fixture, loader: 'jsx', resolveDir: root }, bundle: true, write: false, format: 'esm', platform: 'browser', minify: true, loader: { '.css': 'text' }, define: { 'process.env.NODE_ENV': '"production"' } });
 const server = createServer((request, response) => {
@@ -38,6 +66,66 @@ const chooseQuestion = async (page, number, language = 'zh') => {
   await page.getByRole('option', { name: new RegExp('^' + number + '\\.') }).click();
 };
 try {
+  await test('Agent 详情首次失败可原处重试，也能切走仍在等待的详情', async () => {
+    const page = await open();
+    try {
+      await page.goto('http://127.0.0.1:' + server.address().port + '/?read-failures');
+      const detail = page.locator('.dsh-super-code-detail');
+      const waiting = detail.getByRole('status').filter({ hasText: '正在读取对话' });
+      await waiting.waitFor();
+      await page.evaluate(() => window.detailJournal.settle(false));
+      await detail.getByRole('alert').filter({ hasText: '对话详情读取失败' }).waitFor();
+      await detail.getByRole('button', { name: '重试读取对话', exact: true }).press('Enter');
+      await waiting.waitFor();
+      await page.getByRole('button', { name: '实现检查', exact: true }).click();
+      await page.locator('[data-agent-detail=reviewer]').waitFor();
+      await page.evaluate(() => window.detailJournal.settle(true));
+      assert.equal(await detail.locator('[data-message-seq]').count(), 0);
+      await page.evaluate(() => window.detailJournal.settle(true));
+      await detail.getByText('空金额保持为空。', { exact: true }).waitFor();
+      assert.equal(await page.evaluate(() => window.detailJournal.opens), 3);
+      await detail.getByRole('button', { name: '刷新对话详情', exact: true }).click();
+      await waiting.waitFor();
+      assert.equal(await waiting.locator('.sc-action-wait').evaluate(node => getComputedStyle(node, '::before').animationName), 'sc-action-spin');
+      await detail.getByText('空金额保持为空。', { exact: true }).waitFor();
+      await page.evaluate(() => window.detailJournal.settle(false));
+      await detail.getByRole('button', { name: '重试读取对话', exact: true }).waitFor();
+      await detail.getByText('空金额保持为空。', { exact: true }).waitFor();
+    } finally { await page.close(); }
+  });
+  await test('Agent 历史读取失败保留当前对话，重试读取原来的那一页', async () => {
+    const page = await open();
+    try {
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.goto('http://127.0.0.1:' + server.address().port + '/?read-failures');
+      await page.waitForFunction(() => window.detailJournal?.opens === 1);
+      await page.evaluate(() => window.detailJournal.settle(true));
+      const detail = page.locator('.dsh-super-code-detail');
+      const retained = detail.getByText('空金额保持为空。', { exact: true });
+      await retained.waitFor();
+      await detail.getByRole('button', { name: '加载更早记录', exact: true }).press('Enter');
+      const waiting = detail.getByRole('status').filter({ hasText: '正在读取更早的记录' });
+      await waiting.waitFor();
+      await retained.waitFor();
+      assert.equal(await detail.locator('button[aria-busy=true] .sc-action-wait').evaluate(node => getComputedStyle(node, '::before').animationName), 'none');
+      await page.evaluate(() => window.detailJournal.settle(false));
+      const failure = detail.getByRole('alert').filter({ hasText: '历史记录读取失败' });
+      await failure.waitFor();
+      await page.evaluate(() => window.detailJournal.append());
+      await detail.getByText('最新回复到达。', { exact: true }).waitFor();
+      await failure.waitFor();
+      await retained.waitFor();
+      const retry = detail.getByRole('button', { name: '重试读取更早记录', exact: true });
+      assert.equal(await retry.evaluate(node => node === document.activeElement), true);
+      await retry.press('Enter');
+      await page.evaluate(() => window.detailJournal.settle(true));
+      await detail.getByText('更早一页的执行记录。', { exact: true }).waitFor();
+      assert.deepEqual(await page.evaluate(() => window.detailJournal.requests), [
+        { beforeSeq: 1, throughSeq: 9 }, { beforeSeq: 1, throughSeq: 9 },
+      ]);
+      assert.equal(await page.evaluate(() => window.detailJournal.opens), 1);
+    } finally { await page.close(); }
+  });
   await test('长问题按需展开，原文、键盘和每个 Agent 的阅读状态保留', async () => {
     const page = await open();
     try {

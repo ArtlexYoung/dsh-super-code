@@ -27,8 +27,10 @@ function createAgentInspector(createStream, address, readPage, initial, t = key 
     publish: change => {
       if (disposed) return
       if (change.type === 'replace') {
+        const status = paging ? 'paging' : snapshot.historyRetry ? 'error' : 'ready'
+        const error = snapshot.historyRetry ? 'detail.historyError' : ''
         if (snapshot.earlier) {
-          publish({ status: paging ? 'paging' : 'ready', projections: change.page.projections?.values || {}, error: '' })
+          publish({ status, projections: change.page.projections?.values || {}, error })
           return
         }
         const fresh = itemsOf(change.entries)
@@ -37,10 +39,10 @@ function createAgentInspector(createStream, address, readPage, initial, t = key 
         // A resumed tail page can start later than the user's reading window.
         // Immutable journal records can be merged without moving that window.
         const items = overlaps ? [...new Map([...snapshot.items, ...fresh].map(item => [item.seq, item])).values()].sort((a, b) => a.seq - b.seq) : fresh
-        publish({ status: paging ? 'paging' : 'ready', items: items.slice(-200), hasMore: (overlaps ? snapshot.hasMore : change.hasMore) || items.length > 200, earlier: false, truncated: items.length > 200,
+        publish({ status, items: items.slice(-200), hasMore: (overlaps ? snapshot.hasMore : change.hasMore) || items.length > 200, earlier: false, truncated: items.length > 200,
           firstSeq: items.length > 200 ? items.at(-200).seq : overlaps ? snapshot.firstSeq : change.entries[0]?.event.seq ?? 0,
           cursor: change.entries.at(-1)?.event.seq ?? -1,
-          projections: change.page.projections?.values || {}, error: '' })
+          projections: change.page.projections?.values || {}, error })
       } else if (change.type === 'append' && !snapshot.earlier) {
         const item = detailRecord(change.entry, t)
         cursor = change.entry.event.seq
@@ -59,19 +61,19 @@ function createAgentInspector(createStream, address, readPage, initial, t = key 
     subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener) },
     start: () => { stream.open({ maxMessages: 40 }).catch(() => publish({ status: 'error', error: 'detail.loadError' })) },
     older: async () => {
-      if (disposed || paging || !snapshot.hasMore) return
+      if (disposed || paging || !snapshot.hasMore && !snapshot.historyRetry) return
       paging = true
-      publish({ status: 'paging', error: '' })
-      const throughSeq = cursor
+      const boundary = snapshot.historyRetry || { throughSeq: cursor, beforeSeq: snapshot.firstSeq }
+      publish({ status: 'paging', error: '', historyRetry: undefined })
       try {
-        const result = await readPage({ address: agentDetailTarget(address), throughSeq, beforeSeq: snapshot.firstSeq, maxMessages: 40 }, stream.signal)
+        const result = await readPage({ address: agentDetailTarget(address), ...boundary, maxMessages: 40 }, stream.signal)
         if (!result.ok) throw new Error('History unavailable')
         const items = itemsOf(result.value.records), visible = items.slice(-200)
-        publish({ status: 'ready', items: visible, earlier: true, cursor: throughSeq, truncated: items.length > 200,
+        publish({ status: 'ready', items: visible, earlier: true, cursor: boundary.throughSeq, truncated: items.length > 200, error: '',
           firstSeq: items.length > 200 ? visible[0].seq : result.value.records[0]?.event.seq ?? 0,
           hasMore: result.value.hasMore || items.length > 200 })
       }
-      catch { publish({ status: 'error', error: 'detail.historyError' }) }
+      catch { publish({ status: 'error', error: 'detail.historyError', historyRetry: boundary }) }
       finally { paging = false }
     },
     dispose: () => { disposed = true; listeners.clear(); void stream.dispose() },
@@ -124,6 +126,9 @@ function AgentDetail({ useTabInfo, useSessions, useSessionStatus, sessionId, cre
   const [away, setAway] = useState(!saved.following), [question, setQuestion] = useState('')
   const inspector = useMemo(() => createInspector(tab.contentId, saved.snapshot), [createInspector, tab.contentId, tab.visible, revision])
   const snapshot = useSyncExternalStore(inspector.subscribe, inspector.getSnapshot, inspector.getSnapshot)
+  const loading = snapshot.status === 'loading', readingHistory = snapshot.status === 'paging'
+  const historyFailed = Boolean(snapshot.historyRetry)
+  const conversationFailed = snapshot.error === 'detail.loadError'
   const rows = useMemo(() => compact ? workbenchConversationRows(snapshot.items) : snapshot.items.map(record => ({ kind: 'message', key: record.seq, record })), [snapshot.items, compact])
   const questions = useMemo(() => conversationQuestions(snapshot.items), [snapshot.items])
   const jump = (seq, questionSeq) => {
@@ -148,9 +153,15 @@ function AgentDetail({ useTabInfo, useSessions, useSessionStatus, sessionId, cre
     }
   }
   const latest = () => {
+    if (loading) return
     saved.snapshot = undefined; saved.following = true; saved.top = 0
     saved.navigation = undefined
     restored.current = false; previous.current = undefined; markUnread(false)
+    setRevision(value => value + 1)
+  }
+  const refreshConversation = () => {
+    if (loading) return
+    saved.snapshot = { ...snapshot, status: 'loading', error: '' }
     setRevision(value => value + 1)
   }
   useLayoutEffect(() => {
@@ -203,7 +214,7 @@ function AgentDetail({ useTabInfo, useSessions, useSessionStatus, sessionId, cre
       React.createElement('div', { className: 'dsh-super-code-detail-heading' },
         React.createElement('h2', { title }, title),
         React.createElement('span', { className: 'dsh-super-code-detail-status', 'data-tone': agentExecutionStatus(node, id === view.root, t).tone }, agentExecutionStatus(node, id === view.root, t).label),
-        React.createElement(ActionButton, { type: 'button', className: 'dsh-super-code-icon-button', title: text(t, 'detail.refresh'), 'aria-label': text(t, 'detail.refresh'), onClick: latest }, React.createElement(IconRefreshOutline16))),
+        React.createElement(ActionButton, { type: 'button', className: 'dsh-super-code-icon-button', title: text(t, 'detail.refresh'), 'aria-label': text(t, 'detail.refresh'), 'aria-busy': loading, 'aria-disabled': loading, 'data-action-refresh': '', onClick: refreshConversation }, React.createElement(IconRefreshOutline16))),
       React.createElement('details', { className: 'dsh-super-code-usage-details', open: saved.open.has('usage'), onToggle: event => {
         if (event.target !== event.currentTarget) return
         if (event.currentTarget.open) saved.open.add('usage'); else saved.open.delete('usage')
@@ -219,10 +230,18 @@ function AgentDetail({ useTabInfo, useSessions, useSessionStatus, sessionId, cre
           id === view.root && React.createElement(TaskMemoryPanel, { state: tasks, t }),
           featureView(MemoryActivity, { usage: projections.superCodeMemoryUsage, sessionId: id, openMemory, t })))),
     compact && React.createElement(QuestionNavigation, { questions, selected: question, jump, t }),
-    React.createElement('div', { ref: log, className: 'dsh-super-code-detail-log', 'aria-label': text(t, 'tree.title'), onScroll: trackPosition },
-      snapshot.error && React.createElement('p', { role: 'alert' }, text(t, snapshot.error)),
-      snapshot.status === 'loading' && React.createElement('p', { role: 'status' }, text(t, 'detail.reading')),
-      snapshot.hasMore && React.createElement(ActionButton, { type: 'button', disabled: snapshot.status === 'paging', onClick: inspector.older }, snapshot.status === 'paging' ? text(t, 'detail.read') : text(t, 'detail.older')),
+    React.createElement('div', { ref: log, className: 'dsh-super-code-detail-log', 'aria-label': text(t, 'tree.title'), tabIndex: -1, onScroll: trackPosition },
+      snapshot.error && (!loading || snapshot.error === 'detail.connection') && React.createElement('p', { role: 'alert' }, text(t, snapshot.error)),
+      React.createElement('div', { role: 'status', className: loading ? 'dsh-super-code-detail-read-state' : 'sc-action-announcement' },
+        loading ? React.createElement('span', { className: tab.visible ? 'sc-action-wait' : undefined }, text(t, 'detail.reading'))
+          : readingHistory ? text(t, 'detail.readingHistory') : ''),
+      conversationFailed && React.createElement(ActionButton, { type: 'button', className: 'dsh-super-code-detail-retry sc-action-result', onClick: () => { log.current?.focus({ preventScroll: true }); refreshConversation() } }, text(t, 'detail.retryConversation')),
+      (snapshot.hasMore || historyFailed || readingHistory) && React.createElement(ActionButton, {
+        type: 'button', className: historyFailed ? 'dsh-super-code-detail-retry' : undefined,
+        'aria-busy': readingHistory, 'aria-disabled': loading || readingHistory || conversationFailed,
+        onClick: () => { if (!loading && !readingHistory && !conversationFailed) void inspector.older() },
+      }, readingHistory ? React.createElement('span', { className: tab.visible ? 'sc-action-wait' : undefined }, text(t, 'detail.read'))
+        : text(t, historyFailed ? 'detail.retryHistory' : 'detail.older')),
       (snapshot.earlier || snapshot.truncated) && React.createElement(ActionButton, { type: 'button', onClick: latest }, text(t, 'detail.latest')),
       snapshot.status === 'ready' && !snapshot.items.length && React.createElement('p', null, text(t, 'detail.empty')),
       rows.map(row => row.kind === 'message' ? renderMessage(row.record) : React.createElement('details', { key: row.key, className: 'sc-wb-tool-group', open: saved.open.has(row.key), onToggle: event => {

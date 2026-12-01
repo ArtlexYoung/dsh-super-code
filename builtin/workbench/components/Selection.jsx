@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { keyOf } from '../editor/preferences.js';
 import { useWindowMode } from '../windows/presentation.js';
 import { useDialogKeyboard } from './Floating.jsx';
+import { useWindowLaunch, WindowLaunchButton, WindowLaunchNotice } from './WindowLaunch.jsx';
 import { Icon } from './Icon.jsx';
 import { EditReview } from './EditReview.jsx';
 
@@ -14,7 +15,8 @@ export function Selection({ value, workbench, Button, t, palette, preferences, i
   Object.assign(dialog.current, { close: assistant.close, shortcut: keyOf(preferences, 'close') });
   useDialogKeyboard(dialog.current, !!visible);
   const openWindow = !inline && workbench.openWindow ? () => workbench.openWindow({ kind: 'selection' }) : undefined;
-  useWindowMode(openWindow, preferences.windowMode, !!value?.visible, thread?.id);
+  const windowLaunch = useWindowLaunch(visible ? thread?.id : null);
+  useWindowMode(openWindow ? () => windowLaunch.launch(openWindow) : undefined, preferences.windowMode, !!visible, thread?.id);
   useLayoutEffect(() => {
     if (!visible || !thread || inline) return;
     const view = workbench.view();
@@ -58,11 +60,12 @@ export function Selection({ value, workbench, Button, t, palette, preferences, i
   const content = <section ref={panel} className={`sc-workbench sc-wb-assistant${inline ? ' sc-wb-assistant-inline' : ''}`} data-palette={palette} data-workbench-dialog
     role="dialog" aria-label={t(translation ? 'translate' : 'selection')}>
     <header><strong>{t(translation ? 'translate' : 'selection')}</strong><nav>
-      {openWindow && <Button title={t('windowOpen')} aria-label={t('windowOpen')} onClick={() => { void openWindow(); }}><Icon name="window" /></Button>}
+      <WindowLaunchButton feedback={windowLaunch} open={openWindow} Button={Button} t={t} />
       <Button title={t(thread.pinned ? 'selectionUnpin' : 'selectionPin')} aria-label={t(thread.pinned ? 'selectionUnpin' : 'selectionPin')} aria-pressed={thread.pinned} onClick={() => assistant.pin()}><Icon name={thread.pinned ? 'unpin' : 'pin'} /></Button>
       <Button title={t('remove')} aria-label={t('remove')} onClick={() => assistant.remove()}><Icon name="trash" /></Button>
       <Button className="sc-wb-window-close" title={t('close')} aria-label={t('close')} onClick={() => assistant.close()}><Icon name="close" /></Button>
     </nav></header>
+    <WindowLaunchNotice feedback={windowLaunch} Button={Button} t={t} />
     <div className="sc-wb-messages" ref={messages} aria-busy={busy}>{thread.messages.map((item, i) => <article key={i} data-role={item.role}>
       <strong>{t(item.role === 'assistant' ? 'assistant' : item.mode === 'edit' ? 'editRequest' : 'user')}</strong>
       {item.proposalId && item.proposalId === thread.proposal?.id ? <EditReview thread={thread} assistant={assistant} palette={palette} Button={Button} t={t} /> : <pre>{item.text}</pre>}

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { centerRect, fitRect, moveRect, resizeRect } from '../editor/geometry.js';
 import { defaults, keyOf, matchesShortcut } from '../editor/preferences.js';
 import { useWindowMode } from '../windows/presentation.js';
+import { useWindowLaunch, WindowLaunchButton, WindowLaunchNotice } from './WindowLaunch.jsx';
 import { Icon } from './Icon.jsx';
 import { usePointerDrag } from './usePointerDrag.js';
 
@@ -33,7 +34,8 @@ export function Floating({ title, children, close, t, Button, anchor, className 
   const boundary = useContext(Boundary), container = boundary?.element || document.body;
   const panel = useRef(null), drag = usePointerDrag(), minimizedFrom = useRef('normal');
   const detach = quickInput ? undefined : openWindow;
-  useWindowMode(detach, (preferences || boundary?.preferences)?.windowMode);
+  const windowLaunch = useWindowLaunch();
+  useWindowMode(detach ? () => windowLaunch.launch(detach) : undefined, (preferences || boundary?.preferences)?.windowMode);
   const viewport = () => container === document.body ? { width: window.innerWidth, height: window.innerHeight } : { width: container.clientWidth, height: container.clientHeight };
   const initialRect = () => {
     const centered = centerRect(viewport(), initialSize);
@@ -89,7 +91,7 @@ export function Floating({ title, children, close, t, Button, anchor, className 
     onPointerDown={quickInput ? undefined : pointerDown} {...drag.events}>
     <header className="sc-wb-dialog-heading" onDoubleClick={event => { if (!quickInput && !docked && !event.target.closest('button')) setMode(mode === 'maximized' ? 'normal' : 'maximized'); }}>
       <strong>{title}</strong><nav>
-        {!quickInput && detach && <Button title={t('windowOpen')} aria-label={t('windowOpen')} onClick={() => { void detach(); }}><Icon name="window" /></Button>}
+        <WindowLaunchButton feedback={windowLaunch} open={detach} Button={Button} t={t} />
         {toggleDock && <Button title={t(docked ? 'searchFloat' : 'searchDock')} aria-label={t(docked ? 'searchFloat' : 'searchDock')} aria-pressed={docked} onClick={toggleDock}><Icon name="splitRight" /></Button>}
         {!quickInput && !docked && <><Button title={t(pinned ? 'unpin' : 'pin')} aria-label={t(pinned ? 'unpin' : 'pin')} aria-pressed={pinned} onClick={() => setPinned(!pinned)}><Icon name={pinned ? 'unpin' : 'pin'} /></Button>
         <Button title={t(mode === 'minimized' ? 'expand' : 'collapse')} onClick={() => {
@@ -99,6 +101,7 @@ export function Floating({ title, children, close, t, Button, anchor, className 
         </>}<Button className="sc-wb-window-close" title={t('close')} aria-label={t('close')} onClick={close}><Icon name="close" /></Button>
       </nav>
     </header>
+    {mode !== 'minimized' && <WindowLaunchNotice feedback={windowLaunch} Button={Button} t={t} />}
     <div className="sc-wb-dialog-body" hidden={!docked && mode === 'minimized'}>{children}</div>
     {!quickInput && !docked && mode === 'normal' && ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'].map(edge => <div key={edge} data-resize={edge} className={`sc-wb-resize sc-wb-resize-${edge}`} aria-hidden />)}
   </section>, container);

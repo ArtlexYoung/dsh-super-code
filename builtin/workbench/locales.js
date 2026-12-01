@@ -113,6 +113,7 @@ export const zh = {
   toolbarExpand: '展开并固定工具栏', toolbarUnpin: '取消固定并收起工具栏',
   showToolbarShortcuts: '显示顶栏快捷键', showToolNames: '显示工具文字', windowMode: '弹窗模式', windowMode_internal: 'DSH 内部窗口', windowMode_external: '独立窗口',
   windowOpen: '独立窗口', windowReturn: '返回 DSH', editorReturn: '返回编辑器', windowLoading: '正在打开代码工作台…', windowConversation: '主对话保留在 DSH 中。',
+  windowLaunching: '正在打开独立窗口…', windowLaunchFailed: '没能打开独立窗口。', windowLoadingFile: '正在为 {file} 打开独立窗口…', windowLaunchFileFailed: '没能为 {file} 打开独立窗口。',
   WORKBENCH_WINDOW_FALLBACK: '独立窗口未能打开或已断开，内容仍保留在 DSH 中。',
   WORKBENCH_WINDOW_CONFLICT: '窗口中有尚未确认或冲突的修改，请保留当前内容后返回 DSH 检查。',
 
@@ -344,6 +345,7 @@ export const en = {
   toolbarExpand: 'Show and pin toolbar', toolbarUnpin: 'Unpin and hide toolbar',
   showToolbarShortcuts: 'Show toolbar shortcuts', showToolNames: 'Show tool labels', windowMode: 'Window mode', windowMode_internal: 'Inside DSH', windowMode_external: 'Separate window',
   windowOpen: 'Open window', windowReturn: 'Return to DSH', editorReturn: 'Back to editor', windowLoading: 'Opening code workbench…', windowConversation: 'The main conversation stays in DSH.',
+  windowLaunching: 'Opening a separate window…', windowLaunchFailed: 'Could not open the window.', windowLoadingFile: 'Opening a window for {file}…', windowLaunchFileFailed: 'Could not open a window for {file}.',
   WORKBENCH_WINDOW_FALLBACK: 'The window could not open or disconnected. Your content remains in DSH.',
   WORKBENCH_WINDOW_CONFLICT: 'Window edits are unconfirmed or conflict with other changes. Keep your current text and check the original view in DSH.',
 

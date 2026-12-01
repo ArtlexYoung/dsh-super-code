@@ -16,7 +16,7 @@ export function Toolbar({ snapshot, current, t, ...props }) {
     panelKind={snapshot.panel?.kind} panelBusy={Boolean(snapshot.panel?.busy)} />;
 }
 
-const WorkbenchToolbar = memo(function WorkbenchToolbar({ workbench, secondLevel, autoHide, Button, t, lang, toggleFocus, preferences, panelKind, panelBusy, ...state }) {
+const WorkbenchToolbar = memo(function WorkbenchToolbar({ workbench, secondLevel, autoHide, Button, t, lang, toggleFocus, preferences, panelKind, panelBusy, launchWindow, windowPending, ...state }) {
   const scroll = useRef(null), [edges, setEdges] = useState({ overflow: false, start: true, end: true });
   const toolbarId = useId(), toolbar = useRef(null), toolbarArea = useRef(null);
   const [pinned, setPinned] = useState(false), [hovered, setHovered] = useState(false), [keyboardFocus, setKeyboardFocus] = useState(false);
@@ -99,11 +99,14 @@ const WorkbenchToolbar = memo(function WorkbenchToolbar({ workbench, secondLevel
     const shortcut = item.shortcut && keyOf(preferences, item.shortcut);
     const hint = [t(item.title || label), shortcut && keyLabel(shortcut, t('space'))].filter(Boolean).join(' · ');
     return <Button key={item.id} data-toolbar-action={item.id} data-emphasis={item.id === 'save' && state.dirty} {...panelControls[item.id]} aria-label={hint} title={hint} disabled={command.disabled}
+      aria-busy={item.id === 'window' && windowPending || undefined}
+      aria-disabled={item.id === 'window' && windowPending || undefined}
       onClick={() => {
         if (PANEL_ACTIONS[item.id] && panelKind === PANEL_ACTIONS[item.id]) {
           if (!panelBusy) workbench.panel(null);
           return;
         }
+        if (item.id === 'window' && launchWindow) { void launchWindow(); return; }
         void Promise.resolve().then(command.run).catch(workbench.fail);
       }}>
       {item.icon && <Icon name={item.icon} />}<span className="sc-wb-toolbar-label">{t(label)}</span>{preferences.showToolbarShortcuts && item.shortcut && <kbd>{keyLabel(keyOf(preferences, item.shortcut), t('space'))}</kbd>}

@@ -530,6 +530,10 @@ body[data-ds-dark-theme] .sc-workbench:is([data-palette=idea],[data-palette=idea
 .sc-wb-empty{position:absolute;inset:65px 0 0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:8px;color:var(--wb-muted);pointer-events:none}
 .sc-wb-empty strong{font-size:21px;font-weight:500;letter-spacing:-.03em;opacity:.65}
 .sc-wb-status{display:flex;align-items:center;justify-content:space-between;gap:12px;flex:none;height:24px;min-height:24px;padding:2px 12px;border-top:1px solid var(--wb-line);color:var(--wb-muted);font-size:11px;background:var(--wb-chrome)}
+.sc-wb-window-feedback{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:none;min-inline-size:0;padding:4px 10px;border-block-end:1px solid var(--wb-line);background:var(--wb-surface);color:var(--wb-muted);font-size:11px}
+.sc-wb-window-feedback[data-failed=true]{color:var(--wb-error)}
+.sc-wb-window-feedback>span{min-inline-size:0;overflow-wrap:anywhere}
+.sc-workbench .sc-wb-window-feedback>button{flex:none;min-height:24px;padding:2px 7px;font-size:11px}
 .sc-wb-status>span:first-child{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .sc-wb-status>span+span{flex-shrink:0}
 .sc-workbench :is(.sc-wb-error,.sc-wb-danger,[role=alert]):where(:not(.dsh-super-code-detail-content *)){color:var(--wb-error)}

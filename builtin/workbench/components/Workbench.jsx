@@ -22,6 +22,7 @@ import { panelPlacement } from '../presentation.js';
 import { workbenchCommands } from '../commands.js';
 import { fileTarget, WORKBENCH_VIEW } from '../file-links.js';
 import { Toolbar } from './Toolbar.jsx';
+import { useWindowLaunch, WindowLaunchButton, WindowLaunchNotice } from './WindowLaunch.jsx';
 import { PanelContent } from './PanelContent.jsx';
 import { RecoveryNotice } from './WorkspaceRecovery.jsx';
 
@@ -191,11 +192,19 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
     if (compact) { setCompactPane(sourceControlOpen ? 'editor' : 'changes'); return; }
     changeLayout({ panes: { changes: !sourceControlOpen } }); persistLayout();
   };
-  const openPanelWindow = !secondLevel && workbench.openWindow ? () => workbench.openWindow({ kind: 'panel' }).catch(workbench.fail) : undefined;
+  const openPanelWindow = !secondLevel && workbench.openWindow ? () => workbench.openWindow({ kind: 'panel' }) : undefined;
+  const panelWindow = useWindowLaunch(panel?.id), workbenchWindow = useWindowLaunch(primary);
+  const launchWorkbenchWindow = workbenchWindow.launch;
+  const openWorkbenchWindow = useCallback(() => launchWorkbenchWindow(primary.openWindow), [launchWorkbenchWindow, primary]);
+  const mainWindow = !secondLevel && primary.openWindow ? openWorkbenchWindow : undefined;
   const searchTitle = t(panel?.kind === 'projectReplace' ? 'projectReplace' : 'search');
   const cursorLabel = snapshot.cursor && (message(t, 'position', { line: snapshot.cursor.line + 1, column: snapshot.cursor.character + 1 }) + (snapshot.cursor.length ? ` · ${message(t, 'selected', { count: snapshot.cursor.length })}` : ''));
-  const statusError = snapshot.error || base.studyError;
+  const localWindowWaiting = workbenchWindow.status?.pending || panelWindow.status?.pending || tabLayout.windowLaunch.status?.pending;
+  const waitingStatus = base.window?.opening && !localWindowWaiting ? 'windowLaunching' : '';
+  const statusError = waitingStatus ? '' : snapshot.error || base.studyError;
   const openingText = snapshot.openingFile && message(t, 'openingFile', { file: snapshot.openingFile });
+  const statusText = waitingStatus ? t(waitingStatus) : statusError || openingText || snapshot.status;
+  const action = callback => () => { Promise.resolve().then(callback).catch(workbench.fail); };
   return <WorkspaceFrame focused={focused || Boolean(primary.external)} language={t('languageTag').startsWith('en') ? 'en' : 'zh'}><WorkbenchSurface container={container} layout={primary.layout} className="sc-workbench sc-wb-main" lang={t('languageTag')} tabIndex={-1} data-conversation-composer-overlay="" data-palette={snapshot.preferences.palette} data-density={snapshot.preferences.density} data-search-docked={searchDocked} data-tool-names={snapshot.preferences.showToolNames} aria-label={t('title')}
     onKeyDownCapture={event => {
       if (event.defaultPrevented || event.nativeEvent.isComposing || event.target.closest('.sc-wb-conversation,[data-workbench-dialog],.sc-wb-shortcut [aria-pressed=true]')) return;
@@ -234,7 +243,7 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
       {fileOnly && inlinePanel && <Button disabled={panel?.busy} onClick={() => { workbench.panel(null); workbench.view()?.focus(); }}><Icon name="back" />{t('editorReturn')}</Button>}
       {fileOnly && !inlinePanel && <Button disabled={!current?.dirty} onClick={action(() => workbench.save())}><Icon name="save" />{t('save')}</Button>}
       <Button onClick={workbench.returnToHost}><Icon name="back" />{t('windowReturn')}</Button></nav></header>
-      : <Toolbar key={String(autoHideToolbar)} autoHide={autoHideToolbar} workbench={workbench} snapshot={snapshot} current={current} secondLevel={secondLevel} Button={Button} t={t} toggleFocus={toggleFocus} />}
+      : <Toolbar key={String(autoHideToolbar)} autoHide={autoHideToolbar} workbench={workbench} snapshot={snapshot} current={current} secondLevel={secondLevel} Button={Button} t={t} toggleFocus={toggleFocus} launchWindow={mainWindow} windowPending={workbenchWindow.status?.pending} />}
     <RecoveryNotice workbench={primary} state={base.recovery} Button={Button} t={t} />
     {compact && !focused && !leftViewOpen && compactPane !== 'editor' && <div className="sc-wb-compact-return"><Button onClick={() => setCompactPane('editor')}><Icon name="back" />{t('editorReturn')}</Button></div>}
     {primary.browser && useInput && inputActions && <BrowserDraftBridge api={primary.browser} useInput={useInput} inputActions={inputActions} revealConversation={() => { changeLayout({ panes: { conversation: true } }); if (compact) setCompactPane('conversation'); }} />}
@@ -247,10 +256,11 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
       <aside className="sc-wb-explorer" hidden={!leftOpen} data-files-open={!leftViewOpen && layout.filesOpen} data-outline-open={!leftViewOpen && layout.outlineOpen}>
       {sidebarSearchOpen ? <section className="sc-wb-search-sidebar" aria-label={searchTitle}>
         <header className="sc-wb-view-heading"><strong>{searchTitle}</strong><nav>
-          {openPanelWindow && <Button aria-label={t('windowOpen')} title={t('windowOpen')} onClick={openPanelWindow}><Icon name="window" /></Button>}
+          <WindowLaunchButton feedback={panelWindow} open={openPanelWindow} Button={Button} t={t} />
           <Button disabled={panel.busy} aria-label={t(panel.kind === 'search' ? 'projectReplace' : 'search')} title={t(panel.kind === 'search' ? 'projectReplace' : 'search')} onClick={() => workbench.panel({ kind: panel.kind === 'search' ? 'projectReplace' : 'search' })}><Icon name={panel.kind === 'search' ? 'replace' : 'find'} /></Button>
           <Button disabled={panel.busy} aria-label={t('close')} title={t('close')} onClick={closeWorkbenchPanel}><Icon name="close" /></Button>
         </nav></header>
+        <WindowLaunchNotice feedback={panelWindow} Button={Button} t={t} />
         <PanelContent key={panel.id} panel={panel} workbench={workbench} Button={Button} Select={Select} t={t} sidebar onVisit={compact ? revealSearchResult : undefined} />
       </section> : null}
       {sourceControlOnLeft && <div className="sc-wb-source-control" hidden={!sourceControlOpen}>
@@ -269,9 +279,10 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
       </section>
     </aside></div>}{!focused && leftOpen && <PanelSplitter layout={primary.layout} panel="explorer" label={t('resizeExplorer')} ratio={.3} contentSelector=".sc-wb-explorer" commit={persistLayout} />}<EditorGroups groups={groups} layout={groupLayout} tabLayout={tabLayout} canSplit={canSplit} Button={Button} t={t}
       fileOnly={fileOnly} closeOnly={closeOnly} secondary={secondLevel} focus={readingFocusActive} toggleFocus={!focused ? toggleFocus : undefined}
-      editorViewTitle={settingsInEditor ? t('settings') : diffInEditor ? panel.path : undefined} closeEditorView={panelInEditor ? closeWorkbenchPanel : undefined} openEditorView={panelInEditor ? openPanelWindow : undefined} cwd={fileContext?.()?.cwd} list={primary.list} revealDirectory={revealDirectory}
+      editorViewTitle={settingsInEditor ? t('settings') : diffInEditor ? panel.path : undefined} closeEditorView={panelInEditor ? closeWorkbenchPanel : undefined} openEditorView={panelInEditor && openPanelWindow ? () => panelWindow.launch(openPanelWindow) : undefined} editorWindowPending={panelWindow.status?.pending} cwd={fileContext?.()?.cwd} list={primary.list} revealDirectory={revealDirectory}
       initialPreview={presentation.markdownSplit ? presentation.file : undefined} revealConversation={() => { changeLayout({ panes: { conversation: true } }); if (compact) setCompactPane('conversation'); }}>
       {panelInEditor && <section className={settingsInEditor ? 'sc-wb-settings-editor' : 'sc-wb-diff-editor'} aria-label={settingsInEditor ? t('settings') : panel.path}>
+        <WindowLaunchNotice feedback={panelWindow} Button={Button} t={t} />
         <PanelContent key={panel.id} panel={panel} workbench={workbench} Button={Button} Select={Select} t={t} />
       </section>}
     </EditorGroups>{!focused && rightVisible && <PanelSplitter layout={primary.layout} panel="reading" label={t('resizeReading')} ratio={.48} contentSelector=".sc-wb-right" commit={persistLayout} />}{!focused && <div className="sc-wb-tools sc-wb-tools-right"><Sidebar key={sessionId} hidden={!rightVisible} id={sidebarId}
@@ -286,7 +297,9 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
     {inlinePanel && !focused && <header className="sc-wb-focused-toolbar"><strong>{panel?.title || panel?.path || t(panel?.kind || 'title')}</strong><Button disabled={panel?.busy} onClick={() => { workbench.panel(null); workbench.view()?.focus(); }}><Icon name="back" />{t('editorReturn')}</Button></header>}
     {(panelOnly || closingConflict || inlinePanel) && <section className={`sc-wb-focused-panel${panel?.kind === 'fileAction' ? ' sc-wb-file-dialog' : ''}`} data-workbench-dialog>{panel ? <PanelContent key={panel.id} panel={panel} workbench={workbench} Button={Button} Select={Select} t={t} /> : <div className="sc-wb-empty">{t('windowContentClosed')}</div>}</section>}
     {closeOnly && !closingConflict && <section className="sc-wb-focused-panel" data-workbench-dialog>{snapshot.closingFile ? <CloseFile path={snapshot.closingFile} workbench={workbench} snapshot={snapshot} Button={Button} t={t} inline /> : <p>{t('windowContentClosed')}</p>}</section>}
-    <footer className="sc-wb-status" role="status"><span className={statusError ? 'sc-wb-error' : ''} title={statusError || openingText || undefined}>{statusError || openingText || snapshot.status}</span>
+    <WindowLaunchNotice feedback={workbenchWindow} Button={Button} t={t} />
+    <WindowLaunchNotice feedback={tabLayout.windowLaunch} Button={Button} t={t} />
+    <footer className="sc-wb-status" role="status"><span className={statusError ? 'sc-wb-error' : ''} title={statusText}>{waitingStatus ? <span className="sc-action-wait">{statusText}</span> : statusText}</span>
       {(snapshot.unsaved?.length > 0 || snapshot.drafts?.candidates.length > 0 || snapshot.drafts?.error) && <Button onClick={() => workbench.panel({ kind: 'drafts' })}>{message(t, 'draftCount', { count: snapshot.unsaved?.length || 0 })}{snapshot.drafts?.error ? ' !' : snapshot.drafts?.candidates.length ? ` · ${t('draftAvailable')}` : ''}</Button>}
       {snapshot.saveConflict && <Button className="sc-wb-conflict-link" onClick={() => workbench.panel({ kind: 'saveConflict', path: snapshot.saveConflict })}>{t('saveConflict')}</Button>}
       {cursorLabel && (snapshot.editorKind === 'file' ? <Button className="sc-wb-position" title={t('goToLine')} onClick={() => workbenchCommands(workbench, snapshot, t).goToLine.run()}>{cursorLabel}</Button> : <span>{cursorLabel}</span>)}</footer>
@@ -294,7 +307,7 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
       docked={searchDocked} toggleDock={!focused && panel.kind === 'search' ? () => workbench.panel({ ...panel, docked: !searchDocked }) : undefined}
       className={panel.kind === 'goToLine' ? 'sc-wb-line-dialog' : ['git', 'diff', 'lineHistory', 'fileCompare', 'saveConflict'].includes(panel.kind) ? 'sc-wb-git-window' : panel.kind === 'fileAction' ? 'sc-wb-file-dialog' : ''}
       initialSize={panel.kind === 'goToLine' ? { width: 440, height: 160 } : quickInput ? { width: 620, height: 360 } : ['git', 'diff', 'lineHistory', 'fileCompare', 'saveConflict'].includes(panel.kind) ? { width: 1180, height: 720 } : panel.kind === 'settings' ? { width: 920, height: 680 } : panel.kind === 'fileAction' ? { width: 470, height: 260 } : undefined}>
-      <PanelContent panel={panel} workbench={workbench} Button={Button} Select={Select} t={t} toggleFocus={!focused ? toggleFocus : undefined} />
+      <PanelContent panel={panel} workbench={workbench} Button={Button} Select={Select} t={t} toggleFocus={!focused ? toggleFocus : undefined} launchWindow={mainWindow} />
     </Floating>}
     {fileOnly && directory && <section className="sc-wb-inline-directory" aria-label={t('files')}><header><strong>{t('files')}</strong><Button onClick={() => setDirectory(null)}>{t('close')}</Button></header>
       <Files snapshot={snapshot} workbench={workbench} Button={Button} t={t} visible directory={directory} />

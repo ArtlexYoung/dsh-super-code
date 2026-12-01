@@ -1051,8 +1051,8 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
     subscribeLocation(listener) { locationSubscribers.add(listener); return () => locationSubscribers.delete(listener); },
     keepAlive(value) { kept = value; },
     windowState(value) { publish({ window: value }); },
-    openWindow: presentation => windowRoute.open(presentation),
-    openFileWindow: (presentation, native) => windowRoute.open(presentation, native),
+    openWindow: launchWindow,
+    openFileWindow: launchWindow,
     returnWindow: () => windowRoute.close(),
   };
   if (!pane) controller.groups = createEditorGroups(controller);
@@ -1063,5 +1063,9 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
     if (presentation.kind === 'panel') return createPanelWindowView(controller);
     return createWindowView(createWorkbench(api, t, { projects, translationLanguage, settings: preference, layout, sharedIndex: index, historyOwner: owner, sharedBrowser: browser, draftRecovery: drafts, studyScope }), controller, presentation);
   });
+  function launchWindow(presentation, native) {
+    if (snapshot.error === t('WORKBENCH_WINDOW_FALLBACK')) publish({ error: '' });
+    return windowRoute.launch(presentation, native);
+  }
   return controller;
 }

@@ -103,13 +103,13 @@ export const Locations = memo(function Locations({ data, search, workbench, Butt
 
 const panelComponents = new Map([['drafts', Drafts], ['git', GitPanel], ['projectReplace', Replace], ['lineHistory', CodeHistory], ['fileCompare', FileCompare], ['saveConflict', SaveConflict], ['navigate', Navigator], ['goToLine', GoToLine]]);
 
-export function PanelContent({ panel, workbench, Button, Select, t, toggleFocus, onVisit, sidebar }) {
+export function PanelContent({ panel, workbench, Button, Select, t, toggleFocus, onVisit, sidebar, launchWindow }) {
   const preferences = useSyncExternalStore(workbench.subscribe, () => workbench.snapshot().preferences);
   const props = { workbench, Button, Select, t, palette: preferences.palette };
   const Component = panelComponents.get(panel.kind);
   if (Component) return <Component {...props} panel={panel} toggleFocus={toggleFocus} />;
   switch (panel.kind) {
-    case 'commands': return <Commands {...props} />;
+    case 'commands': return <Commands {...props} launchWindow={launchWindow} />;
     case 'settings': return <Settings {...props} preferences={preferences} />;
     case 'library': return <LibrarySource target={panel.target} preferences={preferences} t={t} />;
     case 'fileAction': return <FileAction {...props} dialog={panel} />;

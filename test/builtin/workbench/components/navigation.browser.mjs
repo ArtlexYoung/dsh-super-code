@@ -19,7 +19,7 @@ import {SafeMarkdown} from './builtin/workbench/windows/markdown.jsx';import {zh
 import {locationBatches} from './src/workbench/search-query.ts';
 import {foldCode,foldedRanges,syntaxTreeAvailable} from '@codemirror/language';
 const sheet=document.createElement('style');sheet.textContent=style;document.head.append(sheet);
-let language='zh',blocked=false,shown=true,projectGate,releaseProject,modelCalls=0,conflictMode=false;const t=key=>(language==='zh'?zh:en)[key]||key;
+let language='zh',blocked=false,shown=true,projectGate,releaseProject,windowGate,releaseWindow,windowRequests=0,modelCalls=0,conflictMode=false;const t=key=>(language==='zh'?zh:en)[key]||key;
 const texts=new Map([['a.ts','export function add(value: number) { return value + 1; }\\n'],['b.ts','export const second = 2;\\n'],['docs/guide.md','# 阅读指南\\n\\n## 开始\\n\\n**重点**与 \`inline\`。\\n\\n| 名称 | 状态 |\\n| --- | --- |\\n| Editor | Ready |\\n\\n<script>window.markdownAttacked=true</script><img src=x onerror="window.markdownAttacked=true">\\n<a href="javascript:window.markdownAttacked=true">unsafe</a>'],['src/main.ts','export const main = 1;'],['src/nested/end.ts','export function end() { return 3; }']]);
 const roots=[{name:'src',path:'src',type:'directory'},{name:'docs',path:'docs',type:'directory'},...Array.from({length:1200},(_,i)=>({name:'row-'+i+'.ts',path:'row-'+i+'.ts',type:'file'})),{name:'a.ts',path:'a.ts',type:'file'},{name:'b.ts',path:'b.ts',type:'file'}];
 const extraDirectories=new Map();
@@ -35,7 +35,7 @@ function git(input){
  return state();
 }
 async function request(path,body,signal){const response=await fetch(path,{method:'POST',body:JSON.stringify(body),signal});if(!response.ok)throw new Error('transport unavailable');return response.json()}
-const windows={open:async(native,signal)=>{if(blocked)throw new Error('WORKBENCH_WINDOW_COMPONENT');return request('/open',{native},signal)},close:id=>request('/close',{id}),send:(id,content,signal)=>request('/send',{id,content},signal),async *events(id,signal){const response=await fetch('/host-events?id='+id,{signal}),reader=response.body.getReader(),decoder=new TextDecoder();let buffer='';for(;;){const result=await reader.read();if(result.done)return;buffer+=decoder.decode(result.value,{stream:true});let at;while((at=buffer.indexOf('\\n'))>=0){const line=buffer.slice(0,at);buffer=buffer.slice(at+1);if(line)yield JSON.parse(line)}}}};
+const windows={open:async(native,signal)=>{windowRequests++;await windowGate;if(blocked)throw new Error('WORKBENCH_WINDOW_COMPONENT');return request('/open',{native},signal)},close:id=>request('/close',{id}),send:(id,content,signal)=>request('/send',{id,content},signal),async *events(id,signal){const response=await fetch('/host-events?id='+id,{signal}),reader=response.body.getReader(),decoder=new TextDecoder();let buffer='';for(;;){const result=await reader.read();if(result.done)return;buffer+=decoder.decode(result.value,{stream:true});let at;while((at=buffer.indexOf('\\n'))>=0){const line=buffer.slice(0,at);buffer=buffer.slice(at+1);if(line)yield JSON.parse(line)}}}};
 const api={windows,list:async path=>({entries:path==='src'?[{name:'nested',path:'src/nested',type:'directory'},{name:'main.ts',path:'src/main.ts',type:'file'}]:path==='src/nested'?[{name:'end.ts',path:'src/nested/end.ts',type:'file'}]:path==='docs'?[{name:'guide.md',path:'docs/guide.md',type:'file'}]:roots,truncated:false}),project:async()=>({files:[...texts.keys()],truncated:false}),read:async path=>({path,text:texts.get(path)||'export const row = 1;',version:'v1'}),save:async input=>{texts.set(input.path,input.text);return {...input,version:'v2'}},fileOperation:async()=>({path:'/demo'}),models:async()=>[],assist:async()=>{modelCalls++;return {kind:'text',text:'演示回答'}},async *reading(){modelCalls++;yield {kind:'done'}},git:async input=>git(input),async *searchProject(query){await projectGate;if(query.locations){for(const [path,text]of texts){if(query.buffers?.includes(path))yield{kind:'matches',path,version:'v1',matches:[]};else for(const matches of locationBatches(text,query.search,query.caseSensitive))yield{kind:'matches',path,version:'v1',matches}}yield{kind:'done',scanned:texts.size,skipped:0};return}yield {kind:'file',path:'a.ts',count:1,sample:'export function add',version:'v1'};yield {kind:'done',scanned:1,skipped:0}}};
 const normalRead=api.read;let heldRead;
 api.read=async path=>{if(heldRead?.path===path){const held=heldRead;heldRead=null;await held.promise}return normalRead(path)};
@@ -46,7 +46,7 @@ function Conversation(){return <div className='sc-wb-conversation'><p>在工作�
 const list=api.list;api.list=async path=>extraDirectories.has(path)?{entries:extraDirectories.get(path),truncated:false}:list(path);
 const HostMarkdown=new URLSearchParams(location.search).has('plain-host-markdown')?({text})=><p>{text}</p>:SafeMarkdown;
 function render(){root.render(shown?<Workbench workbench={controller} Button={Button} Select={Select} Conversation={Conversation} MarkdownText={HostMarkdown} sessionId='demo' fileContext={()=>({cwd:'/demo'})} t={t}/>:<div>对话页面</div>)}render();
-window.test={controller,holdRead(path){const {promise,resolve,reject}=Promise.withResolvers();heldRead={promise,path};return {resolve,reject}},texts,roots,extraDirectories,difference,show:value=>{shown=value;render()},readingReady:()=>syntaxTreeAvailable(controller.view().state,controller.view().viewport.to),fold:()=>foldCode(controller.view()),folds:()=>{let count=0;foldedRanges(controller.view().state).between(0,controller.view().state.doc.length,()=>count++);return count},conflict:value=>{conflictMode=value},modelCalls:()=>modelCalls,language:value=>{language=value;render()},blocked:value=>{blocked=value},holdSearch:()=>{projectGate=new Promise(resolve=>{releaseProject=resolve})},releaseSearch:()=>{releaseProject();projectGate=null},dispose:()=>{root.unmount();controller.dispose()}};`;
+window.test={controller,holdRead(path){const {promise,resolve,reject}=Promise.withResolvers();heldRead={promise,path};return {resolve,reject}},texts,roots,extraDirectories,difference,show:value=>{shown=value;render()},readingReady:()=>syntaxTreeAvailable(controller.view().state,controller.view().viewport.to),fold:()=>foldCode(controller.view()),folds:()=>{let count=0;foldedRanges(controller.view().state).between(0,controller.view().state.doc.length,()=>count++);return count},conflict:value=>{conflictMode=value},modelCalls:()=>modelCalls,language:value=>{language=value;render()},blocked:value=>{blocked=value},holdWindow:()=>{windowGate=new Promise(resolve=>{releaseWindow=resolve})},releaseWindow:()=>{releaseWindow();windowGate=null},windowRequests:()=>windowRequests,holdSearch:()=>{projectGate=new Promise(resolve=>{releaseProject=resolve})},releaseSearch:()=>{releaseProject();projectGate=null},dispose:()=>{root.unmount();controller.dispose()}};`;
 const worker = await build({ entryPoints: [join(repo, 'builtin/workbench/analysis/worker.js')], bundle: true, write: false, format: 'iife', platform: 'browser' });
 const app = await build({ stdin: { contents: fixture, loader: 'jsx', resolveDir: repo }, bundle: true, write: false, format: 'esm', platform: 'browser', loader: { '.css': 'text' }, define: { __WORKBENCH_ANALYSIS_WORKER__: JSON.stringify(worker.outputFiles[0].text) } });
 const windowScript = await readFile(process.env.SC_TEST_WINDOW_SCRIPT || join(candidate || repo, 'dist/window.js'));
@@ -517,13 +517,73 @@ try {
         assert.equal(await peer.getByRole('textbox', { name: '输入问题或修改要求…', exact: true }).inputValue(), '解释这段代码');
         await back(peer); await controller(() => window.test.controller.assistant.close());
       });
-      await t.test('独立窗口失败保留内部弹窗、查询及代码', async () => {
-        await controller(() => { window.test.blocked(true); window.test.controller.panel({ kind: 'search' }); });
-        await page.getByRole('combobox', { name: '全局搜索', exact: true }).fill('add');
-        await standalone().click();
-        await page.waitForFunction(() => !window.test.controller.snapshot().window && !!window.test.controller.snapshot().error);
-        assert.equal(await page.getByRole('combobox', { name: '全局搜索', exact: true }).inputValue(), 'add');
-        await controller(() => window.test.blocked(false)); await closePanel();
+      await t.test('搜索工具独立窗口在原处显示等待、失败和重试，保留当前查询', async () => {
+        await controller(() => { window.test.blocked(true); window.test.holdWindow(); window.test.controller.panel({ kind: 'search' }); });
+        const search = page.getByRole('combobox', { name: '全局搜索', exact: true });
+        const surface = page.locator('.sc-wb-search-sidebar, .sc-wb-dialog').filter({ has: search });
+        const feedback = surface.locator('.sc-wb-window-feedback');
+        const before = await controller(() => window.test.windowRequests());
+        await search.fill('add');
+        const opening = page.waitForEvent('popup'); await standalone().click(); const blank = await opening;
+        try {
+          await feedback.getByRole('status').getByText('正在打开独立窗口…', { exact: true }).waitFor();
+          await blank.getByRole('status').getByText('正在打开独立窗口…', { exact: true }).waitFor();
+          assert.equal(await standalone().getAttribute('aria-busy'), 'true');
+          assert.notEqual(await feedback.getByRole('status').evaluate(node => getComputedStyle(node, '::before').animationName), 'none');
+          await capture('opening-tool-window');
+          await standalone().evaluate(button => button.click());
+          assert.equal(await controller(() => window.test.windowRequests()), before + 1);
+          await search.fill('value');
+          await controller(() => window.test.releaseWindow());
+          await feedback.getByRole('alert').waitFor();
+          assert.equal(await search.inputValue(), 'value');
+          await capture('opening-tool-window-retry');
+          await controller(() => window.test.blocked(false));
+          const peer = await popup(() => feedback.getByRole('button', { name: '重试', exact: true }).click());
+          assert.equal(await peer.getByRole('combobox', { name: '全局搜索', exact: true }).inputValue(), 'value');
+          await feedback.waitFor({ state: 'detached' });
+          assert.equal(await controller(() => window.test.controller.snapshot().error), '');
+          await back(peer);
+        } finally { if (!blank.isClosed()) await blank.close(); await controller(() => { window.test.releaseWindow(); window.test.blocked(false); }); await closePanel(); }
+      });
+      await t.test('浏览器拦截且系统窗口不可用时，主工作台仍可操作并可重试', async () => {
+        const toolbar = page.locator('[data-toolbar-action="window"]');
+        const feedback = page.locator('.sc-wb-main > .sc-wb-window-content > .sc-wb-window-feedback');
+        await page.evaluate(() => { window.openBackup = window.open; window.open = () => null; window.test.blocked(true); });
+        try {
+          await toolbar.click();
+          const failed = feedback.filter({ has: page.getByText('没能打开独立窗口。', { exact: true }) });
+          await failed.getByRole('alert').waitFor();
+          await visit('b.ts');
+          await page.locator('.sc-wb-main .cm-content').getByText('export const second = 2;', { exact: true }).waitFor();
+          await page.evaluate(() => { window.open = window.openBackup; window.test.blocked(false); });
+          const peer = await popup(() => failed.getByRole('button', { name: '重试', exact: true }).click());
+          assert.equal(await peer.locator('.cm-content').getByText('export const second = 2;', { exact: true }).isVisible(), true);
+          await back(peer);
+        } finally { await page.evaluate(() => { window.open = window.openBackup; delete window.openBackup; window.test.blocked(false); }); }
+      });
+      await t.test('标签菜单发起的独立窗口提示对应文件，失败不关标签，减少动效下可重试', async () => {
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        await visit('a.ts');
+        const tab = page.locator('.sc-wb-tab[data-file-tab="a.ts"][data-kind="file"]').first();
+        const feedback = page.locator('.sc-wb-main > .sc-wb-window-content > .sc-wb-window-feedback');
+        await page.evaluate(() => { window.test.holdWindow(); window.test.blocked(true); });
+        const opened = page.waitForEvent('popup');
+        await tab.click({ button: 'right' });
+        await page.getByRole('menuitem', { name: '在独立窗口打开', exact: true }).click();
+        const blank = await opened;
+        try {
+          await feedback.getByRole('status').filter({ hasText: '正在为 a.ts 打开独立窗口…' }).waitFor();
+          assert.equal(await feedback.getByRole('status').filter({ hasText: '正在为 a.ts 打开独立窗口…' }).evaluate(node => getComputedStyle(node, '::before').animationName), 'none');
+          await page.evaluate(() => window.test.releaseWindow());
+          const failed = feedback.filter({ has: page.getByText('没能为 a.ts 打开独立窗口。', { exact: true }) });
+          await failed.getByRole('alert').waitFor();
+          assert.equal(await tab.isVisible(), true);
+          await page.evaluate(() => window.test.blocked(false));
+          const peer = await popup(() => failed.getByRole('button', { name: '重试', exact: true }).click());
+          await peer.locator('.sc-wb-tab[data-file-tab="a.ts"][data-active=true]').waitFor();
+          await back(peer);
+        } finally { if (!blank.isClosed()) await blank.close(); await page.emulateMedia({ reducedMotion: 'no-preference' }); await page.evaluate(() => { window.test.releaseWindow(); window.test.blocked(false); }); }
       });
       await t.test('Markdown源码与渲染是不同标签，独立文件窗口也可渲染且不执行HTML脚本', async () => {
         await visit('docs/guide.md'); await page.getByRole('button', { name: '渲染预览', exact: true }).click();

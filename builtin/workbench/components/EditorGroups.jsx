@@ -1,3 +1,4 @@
+import { useWindowLaunch } from './WindowLaunch.jsx';
 import React, { useState } from 'react';
 import { EditorPane, openGroupTab } from './EditorPane.jsx';
 import { groupRect } from '../editor/groups.js';
@@ -20,7 +21,7 @@ function edgeAt(area, x, y) {
 }
 
 export function useTabLayout(groups, openWindow, canSplit) {
-  const [drop, setDrop] = useState(null);
+  const [drop, setDrop] = useState(null), windowLaunch = useWindowLaunch(openWindow);
   function targetAt(origin, event, hit) {
     if (!canSplit) return { type: 'window' };
     const element = hit?.closest('[data-editor-group]');
@@ -34,7 +35,9 @@ export function useTabLayout(groups, openWindow, canSplit) {
     return { type: 'window' };
   }
   function detach(pane, item) {
-    openWindow?.({ kind: item.kind === 'browser' ? 'browser' : 'file', file: item.path, editorKind: item.kind, markdownSplit: !!pane.previews?.has(item.path) });
+    if (!openWindow) return;
+    const presentation = { kind: item.kind === 'browser' ? 'browser' : 'file', file: item.path, editorKind: item.kind, markdownSplit: !!pane.previews?.has(item.path) };
+    void windowLaunch.launch(() => openWindow(presentation), item.kind === 'browser' ? undefined : item.path, `${item.kind}:${item.path}`);
   }
   function split(origin, item, direction, destination = origin, moving = false) {
     const { file, editorKind, cursor, tabs } = origin.workbench.snapshot();
@@ -50,7 +53,7 @@ export function useTabLayout(groups, openWindow, canSplit) {
     });
   }
   return {
-    drop, split, detach,
+    drop, split, detach, windowLaunch,
     drag(pane) {
       return {
         dragging: !!drop,

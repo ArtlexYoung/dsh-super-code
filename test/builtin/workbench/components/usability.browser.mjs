@@ -308,7 +308,8 @@ try {
     await t.test('窄栏表格和长链接换行，代码单独横滚不撑宽消息', async () => {
       await reload();
       for (const width of [240, 360, 480]) {
-        await page.locator('.sc-wb-main').evaluate((n, width) => n.style.setProperty('--wb-reading-width', width + 'px'), width);
+        await page.evaluate(reading => window.test.controller.layout.change({ reading }), width);
+        await page.waitForFunction(width => Math.abs(document.querySelector('.sc-wb-right').getBoundingClientRect().width - width) <= 1, width);
         const sizes = await page.locator('.dsh-super-code-detail-log').evaluate(n => ({ width: n.clientWidth, scroll: n.scrollWidth, table: n.querySelector('table').getBoundingClientRect().width }));
         assert.ok(sizes.scroll <= sizes.width + 1, JSON.stringify(sizes)); assert.ok(sizes.table <= sizes.width, JSON.stringify(sizes));
       }
@@ -678,12 +679,12 @@ try {
         }
         await select(first,['文件结构','快速对话','学习']);for(const target of [page,first,second])await verify(target,['文件结构','快速对话','学习']);
         const splitter=first.getByRole('separator',{name:'调整右侧栏宽度',exact:true});
-        const before=await first.locator('.sc-wb-main').evaluate(n=>n.style.getPropertyValue('--wb-reading-width'));
+        const before=await first.locator('.sc-wb-body').evaluate(n=>n.style.getPropertyValue('--wb-reading-width'));
         await splitter.focus();await first.keyboard.press('ArrowLeft');
-        await first.waitForFunction(before=>document.querySelector('.sc-wb-main').style.getPropertyValue('--wb-reading-width')!==before,before);
-        await first.waitForFunction(()=>document.querySelector('.sc-wb-main').style.getPropertyValue('--wb-reading-width')!=='320px');
-        const width=await first.locator('.sc-wb-main').evaluate(n=>n.style.getPropertyValue('--wb-reading-width'));
-        for(const target of [page,second])await target.waitForFunction(width=>document.querySelector('.sc-wb-main').style.getPropertyValue('--wb-reading-width')===width,width);
+        await first.waitForFunction(before=>document.querySelector('.sc-wb-body').style.getPropertyValue('--wb-reading-width')!==before,before);
+        await first.waitForFunction(()=>document.querySelector('.sc-wb-body').style.getPropertyValue('--wb-reading-width')!=='320px');
+        const width=await first.locator('.sc-wb-body').evaluate(n=>n.style.getPropertyValue('--wb-reading-width'));
+        for(const target of [page,second])await target.waitForFunction(width=>document.querySelector('.sc-wb-body').style.getPropertyValue('--wb-reading-width')===width,width);
         const row=first.getByRole('separator',{name:'调整区域高度 · 快速对话',exact:true}),ratio=await row.getAttribute('aria-valuenow');
         await row.focus();await first.keyboard.press('ArrowDown');
         await first.waitForFunction(ratio=>document.querySelector('.sc-wb-right [role=separator]').getAttribute('aria-valuenow')!==ratio,ratio);

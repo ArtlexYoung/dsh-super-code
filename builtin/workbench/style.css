@@ -144,6 +144,14 @@ body[data-ds-dark-theme] .sc-workbench[data-palette=vscode]{
 .sc-wb-diff-wait>span{min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @container(max-width:650px){.sc-wb-replace-review{grid-template-columns:minmax(0,1fr);grid-template-rows:160px minmax(220px,1fr);min-height:400px}.sc-wb-replace-files{border-right:0;border-bottom:1px solid var(--wb-line)}}
 .sc-wb-toolbar-divider{height:16px;border-left:1px solid var(--wb-line);margin:0 5px}
+/* Keep the changing grid sizes out of descendant styles during a drag. */
+@property --wb-explorer-width{syntax:"*";inherits:false}
+@property --wb-reading-width{syntax:"*";inherits:false}
+@property --wb-files-height{syntax:"*";inherits:false}
+@property --wb-left-request{syntax:"*";inherits:false}
+@property --wb-right-request{syntax:"*";inherits:false}
+@property --wb-left-track{syntax:"*";inherits:false}
+@property --wb-right-track{syntax:"*";inherits:false}
 .sc-wb-body{
   --wb-left-request:min(30%,var(--wb-explorer-width,200px));--wb-right-request:min(48%,var(--wb-reading-width,320px));--wb-left-divider:4px;--wb-right-divider:4px;
   --wb-side-budget:max(0px,calc(100% - 2 * var(--wb-rail-width) - var(--wb-left-divider) - var(--wb-right-divider) - min(50%,420px)));

@@ -602,6 +602,43 @@ try {
       assert.equal(await page.evaluate(() => window.test.controller.layout.snapshot().explorer), initial + 41 + 19 + 10);
     } finally { await page.close(); }
   });
+  await test('侧栏的尺寸只作用于布局所在的元素，三个分隔线仍可用键盘调整', async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    page.setDefaultTimeout(5000);
+    try {
+      await page.goto(`http://127.0.0.1:${server.address().port}/`);
+      await page.waitForFunction(() => window.test);
+      await page.evaluate(async () => {
+        const controller = window.test.controller;
+        await controller.visit({ file: 'a.ts' });
+        controller.layout.change({ explorer: 190, reading: 280, files: 210, explorerOpen: true, filesOpen: true, outlineOpen: true, panes: { conversation: true } });
+      });
+      const geometry = () => page.evaluate(() => {
+        const main = document.querySelector('.sc-wb-main');
+        const body = main.querySelector('.sc-wb-body');
+        const files = body.querySelector('.sc-wb-explorer-files');
+        const layoutProperties = ['--wb-explorer-width', '--wb-reading-width', '--wb-files-height', '--wb-left-request', '--wb-right-request', '--wb-left-track', '--wb-right-track'];
+        const style = getComputedStyle(body.querySelector('.cm-content'));
+        return {
+          inlineOnMain: layoutProperties.filter(property => main.style.getPropertyValue(property)),
+          inheritedByEditor: typeof CSS.registerProperty === 'function' ? layoutProperties.filter(property => style.getPropertyValue(property)) : [],
+          inheritedByFileList: typeof CSS.registerProperty === 'function' ? getComputedStyle(files.firstElementChild).getPropertyValue('--wb-files-height') : '',
+          explorer: body.querySelector('.sc-wb-explorer').offsetWidth,
+          reading: body.querySelector('.sc-wb-right').offsetWidth,
+          files: files.offsetHeight,
+        };
+      });
+      await page.locator('.cm-content').waitFor();
+      const before = await geometry();
+      assert.deepEqual(before.inlineOnMain, []);
+      assert.deepEqual(before.inheritedByEditor, []);
+      assert.equal(before.inheritedByFileList, '');
+      await page.locator('.sc-wb-splitter-explorer').press('ArrowRight');
+      await page.locator('.sc-wb-splitter-reading').press('ArrowLeft');
+      await page.locator('.sc-wb-splitter-files').press('ArrowDown');
+      assert.deepEqual(await geometry(), { ...before, explorer: before.explorer + 10, reading: before.reading + 10, files: before.files + 10 });
+    } finally { await page.close(); }
+  });
   await test('右侧区域高度、搜索浮窗位置与大小随指针调整', async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
     page.setDefaultTimeout(5000);

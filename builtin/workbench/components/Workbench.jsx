@@ -7,7 +7,7 @@ import { Floating, FloatingBoundary, useDialogKeyboard } from './Floating.jsx';
 import { Selection } from './Selection.jsx';
 import { message } from '../locales.js';
 import { ReadingPanel } from '../reading/Panel.jsx';
-import { PanelSplitter, WorkbenchSurface, usePanelVisibility } from './PanelLayout.jsx';
+import { ExplorerFiles, PanelSplitter, WorkbenchGrid, usePanelVisibility } from './PanelLayout.jsx';
 import { Outline } from './Outline.jsx';
 import { Files } from './Files.jsx';
 import { FileActions } from './FileActions.jsx';
@@ -205,7 +205,7 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
   const openingText = snapshot.openingFile && message(t, 'openingFile', { file: snapshot.openingFile });
   const statusText = waitingStatus ? t(waitingStatus) : statusError || openingText || snapshot.status;
   const action = callback => () => { Promise.resolve().then(callback).catch(workbench.fail); };
-  return <WorkspaceFrame focused={focused || Boolean(primary.external)} language={t('languageTag').startsWith('en') ? 'en' : 'zh'}><WorkbenchSurface container={container} layout={primary.layout} className="sc-workbench sc-wb-main" lang={t('languageTag')} tabIndex={-1} data-conversation-composer-overlay="" data-palette={snapshot.preferences.palette} data-density={snapshot.preferences.density} data-search-docked={searchDocked} data-tool-names={snapshot.preferences.showToolNames} aria-label={t('title')}
+  return <WorkspaceFrame focused={focused || Boolean(primary.external)} language={t('languageTag').startsWith('en') ? 'en' : 'zh'}><section ref={container} className="sc-workbench sc-wb-main" lang={t('languageTag')} tabIndex={-1} data-conversation-composer-overlay="" data-palette={snapshot.preferences.palette} data-density={snapshot.preferences.density} data-search-docked={searchDocked} data-tool-names={snapshot.preferences.showToolNames} aria-label={t('title')}
     onKeyDownCapture={event => {
       if (event.defaultPrevented || event.nativeEvent.isComposing || event.target.closest('.sc-wb-conversation,[data-workbench-dialog],.sc-wb-shortcut [aria-pressed=true]')) return;
       if (event.target.closest('.sc-wb-search-sidebar,.sc-wb-settings-editor,.sc-wb-diff-editor') && matchesShortcut(event, keyOf(snapshot.preferences, 'close'))) {
@@ -247,7 +247,7 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
     <RecoveryNotice workbench={primary} state={base.recovery} Button={Button} t={t} />
     {compact && !focused && !leftViewOpen && compactPane !== 'editor' && <div className="sc-wb-compact-return"><Button onClick={() => setCompactPane('editor')}><Icon name="back" />{t('editorReturn')}</Button></div>}
     {primary.browser && useInput && inputActions && <BrowserDraftBridge api={primary.browser} useInput={useInput} inputActions={inputActions} revealConversation={() => { changeLayout({ panes: { conversation: true } }); if (compact) setCompactPane('conversation'); }} />}
-    <div className="sc-wb-body" data-compact-view={compact ? panelInEditor ? 'editor' : leftViewOpen ? 'explorer' : compactExplorer ? 'explorer' : compactPane === 'editor' ? 'editor' : 'conversation' : undefined} data-focused={focused} data-reading-focus={readingFocusActive || searchDocked} data-left-open={leftOpen} data-right-open={rightVisible} hidden={panelOnly || selectionOnly || closeOnly || inlinePanel}>
+    <WorkbenchGrid layout={primary.layout} className="sc-wb-body" data-compact-view={compact ? panelInEditor ? 'editor' : leftViewOpen ? 'explorer' : compactExplorer ? 'explorer' : compactPane === 'editor' ? 'editor' : 'conversation' : undefined} data-focused={focused} data-reading-focus={readingFocusActive || searchDocked} data-left-open={leftOpen} data-right-open={rightVisible} hidden={panelOnly || selectionOnly || closeOnly || inlinePanel}>
       {!focused && <div className="sc-wb-tools sc-wb-tools-left"><nav className="sc-wb-side-rail" aria-label={t('explorerBar')}>{[{ key: 'filesOpen', label: 'files', icon: 'files' }, { key: 'outlineOpen', label: 'symbols', icon: 'outline' }].filter(item => !explorerSections || item.key === 'filesOpen').map(item =>
         <Button key={item.key} aria-pressed={!leftViewOpen && explorerOpen && (explorerSections || layout[item.key])} title={t(item.label)} onClick={() => toggleExplorer(item.key)}><Icon name={item.icon} /><span>{t(item.label)}</span></Button>)}
         {searchInSidebar && <Button aria-pressed={sidebarSearchOpen} title={t('search')} onClick={() => sidebarSearchOpen ? closeWorkbenchPanel() : workbench.panel({ kind: 'search' })}><Icon name="find" /><span>{t('search')}</span></Button>}
@@ -266,11 +266,11 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
       {sourceControlOnLeft && <div className="sc-wb-source-control" hidden={!sourceControlOpen}>
         <FileChanges workbench={workbench} Button={Button} Select={Select} t={t} expanded={sourceControlOpen} toggle={toggleSourceControl} />
       </div>}
-      <section className="sc-wb-explorer-files" data-open={layout.filesOpen} hidden={leftViewOpen || (!explorerSections && !layout.filesOpen)}>
+      <ExplorerFiles layout={primary.layout} className="sc-wb-explorer-files" data-open={layout.filesOpen} hidden={leftViewOpen || (!explorerSections && !layout.filesOpen)}>
         <Button className="sc-wb-section" aria-expanded={layout.filesOpen} aria-controls="sc-wb-file-list" title={t('files')}
           onClick={() => toggleExplorerSection('filesOpen')}><Icon name="chevron" /><strong>{t('files')}</strong><small>{snapshot.indexing ? t('indexing') : snapshot.indexed}</small></Button>
         <div id="sc-wb-file-list" hidden={!layout.filesOpen} className="sc-wb-explorer-content"><Files snapshot={snapshot} workbench={workbench} listDirectory={primary.list} Button={Button} t={t} revealFile={revealFile} visible={leftOpen && !leftViewOpen && layout.filesOpen} directory={directory} /></div>
-      </section>
+      </ExplorerFiles>
       {!leftViewOpen && layout.filesOpen && layout.outlineOpen && <PanelSplitter layout={primary.layout} panel="files" label={t('resizeFiles')} ratio={.85} commit={persistLayout} />}
       <section className="sc-wb-explorer-outline" data-open={layout.outlineOpen} hidden={leftViewOpen || (!explorerSections && !layout.outlineOpen)}>
         <Button className="sc-wb-section" aria-expanded={layout.outlineOpen} aria-controls="sc-wb-outline" title={t('symbols')}
@@ -293,7 +293,7 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
           remote={conversationRemote} detailT={conversationT} openView={openView} openFile={openFile} useChat={useChat} useConversation={useConversation} fileMentions={fileMentions} t={t} />} />
       <nav className="sc-wb-side-rail sc-wb-side-rail-right" aria-label={t('conversationBar')}>{rightTools.map(item =>
         <Button key={item.key} aria-pressed={rightOpen[item.key]} aria-controls={`${sidebarId}-${item.key}`} title={t(item.label)} onClick={() => toggleRight(item.key)}><Icon name={item.icon} /><span>{t(item.label)}</span></Button>)}</nav></div>}
-    </div>
+    </WorkbenchGrid>
     {inlinePanel && !focused && <header className="sc-wb-focused-toolbar"><strong>{panel?.title || panel?.path || t(panel?.kind || 'title')}</strong><Button disabled={panel?.busy} onClick={() => { workbench.panel(null); workbench.view()?.focus(); }}><Icon name="back" />{t('editorReturn')}</Button></header>}
     {(panelOnly || closingConflict || inlinePanel) && <section className={`sc-wb-focused-panel${panel?.kind === 'fileAction' ? ' sc-wb-file-dialog' : ''}`} data-workbench-dialog>{panel ? <PanelContent key={panel.id} panel={panel} workbench={workbench} Button={Button} Select={Select} t={t} /> : <div className="sc-wb-empty">{t('windowContentClosed')}</div>}</section>}
     {closeOnly && !closingConflict && <section className="sc-wb-focused-panel" data-workbench-dialog>{snapshot.closingFile ? <CloseFile path={snapshot.closingFile} workbench={workbench} snapshot={snapshot} Button={Button} t={t} inline /> : <p>{t('windowContentClosed')}</p>}</section>}
@@ -317,5 +317,5 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
       detachTab={openTabWindow ? item => tabLayout.detach(active, item) : undefined} />
     {(!focused || fileOnly || selectionOnly) && <Selection value={snapshot.assistant} workbench={workbench} Button={Button} t={t} palette={snapshot.preferences.palette} preferences={snapshot.preferences} inline={selectionOnly || secondLevel} />}
     </FloatingBoundary></div>
-  </WorkbenchSurface></WorkspaceFrame>;
+  </section></WorkspaceFrame>;
 }

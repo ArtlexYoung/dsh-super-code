@@ -15,12 +15,15 @@ export function usePanelVisibility(layout) {
   return useSyncExternalStore(layout.subscribe, snapshot);
 }
 
-// Changing a dimension updates the grid without re-rendering its content.
-export function WorkbenchSurface({ layout, container, children, ...props }) {
-  const { explorer, reading, files } = useSyncExternalStore(layout.subscribe, layout.snapshot);
-  return <section ref={container} {...props} style={{
-    '--wb-explorer-width': `${explorer}px`, '--wb-reading-width': `${reading}px`, '--wb-files-height': `${files}px`,
-  }}>{children}</section>;
+export function WorkbenchGrid({ layout, ...props }) {
+  const explorer = useSyncExternalStore(layout.subscribe, () => layout.snapshot().explorer);
+  const reading = useSyncExternalStore(layout.subscribe, () => layout.snapshot().reading);
+  return <div {...props} style={{ '--wb-explorer-width': `${explorer}px`, '--wb-reading-width': `${reading}px` }} />;
+}
+
+export function ExplorerFiles({ layout, ...props }) {
+  const height = useSyncExternalStore(layout.subscribe, () => layout.snapshot().files);
+  return <section {...props} style={{ '--wb-files-height': `${height}px` }} />;
 }
 
 export function PanelSplitter({ layout, panel, ...props }) {

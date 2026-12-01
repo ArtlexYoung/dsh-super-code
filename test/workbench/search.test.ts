@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
+import { setImmediate } from 'node:timers/promises'
 import { Context } from '@deepseek-ai/cordis'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import { WorkbenchFiles, MAX_FILE_BYTES } from '../../src/workbench/files.js'
@@ -67,6 +68,37 @@ test('项目位置查询与替换覆盖相同文本范围，分批返回超过50
   for await (const event of searchProject(ctx.fs, files, { cwd: root }, 'demo', query, new AbortController().signal)) if (event.kind === 'file') preview.push(event.path)
   assert.deepEqual([...new Set(positions.filter(event => event.kind === 'matches').map(event => event.path))].sort(), preview.sort())
   assert.deepEqual(positions.at(-1), { kind: 'done', scanned: 3, skipped: 0 })
+})
+
+test('项目搜索最多并行读取六个文件，按枚举顺序发送结果，关闭流时取消余下读取', async t => {
+  await mkdir(validationRoot, { recursive: true })
+  const root = await mkdtemp(join(validationRoot, 'search-prefetch-'))
+  const ctx = new Context(); await ctx.plugin(LocalFileSystem, { cwd: root })
+  t.after(async () => { await ctx.fiber.dispose(); await rm(root, { recursive: true, force: true }) })
+  for (let index = 0; index < 9; index++) await writeFile(join(root, `${index}.txt`), 'needle')
+  const files = new WorkbenchFiles(ctx.fs, async () => ({ cwd: root })), read = files.read.bind(files)
+  const paths = (await ctx.fs.listDir(await ctx.fs.resolve(root))).map(entry => entry.name)
+  const started: string[] = [], cancelled: string[] = []
+  files.read = async (session, path, signal) => {
+    started.push(path)
+    if (paths.indexOf(path) >= 2) {
+      try { await new Promise<void>((_resolve, reject) => {
+        signal?.throwIfAborted()
+        signal?.addEventListener('abort', () => reject(signal.reason), { once: true })
+      }) } catch (error) { cancelled.push(path); throw error }
+    }
+    if (path === paths[0]) await setImmediate()
+    return read(session, path, signal)
+  }
+  const stream = searchProject(ctx.fs, files, { cwd: root }, 'demo', { search: 'needle', replace: '', caseSensitive: true }, new AbortController().signal)
+  const first = await stream.next()
+  const second = await stream.next()
+  await stream.return(undefined)
+  assert(!first.done && first.value.kind === 'file')
+  assert(!second.done && second.value.kind === 'file')
+  assert.deepEqual([first.value.path, second.value.path], paths.slice(0, 2))
+  assert.deepEqual(started, paths.slice(0, 6))
+  assert.deepEqual(cancelled, paths.slice(2, 6))
 })
 
 test('位置查询保留UTF-16列、CRLF与跨行长度，长行只返回匹配附近片段', () => {

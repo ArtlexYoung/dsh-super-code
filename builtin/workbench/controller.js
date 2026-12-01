@@ -446,7 +446,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
     try {
       await list('', abort.signal);
       const listing = await api.project(abort.signal), retained = new Set(); let partial = false, updated = Date.now();
-      const cached = listing.cached || {}, metadata = []; let metadataBytes = 0, yielding = performance.now();
+      const cached = listing.cached || {}, metadata = []; let yielding = performance.now();
       abort.signal.throwIfAborted();
       for (const path of [...directories.keys()].filter(Boolean)) {
         try { await list(path, abort.signal); }
@@ -507,10 +507,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
           abort.signal.throwIfAborted();
           const latest = project.documents.get(path), entry = index.files.get(path);
           if (api.storeIndex && disk && (!latest || !latest.dirty && latest.text === text && latest.version === disk.version) && /^[a-z]+:[a-f0-9]{64}$/.test(entry?.key || '')) {
-            const value = { path, version: disk.version, key: entry.key, filter: Array.from(entry.filter), symbols: index.declarations(path).map(({ name, offset, line, character, kind }) => ({ name, offset, line, character, kind })) };
-            const size = JSON.stringify(value).length;
-            // 限制上传缓存，不限制索引文件数；没被保存的部分下次照常分析。
-            if (metadataBytes + size < 8 * 1024 * 1024) { metadata.push(value); metadataBytes += size; }
+            metadata.push({ path, version: disk.version, key: entry.key });
           }
         } catch (error) {
           if (abort.signal.aborted) throw error;
@@ -525,11 +522,30 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
       for (const path of index.files.keys()) if (!retained.has(path) && path !== current) index.remove(path);
       await updateIndex();
       abort.signal.throwIfAborted();
-      if (metadata.length) await api.storeIndex(metadata, abort.signal);
-      index.progress({ indexPartial: listing.truncated || partial });
+      index.progress({ indexing: false, indexPartial: listing.truncated || partial });
       publish({ tabs: tabs(), indexed: index.files.size, status: listing.truncated ? t('indexLimit') : partial ? message(t, 'indexPartial', { count: index.files.size }) : message(t, 'indexed', { count: index.files.size }) });
+      if (!metadata.length) return;
+      // 让索引状态先呈现，再为缓存上传分批编码，避免同时保留多批符号副本。
+      await new Promise(resolve => setTimeout(resolve, 0));
+      const encoder = new TextEncoder(), uploadLimit = 8 * 1024 * 1024;
+      let batch = [], bytes = 2;
+      for (const { path, version, key } of metadata) {
+        abort.signal.throwIfAborted();
+        const entry = index.files.get(path);
+        if (entry?.key !== key) continue;
+        const value = { path, version, key, filter: Array.from(entry.filter), symbols: index.declarations(path).map(({ name, offset, line, character, kind }) => ({ name, offset, line, character, kind })) };
+        const size = encoder.encode(JSON.stringify(value)).length;
+        if (size + 2 > uploadLimit) continue;
+        if (bytes + size + Number(batch.length > 0) > uploadLimit) {
+          await api.storeIndex(batch, abort.signal);
+          batch = []; bytes = 2;
+        }
+        bytes += size + Number(batch.length > 0); batch.push(value);
+      }
+      abort.signal.throwIfAborted();
+      if (batch.length) await api.storeIndex(batch, abort.signal);
     } catch (error) { if (!abort.signal.aborted) fail(error); }
-    finally { if (scanning === abort) index.progress({ indexing: false }); }
+    finally { if (scanning === abort && index.snapshot().indexing) index.progress({ indexing: false }); }
   }
   async function persist(path) {
     const target = project, doc = target.documents.get(path);

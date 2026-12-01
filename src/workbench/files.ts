@@ -37,13 +37,21 @@ export class WorkbenchFiles {
   async storeIndex(sessionId: string, value: unknown, signal: AbortSignal): Promise<{ persisted: boolean }> {
     signal.throwIfAborted()
     const entries = indexEntries.parse(value), root = await this.rootOf(sessionId, signal), base = await this.fs.resolve(root.cwd, { signal }), index = await this.index(root, signal)
-    for (const entry of entries) {
-      signal.throwIfAborted()
-      try {
-        const target = await this.fs.resolve(entry.path, { cwd: this.fs.processPath(base), signal })
-        if (this.fs.contains(base, target) && (await this.fs.stat(target, signal))?.version === entry.version) index.set(entry)
-      } catch { signal.throwIfAborted(); return { persisted: false } }
-    }
+    const cwd = this.fs.processPath(base), verified: IndexEntry[] = []
+    try {
+      for (let offset = 0; offset < entries.length; offset += 8) {
+        signal.throwIfAborted()
+        const checked = await Promise.all(entries.slice(offset, offset + 8).map(async entry => {
+          const target = await this.fs.resolve(entry.path, { cwd, signal })
+          if (!this.fs.contains(base, target)) return
+          const info = await this.fs.stat(target, signal)
+          if (info?.type === 'file' && info.version === entry.version) return entry
+        }))
+        for (const entry of checked) if (entry) verified.push(entry)
+      }
+    } catch { signal.throwIfAborted(); return { persisted: false } }
+    signal.throwIfAborted()
+    for (const entry of verified) index.set(entry)
     return { persisted: await index.flush(root, signal) }
   }
 
@@ -97,7 +105,8 @@ export class WorkbenchFiles {
 
   async project(sessionId: string, signal?: AbortSignal): Promise<WorkbenchProject> {
     const { root } = await this.locate(sessionId, '', signal)
-    const cache = await this.index(await this.rootOf(sessionId, signal), signal || new AbortController().signal), cached: Record<string, IndexEntry> = Object.create(null)
+    const options = await this.rootOf(sessionId, signal), active = signal ?? new AbortController().signal
+    const cache = await this.index(options, active), cached: Record<string, IndexEntry> = Object.create(null)
     const queue = [{ target: root, path: '' }], seen = new Set([root.targetKey]), files: string[] = []
     while (queue.length) {
       signal?.throwIfAborted()
@@ -119,6 +128,7 @@ export class WorkbenchFiles {
         }
       }
     }
+    cache.retryWrite(options, active)
     return { files, truncated: false, ...(Object.keys(cached).length ? { cached } : {}) }
   }
 }

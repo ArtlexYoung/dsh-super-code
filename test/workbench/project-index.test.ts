@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import { WorkbenchFiles } from '../../src/workbench/files.js'
+import type { IndexEntry } from '../../src/workbench/project-index.js'
 import type { WorkbenchRoot } from '../../src/workbench/files.js'
 import { ProjectIndex, INDEX_BYTES } from '../../src/workbench/project-index.js'
 import { textFilter } from '../../src/workbench/text-filter.js'
@@ -12,7 +13,7 @@ import { searchProject } from '../../src/workbench/search.js'
 import { SymbolIndex, analyze } from '../../builtin/workbench/analysis/index.js'
 import { validationRoot } from '../validation-root.js'
 
-const signal = new AbortController().signal, cachePath = '.dsh-super-code/index/workbench-v1.json'
+const signal = new AbortController().signal, cachePath = '.dsh-super-code/index/workbench-v2.json'
 async function fixture(t: any) {
   await mkdir(validationRoot, { recursive: true })
   const root = await mkdtemp(join(validationRoot, 'project-cache-')), ctx = new Context()
@@ -86,7 +87,7 @@ test('重启后搜索跳过未变文件，新增、删除与外部修改即时�
   const result = await collect(create(), 'beta-target')
   assert.deepEqual(result.filter(event => event.kind === 'matches').map(event => event.path).sort(), ['a.txt', 'c.txt'])
   assert.deepEqual(result.at(-1), { kind: 'done', scanned: 2, skipped: 0 })
-  assert.ok(!JSON.parse(await readFile(join(root, cachePath), 'utf8')).entries.some((entry: any) => entry.path === 'b.txt'))
+  assert.ok(!JSON.parse(await readFile(join(root, cachePath), 'utf8')).entries.some(([path]: [string]) => path === 'b.txt'))
 })
 
 for (const contents of ['user-owned-file', '{"owner":"dsh-super-code-workbench","format":999,"entries":[]}', '{broken']) test('未知或损坏缓存不覆盖用户内容：' + contents.slice(0, 20), async t => {
@@ -146,6 +147,26 @@ test('容量预算淘汰缓存但不截断项目；并发写入结果可冷启�
   assert.ok(cold.get('x'.repeat(3500) + '4999.ts', 'v1'))
 })
 
+test('缓存满时重复补交符号不会把已缓存的符号淘汰', async t => {
+  const { root, ctx, options } = await fixture(t)
+  const index = await ProjectIndex.open(ctx.fs, options, signal)
+  const name = '符'.repeat(400_000)
+  const entry: IndexEntry = { path: 'first.ts', version: 'v1', filter: Array<number>(64).fill(0), key: 'js:' + 'a'.repeat(64),
+    symbols: Array.from({ length: 8 }, (_, offset) => ({ name, offset, line: 1, character: offset, kind: 'variable' })) }
+  const overflow = { ...entry, path: 'overflow.ts' }
+  index.set(entry)
+  assert.equal(await index.flush(options, signal), true)
+  const before = await stat(join(root, cachePath))
+  for (let retry = 0; retry < 2; retry++) {
+    const cold = await ProjectIndex.open(ctx.fs, options, signal)
+    cold.set(overflow)
+    assert.ok(cold.get(entry.path, entry.version))
+    assert.equal(cold.get(overflow.path, overflow.version), undefined)
+    assert.equal(await cold.flush(options, signal), true)
+    assert.equal((await stat(join(root, cachePath))).mtimeMs, before.mtimeMs)
+  }
+})
+
 test('远程文件系统使用远端目标和原子写入，不把项目地址当成本机路径', async t => {
   const { root, ctx, create } = await fixture(t)
   await writeFile(join(root, 'main.ts'), 'export const remoteValue = 1')
@@ -183,13 +204,29 @@ test('写入失败和取消不破坏旧缓存，另一宿主写入不被覆盖',
   assert.equal(await first.flush(options, signal), true)
 })
 
+test('重开时继续使用内存里的有效符号，并重试之前失败的缓存写入', { timeout: 3000 }, async t => {
+  const { root, ctx, create } = await fixture(t), files = create()
+  await writeFile(join(root, 'main.ts'), 'export const value = 1')
+  const value = await metadata(files, 'main.ts'), write = ctx.fs.writeText.bind(ctx.fs)
+  ctx.fs.writeText = async () => { throw Object.assign(new Error('denied'), { code: 'EACCES' }) }
+  assert.deepEqual(await files.storeIndex('demo', [value], signal), { persisted: false })
+  const written = Promise.withResolvers<void>()
+  ctx.fs.writeText = async (...args) => {
+    try { const result = await write(...args); written.resolve(); return result }
+    catch (error) { written.reject(error); throw error }
+  }
+  assert.deepEqual((await files.project('demo', signal)).cached?.['main.ts'], value)
+  await written.promise
+  assert.deepEqual((await create().project('demo', signal)).cached?.['main.ts'], value)
+})
+
 test('校验和不符和其他项目的缓存均不复用，仍可完整搜索', async t => {
   const { root, ctx, options, create } = await fixture(t)
   await writeFile(join(root, 'main.ts'), 'export const value = 1')
   const files = create(), value = await metadata(files, 'main.ts')
   await files.storeIndex('demo', [value], signal)
   const original = await readFile(join(root, cachePath), 'utf8'), altered = JSON.parse(original)
-  altered.entries[0].filter.fill(0)
+  altered.entries[0][2].fill(0)
   await writeFile(join(root, cachePath), JSON.stringify(altered))
   assert.equal((await create().project('demo', signal)).cached, undefined)
   const result = await Array.fromAsync(searchProject(ctx.fs, create(), options, 'demo', { search: 'value', replace: '', caseSensitive: true }, signal))

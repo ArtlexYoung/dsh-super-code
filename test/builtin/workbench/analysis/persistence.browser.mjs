@@ -20,20 +20,25 @@ let files=createFiles(),reads=[];
 const texts={'main.ts':"import {run} from './right';\nrun(1);",'right.ts':'/** 计算值。 */\nexport function run(value: number) {return value+1;}', 'other.ts':'export const unrelated = "source-body-private";'};
 for(const[path,text]of Object.entries(texts))await writeFile(join(root,path),text);
 const fixture=`import{createWorkbench}from'./builtin/workbench/controller.js';import{analyze}from'./builtin/workbench/analysis/index.js';
-let calls=0;const reads=[];const api={list:async()=>({entries:[],truncated:false}),fileOperation:async()=>({path:'/demo'}),project:async signal=>(await fetch('/project',{signal})).json(),
+let calls=0,stored=0;const reads=[],stores=[];const api={list:async()=>({entries:[],truncated:false}),fileOperation:async()=>({path:'/demo'}),project:async signal=>(await fetch('/project',{signal})).json(),
 read:async(path,signal)=>{reads.push({path,signal});return (await fetch('/read?path='+encodeURIComponent(path),{signal})).json()},
-storeIndex:async(entries,signal)=>(await fetch('/store',{method:'POST',body:JSON.stringify(entries),signal})).json()};
+storeIndex:async(entries,signal)=>{stores.push({entries,signal});const result=await (await fetch('/store',{method:'POST',body:JSON.stringify(entries),signal})).json();stored++;return result}};
 const c=createWorkbench(api,k=>k);const original=c.index.analyzer;c.index.analyzer=(...args)=>{calls++;return original(...args)};
-window.test={c,reads,calls:()=>calls,ready:c.attach(document.getElementById('editor'),document.body),dispose:()=>c.dispose()};`;
+window.test={c,reads,stores,stored:()=>stored,calls:()=>calls,ready:c.attach(document.getElementById('editor'),document.body),dispose:()=>c.dispose()};`;
 const worker=await build({entryPoints:[join(repo,'builtin/workbench/analysis/worker.js')],bundle:true,write:false,format:'iife',platform:'browser'});
 const app=await build({stdin:{contents:fixture,resolveDir:repo,loader:'js'},bundle:true,write:false,format:'esm',platform:'browser',define:{__WORKBENCH_ANALYSIS_WORKER__:JSON.stringify(worker.outputFiles[0].text)}});
-let firstReadGate;
+let firstReadGate, storeGate;
 const server=createServer(async(req,res)=>{
   try{
     const url=new URL(req.url,'http://localhost');res.setHeader('content-type','application/json');
     if(url.pathname==='/project')res.end(JSON.stringify(await files.project('demo')));
     else if(url.pathname==='/read'){const path=url.searchParams.get('path');reads.push(path);const gate=firstReadGate;firstReadGate=undefined;if(gate)await gate;res.end(JSON.stringify(await files.read('demo',path)))}
-    else if(url.pathname==='/store'){const chunks=[];for await(const chunk of req)chunks.push(chunk);res.end(JSON.stringify(await files.storeIndex('demo',JSON.parse(Buffer.concat(chunks).toString()),new AbortController().signal)))}
+    else if(url.pathname==='/store'){
+      const chunks=[];for await(const chunk of req)chunks.push(chunk);
+      const abort=new AbortController();res.on('close',()=>abort.abort());
+      const gate=storeGate;storeGate=undefined;if(gate)await gate;
+      if(!abort.signal.aborted)res.end(JSON.stringify(await files.storeIndex('demo',JSON.parse(Buffer.concat(chunks).toString()),abort.signal)));
+    }
     else if(url.pathname==='/app.js'){res.setHeader('content-type','text/javascript');res.end(app.outputFiles[0].contents)}
     else{res.setHeader('content-type','text/html');res.end('<!doctype html><div id="editor" style="height:600px"></div><script type="module" src="/app.js"></script>')}
   }catch(error){res.statusCode=500;res.end(JSON.stringify({error:error.message}))}
@@ -92,11 +97,36 @@ try{
       await rm(join(root, '.dsh-super-code'), { recursive: true, force: true });
     }
   });
+  await test('缓存写入等待时索引已可用，刷新会取消旧上传并重新写入', async () => {
+    const page = await browser.newPage();
+    let release;
+    storeGate = new Promise(resolve => { release = resolve; });
+    try {
+      await page.goto(`http://127.0.0.1:${server.address().port}`);
+      await page.waitForFunction(() => window.test?.stores.length === 1);
+      const result = await page.evaluate(async () => {
+        const { c, stores } = window.test;
+        const ready = !c.snapshot().indexing;
+        const symbols = c.index.declarations('right.ts').map(symbol => symbol.name);
+        await c.refresh();
+        return { ready, symbols, aborted: stores[0].signal.aborted, uploads: stores.length };
+      });
+      assert.deepEqual(result, { ready: true, symbols: ['run'], aborted: true, uploads: 2 });
+      assert.equal((await createFiles().project('demo')).cached?.['right.ts']?.symbols[0].name, 'run');
+    } finally {
+      release();
+      storeGate = undefined;
+      await page.evaluate(() => window.test?.dispose());
+      await page.close();
+      files = createFiles(); reads = [];
+      await rm(join(root, '.dsh-super-code'), { recursive: true, force: true });
+    }
+  });
   await test('实际 Worker 和磁盘缓存：冷启跳过解析、增量刷新与按需跳转',async()=>{
     const errors=[];
-    async function open(){const page=await browser.newPage();page.on('pageerror',error=>errors.push(error.message));await page.goto('http://127.0.0.1:'+server.address().port);await page.waitForFunction(()=>window.test?.c.snapshot().indexed===3&&!window.test.c.snapshot().indexing);return page}
-    let page=await open();assert.equal(reads.length,3);assert.equal(await page.evaluate(()=>window.test.calls()),3);
-    const cache=join(root,'.dsh-super-code/index/workbench-v1.json'),content=await readFile(cache,'utf8');
+    async function open(){const page=await browser.newPage();page.on('pageerror',error=>errors.push(error.message));await page.goto('http://127.0.0.1:'+server.address().port);await page.waitForFunction(()=>window.test?.c.snapshot().indexed===3&&!window.test.c.snapshot().indexing);await page.evaluate(()=>window.test.ready);return page}
+    let page=await open();await page.waitForFunction(()=>window.test.stored()===1);assert.equal(reads.length,3);assert.equal(await page.evaluate(()=>window.test.calls()),3);
+    const cache=join(root,'.dsh-super-code/index/workbench-v2.json'),content=await readFile(cache,'utf8');
     assert.doesNotMatch(content,/source-body-private|计算值|return value/);
     await page.evaluate(()=>window.test.dispose());await page.close();files=createFiles();reads=[];
     page=await open();assert.deepEqual(reads,[]);assert.equal(await page.evaluate(()=>window.test.calls()),0);

@@ -126,7 +126,7 @@ try{
     const errors=[];
     async function open(){const page=await browser.newPage();page.on('pageerror',error=>errors.push(error.message));await page.goto('http://127.0.0.1:'+server.address().port);await page.waitForFunction(()=>window.test?.c.snapshot().indexed===3&&!window.test.c.snapshot().indexing);await page.evaluate(()=>window.test.ready);return page}
     let page=await open();await page.waitForFunction(()=>window.test.stored()===1);assert.equal(reads.length,3);assert.equal(await page.evaluate(()=>window.test.calls()),3);
-    const cache=join(root,'.dsh-super-code/index/workbench-v2.json'),content=await readFile(cache,'utf8');
+    const cache=join(root,'.dsh-super-code/index/workbench-v3.json'),content=await readFile(cache,'utf8');
     assert.doesNotMatch(content,/source-body-private|计算值|return value/);
     await page.evaluate(()=>window.test.dispose());await page.close();files=createFiles();reads=[];
     page=await open();assert.deepEqual(reads,[]);assert.equal(await page.evaluate(()=>window.test.calls()),0);

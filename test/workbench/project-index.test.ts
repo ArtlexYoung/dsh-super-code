@@ -14,7 +14,7 @@ import { searchProject } from '../../src/workbench/search.js'
 import { SymbolIndex, analyze } from '../../builtin/workbench/analysis/index.js'
 import { validationRoot } from '../validation-root.js'
 
-const signal = new AbortController().signal, cachePath = '.dsh-super-code/index/workbench-v2.json'
+const signal = new AbortController().signal, cachePath = '.dsh-super-code/index/workbench-v3.json'
 async function fixture(t: any) {
   await mkdir(validationRoot, { recursive: true })
   const root = await mkdtemp(join(validationRoot, 'project-cache-')), ctx = new Context()
@@ -54,6 +54,28 @@ test('冷启动复用版本与精简符号，不落盘源码；详细文档仍�
   assert.equal(calls, 1)
   await writeFile(join(root, 'main.ts'), 'export const changed = 1')
   assert.equal((await create().project('demo', signal)).cached, undefined)
+})
+
+test('磁盘符号编号可以还原全部类型，损坏的编号不进入索引', async t => {
+  const { root, ctx, options } = await fixture(t)
+  const kinds = ['function', 'variable', 'property', 'selector', 'tag', 'schema'] as const
+  const entry: IndexEntry = {
+    path: 'all.ts', version: 'v1', filter: Array<number>(64).fill(0), key: 'js:' + 'a'.repeat(64),
+    symbols: kinds.map((kind, offset) => ({ name: kind, offset, line: 0, character: offset, kind })),
+  }
+  const index = await ProjectIndex.open(ctx.fs, options, signal)
+  index.set(entry)
+  assert.equal(await index.flush(options, signal), true)
+  const packed = JSON.parse(await readFile(join(root, cachePath), 'utf8'))
+  assert.equal(packed.format, 3)
+  assert.deepEqual(packed.entries[0][4].map((symbol: [string, number, number, number, number]) => symbol[4]), [0, 1, 2, 3, 4, 5])
+  const reopened = await ProjectIndex.open(ctx.fs, options, signal)
+  assert.deepEqual(reopened.get(entry.path, entry.version), entry)
+  packed.entries[0][4][0][4] = 6
+  packed.checksum = createHash('sha256').update(JSON.stringify(packed.entries)).digest('hex')
+  await writeFile(join(root, cachePath), JSON.stringify(packed))
+  const invalid = await ProjectIndex.open(ctx.fs, options, signal)
+  assert.equal(invalid.get(entry.path, entry.version), undefined)
 })
 
 test('JSON 空键和带注释的 JSONC 不会阻止整个项目保存符号缓存', async t => {

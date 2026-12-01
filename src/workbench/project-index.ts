@@ -5,8 +5,8 @@ import type { WorkbenchRoot } from './files.js'
 
 export const INDEX_BYTES: number = 16 * 1024 * 1024
 const OWNER = 'dsh-super-code-workbench'
-const CACHE_PATH = '.dsh-super-code/index/workbench-v2.json'
-const FORMAT = 2
+const CACHE_PATH = '.dsh-super-code/index/workbench-v3.json'
+const FORMAT = 3
 const ENTRY_BYTES = INDEX_BYTES - 1024
 const FILTER_WORDS = 64
 const MAX_FILTER_WORD = 0xffffffff
@@ -17,7 +17,9 @@ const filter = z.array(z.number().int().min(0).max(MAX_FILTER_WORD)).length(FILT
 const key = z.string().regex(/^[a-z]+:[a-f0-9]{64}$/)
 const position = z.number().int().nonnegative().max(MAX_SYMBOL_CHARS)
 const name = z.string().min(1).max(MAX_SYMBOL_CHARS)
+// 元组中的符号类型使用下列固定顺序的编号。改变顺序时必须更新磁盘格式版本。
 const kind = z.enum(['function', 'variable', 'property', 'selector', 'tag', 'schema'])
+const symbolKinds = kind.options
 const symbol = z.object({ name, offset: position, line: position, character: position, kind }).strict()
 export interface IndexSymbol { name: string; offset: number; line: number; character: number; kind: 'function' | 'variable' | 'property' | 'selector' | 'tag' | 'schema' }
 export interface IndexEntry { path: string; version: string; filter: number[]; key?: string; symbols?: IndexSymbol[] }
@@ -25,8 +27,7 @@ const orderedOffsets = <T>(symbols: T[], offset: (symbol: T) => number): boolean
 const entry: z.ZodType<IndexEntry> = z.object({ path, version, filter, key: key.optional(), symbols: z.array(symbol).optional() })
   .strict().refine(value => (value.key === undefined) === (value.symbols === undefined) && (!value.symbols || orderedOffsets(value.symbols, symbol => symbol.offset)))
 export const indexEntries: z.ZodType<IndexEntry[]> = z.array(entry)
-type PackedSymbol = [string, number, number, number, IndexSymbol['kind']]
-const symbolKinds = new Set<unknown>(kind.options)
+type PackedSymbol = [string, number, number, number, number]
 
 function unsignedInteger(value: unknown, maximum: number): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= maximum
@@ -42,7 +43,7 @@ function validPackedSymbols(value: unknown): value is PackedSymbol[] {
   for (const item of value) {
     if (!Array.isArray(item) || item.length !== 5) return false
     const [name, offset, line, character, kind]: unknown[] = item
-    if (typeof name !== 'string' || !name.length || name.length > MAX_SYMBOL_CHARS || !symbolKinds.has(kind)) return false
+    if (typeof name !== 'string' || !name.length || name.length > MAX_SYMBOL_CHARS || !unsignedInteger(kind, symbolKinds.length - 1)) return false
     if (!unsignedInteger(offset, MAX_SYMBOL_CHARS) || offset < previousOffset || !unsignedInteger(line, MAX_SYMBOL_CHARS) || !unsignedInteger(character, MAX_SYMBOL_CHARS)) return false
     previousOffset = offset
   }
@@ -56,10 +57,10 @@ type PackedEntry = z.infer<typeof packedEntry>
 const envelope = z.object({ owner: z.literal(OWNER), format: z.literal(FORMAT), root: z.string(), checksum: z.string(), entries: z.array(packedEntry) }).strict()
 const digest = (text: string): string => createHash('sha256').update(text).digest('hex')
 const pack = ({ path, version, filter, key, symbols }: IndexEntry): PackedEntry => [path, version, filter, key ?? null,
-  symbols?.map(({ name, offset, line, character, kind }) => [name, offset, line, character, kind]) ?? null]
+  symbols?.map(({ name, offset, line, character, kind }) => [name, offset, line, character, symbolKinds.indexOf(kind)]) ?? null]
 function unpack([path, version, filter, key, symbols]: PackedEntry): IndexEntry {
   if (key === null || symbols === null) return { path, version, filter }
-  return { path, version, filter, key, symbols: symbols.map(([name, offset, line, character, kind]) => ({ name, offset, line, character, kind })) }
+  return { path, version, filter, key, symbols: symbols.map(([name, offset, line, character, kind]) => ({ name, offset, line, character, kind: symbolKinds[kind]! })) }
 }
 
 /** 缓存只拥有元数据；读取失败或预算不足均回到完整扫描。 */

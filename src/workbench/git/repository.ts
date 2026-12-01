@@ -1,6 +1,7 @@
 import * as native from 'node:fs/promises'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
+import type { Stats } from 'node:fs'
 import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
 import type { PromiseFsClient } from 'isomorphic-git'
 import { library } from './library.js'
@@ -37,11 +38,46 @@ async function builtinHead(options: Options): Promise<string | null> {
   catch (error) { if (error instanceof git.Errors.NotFoundError) return null; throw error }
 }
 
+const INDEX_PATH = '.git/index'
+
+async function builtinStatus(options: Options, signal: AbortSignal) {
+  const indexPath = join(options.dir, INDEX_PATH)
+  const disk = options.fs.promises
+  const indexStat = async (): Promise<Stats | null> => {
+    try { return await disk.lstat(indexPath) }
+    catch (error) { if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return null; throw error }
+  }
+  const before = await indexStat()
+  if (!before?.isFile()) {
+    const rows = await git.statusMatrix({ ...options, cache: {}, refresh: false })
+    const index = await optionalFile(options, INDEX_PATH)
+    if (!before && await indexStat()) throw new Error('WORKBENCH_GIT_STALE')
+    return { rows, index }
+  }
+
+  // The Git walker checks the index once per tracked file under its own lock.
+  // Keep one index revision per scan, leaving worktree reads on the checked filesystem.
+  const fs = { promises: {
+    ...disk,
+    lstat: async (path: string) => {
+      signal.throwIfAborted()
+      return path === indexPath ? before : disk.lstat(path)
+    },
+  } }
+  const rows = await git.statusMatrix({ ...options, fs, cache: {}, refresh: false })
+  const index = await optionalFile(options, INDEX_PATH)
+  const after = await indexStat()
+  if (!after || before.dev !== after.dev || before.ino !== after.ino || before.mode !== after.mode ||
+      before.size !== after.size || before.mtimeMs !== after.mtimeMs || before.ctimeMs !== after.ctimeMs) throw new Error('WORKBENCH_GIT_STALE')
+  signal.throwIfAborted()
+  return { rows, index }
+}
+
 async function snapshot(options: Options, writable: boolean, signal: AbortSignal, details = true): Promise<GitState> {
   const state: GitState = { exists: await hasGitDirectory(options), version: '', branch: null, head: null, writable, changes: [], branches: [], remotes: [], history: [], author: { name: '', email: '' }, backend: 'builtin', merging: false, remoteBranches: [] }
   const hash = createHash('sha256')
   if (state.exists) {
-    const rows = await git.statusMatrix({ ...options, refresh: false })
+    const { rows, index } = await builtinStatus(options, signal)
     state.changes = rows.filter(([, head, worktree, stage]) => head !== worktree || head !== stage).map(([path, head, worktree, stage]) => ({ path, head, worktree, stage }))
     state.branch = await git.currentBranch(options) || null
     state.head = await builtinHead(options)
@@ -65,7 +101,7 @@ async function snapshot(options: Options, writable: boolean, signal: AbortSignal
     }
     if (details && state.head) state.history = (await git.log({ ...options, depth: 30 })).map(({ oid, commit }) => ({ oid, message: commit.message, author: commit.author.name, timestamp: commit.author.timestamp }))
     if (details) state.author = { name: await git.getConfig({ ...options, path: 'user.name' }) || '', email: await git.getConfig({ ...options, path: 'user.email' }) || '' }
-    for (const file of ['.git/HEAD', '.git/index', '.git/config', '.git/MERGE_HEAD']) hash.update(await optionalFile(options, file))
+    for (const file of ['.git/HEAD', INDEX_PATH, '.git/config', '.git/MERGE_HEAD']) hash.update(file === INDEX_PATH ? index : await optionalFile(options, file))
     await updateFileVersions(hash, options.dir, state.changes, path => options.fs.promises.lstat(path), signal)
   }
   hash.update(JSON.stringify([state.head, state.branch, state.branches, state.remoteBranches, state.remotes, state.merging]))

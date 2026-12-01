@@ -25,15 +25,18 @@ export function decodeFile(bytes: Uint8Array): { text: string; encoding: FileEnc
 
 export function encodeFile(text: string, encoding: FileEncoding): Buffer {
   if (/[\uD800-\uDFFF]/u.test(text)) throw new Error('WORKBENCH_NOT_TEXT')
-  if (encoding === 'utf8') return Buffer.from(text.replace(/^\ufeff/, ''))
-  const value = '\ufeff' + text.replace(/^\ufeff/, '')
+  if (encoding === 'utf8') return Buffer.from(text)
+  const value = '\ufeff' + text
   if (encoding === 'utf8bom') return Buffer.from(value)
   const bytes = Buffer.from(value, 'utf16le')
   return encoding === 'utf16be' ? bytes.swap16() : bytes
 }
 
 export function transformFile(bytes: Uint8Array, format: FileFormat): Buffer {
-  const { text, encoding } = decodeFile(bytes)
+  const decoded = decodeFile(bytes)
+  const { encoding } = decoded
+  // The normal UTF-8 editor keeps the signature in its buffer for exact saves.
+  const text = encoding === 'utf8bom' ? decoded.text.slice(1) : decoded.text
   if (format.kind === 'encoding') return encodeFile(text, format.value)
   if (format.kind === 'eol') return encodeFile(text.replace(/\r\n?|\n/g, { lf: '\n', crlf: '\r\n', cr: '\r' }[format.value]), encoding)
   let source = 0, count = 0

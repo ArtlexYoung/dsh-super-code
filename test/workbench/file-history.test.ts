@@ -273,3 +273,20 @@ test('目录的换行和编码转换分别生成撤销记录，可连续撤销�
   await assert.rejects(run({ action: 'undo', token: encoding.token }), /WORKBENCH_CONFLICT/)
   assert.deepEqual((await readFile(a)).subarray(0, 2), Buffer.from([0xff, 0xfe]))
 })
+
+test('换行和编码转换只处理文件签名，保留紧随其后的 U+FEFF 字符', async t => {
+  const { root, run } = await fixture(t)
+  const path = 'signature.txt', target = join(root, path)
+  const original = '\ufeff\ufeff中文\r\n'
+  await writeFile(target, original)
+  await run({ action: 'format', path, recursive: false, format: { kind: 'eol', value: 'lf' } })
+  assert.equal(await readFile(target, 'utf8'), '\ufeff\ufeff中文\n')
+  await run({ action: 'format', path, recursive: false, format: { kind: 'encoding', value: 'utf16le' } })
+  assert.deepEqual(await readFile(target), Buffer.from('\ufeff\ufeff中文\n', 'utf16le'))
+  const conversion = await run({ action: 'format', path, recursive: false, format: { kind: 'encoding', value: 'utf8' } })
+  assert.equal(await readFile(target, 'utf8'), '\ufeff中文\n')
+  await run({ action: 'undo', token: conversion.token })
+  assert.deepEqual(await readFile(target), Buffer.from('\ufeff\ufeff中文\n', 'utf16le'))
+  await run({ action: 'redo', token: conversion.token })
+  assert.equal(await readFile(target, 'utf8'), '\ufeff中文\n')
+})

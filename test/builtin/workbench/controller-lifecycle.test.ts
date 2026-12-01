@@ -868,7 +868,7 @@ test('定义查询尚未完成时重新导航到当前文件，也取消旧查�
 })
 
 test('另一视图的文件写入优先于索引预读，失败和重新索引后能继续', { timeout: 5000 }, async t => {
-  const paths = Array.from({ length: 9 }, (_, index) => `source-${index}.ts`)
+  const paths = Array.from({ length: 17 }, (_, index) => `source-${index}.ts`)
   const reads: string[] = []
   const firstReads = Promise.withResolvers<void>(), releaseReads = Promise.withResolvers<void>()
   const writing = Promise.withResolvers<void>(), finishWrite = Promise.withResolvers<void>()
@@ -877,7 +877,7 @@ test('另一视图的文件写入优先于索引预读，失败和重新索引�
     project: async () => ({ files: listing, truncated: false }),
     read: async (path: string) => {
       reads.push(path)
-      if (reads.length === 4) firstReads.resolve()
+      if (reads.length === 8) firstReads.resolve()
       await releaseReads.promise
       return { path, text: 'export const value = 1', version: 'v1' }
     },
@@ -902,16 +902,16 @@ test('另一视图的文件写入优先于索引预读，失败和重新索引�
     await writing.promise
     releaseReads.resolve()
     await new Promise(resolve => setImmediate(resolve))
-    assert.deepEqual(reads, paths.slice(0, 4))
+    assert.deepEqual(reads, paths.slice(0, 8))
     assert.equal(workbench.snapshot().indexing, true)
 
     const retryIndex = workbench.refresh()
     await first
-    assert.deepEqual(reads, paths.slice(0, 4))
+    assert.deepEqual(reads, paths.slice(0, 8))
     finishWrite.resolve()
     await failed
     await retryIndex
-    assert.deepEqual(reads, [...paths.slice(0, 4), ...paths])
+    assert.deepEqual(reads, [...paths.slice(0, 8), ...paths])
     assert.equal(workbench.snapshot().indexed, paths.length)
     assert.equal(workbench.snapshot().indexing, false)
     failWrite = false

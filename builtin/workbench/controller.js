@@ -510,7 +510,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
       // 已发出的读取可以结束。前台写入期间不再补充预读，完成后从原进度继续。
       function queueReads() {
         abort.signal.throwIfAborted();
-        while (!target.locked && reads.size < 4 && nextRead < scanPaths.length) {
+        while (!target.locked && reads.size < 8 && nextRead < scanPaths.length) {
           const path = scanPaths[nextRead++], doc = project.documents.get(path);
           if (doc ? doc.text !== doc.original : cached[path]) continue;
           const version = doc?.version;

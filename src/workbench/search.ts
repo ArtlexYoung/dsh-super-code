@@ -44,7 +44,7 @@ export async function* searchProject(fs: FileSystem, files: WorkbenchFiles, root
         // Start the reads together, but stream each result as soon as its turn arrives.
         const reads = batch.map(({ path, cached }) => {
           if (cached && !input.regexp && !buffers.has(path) && !mayContain(Uint32Array.from(cached.filter), input.search)) return null
-          return files.read(sessionId, path, readSignal).then(file => ({ file }), (error: unknown) => ({ error }))
+          return files.read(sessionId, path, readSignal, base).then(file => ({ file }), (error: unknown) => ({ error }))
         })
         for (const [index, { path, cached }] of batch.entries()) {
           signal.throwIfAborted()

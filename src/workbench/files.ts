@@ -59,9 +59,13 @@ export class WorkbenchFiles {
     pathSchema.parse(path)
     const { cwd, policy } = await this.rootOf(sessionId, signal)
     const root = await this.fs.resolve(cwd, { signal })
-    const target = path ? await this.fs.resolve(path, { cwd: this.fs.processPath(root), signal }) : root
+    return { root, target: path ? await this.resolveTarget(root, path, signal) : root, policy }
+  }
+
+  private async resolveTarget(root: FsTarget, path: string, signal?: AbortSignal): Promise<FsTarget> {
+    const target = await this.fs.resolve(path, { cwd: this.fs.processPath(root), signal })
     if (!this.fs.contains(root, target)) throw new Error('WORKBENCH_PATH')
-    return { root, target, policy }
+    return target
   }
 
   async list(sessionId: string, path: string, signal?: AbortSignal): Promise<{ entries: WorkbenchEntry[]; truncated: boolean }> {
@@ -72,9 +76,9 @@ export class WorkbenchFiles {
     return { entries, truncated: false }
   }
 
-  async read(sessionId: string, path: string, signal?: AbortSignal): Promise<WorkbenchFile> {
+  async read(sessionId: string, path: string, signal?: AbortSignal, projectRoot?: FsTarget): Promise<WorkbenchFile> {
     pathSchema.min(1).parse(path)
-    const { target } = await this.locate(sessionId, path, signal)
+    const target = projectRoot ? await this.resolveTarget(projectRoot, path, signal) : (await this.locate(sessionId, path, signal)).target
     const info = await this.fs.stat(target, signal)
     if (!info || info.type !== 'file') throw new Error('WORKBENCH_NOT_FILE')
     if (info.size !== undefined && info.size > MAX_FILE_BYTES) throw new Error('WORKBENCH_FILE_SIZE')

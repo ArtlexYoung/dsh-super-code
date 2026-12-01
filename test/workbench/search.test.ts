@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
+import { mkdtemp, mkdir, writeFile, rm, symlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setImmediate } from 'node:timers/promises'
 import { Context } from '@deepseek-ai/cordis'
@@ -58,8 +58,14 @@ test('项目位置查询与替换覆盖相同文本范围，分批返回超过50
   const ctx = new Context(); await ctx.plugin(LocalFileSystem, { cwd: root })
   t.after(async () => { await ctx.fiber.dispose(); await rm(root, { recursive: true, force: true }) })
   for (const name of ['main.ts', 'notes.txt', 'Dockerfile']) await writeFile(join(root, name), 'needle\n'.repeat(name === 'Dockerfile' ? 650 : 1))
-  const files = new WorkbenchFiles(ctx.fs, async () => ({ cwd: root })), read = files.read.bind(files), reads = new Map<string, number>()
-  files.read = async (id, path, signal) => { reads.set(path, (reads.get(path) || 0) + 1); return read(id, path, signal) }
+  let rootLookups = 0
+  const files = new WorkbenchFiles(ctx.fs, async () => { rootLookups++; return { cwd: root } })
+  const read = files.read.bind(files), reads = new Map<string, number>()
+  files.read = async (...args) => {
+    const [, path] = args
+    reads.set(path, (reads.get(path) || 0) + 1)
+    return read(...args)
+  }
   const query = { search: 'needle', replace: '', caseSensitive: true }, positions: any[] = [], preview: string[] = []
   for await (const event of searchProject(ctx.fs, files, { cwd: root }, 'demo', { ...query, locations: true }, new AbortController().signal)) positions.push(event)
   assert.equal(positions.filter(event => event.kind === 'matches').reduce((n, event) => n + event.matches.length, 0), 652)
@@ -68,6 +74,36 @@ test('项目位置查询与替换覆盖相同文本范围，分批返回超过50
   for await (const event of searchProject(ctx.fs, files, { cwd: root }, 'demo', query, new AbortController().signal)) if (event.kind === 'file') preview.push(event.path)
   assert.deepEqual([...new Set(positions.filter(event => event.kind === 'matches').map(event => event.path))].sort(), preview.sort())
   assert.deepEqual(positions.at(-1), { kind: 'done', scanned: 3, skipped: 0 })
+  assert.equal(rootLookups, 0)
+})
+
+test('搜索复用项目根目录时仍检查真实路径和读取前后的文件版本', async t => {
+  await mkdir(validationRoot, { recursive: true })
+  const fixture = await mkdtemp(join(validationRoot, 'search-root-'))
+  const root = join(fixture, 'project')
+  await mkdir(root)
+  const ctx = new Context(); await ctx.plugin(LocalFileSystem, { cwd: root })
+  t.after(async () => { await ctx.fiber.dispose(); await rm(fixture, { recursive: true, force: true }) })
+  const files = new WorkbenchFiles(ctx.fs, async () => ({ cwd: root }))
+  const base = await ctx.fs.resolve(root)
+  const signal = new AbortController().signal
+  const external = join(fixture, 'outside.txt')
+  await writeFile(external, 'outside')
+  if (process.platform !== 'win32') {
+    await symlink(external, join(root, 'outside.txt'))
+    await assert.rejects(files.read('demo', 'outside.txt', signal, base), /WORKBENCH_PATH/)
+  }
+  const target = join(root, 'repeat.txt')
+  await writeFile(target, 'before')
+  const readBytes = ctx.fs.readBytes.bind(ctx.fs)
+  ctx.fs.readBytes = async (...args) => {
+    const bytes = await readBytes(...args)
+    await writeFile(target, 'after version change')
+    return bytes
+  }
+  await assert.rejects(files.read('demo', 'repeat.txt', signal, base), /WORKBENCH_CONFLICT/)
+  ctx.fs.readBytes = readBytes
+  assert.equal((await files.read('demo', 'repeat.txt', signal, base)).text, 'after version change')
 })
 
 test('项目搜索最多并行读取六个文件，按枚举顺序发送结果，关闭流时取消余下读取', async t => {
@@ -79,7 +115,7 @@ test('项目搜索最多并行读取六个文件，按枚举顺序发送结果�
   const files = new WorkbenchFiles(ctx.fs, async () => ({ cwd: root })), read = files.read.bind(files)
   const paths = (await ctx.fs.listDir(await ctx.fs.resolve(root))).map(entry => entry.name)
   const started: string[] = [], cancelled: string[] = []
-  files.read = async (session, path, signal) => {
+  files.read = async (session, path, signal, base) => {
     started.push(path)
     if (paths.indexOf(path) >= 2) {
       try { await new Promise<void>((_resolve, reject) => {
@@ -88,7 +124,7 @@ test('项目搜索最多并行读取六个文件，按枚举顺序发送结果�
       }) } catch (error) { cancelled.push(path); throw error }
     }
     if (path === paths[0]) await setImmediate()
-    return read(session, path, signal)
+    return read(session, path, signal, base)
   }
   const stream = searchProject(ctx.fs, files, { cwd: root }, 'demo', { search: 'needle', replace: '', caseSensitive: true }, new AbortController().signal)
   const first = await stream.next()

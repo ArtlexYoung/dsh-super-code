@@ -27,18 +27,18 @@ Preset strength results on 35 development tasks (Dev27 + Pro V2) and DSH-Bench T
 
 | Task set and metric | Official Standard | Official PTC | Super Code 0.4.X (Balanced) | Enhanced |
 |---|---:|---:|---:|---:|
-| **Development 35 · Passed** | 5/35 | 4/35 | 5/35 | **7/35** |
-| ↳ Dev27 | 0/27 | 0/27 | 0/27 | **1/27** |
-| ↳ Pro V2 | 5/8 | 4/8 | 5/8 | **6/8** |
-| Development 35 · Tokens (×10,000) | 1,889.18 / 70.90 / 32.36 | 1,950.02 / 73.19 / 29.65 | 1,655.38 / 85.37 / 39.62 | 1,897.11 / 74.64 / 35.24 |
-| Development 35 · Model requests | 584 | 566 | 471 | 616 |
-| Development 35 · Solving time | 92.8 min / 61.0 s | 73.0 min / 52.9 s | 74.3 min / 74.8 s | 141.3 min / 141.6 s |
-| **Test100 · Passed** | 86/100 | 83/100 | 86/100 | **89/100** |
-| Test100 · Tokens (×10,000) | 1,840.89 / 78.53 / 70.37 | 1,915.94 / 81.90 / 80.73 | 1,713.09 / 73.48 / 93.14 | 1,729.85 / 77.52 / 77.77 |
-| Test100 · Model requests | 977 | 872 | 886 | 962 |
-| Test100 · Solving time | 158.2 min / 68.0 s | 144.0 min / 57.6 s | 162.3 min / 59.1 s | 138.3 min / 49.7 s |
+| **Development 35 · Passed** | 5/35 | 4/35 (-20.0%) | 5/35 (0.0%) | **7/35** (+40.0%) |
+| ↳ Dev27 | 0/27 | 0/27 (0.0 pp) | 0/27 (0.0 pp) | **1/27** (+3.7 pp) |
+| ↳ Pro V2 | 5/8 | 4/8 (-20.0%) | 5/8 (0.0%) | **6/8** (+20.0%) |
+| Development 35 · Tokens<br>Total / Uncached input / Output | 1,889.18 × 10⁴<br>70.90 × 10⁴<br>32.36 × 10⁴ | 1,950.02 × 10⁴ (+3.2%)<br>73.19 × 10⁴ (+3.2%)<br>29.65 × 10⁴ (-8.4%) | 1,655.38 × 10⁴ (-12.4%)<br>85.37 × 10⁴ (+20.4%)<br>39.62 × 10⁴ (+22.4%) | 1,897.11 × 10⁴ (+0.4%)<br>74.64 × 10⁴ (+5.3%)<br>35.24 × 10⁴ (+8.9%) |
+| Development 35 · Model requests | 584 | 566 (-3.1%) | 471 (-19.3%) | 616 (+5.5%) |
+| Development 35 · Solving time<br>Total / Median per task | 92.8 min<br>61.0 s | 73.0 min (-21.3%)<br>52.9 s (-13.3%) | 74.3 min (-19.9%)<br>74.8 s (+22.6%) | 141.3 min (+52.3%)<br>141.6 s (+132.1%) |
+| **Test100 · Passed** | 86/100 | 83/100 (-3.5%) | 86/100 (0.0%) | **89/100** (+3.5%) |
+| Test100 · Tokens<br>Total / Uncached input / Output | 1,840.89 × 10⁴<br>78.53 × 10⁴<br>70.37 × 10⁴ | 1,915.94 × 10⁴ (+4.1%)<br>81.90 × 10⁴ (+4.3%)<br>80.73 × 10⁴ (+14.7%) | 1,713.09 × 10⁴ (-6.9%)<br>73.48 × 10⁴ (-6.4%)<br>93.14 × 10⁴ (+32.4%) | 1,729.85 × 10⁴ (-6.0%)<br>77.52 × 10⁴ (-1.3%)<br>77.77 × 10⁴ (+10.5%) |
+| Test100 · Model requests | 977 | 872 (-10.7%) | 886 (-9.3%) | 962 (-1.5%) |
+| Test100 · Solving time<br>Total / Median per task | 158.2 min<br>68.0 s | 144.0 min (-9.0%)<br>57.6 s (-15.3%) | 162.3 min (+2.6%)<br>59.1 s (-13.1%) | 138.3 min (-12.6%)<br>49.7 s (-26.9%) |
 
-Balanced uses the measured results from the official Super Code 0.4.0 release. Enhanced uses the structured continuation experiment. Token figures are total, uncached input, and output. Solving times are total minutes and median seconds per task. [Historical summary](#54-historical-summary)
+Balanced uses the measured results from the official Super Code 0.4.0 release. Enhanced uses the structured continuation experiment. Parentheses show the relative change from Official Standard. Official Standard passed zero Dev27 tasks, so that row shows the pass-rate difference in percentage points (pp). [Historical summary](#54-historical-summary)
 
 ## 1.2 Extension panels
 

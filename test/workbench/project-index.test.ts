@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, writeFile, rm, stat, symlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
@@ -235,4 +236,59 @@ test('校验和不符和其他项目的缓存均不复用，仍可完整搜索',
   t.after(() => rm(other, { recursive: true, force: true }))
   await mkdir(join(other, '.dsh-super-code/index'), { recursive: true }); await writeFile(join(other, cachePath), original)
   assert.equal((await ProjectIndex.open(ctx.fs, { cwd: other }, signal)).get('main.ts', value.version), undefined)
+})
+
+
+test('磁盘缓存即使校验和有效也拒绝损坏的位图、符号及顺序', async t => {
+  const { root, ctx, options, create } = await fixture(t)
+  await writeFile(join(root, 'main.ts'), 'export const first = 1;\nexport const second = 2;\n')
+  const files = create(), value = await metadata(files, 'main.ts'), cache = join(root, cachePath)
+  assert.equal((await files.storeIndex('demo', [value], signal)).persisted, true)
+  const original = await readFile(cache, 'utf8')
+  assert.equal(value.symbols.length, 2)
+  const invalid = [
+    { label: '位图长度不足', filter: value.filter.slice(1) },
+    { label: '位图数字越界', filter: [0x100000000, ...value.filter.slice(1)] },
+    { label: '位图包含小数', filter: [0.5, ...value.filter.slice(1)] },
+    { label: '符号顺序颠倒', symbols: [["b", 2, 0, 0, "variable"], ["a", 1, 0, 0, "variable"]] },
+    { label: '符号类型未知', symbols: [["bad", 0, 0, 0, "unknown"]] },
+    { label: '符号坐标非法', symbols: [["bad", 0, -1, 0, "variable"]] },
+    { label: '符号名称为空', symbols: [["", 0, 0, 0, "variable"]] },
+    { label: '符号元组含多余元素', symbols: [["bad", 0, 0, 0, "variable", "extra"]] },
+    { label: '符号与缓存键不成对', symbols: null },
+  ]
+  for (const item of invalid) {
+    const envelope = JSON.parse(original)
+    const entry = envelope.entries[0]
+    if ('filter' in item) entry[2] = item.filter
+    if ('symbols' in item) entry[4] = item.symbols
+    envelope.checksum = createHash('sha256').update(JSON.stringify(envelope.entries)).digest('hex')
+    const contents = JSON.stringify(envelope)
+    await writeFile(cache, contents)
+    const cold = await ProjectIndex.open(ctx.fs, options, signal)
+    assert.equal(cold.get(value.path, value.version), undefined, item.label)
+    cold.set(value)
+    assert.equal(await cold.flush(options, signal), false, item.label)
+    assert.equal(await readFile(cache, 'utf8'), contents)
+  }
+  await writeFile(cache, original)
+  assert.deepEqual((await ProjectIndex.open(ctx.fs, options, signal)).get(value.path, value.version), value)
+})
+
+test('缓存读取返回时检查取消，另一次读取和重试仍可复用符号', async t => {
+  const { root, ctx, options, create } = await fixture(t)
+  await writeFile(join(root, 'main.ts'), 'export const value = 1')
+  const files = create(), value = await metadata(files, 'main.ts')
+  assert.equal((await files.storeIndex('demo', [value], signal)).persisted, true)
+  const abort = new AbortController(), read = ctx.fs.readBytes.bind(ctx.fs)
+  ctx.fs.readBytes = async (...args) => {
+    const bytes = await read(...args)
+    if (args[1] === abort.signal) abort.abort()
+    return bytes
+  }
+  const stopped = assert.rejects(ProjectIndex.open(ctx.fs, options, abort.signal), { name: 'AbortError' })
+  const independent = ProjectIndex.open(ctx.fs, options, signal)
+  await stopped
+  assert.deepEqual((await independent).get(value.path, value.version), value)
+  assert.deepEqual((await ProjectIndex.open(ctx.fs, options, signal)).get(value.path, value.version), value)
 })

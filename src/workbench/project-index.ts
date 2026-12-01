@@ -8,12 +8,15 @@ const OWNER = 'dsh-super-code-workbench'
 const CACHE_PATH = '.dsh-super-code/index/workbench-v2.json'
 const FORMAT = 2
 const ENTRY_BYTES = INDEX_BYTES - 1024
+const FILTER_WORDS = 64
+const MAX_FILTER_WORD = 0xffffffff
+const MAX_SYMBOL_CHARS = 2 * 1024 * 1024
 const path = z.string().min(1).max(4096).refine(value => !/[\\\0]/.test(value) && !value.startsWith('/') && !/^[a-z]:/i.test(value) && value.split('/').every(part => part && part !== '.' && part !== '..') && !value.startsWith('.dsh-super-code/index/'))
 const version = z.string().min(1).max(4096)
-const filter = z.array(z.number().int().min(0).max(0xffffffff)).length(64)
+const filter = z.array(z.number().int().min(0).max(MAX_FILTER_WORD)).length(FILTER_WORDS)
 const key = z.string().regex(/^[a-z]+:[a-f0-9]{64}$/)
-const position = z.number().int().nonnegative().max(2 * 1024 * 1024)
-const name = z.string().min(1).max(2 * 1024 * 1024)
+const position = z.number().int().nonnegative().max(MAX_SYMBOL_CHARS)
+const name = z.string().min(1).max(MAX_SYMBOL_CHARS)
 const kind = z.enum(['function', 'variable', 'property', 'selector', 'tag', 'schema'])
 const symbol = z.object({ name, offset: position, line: position, character: position, kind }).strict()
 export interface IndexSymbol { name: string; offset: number; line: number; character: number; kind: 'function' | 'variable' | 'property' | 'selector' | 'tag' | 'schema' }
@@ -22,8 +25,33 @@ const orderedOffsets = <T>(symbols: T[], offset: (symbol: T) => number): boolean
 const entry: z.ZodType<IndexEntry> = z.object({ path, version, filter, key: key.optional(), symbols: z.array(symbol).optional() })
   .strict().refine(value => (value.key === undefined) === (value.symbols === undefined) && (!value.symbols || orderedOffsets(value.symbols, symbol => symbol.offset)))
 export const indexEntries: z.ZodType<IndexEntry[]> = z.array(entry)
-const packedEntry = z.tuple([path, version, filter, key.nullable(), z.array(z.tuple([name, position, position, position, kind])).nullable()])
-  .refine(([, , , key, symbols]) => (key === null) === (symbols === null) && (!symbols || orderedOffsets(symbols, symbol => symbol[1])))
+type PackedSymbol = [string, number, number, number, IndexSymbol['kind']]
+const symbolKinds = new Set<unknown>(kind.options)
+
+function unsignedInteger(value: unknown, maximum: number): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= maximum
+}
+
+function validFilter(value: unknown): value is number[] {
+  return Array.isArray(value) && value.length === FILTER_WORDS && value.every(word => unsignedInteger(word, MAX_FILTER_WORD))
+}
+
+function validPackedSymbols(value: unknown): value is PackedSymbol[] {
+  if (!Array.isArray(value)) return false
+  let previousOffset = 0
+  for (const item of value) {
+    if (!Array.isArray(item) || item.length !== 5) return false
+    const [name, offset, line, character, kind]: unknown[] = item
+    if (typeof name !== 'string' || !name.length || name.length > MAX_SYMBOL_CHARS || !symbolKinds.has(kind)) return false
+    if (!unsignedInteger(offset, MAX_SYMBOL_CHARS) || offset < previousOffset || !unsignedInteger(line, MAX_SYMBOL_CHARS) || !unsignedInteger(character, MAX_SYMBOL_CHARS)) return false
+    previousOffset = offset
+  }
+  return true
+}
+
+// 磁盘 JSON 已生成元组。校验位图和符号时直接检查这些值，避免为每个数字或符号再复制一份。
+const packedEntry = z.tuple([path, version, z.custom<number[]>(validFilter), key.nullable(), z.custom<PackedSymbol[]>(validPackedSymbols).nullable()])
+  .refine(([, , , key, symbols]) => (key === null) === (symbols === null))
 type PackedEntry = z.infer<typeof packedEntry>
 const envelope = z.object({ owner: z.literal(OWNER), format: z.literal(FORMAT), root: z.string(), checksum: z.string(), entries: z.array(packedEntry) }).strict()
 const digest = (text: string): string => createHash('sha256').update(text).digest('hex')
@@ -60,6 +88,7 @@ export class ProjectIndex {
       index.writable = false
       if (info.type !== 'file' || info.size !== undefined && info.size > INDEX_BYTES) return index
       const text = new TextDecoder('utf8', { fatal: true }).decode(await fs.readBytes(target, signal, INDEX_BYTES))
+      signal.throwIfAborted()
       const parsed = envelope.safeParse(JSON.parse(text))
       if (!parsed.success || parsed.data.root !== digest(base.targetKey) || parsed.data.checksum !== digest(JSON.stringify(parsed.data.entries))) return index
       for (const item of parsed.data.entries) index.set(unpack(item))

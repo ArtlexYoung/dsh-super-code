@@ -21,14 +21,14 @@ const goalSchema = z.discriminatedUnion('kind', [z.object({ kind: z.literal('non
 const progressSchema = z.object({ turn: z.number(), seq: z.number(), startedAt: z.number(), updatedAt: z.number(),
   message: z.object({ seq: z.number(), text: z.string() }).strict().nullable(),
 }).strict()
-const viewSchema = z.object({ progress: progressSchema.nullable(), request: z.string(), latestRequest: z.string(), phase: phaseSchema, goal: goalSchema,
+const viewSchema = z.object({ result: z.string().optional(), progress: progressSchema.nullable(), request: z.string(), latestRequest: z.string(), phase: phaseSchema, goal: goalSchema,
   todos: z.array(todoSchema).max(LIMIT.todos), activities: z.array(activitySchema).max(LIMIT.activities),
   files: z.array(fileSchema).max(LIMIT.files), omittedActivities: z.number(), omittedFiles: z.number(), omittedTodos: z.number(),
   history: z.array(historySchema).max(LIMIT.history), omittedRequests: z.number(),
 }).strict()
 const stateSchema = viewSchema.extend({ inherited: z.number(), cursor: z.number(), cwd: z.string(),
   pending: z.array(pendingSchema).max(LIMIT.pending), approvals: z.array(z.string()).max(LIMIT.pending),
-  requestSeq: z.number(), lastTodos: z.array(todoSchema).max(LIMIT.todos), lastOmittedTodos: z.number(),
+  finalReply: z.string().optional(), requestSeq: z.number(), lastTodos: z.array(todoSchema).max(LIMIT.todos), lastOmittedTodos: z.number(),
 }).strict()
 interface FileFact { path: string; operation: 'write' | 'edit' | 'create' | 'patch'; seq: number; tool: string; callId: string }
 interface Activity { callId: string; tool: string; description: string; seq: number;
@@ -36,6 +36,7 @@ interface Activity { callId: string; tool: string; description: string; seq: num
 interface TaskProgress { turn: number; seq: number; startedAt: number; updatedAt: number; message: { seq: number; text: string } | null }
 export interface TaskFeedbackView {
   progress: TaskProgress | null
+  result?: string
   request: string; latestRequest: string; phase: 'idle' | 'running' | 'waiting' | 'error' | 'interrupted'
   goal: { kind: 'none' } | { kind: 'recorded'; text: string; status: string }
   todos: { content: string; status: 'pending' | 'in_progress' | 'completed' }[]
@@ -45,6 +46,7 @@ export interface TaskFeedbackView {
 }
 export interface TaskFeedbackState extends TaskFeedbackView {
   inherited: number; cursor: number; cwd: string; approvals: string[]
+  finalReply?: string
   requestSeq: number; lastTodos: TaskFeedbackView['todos']; lastOmittedTodos: number
   pending: { callId: string; tool: string; turn: number; step: number; seq: number; files: { path: string; operation: FileFact['operation'] }[] }[]
 }
@@ -192,7 +194,7 @@ export function foldTaskFeedback(state: TaskFeedbackState, event: SessionEvent):
     const request = text((Array.isArray(data.content) ? data.content : []).map(object)
       .filter(block => block.type === 'text' && typeof block.text === 'string').map(block => block.text).join('\n'), 4000)
     if (request) next = { ...next, ...archiveRequest(state), request: state.request || request, latestRequest: request,
-      requestSeq: event.seq, lastTodos: [], lastOmittedTodos: 0 }
+      result: undefined, finalReply: undefined, requestSeq: event.seq, lastTodos: [], lastOmittedTodos: 0 }
   }
   if (type === 'goal/change') {
     if (data.operation === 'clear') next = { ...next, goal: { kind: 'none' } }
@@ -206,16 +208,18 @@ export function foldTaskFeedback(state: TaskFeedbackState, event: SessionEvent):
     next = { ...next, todos, omittedTodos: data.todos.length - todos.length,
       lastTodos: todos, lastOmittedTodos: data.todos.length - todos.length }
   }
-  if (type === 'turn/start') next = { ...next, progress: { turn: data.turn, seq: event.seq, startedAt: event.time, updatedAt: event.time, message: null }, phase: 'running', todos: [], omittedTodos: 0, approvals: [],
+  if (type === 'turn/start') next = { ...next, finalReply: undefined, result: undefined, progress: { turn: data.turn, seq: event.seq, startedAt: event.time, updatedAt: event.time, message: null }, phase: 'running', todos: [], omittedTodos: 0, approvals: [],
     pending: [], activities: state.activities.map(row => row.status === 'running' ? { ...row, status: 'interrupted' } : row) }
-  if (type === 'turn/end') next = { ...next, phase: ['error', 'max-tokens'].includes(data.reason?.kind) ? 'error' : ['aborted', 'interrupted'].includes(data.reason?.kind) ? 'interrupted' : 'idle',
+  if (type === 'turn/end') next = { ...next, ...(data.reason?.kind === 'completed' && next.finalReply ? { result: next.finalReply } : {}), finalReply: undefined, phase: ['error', 'max-tokens'].includes(data.reason?.kind) ? 'error' : ['aborted', 'interrupted'].includes(data.reason?.kind) ? 'interrupted' : 'idle',
     pending: [], approvals: [], activities: state.activities.map(row => row.status === 'running' ? { ...row, status: 'interrupted' } : row) }
   if (type === 'approval/asked' && typeof data.id === 'string') next = { ...next, phase: 'waiting', approvals: [...new Set([...state.approvals, data.id])].slice(-LIMIT.pending) }
   if (type === 'approval/decided' && state.approvals.includes(data.id)) {
     const approvals = state.approvals.filter(id => id !== data.id)
     next = { ...next, approvals, phase: approvals.length ? 'waiting' : state.phase === 'waiting' ? 'running' : state.phase }
   }
-  if (type === 'tool/call' || type === 'tool/ptc-dispatch-start') next = begin(next, data, event.seq, type === 'tool/ptc-dispatch-start')
+  if (type === 'tool/call' || type === 'tool/ptc-dispatch-start') next = {
+    ...begin(next, data, event.seq, type === 'tool/ptc-dispatch-start'), finalReply: undefined,
+  }
   if (type === 'tool/result') {
     const result = recordedToolResult(data.message)
     if (result.kind === 'record') next = finish(next, result.callId, result.isError, event.seq, data.turn, data.step, data.meta)
@@ -229,7 +233,7 @@ export function foldTaskFeedback(state: TaskFeedbackState, event: SessionEvent):
     const visible = blocks.map(object).filter(block => block.type === 'text' && typeof block.text === 'string').map(block => block.text).join('\n')
     const summary = text(visible.split(/\n\s*\n/)[0], 320)
     // Only public text is a progress sentence; reasoning and tool payloads stay out.
-    if (summary && !summary.startsWith('```')) next = { ...next, progress: { ...next.progress, message: { seq: event.seq, text: summary } } }
+    if (summary && !summary.startsWith('```')) next = { ...next, finalReply: blocks.map(object).some(block => ['tool-call', 'tool_use'].includes(block.type)) ? undefined : summary, progress: { ...next.progress, message: { seq: event.seq, text: summary } } }
   }
   if (next !== state && next.progress && (['running', 'waiting'].includes(next.phase) || type === 'turn/end')) next = { ...next, progress: { ...next.progress, updatedAt: event.time } }
   return next === state ? state : { ...next, cursor: event.seq }
@@ -239,14 +243,14 @@ export const taskFeedbackProjection: ProjectionDefinition<'superCodeFeedback', T
   wire: NonNullable<ProjectionDefinition<'superCodeFeedback', TaskFeedbackState>['wire']>
 } = {
   // Rebuild old checkpoints to recover current-turn timing and public progress text.
-  key: 'superCodeFeedback', stateVersion: 9, stateSchema,
+  key: 'superCodeFeedback', stateVersion: 10, stateSchema,
   init: (header, inherited) => ({ progress: null, request: '', latestRequest: '', goal: { kind: 'none' }, phase: 'idle', todos: [], activities: [], files: [],
     omittedActivities: 0, omittedFiles: 0, omittedTodos: 0, pending: [], approvals: [], history: [], omittedRequests: 0,
     requestSeq: -1, lastTodos: [], lastOmittedTodos: 0, inherited, cursor: -1, cwd: header.cwd ?? '' }),
   apply: foldTaskFeedback,
   wire: { viewSchema, view: state => {
     const { inherited: _inherited, cursor: _cursor, cwd: _cwd, pending: _pending, approvals: _approvals,
-      requestSeq: _requestSeq, lastTodos: _lastTodos, lastOmittedTodos: _lastOmittedTodos, ...view } = state
+      finalReply: _finalReply, requestSeq: _requestSeq, lastTodos: _lastTodos, lastOmittedTodos: _lastOmittedTodos, ...view } = state
     return view
   } },
 }

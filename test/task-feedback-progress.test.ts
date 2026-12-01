@@ -48,6 +48,17 @@ test('tool activity and approvals update real timestamps; terminal elapsed time 
   }
 })
 
+test('only the closing public reply of a completed turn becomes its result', () => {
+  let state = fold(initial(), start(1))
+  state = fold(state, message(2, [{ type: 'text', text: '正在检查文件。' }]))
+  state = fold(state, event(3, 'tool/call', { turn: 1, step: 1, callId: 'read-one', name: 'read', arguments: '{"path":"a.txt"}' }))
+  const end = (reason: string) => event(5, 'turn/end', { turn: 1, reason: { kind: reason } })
+  assert.equal(fold(state, end('completed')).result, undefined)
+  state = fold(state, message(4, [{ type: 'text', text: '文件检查完成。第二句补充说明。' }]))
+  assert.equal(fold(state, end('completed')).result, '文件检查完成。第二句补充说明。')
+  assert.equal(fold(state, end('aborted')).result, undefined)
+})
+
 test('new turns and fork boundaries cannot reuse a previous progress sentence', () => {
   let state = fold(initial(), start(1))
   state = fold(state, message(2, [{ type: 'text', text: 'Old update' }]))

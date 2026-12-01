@@ -23,22 +23,32 @@ One preset for coding tasks.
 7. **dsh-Go / NEXT** remote sessions can call tools and manage tasks and memory. [Remote control guide](docs/en/UsageGuide.md#dsh-go--dsh-next-remote-control)
 8. **MCP connection** lets MCP-compatible coding tools delegate tasks to DSH. It is off by default.
 
-Preset strength results on 35 development tasks (Dev27 + Pro V2) and DSH-Bench Test100.
+**We use more demanding benchmarks with each release, for example by removing tasks that all configurations can solve. This can make measured gains smaller than in earlier rounds, even as performance continues to improve across releases.**
 
-| Task set and metric | Official Standard | Official PTC | Super Code 0.4.X (Balanced) | Enhanced |
-|---|---:|---:|---:|---:|
-| **Development 35 · Passed** | 5/35 | 4/35 (-20.0%) | 5/35 (0.0%) | **7/35** (+40.0%) |
-| ↳ Dev27 | 0/27 | 0/27 (0.0 pp) | 0/27 (0.0 pp) | **1/27** (+3.7 pp) |
-| ↳ Pro V2 | 5/8 | 4/8 (-20.0%) | 5/8 (0.0%) | **6/8** (+20.0%) |
-| Development 35 · Total tokens | 1,889.18 × 10⁴ | 1,950.02 × 10⁴ (+3.2%) | 1,655.38 × 10⁴ (-12.4%) | 1,897.11 × 10⁴ (+0.4%) |
-| Development 35 · Model requests | 584 | 566 (-3.1%) | 471 (-19.3%) | 616 (+5.5%) |
-| Development 35 · Total solving time | 92.8 min | 73.0 min (-21.3%) | 74.3 min (-19.9%) | 141.3 min (+52.3%) |
-| **Test100 · Passed** | 86/100 | 83/100 (-3.5%) | 86/100 (0.0%) | **89/100** (+3.5%) |
-| Test100 · Total tokens | 1,840.89 × 10⁴ | 1,915.94 × 10⁴ (+4.1%) | 1,713.09 × 10⁴ (-6.9%) | 1,729.85 × 10⁴ (-6.0%) |
-| Test100 · Model requests | 977 | 872 (-10.7%) | 886 (-9.3%) | 962 (-1.5%) |
-| Test100 · Total solving time | 158.2 min | 144.0 min (-9.0%) | 162.3 min (+2.6%) | 138.3 min (-12.6%) |
+> Earlier 100-task evaluations used SWE-bench Pro V1 Hard-100. The official V2 update revised the tasks and fixed issues in the grading code.
+>
+> Most of the V2 tasks we tried were solved readily, making it hard to distinguish configurations. We added LarryE135/dsh-bench as a more demanding benchmark.
+>
+> **Dev27.** 27 bug-fix tasks from SWE-bench Dev with available container images. We selected them from the earlier 35-task Dev set after excluding tasks that were consistently solved or never solved in prior runs.
+>
+> **Pro V2.** 8 SWE-bench Pro V2 tasks remained after we excluded tasks that `ds-v4.1-flash` could solve directly.
+>
+> **Test100.** LarryE135/dsh-bench evaluates DeepSeek Harness plugins across long tasks, programming, everyday office work, and other categories. We balanced the split across categories and task types, setting aside 60 tasks for development and 100 for evaluation. The evaluation set is Test100.
+>
+> | Task set and metric | Official Standard | Official PTC | 0.4.X (Balanced) | 0.5.X (Enhanced) |
+> |---|---:|---:|---:|---:|
+> | **Development 35 · Passed** | 5/35 | 4/35 (-20.0%) | 5/35 (0.0%) | **7/35** (+40.0%) |
+> | ↳ Dev27 | 0/27 | 0/27 (0.0 pp) | 0/27 (0.0 pp) | **1/27** (+3.7 pp) |
+> | ↳ Pro V2 | 5/8 | 4/8 (-20.0%) | 5/8 (0.0%) | **6/8** (+20.0%) |
+> | Development 35 · Total tokens | 1,889.18 × 10⁴ | 1,950.02 × 10⁴ (+3.2%) | 1,655.38 × 10⁴ (-12.4%) | 1,897.11 × 10⁴ (+0.4%) |
+> | Development 35 · Model requests | 584 | 566 (-3.1%) | 471 (-19.3%) | 616 (+5.5%) |
+> | Development 35 · Total solving time | 92.8 min | 73.0 min (-21.3%) | 74.3 min (-19.9%) | 141.3 min (+52.3%) |
+> | **Test100 · Passed** | 86/100 | 83/100 (-3.5%) | 86/100 (0.0%) | **89/100** (+3.5%) |
+> | Test100 · Total tokens | 1,840.89 × 10⁴ | 1,915.94 × 10⁴ (+4.1%) | 1,713.09 × 10⁴ (-6.9%) | 1,729.85 × 10⁴ (-6.0%) |
+> | Test100 · Model requests | 977 | 872 (-10.7%) | 886 (-9.3%) | 962 (-1.5%) |
+> | Test100 · Total solving time | 158.2 min | 144.0 min (-9.0%) | 162.3 min (+2.6%) | 138.3 min (-12.6%) |
 
-Balanced uses the measured results from the official Super Code 0.4.0 release. Enhanced uses the structured continuation experiment. Parentheses show the relative change from Official Standard. Official Standard passed zero Dev27 tasks, so that row shows the pass-rate difference in percentage points (pp). [Historical summary](#54-historical-summary) · [Benchmark suites and runner](eval/preset-strength/README.md)
+[Historical summary](#54-historical-summary) · [Benchmark suites and runner](eval/preset-strength/README.md)
 
 ## 1.2 Extension panels
 
@@ -208,7 +218,7 @@ Each run uses its own task set and metrics.
 
 | Comparison | Passed | Efficiency |
 |---|---|---|
-| Development 35 and DSH-Bench Test100 (summarized December 1, 2026): Enhanced vs Balanced | Development: 7/35 vs 5/35. Test100: 89/100 vs 86/100. | Total tokens: development +14.6%, Test100 +1.0%. Total solving time: development +90.2%, Test100 -14.8%. |
+| SWE-bench Pro hard-100, DSH `0.2.1-rc.2`: Super Code `0.4.0` vs Official Standard + high | 52/100 vs 47/100 (+5 tasks) | Time per task +8.6%, tokens per task -10.7%, model calls per task -11.3% |
 | DSH `0.2.1-rc.2`, legacy budgets: Super Code `0.3.5` vs Standard + high | 49 vs 46 | Net time -21.3%, tokens -34.6%, model calls -25.5% |
 | DSH `0.2.1-rc.2`, default budgets: Super Code `0.3.4` vs Standard + high | 41 vs 46 | Tokens -25.5%, net time +13.9% |
 | DSH `0.1.5-rc.2`: Super Code `0.3.0` candidate vs Standard + high | 56 vs 51 | Raw time -34.9%, tokens -27.9% |

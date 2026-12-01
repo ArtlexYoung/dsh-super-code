@@ -888,14 +888,19 @@ try {
       assert.equal(await page.locator('#super-code-display-name').inputValue(),'保留连续滚动前的预设草稿');
       const position=await body.evaluate(node=>node.scrollTop);
       assert.ok(Math.abs(await body.locator('#super-code-panel-preset').evaluate(node=>node.offsetTop)-position)<=1);
-      await body.evaluate(node=>{node.scrollTop+=80;});
       const heading=body.locator('#super-code-panel-preset .dsh-super-code-settings-page-heading');
+      const startHeading=await heading.boundingBox();
+      await body.evaluate(node=>{node.scrollTop+=80;});
+      assert.ok(Math.abs((await heading.boundingBox()).y-startHeading.y)<=1);
       assert.equal(await heading.evaluate(node=>{
         const bounds=node.getBoundingClientRect();
-        const viewport=node.closest('.dsh-super-code-settings-body').getBoundingClientRect();
+        const scrollArea=node.closest('.dsh-super-code-settings-body');
+        const viewport=scrollArea.getBoundingClientRect();
         const card=node.parentElement.getBoundingClientRect();
-        return Math.abs(bounds.top-viewport.top)<=1 && Math.abs(bounds.left-card.left)<=1 && Math.abs(bounds.right-card.right)<=1 &&
-          [bounds.left+1,bounds.right-2].every(x=>node.contains(document.elementFromPoint(x,viewport.top+1)) &&
+        const corners=getComputedStyle(scrollArea,'::before');
+        return Math.abs(bounds.top-viewport.top-1)<=1 && Math.abs(bounds.left-card.left)<=1 && Math.abs(bounds.right-card.right)<=1 &&
+          corners.position==='sticky' && corners.backgroundImage.includes('radial-gradient') &&
+          [bounds.left+1,bounds.right-2].every(x=>node.contains(document.elementFromPoint(x,bounds.top+1)) &&
             !node.parentElement.contains(document.elementFromPoint(x,viewport.top-1)));
       }),true);
       await heading.locator('h2>button').click();

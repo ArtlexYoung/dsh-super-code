@@ -23,16 +23,22 @@ One preset for coding tasks.
 7. **dsh-Go / NEXT** remote sessions can call tools and manage tasks and memory. [Remote control guide](docs/en/UsageGuide.md#dsh-go--dsh-next-remote-control)
 8. **MCP connection** lets MCP-compatible coding tools delegate tasks to DSH. It is off by default.
 
-> On SWE-bench Pro hard-100, all three configurations used DSH `0.2.1-rc.2`, the same model, and high reasoning effort.
->
-> | | Official Standard + high | Super Code 0.3.11 | Super Code 0.4.0 |
-> |---|---:|---:|---:|
-> | Passed | 47/100 | 50/100 (+3 tasks) | **52/100 (+5 tasks)** |
-> | Time per task | 16.26 min | 16.69 min (+2.7%) | 17.66 min (+8.6%) |
-> | Tokens per task | 7.718 M | 6.673 M (-13.5%) | 6.895 M (-10.7%) |
-> | Model calls per task | 89.54 | 76.44 (-14.6%) | 79.42 (-11.3%) |
->
-> Results can vary between runs with the same configuration. [Historical results and methodology](docs/en/EvaluationResults.md)
+Preset strength results on 35 development tasks (Dev27 + Pro V2) and DSH-Bench Test100.
+
+| Task set and metric | Official Standard | Official PTC | Super Code 0.4.X (Balanced) | Enhanced |
+|---|---:|---:|---:|---:|
+| **Development 35 · Passed** | 5/35 | 4/35 | 5/35 | **7/35** |
+| ↳ Dev27 | 0/27 | 0/27 | 0/27 | **1/27** |
+| ↳ Pro V2 | 5/8 | 4/8 | 5/8 | **6/8** |
+| Development 35 · Tokens (×10,000) | 1,889.18 / 70.90 / 32.36 | 1,950.02 / 73.19 / 29.65 | 1,655.38 / 85.37 / 39.62 | 1,897.11 / 74.64 / 35.24 |
+| Development 35 · Model requests | 584 | 566 | 471 | 616 |
+| Development 35 · Solving time | 92.8 min / 61.0 s | 73.0 min / 52.9 s | 74.3 min / 74.8 s | 141.3 min / 141.6 s |
+| **Test100 · Passed** | 86/100 | 83/100 | 86/100 | **89/100** |
+| Test100 · Tokens (×10,000) | 1,840.89 / 78.53 / 70.37 | 1,915.94 / 81.90 / 80.73 | 1,713.09 / 73.48 / 93.14 | 1,729.85 / 77.52 / 77.77 |
+| Test100 · Model requests | 977 | 872 | 886 | 962 |
+| Test100 · Solving time | 158.2 min / 68.0 s | 144.0 min / 57.6 s | 162.3 min / 59.1 s | 138.3 min / 49.7 s |
+
+Balanced uses the measured results from the official Super Code 0.4.0 release. Enhanced uses the structured continuation experiment. Token figures are total, uncached input, and output. Solving times are total minutes and median seconds per task. [Historical summary](#54-historical-summary)
 
 ## 1.2 Extension panels
 
@@ -198,15 +204,29 @@ M means one million tokens, including reasoning tokens. Time includes some in-ru
 
 ## 5.4 Historical summary
 
-These are earlier evaluation runs and are not pooled with the plugin comparison results above.
+Each run uses its own task set and metrics.
 
 | Comparison | Passed | Efficiency |
 |---|---|---|
+| Development 35 and DSH-Bench Test100 (summarized December 1, 2026): Enhanced vs Balanced | Development: 7/35 vs 5/35. Test100: 89/100 vs 86/100. | Total tokens: development +14.6%, Test100 +1.0%. Total solving time: development +90.2%, Test100 -14.8%. |
 | DSH `0.2.1-rc.2`, legacy budgets: Super Code `0.3.5` vs Standard + high | 49 vs 46 | Net time -21.3%, tokens -34.6%, model calls -25.5% |
 | DSH `0.2.1-rc.2`, default budgets: Super Code `0.3.4` vs Standard + high | 41 vs 46 | Tokens -25.5%, net time +13.9% |
 | DSH `0.1.5-rc.2`: Super Code `0.3.0` candidate vs Standard + high | 56 vs 51 | Raw time -34.9%, tokens -27.9% |
 | DSH `0.1.5-rc.2`: Super Code `0.3.0` candidate vs Minimal + high | 56 vs 46 | Time -47.6%, tokens -44.9% |
 | GLM-5.3-flash: Super Code `0.3.4` vs native ZCode | 45 vs 29 | Time -37.1%, tokens +52.4% |
+
+### SWE-bench Pro hard-100 comparison
+
+On SWE-bench Pro hard-100, all three configurations used DSH `0.2.1-rc.2`, the same model, and high reasoning effort.
+
+| | Official Standard + high | Super Code 0.3.11 | Super Code 0.4.0 |
+|---|---:|---:|---:|
+| Passed | 47/100 | 50/100 (+3 tasks) | **52/100 (+5 tasks)** |
+| Time per task | 16.26 min | 16.69 min (+2.7%) | 17.66 min (+8.6%) |
+| Tokens per task | 7.718 M | 6.673 M (-13.5%) | 6.895 M (-10.7%) |
+| Model calls per task | 89.54 | 76.44 (-14.6%) | 79.42 (-11.3%) |
+
+Results can vary between runs with the same configuration. [Historical results and methodology](docs/en/EvaluationResults.md)
 
 ## 5.5 Limitations
 

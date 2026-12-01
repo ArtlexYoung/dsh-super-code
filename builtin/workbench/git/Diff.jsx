@@ -24,7 +24,7 @@ class RestoreMarker extends GutterMarker {
   destroy(node) { this.mount(node, this.index, true); }
 }
 
-export function GitDiff({ diff, palette, t, Button, labels, open, loading, restore, stage, restoring = false }) {
+export function GitDiff({ diff, palette, t, Button, labels, open, loading, emptyLabel = t('gitChooseFile'), restore, stage, restoring = false }) {
   const left = useRef(null), right = useRef(null), views = useRef([]), [selection, setSelection] = useState(null);
   const [arrows, setArrows] = useState([]);
   const { path, binary, before, after, beforeStart, afterStart } = diff || {};
@@ -76,7 +76,7 @@ export function GitDiff({ diff, palette, t, Button, labels, open, loading, resto
     setSelection({ blocks, version: diff.version, index: next });
     views.current.forEach((view, side) => { const block = blocks[next], line = Math.min(view.state.doc.lines, side ? block.after : block.before); view.dispatch({ effects: EditorView.scrollIntoView(view.state.doc.line(line).from, { y: 'center' }) }); });
   };
-  if (!diff) return <div className="sc-wb-git-empty" role={loading ? 'status' : undefined}><span className="sc-wb-git-empty-icon"><Icon name="diff" /></span><strong>{t(loading ? 'loading' : 'gitChooseFile')}</strong></div>;
+  if (!diff) return <div className="sc-wb-git-empty" role={loading ? 'status' : undefined}><span className="sc-wb-git-empty-icon"><Icon name="diff" /></span><strong>{loading ? t('loading') : emptyLabel}</strong></div>;
   return <div className="sc-wb-git-diff"><header><strong title={diff.path}>{diff.path}</strong><span className="sc-wb-git-diff-tools"><small role="status">{at >= 0 ? `${at + 1} / ` : ''}{blocks.length} {t('gitHunks')}</small>
     <Button title={t('gitPrevious')} aria-label={t('gitPrevious')} disabled={!blocks.length} onClick={() => move(-1)}><Icon name="up" /></Button><Button title={t('gitNext')} aria-label={t('gitNext')} disabled={!blocks.length} onClick={() => move(1)}><Icon name="down" /></Button>
     {stage && !!blocks.length && <Button disabled={restoring || at < 0} onClick={() => stage(at)}>{at < 0 ? t('gitStageHunk') : message(t, 'gitStageNumberedHunk', { number: at + 1 })}</Button>}

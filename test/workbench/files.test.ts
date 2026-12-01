@@ -107,7 +107,7 @@ test('索引跳过依赖和循环链接，保留中文源文件并限制大文�
 
 
 test('工作台以 64 KiB 块打开和编辑 1 GiB 文件，保留跨界 Unicode、CRLF 和未修改的内容', { timeout: 120_000 }, async t => {
-  const { files, root } = await fixture(t)
+  const { files, root, ctx } = await fixture(t)
   const path = 'large.txt', bytes = 1024 ** 3, disk = join(root, path)
   const pattern = Buffer.from('abcdefgh0123456\n'.repeat(65_536))
   const output = await open(disk, 'w')
@@ -127,6 +127,22 @@ test('工作台以 64 KiB 块打开和编辑 1 GiB 文件，保留跨界 Unicode
   assert.equal(second.end, third.start)
   assert.ok(first.text.endsWith('🧪'))
   assert.ok(second.text.endsWith('\r\n'))
+  const readRange = ctx.fs.readByteRange.bind(ctx.fs)
+  let rangeReads = 0
+  t.mock.method(ctx.fs, 'readByteRange', (...args: Parameters<typeof readRange>) => { rangeReads++; return readRange(...args) })
+  const locate = (line: number, edits: { offset: number; breaks: number }[] = []) => files.largeLine('session', path, { version: file.version, line, edits })
+  assert.deepEqual(await locate(bytes / 16), { block: bytes / 65_536 - 1, line: 4096 })
+  const afterScan = rangeReads
+  assert.equal(afterScan, 512)
+  assert.deepEqual(await locate(2), { block: 0, line: 1 })
+  assert.deepEqual(await locate(8191), { block: 1, line: 4095 })
+  assert.deepEqual(await locate(2, [{ offset: 0, breaks: 0 }]), { block: 1, line: 1 })
+  assert.deepEqual(await files.largeLine('session', path, { version: file.version, line: 3, edits: [
+    { offset: 0, breaks: 1, endsWithCR: true }, { offset: 65_536, breaks: 0, empty: true },
+    { offset: 131_072, breaks: 2, startsWithLF: true },
+  ] }), { block: 2, line: 2 })
+  await assert.rejects(locate(bytes / 16 + 1), /WORKBENCH_LARGE_LINE_RANGE/)
+  assert.equal(rangeReads, afterScan)
   const changes = [{ offset: first.offset, text: '#' + first.text.slice(1) }, { offset: last.offset, text: last.text.slice(0, -1) + '!' }]
   const saved = await files.saveLarge('session', path, { version: file.version, changes })
   assert.notEqual(saved.version, file.version)
@@ -134,6 +150,7 @@ test('工作台以 64 KiB 块打开和编辑 1 GiB 文件，保留跨界 Unicode
   for (const change of changes) assert.equal((await files.largeBlock('session', path, { offset: change.offset, version: saved.version })).text, change.text)
   assert.equal((await files.largeBlock('session', path, { offset: second.offset, version: saved.version })).text, second.text)
   await assert.rejects(files.saveLarge('session', path, { version: file.version, changes }), /WORKBENCH_CONFLICT/)
+  await assert.rejects(locate(2), /WORKBENCH_CONFLICT/)
   assert.deepEqual(await readdir(root), [path])
 })
 
@@ -156,4 +173,37 @@ test('工作台长 JSON 分块格式化保留数字和重复键，语法错误�
   await assert.rejects(files.formatJson('session', path, { kind: 'file', version: latest.version, style: 'compact' }), /WORKBENCH_JSON_INVALID/)
   assert.equal(await readFile(disk, 'utf8'), invalid)
   assert.deepEqual(await readdir(root), [path])
+})
+
+test('IntelliJ IDEA JSON 格式保留换行符和文件末尾的空行', async t => {
+  const { files, root } = await fixture(t)
+  const path = 'style.json', disk = join(root, path)
+  for (const [input, expected] of [
+    ['{"a":1}', '{\n  "a": 1\n}'],
+    ['{"a":1,\r\n "b": 2}\r\n\r\n', '{\r\n  "a": 1,\r\n  "b": 2\r\n}\r\n\r\n'],
+    ['123 ', '123'],
+  ] as const) {
+    await writeFile(disk, input)
+    const file = await files.open('session', path)
+    assert.deepEqual(await files.formatJson('session', path, { kind: 'buffer', text: input, style: 'idea' }), { text: expected })
+    await files.formatJson('session', path, { kind: 'file', version: file.version, style: 'idea' })
+    assert.equal(await readFile(disk, 'utf8'), expected)
+  }
+})
+
+test('紧凑 JSON 的格式化结果超过普通编辑上限时可流式转换并打开分块', async t => {
+  const { files, root } = await fixture(t)
+  const path = 'compact.json', disk = join(root, path)
+  const content = '[' + '0,'.repeat(500_000) + '0]'
+  await writeFile(disk, content)
+  const file = await files.open('session', path)
+  assert.ok('text' in file)
+  await assert.rejects(files.formatJson('session', path, { kind: 'buffer', text: content, style: 'idea' }), /WORKBENCH_FILE_SIZE/)
+  assert.equal(await readFile(disk, 'utf8'), content)
+  const result = await files.formatJson('session', path, { kind: 'file', version: file.version, style: 'idea' })
+  assert.ok('large' in result && result.large?.writable)
+  const reopened = await files.open('session', path)
+  assert.ok('large' in reopened)
+  assert.deepEqual(result.large, reopened.large)
+  assert.equal((await readFile(disk, 'utf8')).match(/\n  0/g)?.length, 500_001)
 })

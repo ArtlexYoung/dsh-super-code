@@ -6,9 +6,10 @@ import type {} from '@deepseek-ai/dsh-fs'
 import type {} from '@deepseek-ai/dsh-sandbox-policy'
 import type { Session } from '@deepseek-ai/dsh-session'
 import { z } from 'zod'
+import type { LargeLineLocation } from '../workbench/large-lines.js'
 import type { LargeBlock, LargeFileInfo } from '../workbench/large-file.js'
 import { WorkbenchFiles, MAX_FILE_BYTES } from '../workbench/files.js'
-import type { WorkbenchEntry, WorkbenchFile, WorkbenchRoot, WorkbenchProject } from '../workbench/files.js'
+import type { JsonFormatResult, WorkbenchEntry, WorkbenchFile, WorkbenchRoot, WorkbenchProject } from '../workbench/files.js'
 import { INDEX_BYTES } from '../workbench/project-index.js'
 import { parseAssistant, assistantRequest, assistantResponse } from '../workbench/assistant.js'
 import type { AssistantResult, WorkbenchModel } from '../workbench/assistant.js'
@@ -154,12 +155,17 @@ export class SuperCodeWorkbench extends TypertRemoteService {
   }
 
   @Remote
+  async largeLine(sessionId: string, path: string, content: string, signal: AbortSignal): Promise<LargeLineLocation> {
+    return this.files.largeLine(sessionId, path, JSON.parse(z.string().max(16384).parse(content)), AbortSignal.any([signal, this.lifetime.signal]))
+  }
+
+  @Remote
   async saveLarge(sessionId: string, path: string, content: string, signal: AbortSignal): Promise<{ version: string; size: number }> {
     return this.files.saveLarge(sessionId, path, JSON.parse(z.string().max(16 * 1024 ** 2).parse(content)), AbortSignal.any([signal, this.lifetime.signal]))
   }
 
   @Remote
-  async formatJson(sessionId: string, path: string, content: string, signal: AbortSignal): Promise<{ text: string } | { version: string; size: number }> {
+  async formatJson(sessionId: string, path: string, content: string, signal: AbortSignal): Promise<JsonFormatResult> {
     return this.files.formatJson(sessionId, path, JSON.parse(saveRequestSchema.parse(content)), AbortSignal.any([signal, this.lifetime.signal]))
   }
 

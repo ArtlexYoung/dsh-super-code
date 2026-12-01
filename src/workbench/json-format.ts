@@ -18,12 +18,12 @@ const numberNext: Record<string, (digit: string) => string | undefined> = {
 }
 
 /** Keep token spelling, object key order, and duplicates while validating incrementally. */
-export async function* formatJson(source: AsyncIterable<string | Uint8Array> | Iterable<string>, style: JsonStyle, signal?: AbortSignal): AsyncGenerator<string> {
+export async function* formatJson(source: AsyncIterable<string | Uint8Array> | Iterable<string>, style: JsonStyle, signal?: AbortSignal, lineEnding = '\n'): AsyncGenerator<string> {
   const decoder = new TextDecoder('utf8', { fatal: true, ignoreBOM: true })
   const units = { idea: '  ', twoSpaces: '  ', fourSpaces: '    ', tabs: '\t', compact: '' }
-  const indent = units[style], space = (depth: number): string => style === 'compact' ? '' : '\n' + indent.repeat(depth)
+  const indent = units[style], space = (depth: number): string => style === 'compact' ? '' : lineEnding + indent.repeat(depth)
   const stack: Container[] = []
-  let root = false, output = '', quoted = false, escape = false, hex = 0, number = '', literal = '', atStart = true
+  let root = false, output = '', trailing = 0, afterCR = false, quoted = false, escape = false, hex = 0, number = '', literal = '', atStart = true
   const value = (): void => {
     const frame = stack.at(-1)
     if (!frame) { if (root) fail(); root = true; return }
@@ -53,7 +53,13 @@ export async function* formatJson(source: AsyncIterable<string | Uint8Array> | I
         if (!['zero', 'integer', 'fraction', 'exponentDigits'].includes(number)) fail()
         number = ''
       }
-      if (' \t\r\n'.includes(character)) continue
+      if (' \t\r\n'.includes(character)) {
+        if (style === 'idea' && root && stack.length === 0) {
+          if (character === '\r' || character === '\n' && !afterCR) trailing++
+          afterCR = character === '\r'
+        }
+        continue
+      }
       const frame = stack.at(-1)
       if (character === '}' || character === ']') {
         if (!frame || frame.close !== character || !['firstKey', 'firstValue', 'next'].includes(frame.phase)) fail()
@@ -96,6 +102,11 @@ export async function* formatJson(source: AsyncIterable<string | Uint8Array> | I
   }
   consume(decoder.decode())
   if (!root || stack.length || quoted || literal || number && !['zero', 'integer', 'fraction', 'exponentDigits'].includes(number)) fail()
-  if (style === 'idea') output += '\n'
   if (output) yield output
+  while (trailing > 0) {
+    signal?.throwIfAborted()
+    const count = Math.min(trailing, 16 * 1024)
+    yield lineEnding.repeat(count)
+    trailing -= count
+  }
 }

@@ -12,14 +12,14 @@ const rewriting = new Set<string>()
 const textDecoder = new TextDecoder('utf8', { fatal: true, ignoreBOM: true })
 const continuation = (byte: number | undefined): boolean => byte !== undefined && (byte & 0xc0) === 0x80
 const blockOffset = z.number().int().min(0).max(MAX_BLOCK_FILE_BYTES).multipleOf(FILE_BLOCK_BYTES)
-export const largeBlockSchema: z.ZodType<{ offset: number; version: string }> = z.object({ offset: blockOffset, version: z.string().min(1).max(4096) }).strict()
+export const largeBlockSchema: z.ZodObject<{ offset: z.ZodNumber; version: z.ZodString }> = z.object({ offset: blockOffset, version: z.string().min(1).max(4096) }).strict()
 export const largeChangesSchema: z.ZodType<{ version: string; changes: { offset: number; text: string }[] }> = z.object({ version: z.string().min(1).max(4096), changes: z.array(z.object({
   offset: blockOffset, text: z.string().max(FILE_BLOCK_BYTES * 4).refine(text => !text.includes('\0') && !/[\uD800-\uDFFF]/u.test(text)),
 }).strict()).min(1).max(128) }).strict()
 export interface LargeFileInfo { size: number; blockBytes: number; writable: boolean }
 export interface LargeBlock { offset: number; start: number; end: number; text: string }
 
-async function current(fs: FileSystem, target: FsTarget, version?: string, signal?: AbortSignal): Promise<{ version: FsVersion; size: number }> {
+export async function largeFileVersion(fs: FileSystem, target: FsTarget, version?: string, signal?: AbortSignal): Promise<{ version: FsVersion; size: number }> {
   const info = await fs.stat(target, signal)
   if (!info || info.type !== 'file' || (version !== undefined && version !== info.version)) throw new Error('WORKBENCH_CONFLICT')
   if (info.size === undefined || info.size > MAX_BLOCK_FILE_BYTES) throw new Error('WORKBENCH_FILE_SIZE')
@@ -38,36 +38,41 @@ async function writablePath(fs: FileSystem, root: FsTarget, target: FsTarget, po
 }
 
 export async function describeLargeFile(fs: FileSystem, root: FsTarget, target: FsTarget, policy: SandboxExecutionPolicy | undefined, expected: string, signal?: AbortSignal): Promise<LargeFileInfo> {
-  const { size } = await current(fs, target, expected, signal)
+  const { size } = await largeFileVersion(fs, target, expected, signal)
   const writable = await writablePath(fs, root, target, policy, signal).then(() => true, () => false)
   signal?.throwIfAborted()
   return { size, blockBytes: FILE_BLOCK_BYTES, writable }
 }
 
+export function largeBlockBounds(bytes: Uint8Array, offset: number): [number, number] {
+  let first = offset > 0 && bytes[offset - 1] === 13 && bytes[offset] === 10 ? offset + 1 : offset
+  let last = Math.min(offset + FILE_BLOCK_BYTES, bytes.length)
+  while (first < offset + 3 && continuation(bytes[first])) first++
+  while (continuation(bytes[last])) last++
+  if (bytes[last - 1] === 13 && bytes[last] === 10) last++
+  return [first - offset, last - offset]
+}
+
 export async function readLargeBlock(fs: FileSystem, target: FsTarget, offset: number, version: string, signal?: AbortSignal): Promise<LargeBlock> {
-  const { size } = await current(fs, target, version, signal)
+  const { size } = await largeFileVersion(fs, target, version, signal)
   if (size === 0 && offset === 0) return { offset, start: 0, end: 0, text: '' }
   if (offset >= size) throw new Error('WORKBENCH_FILE_SIZE')
   // Inspect the preceding byte so a CRLF at a block boundary stays in one block.
   const preceding = offset > 0 ? 1 : 0
   const range = await fs.readByteRange(target, { offset: offset - preceding, length: FILE_BLOCK_BYTES + 3 + preceding }, signal)
+  const [first, last] = largeBlockBounds(range, preceding)
   const bytes = range.subarray(preceding)
-  let first = preceding && range[0] === 13 && bytes[0] === 10 ? 1 : 0
-  let last = Math.min(FILE_BLOCK_BYTES, bytes.length)
-  while (first < 3 && continuation(bytes[first])) first++
-  while (continuation(bytes[last])) last++
-  if (bytes[last - 1] === 13 && bytes[last] === 10) last++
   if (offset === 0 && first !== 0) throw new Error('WORKBENCH_NOT_TEXT')
   let text: string
   try { text = textDecoder.decode(bytes.subarray(first, last)) } catch (cause) { throw new Error('WORKBENCH_NOT_TEXT', { cause }) }
   if (text.includes('\0')) throw new Error('WORKBENCH_NOT_TEXT')
-  await current(fs, target, version, signal)
+  await largeFileVersion(fs, target, version, signal)
   return { offset, start: offset + first, end: offset + last, text }
 }
 
 export async function rewriteLargeFile(fs: FileSystem, root: FsTarget, target: FsTarget, policy: SandboxExecutionPolicy | undefined, version: string,
   chunks: (source: (start?: number, end?: number) => AsyncIterable<Buffer>) => AsyncIterable<string | Buffer>, signal?: AbortSignal): Promise<{ version: string; size: number }> {
-  await current(fs, target, version, signal)
+  await largeFileVersion(fs, target, version, signal)
   const path = await writablePath(fs, root, target, policy, signal)
   if (rewriting.has(path)) throw new Error('WORKBENCH_FILE_BUSY')
   rewriting.add(path)
@@ -93,11 +98,11 @@ export async function rewriteLargeFile(fs: FileSystem, root: FsTarget, target: F
       await output.chmod(mode)
       await output.sync()
     } finally { await output.close() }
-    await current(fs, target, version, signal)
+    await largeFileVersion(fs, target, version, signal)
     if (await writablePath(fs, root, target, policy, signal) !== path) throw new Error('WORKBENCH_CONFLICT')
     signal?.throwIfAborted()
     await rename(temporary, path)
-    return await current(fs, target)
+    return await largeFileVersion(fs, target)
   } finally {
     rewriting.delete(path)
     if (directory) await rm(directory, { recursive: true, force: true })

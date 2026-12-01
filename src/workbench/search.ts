@@ -11,6 +11,7 @@ const searchSchema = z.object({ search: z.string().min(1).max(4096), replace: z.
 export type ProjectMatch = { kind: 'file'; path: string; count: number; version: string; sample: string }
 export type ProjectSearchEvent = ProjectMatch | { kind: 'matches'; path: string; version: string; matches: SearchLocation[] } | { kind: 'done'; skipped: number; scanned: number }
 const READ_BATCH_SIZE = 6
+const DIRECTORY_LOOKAHEAD = 4
 const excluded = new Set(['.git', '.hg', '.svn', 'node_modules', '.env', '.venv', 'vendor', 'dist', 'build', 'coverage', '__pycache__', 'target'])
 
 /** 搜索与替换共用文本扫描；位置按批返回，未保存缓冲由调用视图计算。 */
@@ -22,11 +23,21 @@ export async function* searchProject(fs: FileSystem, files: WorkbenchFiles, root
   const base = await fs.resolve(root.cwd, { signal }), queue: { target: FsTarget; path: string }[] = [{ target: base, path: '' }], seen = new Set([base.targetKey])
   let scanned = 0, skipped = 0
   const stopReads = new AbortController(), readSignal = AbortSignal.any([signal, stopReads.signal])
+  const pendingDirectories = new Map<number, Promise<{ entries: Awaited<ReturnType<FileSystem['listDir']>> } | { error: unknown }>>()
+  let scheduled = 0
   try {
     for (let cursor = 0; cursor < queue.length; cursor++) {
       signal.throwIfAborted()
       const folder = queue[cursor]!
-      const entries = await fs.listDir(folder.target, signal)
+      // 保持目录的遍历顺序，同时预读后面几个已发现的目录。
+      for (; scheduled < Math.min(queue.length, cursor + DIRECTORY_LOOKAHEAD); scheduled++) {
+        pendingDirectories.set(scheduled, fs.listDir(queue[scheduled]!.target, readSignal).then(entries => ({ entries }), (error: unknown) => ({ error })))
+      }
+      const result = await pendingDirectories.get(cursor)!
+      pendingDirectories.delete(cursor)
+      signal.throwIfAborted()
+      if ('error' in result) throw result.error
+      const { entries } = result
       if (folder.path && entries.some(entry => entry.name === 'pyvenv.cfg' && entry.type === 'file')) continue
       const candidates: { path: string; cached: IndexEntry | undefined }[] = []
       for (const entry of entries) {

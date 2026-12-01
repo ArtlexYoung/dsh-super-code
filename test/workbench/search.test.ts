@@ -240,3 +240,57 @@ test('真实磁盘：范围与正则在查找和替换预览中一致，缓存�
     await assert.rejects(async () => { for await (const _event of searchProject(ctx.fs, files, { cwd: root }, 'demo', { ...query, ...invalid }, signal)) {} })
   }
 })
+
+test('项目搜索限量列出目录，保留顺序，关闭流时停止预读并可重试', async t => {
+  await mkdir(validationRoot, { recursive: true })
+  const root = await mkdtemp(join(validationRoot, 'search-directories-'))
+  const ctx = new Context(); await ctx.plugin(LocalFileSystem, { cwd: root })
+  t.after(async () => { await ctx.fiber.dispose(); await rm(root, { recursive: true, force: true }) })
+  for (let index = 0; index < 6; index++) {
+    await mkdir(join(root, String(index)))
+    await writeFile(join(root, String(index), 'file.txt'), 'needle')
+  }
+  const files = new WorkbenchFiles(ctx.fs, async () => ({ cwd: root }))
+  const originalList = ctx.fs.listDir.bind(ctx.fs)
+  const paths = (await originalList(await ctx.fs.resolve(root))).map(entry => entry.name)
+  const started: string[] = [], cancelled: string[] = []
+  const stream = () => searchProject(ctx.fs, files, { cwd: root }, 'demo', { search: 'needle', replace: '', caseSensitive: true }, new AbortController().signal)
+  let phase: 'cancel' | 'fail' | 'retry' = 'cancel'
+  t.mock.method(ctx.fs, 'listDir', async (...args: Parameters<typeof originalList>) => {
+    const [target, signal] = args
+    const name = paths.find(path => join(root, path) === ctx.fs.processPath(target))
+    if (!name) return originalList(...args)
+    started.push(name)
+    if (phase === 'fail' && name === paths[1]) throw new Error('TEST_DIRECTORY_READ')
+    if (phase === 'cancel' && name !== paths[0]) {
+      try { await new Promise<void>((_resolve, reject) => {
+        signal?.throwIfAborted()
+        signal?.addEventListener('abort', () => reject(signal.reason), { once: true })
+      }) } catch (error) { cancelled.push(name); throw error }
+    }
+    return originalList(...args)
+  })
+  const first = stream()
+  const record = await first.next()
+  assert(!record.done && record.value.kind === 'file')
+  assert.equal(record.value.path, `${paths[0]}/file.txt`)
+  assert.deepEqual(started, paths.slice(0, 4))
+  await first.return(undefined)
+  assert.deepEqual(cancelled, paths.slice(1, 4))
+
+  phase = 'fail'
+  const broken = stream()
+  const beforeFailure = await broken.next()
+  assert(!beforeFailure.done && beforeFailure.value.kind === 'file')
+  assert.equal(beforeFailure.value.path, `${paths[0]}/file.txt`)
+  await assert.rejects(broken.next(), /TEST_DIRECTORY_READ/)
+
+  phase = 'retry'
+  const [firstRetry, secondRetry] = await Promise.all([stream(), stream()].map(async retry => {
+    const result: string[] = []
+    for await (const event of retry) if (event.kind === 'file') result.push(event.path)
+    return result
+  }))
+  assert.deepEqual(firstRetry, paths.map(path => `${path}/file.txt`))
+  assert.deepEqual(secondRetry, firstRetry)
+})

@@ -86,6 +86,62 @@ try {
     try {
       await page.goto(`http://127.0.0.1:${server.address().port}/?backend=${backend}`); await page.waitForFunction(() => window.test?.ready());
       await page.evaluate(() => window.test.controller.visit({ file: 'a.ts' }));
+      await t.test('侧栏差异读取失败后原处重试，读取最新工作区内容', async () => {
+        const edited = join(project.root, 'a.ts');
+        const latest = changed.replace('first = 2', 'first = 3');
+        await writeFile(edited, changed);
+        try {
+          await page.locator('.sc-wb-side-rail').getByRole('button', { name: '修改文件', exact: true }).click();
+          await refresh();
+          const failNextDiff = () => page.evaluate(() => {
+            const execute = window.test.api.git;
+            window.test.api.git = (input, signal) => {
+              if (input.action !== 'diff' || input.side !== 'total') return execute(input, signal);
+              window.test.api.git = execute;
+              return Promise.reject(new Error('WORKBENCH_GIT_STALE'));
+            };
+          });
+          const row = page.locator('.sc-wb-changes-list button').filter({ hasText: 'a.ts' });
+          await failNextDiff();
+          await row.click();
+          const dialog = page.getByRole('dialog', { name: 'a.ts', exact: true });
+          await dialog.getByRole('alert').filter({ hasText: '可以重试读取最新差异' }).waitFor();
+          await writeFile(edited, latest);
+          const retry = dialog.getByRole('button', { name: '重试', exact: true });
+          await retry.waitFor({ timeout: 2000 });
+          await page.evaluate(() => {
+            const execute = window.test.api.git;
+            window.test.api.git = async (input, signal) => {
+              if (input.action === 'diff' && input.side === 'total') {
+                await new Promise(resolve => { window.test.releaseComparison = resolve; });
+                window.test.api.git = execute;
+              }
+              return execute(input, signal);
+            };
+          });
+          try {
+            await retry.press('Enter');
+            await dialog.getByRole('status').filter({ hasText: '正在读取 a.ts 的差异' }).waitFor();
+            assert.equal(await dialog.evaluate(node => node === node.ownerDocument.activeElement), true);
+            await page.waitForFunction(() => typeof window.test.releaseComparison === 'function');
+          } finally { await page.evaluate(() => window.test.releaseComparison?.()); }
+          await dialog.locator('.cm-content').getByText('first = 3', { exact: false }).waitFor();
+          assert.equal(await dialog.getByRole('alert').count(), 0);
+          await dialog.locator('.sc-wb-window-close').click();
+          await failNextDiff();
+          await row.click();
+          await retry.waitFor();
+          await writeFile(edited, base);
+          await retry.click();
+          await dialog.getByRole('status').filter({ hasText: '此文件已没有未提交的修改' }).waitFor();
+          assert.equal(await dialog.getByRole('alert').count(), 0);
+        } finally {
+          await page.evaluate(() => window.test.controller.panel(null));
+          await page.locator('.sc-wb-side-rail').getByRole('button', { name: '修改文件', exact: true }).click();
+          await writeFile(edited, base);
+          await refresh();
+        }
+      });
       await page.evaluate(() => window.test.controller.panel({ kind: 'git', title: 'Git' }));
       await t.test('切换分支已写入后关闭Git面板，编辑器仍同步实际文件', async () => {
         await refresh();

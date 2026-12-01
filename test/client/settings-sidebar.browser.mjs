@@ -897,12 +897,27 @@ try {
         const scrollArea=node.closest('.dsh-super-code-settings-body');
         const viewport=scrollArea.getBoundingClientRect();
         const card=node.parentElement.getBoundingClientRect();
-        const corners=getComputedStyle(scrollArea,'::before');
-        return Math.abs(bounds.top-viewport.top-1)<=1 && Math.abs(bounds.left-card.left)<=1 && Math.abs(bounds.right-card.right)<=1 &&
-          corners.position==='sticky' && corners.backgroundImage.includes('radial-gradient') &&
-          [bounds.left+1,bounds.right-2].every(x=>node.contains(document.elementFromPoint(x,bounds.top+1)) &&
-            !node.parentElement.contains(document.elementFromPoint(x,viewport.top-1)));
+        const center=(bounds.left+bounds.right)/2;
+        return bounds.top===viewport.top && Math.abs(bounds.left-card.left)<=1 && Math.abs(bounds.right-card.right)<=1 &&
+          node.contains(document.elementFromPoint(center,viewport.top+.25)) &&
+          !scrollArea.contains(document.elementFromPoint(center,viewport.top-1));
       }),true);
+      await page.evaluate(() => document.body.setAttribute('data-ds-dark-theme', ''));
+      const { x, y, width } = await heading.boundingBox();
+      const image = await page.screenshot({ scale: 'css' });
+      const pixels = await page.evaluate(async ({ image, x, y, width }) => {
+        const picture = new Image();
+        picture.src = `data:image/png;base64,${image}`;
+        await picture.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = picture.width; canvas.height = picture.height;
+        const context = canvas.getContext('2d');
+        context.drawImage(picture, 0, 0);
+        return [x - 2, x + 2, x + width - 3, x + width + 2].map(left =>
+          [...context.getImageData(Math.floor(left), Math.ceil(y) + 2, 1, 1).data].slice(0, 3));
+      }, { image: image.toString('base64'), x, y, width });
+      assert.deepEqual(pixels, Array.from({length: 4}, () => [29, 37, 50]));
+      await page.evaluate(() => document.body.removeAttribute('data-ds-dark-theme'));
       await heading.locator('h2>button').click();
       assert.ok(Math.abs(await body.evaluate(node=>node.scrollTop)-position)<=1);
       await body.hover();await page.mouse.wheel(0,500);

@@ -135,6 +135,28 @@ try {
       await page.evaluate(() => { const v=window.test.c.view();v.dispatch({selection:{anchor:v.state.doc.toString().indexOf('  load')+1}}); });
       assert.equal(await page.locator('.cm-selectionMatch').count(), 0);
     });
+    await t.test('连续输入期间暂停光标同词高亮，停顿或主动选择后恢复', async () => {
+      await page.evaluate(() => { window.test.texts['typing.ts'] = window.test.texts['tasks.ts']; });
+      await visit('typing.ts');
+      await select('const item =', 6);
+      const highlight = page.locator('.cm-selectionMatch-main');
+      await highlight.waitFor();
+      const duringTyping = await page.evaluate(() => {
+        const editor = window.test.c.view();
+        editor.dispatch({ ...editor.state.replaceSelection(' '), userEvent: 'input.type' });
+        return editor.dom.querySelectorAll('.cm-selectionMatch').length;
+      });
+      assert.equal(duringTyping, 0);
+      await highlight.waitFor();
+      const duringSelection = await page.evaluate(() => {
+        const editor = window.test.c.view();
+        editor.dispatch({ ...editor.state.replaceSelection(' '), userEvent: 'input.type.compose' });
+        const from = editor.state.doc.toString().indexOf('itemTotal');
+        editor.dispatch({ selection: { anchor: from, head: from + 4 }, userEvent: 'select.pointer' });
+        return editor.dom.querySelectorAll('.cm-selectionMatch').length;
+      });
+      assert.ok(duringSelection >= 4);
+    });
     await t.test('手动选区继续高亮子串，多光标不混淆，内建搜索与撤销保留', async () => {
       await page.evaluate(() => { const v=window.test.c.view(),at=v.state.doc.toString().indexOf('itemTotal');v.dispatch({selection:{anchor:at,head:at+4}}); });
       assert.ok(await page.locator('.cm-selectionMatch').count() >= 4);

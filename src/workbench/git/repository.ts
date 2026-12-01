@@ -12,7 +12,7 @@ import { mergeHead, conflictPaths, mergeBranch, abortMerge, clearMerge } from '.
 import { detectGit, NativeGit } from './native.js'
 import type { ConfineGit } from './native.js'
 import { updateFileVersions } from './version.js'
-import { builtinHistory } from './history-reader.js'
+import { builtinHistory, type HistoryReader } from './history-reader.js'
 import { lineHistory, lineHistoryDiff } from './history.js'
 import { builtinConflict, repositoryMode, stageText, workingText, writeWorkingText } from './edits.js'
 import { conflictBlocks, restoreTextHunk, stageTextHunk } from './text-diff.js'
@@ -112,10 +112,10 @@ export class GitRepository {
       return { kind: 'conflict', conflict }
     }
     if (request.action === 'lineHistory' || request.action === 'lineHistoryDiff') {
-      const reader = engine ? engine.history() : builtinHistory(options)
-      const result: GitResult = request.action === 'lineHistory'
+      const query = async (reader: HistoryReader): Promise<GitResult> => request.action === 'lineHistory'
         ? { kind: 'lineHistory', history: await lineHistory(reader, state.head, request, signal) }
         : { kind: 'diff', diff: await lineHistoryDiff(reader, state.head, request.entry, signal) }
+      const result = engine ? await engine.withHistory(query) : await query(builtinHistory(options))
       if ((await read(false)).version !== state.version) throw new Error('WORKBENCH_GIT_STALE')
       return result
     }

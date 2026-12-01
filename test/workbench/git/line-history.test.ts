@@ -28,7 +28,8 @@ for (const backend of ['native', 'builtin'] as const) {
     const options = { fs, dir: root }, signal = new AbortController().signal
     await library.git.init({ ...options, defaultBranch: 'main' })
     const commits: string[] = []
-    let file = '旧 文件.ts', text = ''
+    await fs.mkdir(join(root, '源 代码'))
+    let file = '源 代码/旧 文件.ts', text = ''
     async function commit(message: string, content: string) {
       await fs.writeFile(join(root, file), content)
       await library.git.add({ ...options, filepath: file })
@@ -38,31 +39,42 @@ for (const backend of ['native', 'builtin'] as const) {
     for (let i = 0; i < 35; i++) await commit(`function ${i}`, functionText(i))
     const changed = commits.at(-1)!
     await commit('unrelated heading', '// heading\n' + text)
-    const old = file; file = '新 [文件].ts'
+    const old = file; file = '源 代码/新 [文件].ts'
     await fs.rename(join(root, old), join(root, file)); await library.git.remove({ ...options, filepath: old })
     const renamed = await commit('rename file', text)
     const other = 'function other() {\n  return 100\n}\n'
     await commit('append other', text + other)
     const moved = await commit('move function', '// heading\n' + other + functionText(34))
-    const repository = new GitRepository(root, backend === 'native' ? 'git' : join(root, 'missing-git'), argv => argv)
+    const gitCommands: string[] = []
+    const repository = new GitRepository(root, backend === 'native' ? 'git' : join(root, 'missing-git'), argv => {
+      gitCommands.push(argv.slice(7, 9).join(' '))
+      return argv
+    })
     const policy = { mode: 'read-only' as const, workspaceRoot: root }
     const run = (input: object) => repository.execute(input, policy, signal)
     const state = await run({ action: 'status' }); assert.equal(state.kind, 'state')
     if (state.kind !== 'state') throw new Error('state')
     const index = await fs.readFile(join(root, '.git/index'))
     const content = '// unsaved heading\n' + text
+    gitCommands.length = 0
     const result = await run({ action: 'lineHistory', target: { path: file, start: 6, end: 8 }, text: content, version: state.state.version })
     assert.equal(result.kind, 'lineHistory'); if (result.kind !== 'lineHistory') throw new Error('history')
     assert.equal(result.history.entries.length, 37)
     assert.equal(result.history.uncommitted, false)
     assert.deepEqual(result.history.warnings, [])
     assert.deepEqual(new Set(result.history.entries.map(entry => entry.oid)), new Set([...commits.slice(0, 35), renamed, moved]))
+    if (backend === 'native') {
+      assert.equal(gitCommands.filter(command => command === 'cat-file --batch').length, 1, gitCommands.join(', '))
+      assert.equal(gitCommands.filter(command => /^(cat-file (commit|blob)|ls-tree )/.test(command)).length, 0)
+    }
     const entry = result.history.entries.find(entry => entry.oid === changed)!
     const { oid, parent, before, after } = entry
+    gitCommands.length = 0
     const diff = await run({ action: 'lineHistoryDiff', entry: { oid, parent, before, after }, version: state.state.version })
     assert.equal(diff.kind, 'diff'); if (diff.kind !== 'diff') throw new Error('diff')
     assert.equal(diff.diff.before, functionText(33)); assert.equal(diff.diff.after, functionText(34))
     assert.equal(diff.diff.beforeStart, 1); assert.equal(diff.diff.afterStart, 1)
+    if (backend === 'native') assert.equal(gitCommands.filter(command => command.startsWith('cat-file ')).join(', '), 'cat-file --batch')
     assert.deepEqual(await fs.readFile(join(root, '.git/index')), index)
     assert.equal(await fs.readFile(join(root, file), 'utf8'), text)
   })

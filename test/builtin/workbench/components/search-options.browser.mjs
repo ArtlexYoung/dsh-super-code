@@ -12,7 +12,26 @@ import { fixture } from './fixture.mjs';
 const repo = fileURLToPath(new URL('../../../../', import.meta.url));
 const { WorkbenchWindows } = await tsImport('../../../../src/workbench/window.ts', import.meta.url);
 const windows = new WorkbenchWindows(undefined, () => readFile(join(repo, 'dist/window.js')));
-const app = await build({ stdin: { contents: fixture, loader: 'jsx', resolveDir: repo }, bundle: true, write: false, format: 'esm', platform: 'browser', loader: { '.css': 'text', '.woff2': 'dataurl' } });
+const searchFixture = fixture.replace('function Button({children,...p})', `
+const searchProject = api.searchProject, read = api.read;
+let interruption, contextRead;
+api.searchProject = async function* (input, signal) {
+  const interrupt = input.locations && interruption;
+  if (interrupt) interruption = null;
+  for await (const event of searchProject(input, signal)) {
+    yield event;
+    if (interrupt && event.kind === 'matches') await interrupt.promise;
+  }
+};
+api.read = async (path, signal) => {
+  if (contextRead?.path === path) { const blocked = contextRead; contextRead = null; window.contextReadStarted = true; await blocked.promise; }
+  return read(path, signal);
+};
+window.holdSearch = () => { interruption = Promise.withResolvers(); return interruption.reject; };
+window.holdContext = path => { window.contextReadStarted = false; contextRead = { path, ...Promise.withResolvers() }; return contextRead.reject; };
+window.resultRenders = 0;
+function Button({children,...p})`).replace("return <button type='button' {...p}>", "if (p.role === 'option' && p.title?.includes(':')) window.resultRenders++; return <button type='button' {...p}>");
+const app = await build({ stdin: { contents: searchFixture, loader: 'jsx', resolveDir: repo }, bundle: true, write: false, format: 'esm', platform: 'browser', loader: { '.css': 'text', '.woff2': 'dataurl' } });
 const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://localhost'), chunks = [];
@@ -48,7 +67,7 @@ try {
     const expand = async target => { const detail = target.locator('.sc-wb-search-options details'); if (await detail.getAttribute('open') === null) await detail.locator('summary').click(); };
     t.beforeEach(async () => {
       page = await browser.newPage({ viewport: { width: 1280, height: 920 } }); errors = [];
-      page.setDefaultTimeout(5000); page.on('pageerror', error => errors.push(error.message));
+      page.setDefaultTimeout(5000); page.on('pageerror', error => errors.push(error.stack || error.message));
       await page.goto(`http://127.0.0.1:${server.address().port}/`);
       await page.waitForFunction(() => window.test && !window.test.controller.snapshot().indexing);
       await page.evaluate(async () => {
@@ -58,6 +77,74 @@ try {
       await page.locator('[data-toolbar-action=project]').click();
     });
     t.afterEach(async () => { await page.evaluate(() => window.test?.dispose()); await page.close(); assert.deepEqual(errors, []); });
+
+    await t.test('编辑器光标更新时不重复渲染搜索结果', async t => {
+      const panel = search(page);
+      await page.evaluate(() => window.test.external('many.txt', 'value\n'.repeat(1200)));
+      await panel.getByRole('combobox').fill('value');
+      await panel.getByRole('listbox').and(panel.locator('[aria-busy="false"]')).waitFor();
+      await panel.getByRole('option').first().waitFor();
+      const evidence = await page.evaluate(async () => {
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const { controller } = window.test, before = window.resultRenders;
+        const editor = controller.view();
+        const snapshots = [];
+        const unsubscribe = controller.subscribe(() => snapshots.push(controller.snapshot().cursor.character));
+        for (let head = 1; head <= 6; head++) {
+          editor.dispatch({ selection: { anchor: head } });
+          await new Promise(resolve => requestAnimationFrame(resolve));
+        }
+        unsubscribe();
+        return { snapshots, extraRows: window.resultRenders - before };
+      });
+      assert.ok(new Set(evidence.snapshots).size >= 3, JSON.stringify(evidence));
+      assert.equal(evidence.extraRows, 0, JSON.stringify(evidence));
+      t.diagnostic(JSON.stringify(evidence));
+    });
+
+    await t.test('全局搜索中断时保留部分结果，原地重试后恢复', async () => {
+      const panel = search(page), input = panel.getByRole('combobox'), rows = panel.getByRole('option');
+      await page.evaluate(() => { window.rejectSearch = window.holdSearch(); });
+      await input.fill('value');
+      await rows.first().waitFor();
+      const count = await rows.first().getAttribute('aria-setsize');
+      await page.evaluate(() => window.rejectSearch(new Error('WORKBENCH_REMOTE')));
+      await panel.getByRole('alert').waitFor();
+      assert.equal(await rows.first().getAttribute('aria-setsize', { timeout: 2000 }), count);
+      await panel.getByRole('button', { name: '重试', exact: true }).click();
+      assert.equal(await input.inputValue(), 'value');
+      assert.equal(await input.evaluate(node => node === document.activeElement), true);
+      await panel.getByRole('listbox').and(panel.locator('[aria-busy="false"]')).waitFor();
+      assert.ok(Number(await rows.first().getAttribute('aria-setsize')) > Number(count));
+    });
+
+    await t.test('上下文读取失败可重试，点击搜索结果时就地显示正在跳转', async () => {
+      const panel = search(page), input = panel.getByRole('combobox');
+      await input.fill('token34');
+      await panel.getByRole('option').filter({ hasText: 'outside.ts' }).waitFor();
+      await page.evaluate(() => { window.rejectRead = window.holdContext('outside.ts'); });
+      await panel.getByRole('listbox').press('End');
+      await panel.getByRole('button', { name: '上下文', exact: true }).click();
+      const context = panel.getByRole('region', { name: '上下文' });
+      await context.getByRole('status').filter({ hasText: '正在读取' }).waitFor();
+      await page.waitForFunction(() => window.contextReadStarted);
+      await page.evaluate(() => window.rejectRead(new Error('WORKBENCH_REMOTE')));
+      await context.getByRole('alert').waitFor();
+      await capture(page, 'search-context-retry');
+      await context.getByRole('button', { name: '重试', exact: true }).click({ timeout: 2000 });
+      await context.locator('pre mark').getByText('token34').waitFor();
+      const row = panel.getByRole('option', { selected: true });
+      await page.evaluate(() => { window.rejectRead = window.holdContext('outside.ts'); });
+      await row.click();
+      await panel.getByRole('status').filter({ hasText: '正在打开 outside.ts' }).waitFor();
+      await capture(page, 'search-result-opening');
+      await page.waitForFunction(() => window.contextReadStarted);
+      await page.evaluate(() => window.rejectRead(new Error('WORKBENCH_REMOTE')));
+      await panel.getByRole('alert').waitFor();
+      await row.click();
+      await page.waitForFunction(() => window.test.controller.snapshot().file === 'outside.ts');
+      await panel.getByRole('alert').waitFor({ state: 'detached' });
+    });
 
     await t.test('1201 处命中可定位并查看上下文，独立搜索支持按文件折叠', async () => {
       await page.evaluate(() => {

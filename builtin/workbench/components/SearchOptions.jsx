@@ -1,8 +1,9 @@
-import React from 'react';
+import React, { useSyncExternalStore } from 'react';
 
 /** 查找和替换使用相同的范围控件，查询仍由工作台控制器保存。 */
 export function SearchOptions({ query, change, workbench, disabled, Button, t }) {
-  const file = workbench.snapshot().file, directory = file?.split('/').slice(0, -1).join('/');
+  const file = useSyncExternalStore(workbench.subscribe, () => workbench.snapshot().file);
+  const directory = file?.split('/').slice(0, -1).join('/');
   const scope = [query.directory || t('searchAllProject'), query.include && `${t('searchInclude')}: ${query.include}`, query.exclude && `${t('searchExclude')}: ${query.exclude}`].filter(Boolean).join(' · ');
   return <div className="sc-wb-search-options">
     <div className="sc-wb-search-toggles">{[['caseSensitive', 'caseSensitive'], ['wholeWord', 'searchWord'], ['regexp', 'searchRegexp']].map(([key, label]) =>

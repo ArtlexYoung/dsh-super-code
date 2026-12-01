@@ -179,11 +179,12 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
   const searchDocked = !focused && !sidebarSearchOpen && panel?.kind === 'search' && !!panel.docked;
   const leftViewOpen = sidebarSearchOpen || sourceControlOpen;
   const leftOpen = explorerOpen || leftViewOpen;
-  const closeWorkbenchPanel = () => {
+  const closeWorkbenchPanel = useCallback(() => {
     if (workbench.snapshot().panel?.busy) return;
     workbench.panel(null);
     requestAnimationFrame(() => { if (!workbench.snapshot().panel) workbench.view()?.focus(); });
-  };
+  }, [workbench]);
+  const revealSearchResult = useCallback(() => { setCompactPane('editor'); closeWorkbenchPanel(); }, [closeWorkbenchPanel]);
   const toggleSourceControl = () => {
     if (sidebarSearchOpen && panel.busy) return;
     if (sidebarSearchOpen || diffInEditor) closeWorkbenchPanel();
@@ -250,7 +251,7 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
           <Button disabled={panel.busy} aria-label={t(panel.kind === 'search' ? 'projectReplace' : 'search')} title={t(panel.kind === 'search' ? 'projectReplace' : 'search')} onClick={() => workbench.panel({ kind: panel.kind === 'search' ? 'projectReplace' : 'search' })}><Icon name={panel.kind === 'search' ? 'replace' : 'find'} /></Button>
           <Button disabled={panel.busy} aria-label={t('close')} title={t('close')} onClick={closeWorkbenchPanel}><Icon name="close" /></Button>
         </nav></header>
-        <PanelContent key={panel.id} panel={panel} workbench={workbench} Button={Button} Select={Select} t={t} sidebar onVisit={compact ? () => { setCompactPane('editor'); closeWorkbenchPanel(); } : undefined} />
+        <PanelContent key={panel.id} panel={panel} workbench={workbench} Button={Button} Select={Select} t={t} sidebar onVisit={compact ? revealSearchResult : undefined} />
       </section> : null}
       {sourceControlOnLeft && <div className="sc-wb-source-control" hidden={!sourceControlOpen}>
         <FileChanges workbench={workbench} Button={Button} Select={Select} t={t} expanded={sourceControlOpen} toggle={toggleSourceControl} />

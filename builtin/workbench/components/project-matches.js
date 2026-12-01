@@ -31,7 +31,7 @@ export function useProjectMatches(workbench, query, enabled) {
         if (!completion) throw new Error('WORKBENCH_REMOTE');
         publish('done', completion);
       } catch (failure) {
-        if (!abort.signal.aborted) publish('failed', { failure, matches: noMatches });
+        if (!abort.signal.aborted) publish('failed', { failure });
       } finally {
         if (!abort.signal.aborted) stop.current = null;
       }

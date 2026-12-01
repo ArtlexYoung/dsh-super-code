@@ -57,7 +57,7 @@ export function createWindowProxy(send, t, { child, initial, canSplit = false } 
     const reveal = method === 'move' ? canMove(target)
       : method === 'visit' && ['line', 'character', 'length'].some(key => target[key] !== undefined);
     const result = await requests.request(method, args, options);
-    if (reveal && request === navigation && editor?.view) {
+    if (reveal && (method !== 'visit' || result) && request === navigation && editor?.view) {
       editor.view.dispatch({ effects: EditorView.scrollIntoView(editor.view.state.selection.main, { y: 'center' }) });
     }
     return result;

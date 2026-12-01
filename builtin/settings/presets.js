@@ -4,7 +4,7 @@ import { settingsRevision } from './editors.js'
 import { useSettingsNavigation } from './navigation.js'
 import { BudgetSettings, budgetDraft } from './budgets.js'
 import { ActionButton, Glyph, IconRefreshOutline16 } from '../ui/controls.js'
-import { ConnectionSwitch, SegmentedControl, SettingRow, SettingsSection } from './controls.js'
+import { Callout, ConnectionSwitch, SegmentedControl, SettingRow, SettingsSection } from './controls.js'
 import { ConnectionSettings, connectionSessions } from './connection.js'
 import { ToolSettings } from './tools.js'
 import { localeCode } from '../ui/locale.js'
@@ -170,10 +170,22 @@ function PresetSettings({ workbenchState, workbenchRemote, api, budgetApi: budge
   const name = customId ?? (reinstall ? status.id : 'super-code')
   const [customDisplayName, setCustomDisplayName] = useState(null)
   const displayName = customDisplayName ?? (reinstall ? status.name || t('preset.title') : t('preset.title'))
-  const [busy, setBusy] = useState(true), [error, setError] = useState('')
+  const [readFeedback, setReadFeedback] = useState({ phase: 'busy', message: 'preset.reading' })
+  const [writeFeedback, setWriteFeedback] = useState(null)
+  const readBusy = readFeedback?.phase === 'busy', writeBusy = writeFeedback?.phase === 'busy'
+  const busy = readBusy || writeBusy
   const [confirmation, setConfirmation] = useState(null)
-  const dialog = useRef(null)
+  const dialog = useRef(null), submitButton = useRef(null), restoreSubmitFocus = useRef(false)
   const alive = useRef(false), pending = useRef(false)
+  const closeConfirmation = () => {
+    restoreSubmitFocus.current = true
+    setConfirmation(null)
+  }
+  useLayoutEffect(() => {
+    if (confirmation || !restoreSubmitFocus.current) return
+    restoreSubmitFocus.current = false
+    submitButton.current?.focus({ preventScroll: true })
+  }, [confirmation])
   useEffect(() => {
     if (!confirmation || !dialog.current) return
     const element = dialog.current
@@ -186,7 +198,7 @@ function PresetSettings({ workbenchState, workbenchRemote, api, budgetApi: budge
       if (event.key !== 'Escape' || event.isComposing) return
       event.preventDefault()
       event.stopPropagation()
-      setConfirmation(null)
+      closeConfirmation()
     }
     target.addEventListener('keydown', cancel, true)
     return () => {
@@ -194,40 +206,67 @@ function PresetSettings({ workbenchState, workbenchRemote, api, budgetApi: budge
       if (element.open) element.close()
     }
   }, [confirmation !== null])
-  const run = async (install, confirmed = null) => {
+  const run = async (action, draft) => {
     if (pending.current) return
-    pending.current = true; setBusy(true); setError('')
+    pending.current = true
+    const refresh = action === 'load' || action === 'refresh'
+    const check = action === 'check'
+    const writing = action === 'install' || action === 'reinstall'
+    const update = refresh ? setReadFeedback : setWriteFeedback
+    const report = (phase, message) => { if (alive.current) update({ phase, message: `preset.${message}` }) }
+    let applying = action === 'apply'
+    report('busy', { load: 'reading', refresh: 'refreshing', check: 'checking', install: 'installing', reinstall: 'reinstalling', apply: 'applying' }[action])
     try {
-      const installName = customDisplayName === null ? '' : displayName.trim()
-      const response = !install ? await api.status() : confirmed
-        ? await api.reinstallPreset(confirmed.previousId, confirmed.id, confirmed.name)
-        : await api.installPreset(name.trim(), installName)
-      if (!response.ok) throw new Error('Remote unavailable')
-      if (!alive.current) return
-      const value = response.value
-      setStatus(install ? value.status : value)
-      if (install && !value.ok) setError(`preset.error.${value.error}`)
-      if (!install || value.ok) {
-        const synced = await api.synchronize(localeCode(t))
-        if (!synced.ok) throw new Error('Preset display synchronization failed')
-        if (alive.current && (install || synced.value.changed)) window.location.reload()
+      if (!applying) {
+        const response = !writing ? await api.status() : action === 'reinstall'
+          ? await api.reinstallPreset(draft.previousId, draft.id, draft.name)
+          : await api.installPreset(draft.id, draft.name)
+        if (!response.ok) throw new Error('Remote unavailable')
+        if (!alive.current) return
+        const value = response.value
+        setStatus(writing ? value.status : value)
+        if (writing && !value.ok) { report('error', `error.${value.error}`); return }
       }
+      applying = true
+      if (writing) report('busy', 'applying')
+      const synced = await api.synchronize(localeCode(t))
+      if (!synced.ok) throw new Error('Preset display synchronization failed')
+      if (!alive.current) return
+      if (writing || action === 'apply' || synced.value.changed) {
+        report('busy', 'reloading')
+        window.location.reload()
+        return
+      }
+      if (action === 'load') setReadFeedback(null)
+      else report('success', check ? 'checked' : 'refreshed')
     } catch {
-      if (alive.current) setError('preset.error.connection')
-    } finally {
-      pending.current = false
-      if (alive.current) setBusy(false)
-    }
+      if (refresh) report('error', applying ? 'error.display' : 'error.connection')
+      else if (check) report('check', applying ? 'error.checkDisplay' : 'error.check')
+      else if (applying) report('apply', 'error.apply')
+      else report('check', 'error.unconfirmed')
+    } finally { pending.current = false }
   }
-  useEffect(() => { alive.current = true; run(false); return () => { alive.current = false } }, [api])
+  useEffect(() => { alive.current = true; run('load'); return () => { alive.current = false } }, [api])
+  const validDraft = displayName.trim() && /^[a-z0-9][a-z0-9-]{0,63}$/.test(name.trim())
+  const recovery = writeFeedback?.phase === 'apply' || writeFeedback?.phase === 'check'
   const submit = () => {
-    if (busy || pending.current || !displayName.trim() || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(name.trim())) return
+    if (busy || pending.current) return
+    if (recovery) { run(writeFeedback.phase); return }
+    if (!validDraft) return
+    const useDefaultName = customDisplayName === null && (!reinstall || displayName === t('preset.title'))
+    const draft = { id: name.trim(), name: useDefaultName ? '' : displayName.trim() }
     if (reinstall) {
-      setConfirmation([{ previousId: status.id, id: name.trim(),
-        name: customDisplayName === null && displayName === t('preset.title') ? '' : displayName.trim(), label: displayName.trim() }])
-    } else run(true)
+      setConfirmation([{ ...draft, previousId: status.id, label: displayName.trim() }])
+      return
+    }
+    run('install', draft)
   }
+  const writeLabel = writeBusy ? writeFeedback.message
+    : writeFeedback?.phase === 'apply' ? 'preset.applyAgain' : writeFeedback?.phase === 'check' ? 'preset.check'
+    : reinstall ? 'preset.reinstall' : status?.delivery === 'declaration' ? 'preset.installDeclared' : 'preset.install'
+  const writeProblem = writeFeedback && !writeBusy && writeFeedback.phase !== 'success'
   const available = status && ['available', 'installed'].includes(status.state)
+  const statusLabel = status && t(status.delivery === 'declaration' && status.state === 'installed' ? 'preset.state.declaredInstalled' : `preset.state.${status.state}`)
   const versionState = status?.presetVersion ? status.presetVersion === status.pluginVersion ? 'match' : 'mismatch' : 'unknown'
   const stateProblem = Boolean(status) && ['missing', 'broken', 'conflict'].includes(status.state)
   const versionProblem = Boolean(status) && status.state !== 'missing' && versionState !== 'match'
@@ -262,16 +301,18 @@ function PresetSettings({ workbenchState, workbenchRemote, api, budgetApi: budge
           React.createElement('div', { className: 'dsh-super-code-settings-status-row' },
             status ? React.createElement('p', { className: 'dsh-super-code-preset-status', role: 'status', 'data-available': available },
               React.createElement('i', { 'aria-hidden': true }),
-              React.createElement('span', null, t(status.delivery === 'declaration' && status.state === 'installed' ? 'preset.state.declaredInstalled' : `preset.state.${status.state}`)),
+              React.createElement('span', null, statusLabel),
               React.createElement('code', null, status.id))
-              : React.createElement('p', { className: 'dsh-super-code-preset-status', role: 'status' }, busy ? t('preset.working') : t('preset.unavailableHint')),
+              : !readBusy && React.createElement('p', { className: 'dsh-super-code-preset-status', role: 'status' }, t('preset.unavailableHint')),
             status && React.createElement('dl', { className: 'dsh-super-code-preset-meta' },
               React.createElement('div', null, React.createElement('dt', null, t('preset.pluginVersion')), React.createElement('dd', null, status.pluginVersion)),
               React.createElement('div', null, React.createElement('dt', null, t('preset.presetVersion')), React.createElement('dd', { 'data-stale': status.state !== 'missing' && versionState !== 'match' || undefined }, status.state === 'missing' ? t('preset.versionMissing') : status.presetVersion || t('preset.versionUnknown')))),
             status && status.state !== 'missing' && versionState === 'match' && React.createElement('span', { className: 'dsh-super-code-version-badge', 'data-version-state': 'match', title: t('preset.versionMatches') }, t('preset.versionBadge')))),
         React.createElement('div', { className: 'dsh-super-code-settings-actions' },
-          React.createElement(ActionButton, { type: 'button', className: 'dsh-super-code-icon-button', disabled: busy, onClick: () => run(false), 'aria-label': t('preset.refresh') },
+          React.createElement(ActionButton, { type: 'button', className: 'dsh-super-code-icon-button', 'aria-disabled': busy || undefined,
+            'aria-busy': readBusy || undefined, 'data-action-refresh': true, onClick: () => { if (!busy) run('refresh') }, 'aria-label': t('preset.refresh') },
             React.createElement(IconRefreshOutline16, { 'aria-hidden': true })))),
+      readFeedback && React.createElement('p', { className: 'dsh-super-code-preset-operation sc-action-result', role: readFeedback.phase === 'error' ? 'alert' : 'status' }, t(readFeedback.message)),
       (stateProblem || versionProblem) && React.createElement('div', { className: 'dsh-super-code-preset-notice', 'data-tone': status.state === 'broken' ? 'error' : 'warning' },
         React.createElement(Glyph, { type: 'error' }),
         React.createElement('div', { className: 'dsh-super-code-preset-notice-text' },
@@ -284,25 +325,30 @@ function PresetSettings({ workbenchState, workbenchRemote, api, budgetApi: budge
         status.authorable && React.createElement(ActionButton, { type: 'button', className: 'dsh-super-code-primary-button', onClick: () => setTab('preset') },
           t(status.state === 'missing' ? status.delivery === 'declaration' ? 'preset.installDeclared' : 'preset.install' : 'home.managePreset'))))),
       panel('preset',
-      status?.authorable && React.createElement('form', { onSubmit: event => { event.preventDefault(); submit() } },
+      (status?.authorable || writeFeedback) && React.createElement('form', { onSubmit: event => { event.preventDefault(); submit() } },
         React.createElement('div', { className: 'dsh-super-code-settings-field' },
           React.createElement('label', { htmlFor: 'super-code-display-name' }, t('preset.displayName')),
-          React.createElement('input', { id: 'super-code-display-name', value: displayName, maxLength: 120, required: true, disabled: busy, 'aria-describedby': 'super-code-display-name-hint', onChange: event => setCustomDisplayName(event.target.value) }),
+          React.createElement('input', { id: 'super-code-display-name', value: displayName, maxLength: 120, required: true, readOnly: busy || recovery, 'aria-describedby': 'super-code-display-name-hint', onChange: event => setCustomDisplayName(event.target.value) }),
           React.createElement('small', { id: 'super-code-display-name-hint' }, t('preset.displayNameHint'))),
         React.createElement('div', { className: 'dsh-super-code-settings-field' },
           React.createElement('label', { htmlFor: 'super-code-preset-name' }, t('preset.name')),
-          React.createElement('input', { id: 'super-code-preset-name', className: 'dsh-super-code-technical', value: name, maxLength: 64, disabled: busy,
+          React.createElement('input', { id: 'super-code-preset-name', className: 'dsh-super-code-technical', value: name, maxLength: 64, readOnly: busy || recovery,
             pattern: '[a-z0-9][a-z0-9\\-]{0,63}', required: true, autoComplete: 'off', spellCheck: false,
             'aria-describedby': 'super-code-preset-name-hint', onChange: event => setCustomId(event.target.value) }),
           React.createElement('small', { id: 'super-code-preset-name-hint' }, t(status?.delivery === 'declaration' ? 'preset.declaredNameHint' : 'preset.nameHint'))),
         React.createElement('div', { className: 'dsh-super-code-settings-form-actions' },
-          React.createElement(ActionButton, { type: 'submit', className: 'dsh-super-code-primary-button', disabled: busy || !displayName.trim() || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(name.trim()) }, t(busy ? 'preset.working' : reinstall ? 'preset.reinstall' : status?.delivery === 'declaration' ? 'preset.installDeclared' : 'preset.install')))),
+          React.createElement(ActionButton, { ref: submitButton, type: 'submit', className: 'dsh-super-code-primary-button', formNoValidate: recovery,
+            disabled: !recovery && !writeBusy && (!validDraft || !status?.authorable), 'aria-disabled': busy || undefined, 'aria-busy': writeBusy || undefined },
+            writeBusy ? React.createElement('span', { className: 'sc-action-wait' }, t(writeLabel)) : t(writeLabel)),
+          writeBusy && React.createElement('span', { className: 'sc-action-announcement', role: 'status' }, t(writeLabel))),
+        writeProblem && React.createElement(Callout, { tone: 'error' }, React.createElement('p', { className: 'sc-action-result' }, t(writeFeedback.message))),
+        writeFeedback?.phase === 'success' && React.createElement(Callout, { tone: 'success' },
+          React.createElement('p', { className: 'sc-action-result' }, t(writeFeedback.message), statusLabel && ` · ${statusLabel}`))),
       React.createElement('div', { className: 'dsh-super-code-settings-guidance' },
         status && !status.authorable && ['missing', 'broken'].includes(status.state) && React.createElement('p', { role: 'note' }, t('preset.unavailableHint')),
         status?.userConflict && status.state !== 'conflict' && React.createElement('p', null, t('preset.userConflict')),
         status?.delivery === 'declaration' && !status.authorable && React.createElement('p', { role: 'note' }, t('preset.declaredReadonly')),
         status?.delivery === 'directory' && !status.authorable && React.createElement('p', { role: 'note' }, t('preset.readonly'))),
-      error && React.createElement('p', { role: 'alert' }, t(error)),
       featureView(BudgetSettings, { api: budgets, t, section: 'shell', active: visible.includes('preset'), onSaved })),
       panel('tools',
         toolEditor && featureView(ToolSettings, { api: toolApi, editor: toolEditor, t, active: visible.includes('tools') })),
@@ -319,7 +365,7 @@ function PresetSettings({ workbenchState, workbenchRemote, api, budgetApi: budge
     confirmation && React.createElement('dialog', { ref: dialog, className: 'dsh-super-code-confirm',
       'aria-labelledby': 'super-code-confirm-title', 'aria-describedby': 'super-code-confirm-hint',
       onKeyDown: event => { if (event.key === 'Escape') event.stopPropagation() },
-      onCancel: event => { event.preventDefault(); event.stopPropagation(); setConfirmation(null) } },
+      onCancel: event => { event.preventDefault(); event.stopPropagation(); closeConfirmation() } },
       React.createElement('h3', { id: 'super-code-confirm-title' }, t('preset.confirmTitle')),
       React.createElement('p', { id: 'super-code-confirm-hint' }, t('preset.confirmHint')),
       confirmation.length ? React.createElement('ul', null, ...confirmation.map(item =>
@@ -331,13 +377,13 @@ function PresetSettings({ workbenchState, workbenchRemote, api, budgetApi: budge
             onClick: () => setConfirmation(items => items.filter(row => row.previousId !== item.previousId)) }, t('preset.remove')))))
         : React.createElement('p', { className: 'dsh-super-code-confirm-empty', role: 'status' }, t('preset.confirmEmpty')),
       React.createElement('div', { className: 'dsh-super-code-confirm-actions' },
-        React.createElement(ActionButton, { type: 'button', autoFocus: true, 'data-super-code-cancel': true, onClick: () => setConfirmation(null) }, t('preset.cancel')),
+        React.createElement(ActionButton, { type: 'button', autoFocus: true, 'data-super-code-cancel': true, onClick: closeConfirmation }, t('preset.cancel')),
         React.createElement(ActionButton, { type: 'button', className: 'dsh-super-code-primary-button', disabled: busy || !confirmation.length,
           onClick: () => {
             if (busy || pending.current || !confirmation.length) return
             const selected = confirmation[0]
-            setConfirmation(null)
-            run(true, selected)
+            closeConfirmation()
+            run('reinstall', selected)
           } }, t('preset.confirm')))))
 }
 

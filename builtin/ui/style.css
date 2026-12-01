@@ -52,6 +52,9 @@
 .dsh-super-code-preset-status[data-available=true]>i{background:var(--sc-success)}
 .dsh-super-code-preset-status>span{font-weight:500}
 .dsh-super-code-preset-status code{color:var(--sc-muted);overflow-wrap:anywhere}
+.dsh-super-code-preset-operation{margin:6px 0 0;font-size:12px;color:var(--sc-muted)}
+.dsh-super-code-preset-operation[role=alert]{color:var(--sc-error)}
+.dsh-super-code-settings-form-actions>button[aria-busy=true]{cursor:progress}
 .dsh-super-code-settings-actions{display:flex;flex:none;margin-left:auto}
 /* One button family: secondary by default, primary via class; 32px in forms, 28px in cards. */
 .dsh-super-code-settings-actions button,.dsh-super-code-settings-form-actions button,.dsh-super-code-confirm button,.dsh-super-code-home-row-control>button,.dsh-super-code-preset-notice>button,.dsh-super-code-connection-activity button{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:32px;border:1px solid var(--sc-line);border-radius:var(--sc-radius);background:var(--sc-bg);color:var(--sc-text);padding:5px 12px;font:inherit;font-size:13px;cursor:pointer;transition:background .12s,border-color .12s}

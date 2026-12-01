@@ -30,13 +30,16 @@ const ok = value => ({ ok: true, value });
 let configuration = { deletionProtection: 'relaxed', oilUiSkill: true, mattpocockSkills: true, pstackSkills: true, openspecSkills: true, budgets: {} };
 let revision = 1;
 let skillState = location.search === '?skillFeedback' ? 'error' : 'ready';
-let skillSyncGate, skillDirectoryGate;
+let skillSyncGate, skillDirectoryGate, skillSaveGate;
 window.skillSyncCalls = 0;
 window.skillDirectoryCalls = 0;
 window.holdSkillSync = () => { skillSyncGate = new Promise(resolve => { window.releaseSkillSync = resolve; }); };
+window.holdSkillSave = () => {
+  skillSaveGate = new Promise(resolve => { window.releaseSkillSave = () => { skillSaveGate = null; resolve(); }; });
+};
 window.holdSkillDirectory = () => { skillDirectoryGate = new Promise(resolve => { window.releaseSkillDirectory = resolve; }); };
 const budgetSnapshot = () => ({ configuration, revision, defaults: {}, writable: true, skills: { canOpen: location.search === '?skillFeedback', state: skillState }, skillPackages: {} });
-const budgetApi = createBudgetEditors({ readConfig: async () => ok(budgetSnapshot()), saveConfig: async value => { configuration = JSON.parse(value); revision++; return ok({ ok: true, snapshot: budgetSnapshot() }); }, openSkillsDirectory: async () => { window.skillDirectoryCalls++; return ok({ opened: await skillDirectoryGate }); }, syncSkills: async () => { window.skillSyncCalls++; const result = await skillSyncGate; if (result === 'offline') return { ok: false }; skillState = result; return ok(budgetSnapshot()); } });
+const budgetApi = createBudgetEditors({ readConfig: async () => ok(budgetSnapshot()), saveConfig: async value => { if (skillSaveGate) await skillSaveGate; configuration = JSON.parse(value); revision++; if (location.search === '?autoSkills') skillState = 'syncing'; return ok({ ok: true, snapshot: budgetSnapshot() }); }, openSkillsDirectory: async () => { window.skillDirectoryCalls++; return ok({ opened: await skillDirectoryGate }); }, syncSkills: async () => { window.skillSyncCalls++; const result = await skillSyncGate; if (result === 'offline') return { ok: false }; skillState = result; return ok(budgetSnapshot()); } });
 const connectionSnapshot = { revision:1, writable:true, state:'disabled', configuration:{enabled:false,port:23457,maxConnections:5,allowedDirectories:[],directoriesConfigured:true} };
 const connectionApi = { readConfig:async()=>ok(connectionSnapshot), overview:async()=>ok({connections:[],sessions:[]}), directories:async()=>ok({items:[],picker:'unavailable'}), revealToken:async()=>ok({token:''}) };
 const connectionSettings = createSettingsEditors(connectionApi, {connection:createConnectionAutosave});
@@ -44,7 +47,33 @@ const preferenceListeners = new Set(); let preferenceState = {enabled:true,openF
 const preference = { subscribe:fn=>{preferenceListeners.add(fn);return()=>preferenceListeners.delete(fn)}, snapshot:()=>preferenceState, save:patch=>{preferenceState={...preferenceState,...patch};for(const fn of preferenceListeners)fn()} };
 const workbenchValue = {preference};
 const workbenchState = { subscribe:()=>()=>{}, snapshot:()=>workbenchValue };
-const api = { status:async()=>ok({state:'installed',id:'super-code',name:'Super Code',pluginVersion:'0.4.4',presetVersion:'0.4.4',authorable:true,delivery:'directory',reinstallable:true,skillPacks:true}) };
+let installedPreset = location.search !== '?installPreset';
+let presetId = 'super-code', presetName = 'Super Code';
+const presetSnapshot = () => ({ state: installedPreset ? 'installed' : 'missing', id: presetId, name: presetName, pluginVersion: '0.4.4', presetVersion: '0.4.4', authorable: true, delivery: 'directory', reinstallable: installedPreset, skillPacks: true });
+const presetGates = new Map();
+window.presetCalls = [];
+window.holdPreset = action => {
+  presetGates.set(action, new Promise(resolve => { window.releasePreset = resolve; }));
+};
+const waitForPreset = async (action, ...args) => {
+  window.presetCalls.push([action, ...args]);
+  const gate = presetGates.get(action);
+  presetGates.delete(action);
+  return gate;
+};
+const writePreset = async (action, id, name, previousId) => {
+  const result = await waitForPreset(action, id, name, previousId);
+  if (result === 'offline') return { ok: false };
+  if (result === 'name-taken') return ok({ ok: false, error: result, status: presetSnapshot() });
+  installedPreset = true; presetId = id; presetName = name;
+  return result === 'lost-receipt' ? { ok: false } : ok({ ok: true, status: presetSnapshot() });
+};
+const api = {
+  status: async () => await waitForPreset('status') === 'offline' ? { ok: false } : ok(presetSnapshot()),
+  synchronize: async () => await waitForPreset('apply') === 'offline' ? { ok: false } : ok({ changed: false }),
+  installPreset: (id, name) => writePreset('install', id, name),
+  reinstallPreset: (previousId, id, name) => writePreset('reinstall', id, name, previousId),
+};
 const workspaceStates = new Map(), treeStates = new Map(), memoryStates = new Map();
 const tab = {signal:new AbortController().signal,contentId:'',visible:true};
 const state = {current:'demo',byId:{demo:{id:'demo',title:'整理项目设置',projectionValues:{superCodeTasks:{current:{kind:'task',title:'统一侧栏与设置页面',goal:'采用同一套设置行、开关和导航样式',status:'active'}},superCodeFeedback:{todos:[{content:'核对设置与侧栏',status:'completed'},{content:'完成页面适配',status:'in_progress'},{content:'检查实际界面',status:'pending'}],files:[]}}}},subagentsByParent:{demo:{state:'ready',entries:[]}}};
@@ -156,6 +185,132 @@ try {
       }
       await capture(page,'任务-工具调用',tools);
     }finally{await page.close()}
+  });
+  await test('预设状态刷新就地显示进度和失败，期间保留原版本信息与焦点', async () => {
+    const page = await browser.newPage({ reducedMotion: 'reduce' });
+    page.setDefaultTimeout(2300);
+    try {
+      await page.goto('http://127.0.0.1:' + server.address().port);
+      const home = page.locator('#super-code-panel-home');
+      const refresh = home.getByRole('button', { name: '刷新状态', exact: true });
+      await refresh.waitFor();
+      await home.getByText('super-code', { exact: true }).waitFor();
+      await page.evaluate(() => window.holdPreset('status'));
+      await refresh.press('Enter');
+      const waiting = home.getByRole('status').filter({ hasText: '正在刷新预设状态…' });
+      await waiting.waitFor();
+      assert.equal(await refresh.evaluate(node => node === document.activeElement), true);
+      assert.equal(await refresh.evaluate(node => node.getAttribute('aria-busy')), 'true');
+      assert.equal(await refresh.locator('svg').evaluate(node => getComputedStyle(node).animationName), 'none');
+      assert.equal(await home.getByText('super-code', { exact: true }).isVisible(), true);
+      await refresh.press('Enter');
+      assert.equal(await page.evaluate(() => window.presetCalls.filter(([action]) => action === 'status').length), 2);
+      await page.evaluate(() => window.releasePreset('offline'));
+      await home.getByRole('alert').filter({ hasText: '暂时无法读取预设状态' }).waitFor();
+      assert.equal(await refresh.evaluate(node => node === document.activeElement), true);
+      await refresh.press('Enter');
+      await home.getByRole('status').filter({ hasText: '预设状态已刷新' }).waitFor();
+      assert.equal(await home.getByRole('alert').count(), 0);
+    } finally { await page.close(); }
+  });
+  await test('安装预设在原位显示进度，保留表单，应用失败后只重试应用', async () => {
+    const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+    page.setDefaultTimeout(2300);
+    try {
+      await page.goto('http://127.0.0.1:' + server.address().port + '/?installPreset');
+      await page.locator('#super-code-tab-preset').click();
+      const preset = page.locator('#super-code-panel-preset');
+      const id = preset.locator('#super-code-preset-name');
+      const name = preset.locator('#super-code-display-name');
+      const install = preset.getByRole('button', { name: '安装用户预设', exact: true });
+      await id.fill('review-preset');
+      await name.fill('代码验收');
+      await page.evaluate(() => window.holdPreset('install'));
+      await install.press('Enter');
+      const waiting = preset.getByRole('button', { name: '正在安装预设…', exact: true });
+      await waiting.waitFor();
+      assert.equal(await waiting.evaluate(node => node === document.activeElement), true);
+      await waiting.press('Enter');
+      assert.equal(await page.evaluate(() => window.presetCalls.filter(([action]) => action === 'install').length), 1);
+      await page.evaluate(() => window.releasePreset('name-taken'));
+      await preset.getByRole('alert').filter({ hasText: '该标识符已被占用' }).waitFor();
+      assert.equal(await id.inputValue(), 'review-preset');
+      assert.equal(await name.inputValue(), '代码验收');
+      await id.fill('review-preset-2');
+      await page.evaluate(() => window.holdPreset('apply'));
+      await install.press('Enter');
+      await preset.getByRole('button', { name: '正在应用预设…', exact: true }).waitFor();
+      await page.evaluate(() => window.releasePreset('offline'));
+      await preset.getByRole('alert').filter({ hasText: '预设已写入，暂时无法应用' }).waitFor();
+      const apply = preset.getByRole('button', { name: '继续应用预设', exact: true });
+      assert.equal(await apply.evaluate(node => node === document.activeElement), true);
+      await page.evaluate(() => window.holdPreset('apply'));
+      await apply.press('Enter');
+      await preset.getByRole('button', { name: '正在应用预设…', exact: true }).waitFor();
+      assert.deepEqual(await page.evaluate(() => window.presetCalls.map(([action]) => action)), ['status', 'apply', 'install', 'install', 'apply', 'apply']);
+      await Promise.all([page.waitForEvent('framenavigated', { predicate: frame => frame === page.mainFrame() }), page.evaluate(() => window.releasePreset('ready')).catch(() => {})]);
+    } finally { await page.close(); }
+  });
+  await test('重新安装预设只提交一次，回执丢失后从原位检查结果', async () => {
+    const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+    page.setDefaultTimeout(2300);
+    try {
+      await page.goto('http://127.0.0.1:' + server.address().port);
+      await page.locator('#super-code-tab-preset').click();
+      const preset = page.locator('#super-code-panel-preset');
+      const reinstall = preset.getByRole('button', { name: '重新安装预设', exact: true });
+      await reinstall.press('Enter');
+      const confirm = page.getByRole('dialog').locator('.dsh-super-code-primary-button');
+      await page.evaluate(() => window.holdPreset('reinstall'));
+      await confirm.press('Enter');
+      const waiting = preset.getByRole('button', { name: '正在重新安装预设…', exact: true });
+      await waiting.waitFor();
+      assert.equal(await waiting.evaluate(node => node === document.activeElement), true);
+      await page.evaluate(() => window.releasePreset('lost-receipt'));
+      await preset.getByRole('alert').filter({ hasText: '没收到写入结果' }).waitFor();
+      await preset.getByRole('button', { name: '检查预设状态', exact: true }).press('Enter');
+      await preset.getByRole('status').filter({ hasText: '已重新读取预设状态' }).waitFor();
+      assert.deepEqual(await page.evaluate(() => window.presetCalls.map(([action]) => action)), ['status', 'apply', 'reinstall', 'status', 'apply']);
+    } finally { await page.close(); }
+  });
+  await test('工作流开关先响应，保存后显示自动同步结果，旧结果不会覆盖新选项', async () => {
+    const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: 'reduce' });
+    page.setDefaultTimeout(2200);
+    try {
+      await page.goto('http://127.0.0.1:' + server.address().port + '/?autoSkills');
+      await page.locator('#super-code-tab-skills').click();
+      const skills = page.locator('#super-code-panel-skills');
+      const matt = skills.getByRole('switch', { name: 'Matt Pocock Skills' });
+      const pstack = skills.getByRole('switch', { name: 'PStack' });
+      const waiting = skills.getByRole('status').filter({ hasText: '正在同步已保存的 Skill…' });
+      await skills.locator('#super-code-skill-mattpocockSkills:enabled:checked').waitFor();
+      await page.evaluate(() => { window.holdSkillSave(); window.holdSkillSync(); window.releaseFirstSkillSync = window.releaseSkillSync; });
+      await matt.press('Space');
+      await skills.locator('#super-code-skill-mattpocockSkills:not(:checked)').waitFor();
+      await skills.getByRole('status').filter({ hasText: '正在保存 Skill 设置…' }).waitFor();
+      await page.evaluate(() => window.releaseSkillSave());
+      await waiting.waitFor();
+      await page.waitForFunction(() => window.skillSyncCalls === 1);
+      assert.equal(await waiting.locator('.sc-action-wait').evaluate(node => getComputedStyle(node, '::before').animationName), 'none');
+      assert.equal(await pstack.isEnabled(), true);
+      await page.evaluate(() => window.holdSkillSync());
+      await pstack.press('Space');
+      await skills.locator('#super-code-skill-pstackSkills:not(:checked)').waitFor();
+      await page.waitForFunction(() => window.skillSyncCalls === 2);
+      await page.evaluate(() => window.releaseFirstSkillSync('error'));
+      assert.equal(await waiting.isVisible(), true);
+      assert.equal(await skills.getByText('部分 Skill 未能同步', { exact: false }).count(), 0);
+      await page.evaluate(() => window.releaseSkillSync('ready'));
+      await skills.getByRole('status').filter({ hasText: 'Skill 已同步' }).waitFor();
+      assert.equal(await pstack.evaluate(node => document.activeElement === node), true);
+      assert.deepEqual(await page.evaluate(() => [window.test.configuration().mattpocockSkills, window.test.configuration().pstackSkills]), [false, false]);
+      await page.evaluate(() => window.holdSkillSync());
+      await matt.press('Space');
+      await page.waitForFunction(() => window.skillSyncCalls === 3);
+      await page.evaluate(() => window.releaseSkillSync('error'));
+      await skills.getByRole('button', { name: '重试同步', exact: true }).waitFor();
+      assert.equal(await matt.isChecked(), true);
+    } finally { await page.close(); }
   });
   await test('预设 Skill 重试显示进度，区分连接与同步失败，并保留焦点', async () => {
     const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: 'reduce' });

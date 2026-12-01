@@ -34,6 +34,7 @@ function enabledPackages(config: Configuration): boolean[] {
 export class SkillDirectory {
   private tail: Promise<void> = Promise.resolve()
   private signature = ''
+  private request = 0
   private closed = false
   private readonly installed = new Set<string>()
   private readonly listeners = new Set<() => void>()
@@ -51,15 +52,24 @@ export class SkillDirectory {
     const enabled = enabledPackages(this.configuration()), signature = JSON.stringify(enabled)
     if (signature === this.signature) return this.tail
     this.signature = signature
+    const request = ++this.request
     this.current = { ...this.current, state: 'syncing' }
     this.tail = this.tail.then(async () => {
-      if (this.closed) return
+      // A newer selection replaces queued work that has not touched disk yet.
+      if (this.closed || request !== this.request) return
       const issues: { id: string; error: SkillCopyError }[] = []
+      const finish = (): void => {
+        if (request === this.request) {
+          if (issues.length) this.signature = ''
+          this.current = { ...this.current, state: issues.length ? 'error' : 'ready', issues }
+        }
+        for (const refresh of this.listeners) refresh()
+      }
       try { await prepareSkillDirectory(this.directory) }
       catch {
-        this.signature = ''; this.installed.clear()
-        this.current = { ...this.current, state: 'error', issues: [{ id: 'dsh-super-code', error: 'conflict' }] }
-        for (const refresh of this.listeners) refresh()
+        this.installed.clear()
+        issues.push({ id: 'dsh-super-code', error: 'conflict' })
+        finish()
         return
       }
       for (const [index, id] of packages.entries()) {
@@ -68,9 +78,7 @@ export class SkillDirectory {
         if (result.available) this.installed.add(id); else this.installed.delete(id)
         if (result.error) issues.push({ id, error: result.error })
       }
-      if (issues.length) this.signature = ''
-      this.current = { ...this.current, state: issues.length ? 'error' : 'ready', issues }
-      for (const refresh of this.listeners) refresh()
+      finish()
     })
     return this.tail
   }

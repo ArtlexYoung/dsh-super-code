@@ -1,5 +1,5 @@
 import { agentExecutionStatus, agentSessionState, buildAgentView, visibleAgentRows } from './agents.js'
-import React, { useRef, useState, useMemo, useLayoutEffect } from '../ui/react.js'
+import React, { useRef, useState, useMemo, useLayoutEffect, useSyncExternalStore } from '../ui/react.js'
 import { localeCode, text, zh } from '../ui/locale.js'
 import { ActionButton, Glyph, IconRefreshOutline16 } from '../ui/controls.js'
 import { AgentCatalogWatch, WorkspaceSectionToggle } from './controls.js'
@@ -84,6 +84,7 @@ function feedbackListItems(model, root, partial) {
   for (const row of model.tasks) {
     const facts = row.facts
     add('task', [row.id, 'task'], {}, row)
+    add('open', [row.id, 'open'], { focusable: !row.node.unavailable }, row)
     if (row.goal && row.goal !== row.title) add('text', [row.id, 'goal'], { content: row.goal }, row)
     if (facts?.latestRequest && (facts.latestRequest !== row.title || facts.history?.length)) add('request', [row.id, 'request'], { content: facts.latestRequest }, row)
     row.todos.forEach((todo, index) => add('step', [row.id, 'step', index], { todo }, row))
@@ -96,7 +97,6 @@ function feedbackListItems(model, root, partial) {
       previous.todos.forEach((todo, index) => add('step', [row.id, 'history', previous.seq, index], { todo, historical: true }, row))
     }
     if (facts?.omittedRequests || facts?.history?.some(previous => previous.omittedTodos)) add('note', [row.id, 'historyPartial'], { label: 'feedback.historyPartial' }, row)
-    add('open', [row.id, 'open'], { focusable: !row.node.unavailable }, row)
   }
   if (root && model.files.length) {
     add('files', ['files'], { count: model.files.length })
@@ -159,18 +159,8 @@ function FeedbackRowContent({ item, root, openDetail, t }) {
       label: item.historical ? text(t, 'feedback.historicalStatus', { status: text(t, 'feedback.todo.' + item.todo.status) }) : text(t, 'feedback.todo.' + item.todo.status) }),
     React.createElement('span', null, item.todo.content))
   if (item.kind === 'tools') return React.createElement(FeedbackTools, { tools: item.tools, t })
-  if (item.kind === 'open') return React.createElement(ActionButton, { type: 'button', className: 'dsh-super-code-feedback-open', disabled: !item.focusable,
-    title: text(t, 'feedback.open'), onClick: () => openDetail(row.node) }, text(t, 'feedback.open'), React.createElement(Glyph, { type: 'arrow' }))
+  if (item.kind === 'open' || item.kind === 'file') return React.createElement(FeedbackRecordButton, { item, openDetail, t })
   if (item.kind === 'files') return React.createElement('h3', { className: 'dsh-super-code-feedback-files-heading' }, text(t, 'feedback.files'), React.createElement('span', null, item.count))
-  if (item.kind === 'file') {
-    const file = item.file
-    return React.createElement(ActionButton, { type: 'button', className: 'dsh-super-code-feedback-file', title: file.path,
-      'aria-label': text(t, 'feedback.openFileRecord') + ' ' + file.path, disabled: !item.focusable, onClick: () => openDetail(file.sources[0].node) },
-      React.createElement(Glyph, { type: 'code' }), React.createElement('strong', null, file.name),
-      file.directory && React.createElement('small', null, file.directory),
-      React.createElement('span', { className: 'dsh-super-code-feedback-file-operation' }, [...file.operations].map(operation => text(t, 'feedback.file.' + operation)).join(' · ')))
-  }
-  if (item.label === 'tree.loadError') return React.createElement('p', { className: 'dsh-super-code-state', 'data-tone': 'error', role: 'alert' }, React.createElement(Glyph, { type: 'error' }), text(t, item.label))
   if (item.label === 'tree.empty') return React.createElement('p', { className: 'dsh-super-code-state', 'data-tone': 'empty' }, React.createElement(Glyph, { type: 'context' }), text(t, item.label))
   if (item.kind === 'note') return React.createElement('p', { className: 'dsh-super-code-feedback-muted' }, text(t, item.label))
   return React.createElement('p', { className: 'dsh-super-code-feedback-text' },
@@ -178,6 +168,31 @@ function FeedbackRowContent({ item, root, openDetail, t }) {
 }
 
 /** One measured, variable-height viewport for tasks, steps, activity and files. */
+function FeedbackRecordButton({ item, openDetail, t }) {
+  const [failed, setFailed] = useState(false)
+  const file = item.file
+  const label = text(t, failed ? 'feedback.retryOpen' : file ? 'feedback.openFileRecord' : 'feedback.open')
+  const open = () => {
+    try {
+      openDetail(file ? file.sources[0].node : item.row.node)
+      setFailed(false)
+    } catch {
+      setFailed(true)
+    }
+  }
+  return React.createElement(React.Fragment, null,
+    React.createElement(ActionButton, { type: 'button', className: file ? 'dsh-super-code-feedback-file' : 'dsh-super-code-feedback-open',
+      title: file ? file.path : label, 'aria-label': file ? `${label} ${file.path}` : label, disabled: !item.focusable,
+      'data-retry': failed || undefined, onClick: open },
+      file ? React.createElement(React.Fragment, null,
+        React.createElement(Glyph, { type: 'code' }), React.createElement('strong', null, file.name),
+        file.directory && React.createElement('small', null, file.directory),
+        React.createElement('span', { className: 'dsh-super-code-feedback-file-operation' }, failed ? text(t, 'feedback.retryFile')
+          : [...file.operations].map(operation => text(t, 'feedback.file.' + operation)).join(' · ')))
+        : React.createElement(React.Fragment, null, label, React.createElement(Glyph, { type: 'arrow' }))),
+    failed && React.createElement('p', { className: 'dsh-super-code-state sc-action-result', 'data-tone': 'error', role: 'alert' }, text(t, 'feedback.openError')))
+}
+
 function FeedbackVirtualList({ items, root, saved, openDetail, t, watchCatalog }) {
   const viewport = useRef(null), list = useRef(null), previous = useRef(null), pendingFocus = useRef('')
   const language = localeCode(t)
@@ -300,30 +315,58 @@ function TaskFeedback({ useSessions, useSessionStatus, sessionId, useTabInfo, tr
   const catalogs = state.subagentsByParent
   return React.createElement(TaskFeedbackBody, { key: view.root, view, catalogs, saved, openDetail, refresh, watchCatalog, onToggle, t })
 }
+function createTaskRefresh() {
+  let snapshot = { status: 'idle', failed: [] }
+  const listeners = new Set()
+  const publish = value => { snapshot = value; for (const listener of listeners) listener() }
+  return {
+    getSnapshot: () => snapshot,
+    subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener) },
+    async run(ids, refresh) {
+      if (!ids.length || snapshot.status === 'pending') return
+      publish({ status: 'pending', failed: [] })
+      const failed = []
+      for (let start = 0; start < ids.length; start += 20) {
+        const batch = ids.slice(start, start + 20)
+        const results = await Promise.allSettled(batch.map(async id => refresh(id)))
+        results.forEach((result, index) => {
+          if (result.status === 'rejected') failed.push(batch[index])
+        })
+      }
+      publish({ status: failed.length ? 'error' : 'ready', failed })
+    },
+  }
+}
+
 function TaskFeedbackBody({ view, catalogs, saved, openDetail, refresh, watchCatalog, onToggle, t }) {
-  const [busy, setBusy] = useState(false), [error, setError] = useState(false)
+  // The host unmounts this page when switching tabs. Keep the current refresh with its task list.
+  const refreshState = useMemo(() => saved.taskRefresh ||= createTaskRefresh(), [saved])
+  const operation = useSyncExternalStore(refreshState.subscribe, refreshState.getSnapshot, refreshState.getSnapshot)
+  const refreshButton = useRef(null)
+  const busy = operation.status === 'pending'
   const model = useMemo(() => taskFeedbackRows(view), [view])
   const partial = model.partial || [...view.nodes.keys()].some(id => catalogs?.[id]?.state === 'error')
   const items = useMemo(() => {
     const rows = feedbackListItems(model, view.root, partial)
     if (!view.root) rows.unshift({ kind: 'note', key: 'empty', label: 'tree.empty', signature: 'empty' })
-    if (error) rows.unshift({ kind: 'note', key: 'error', label: 'tree.loadError', signature: 'error' })
     return rows
-  }, [model, view.root, partial, error])
-  const reload = async () => {
-    setBusy(true); setError(false)
-    try {
-      const ids = [...view.nodes.keys()]
-      for (let start = 0; start < ids.length; start += 20) await Promise.all(ids.slice(start, start + 20).map(id => refresh(id)))
-    }
-    catch { setError(true) }
-    finally { setBusy(false) }
-  }
+  }, [model, view.root, partial])
+  const reload = (retry = false) => refreshState.run(retry ? operation.failed : [...view.nodes.keys()], refresh)
   return React.createElement('section', { className: 'dsh-super-code-feedback', 'data-task-feedback': true },
     React.createElement('header', null,
       onToggle ? React.createElement(WorkspaceSectionToggle, { section: 'tasks', expanded: true, onToggle, t })
         : React.createElement('div', { className: 'dsh-super-code-title-line' }, React.createElement(Glyph, { type: 'context' }), React.createElement('h2', null, text(t, 'feedback.title'))),
-      React.createElement(ActionButton, { type: 'button', className: 'dsh-super-code-icon-button', title: text(t, 'feedback.refresh'), 'aria-label': text(t, 'feedback.refresh'), disabled: busy || !view.root, onClick: () => void reload() }, React.createElement(IconRefreshOutline16))),
+      React.createElement(ActionButton, { ref: refreshButton, type: 'button', className: 'dsh-super-code-icon-button', title: text(t, 'feedback.refresh'), 'aria-label': text(t, 'feedback.refresh'),
+        disabled: !view.root, 'aria-busy': busy, 'aria-disabled': busy, 'data-action-refresh': '', onClick: () => void reload() }, React.createElement(IconRefreshOutline16))),
+    React.createElement('div', { className: 'dsh-super-code-feedback-refresh', role: 'status' },
+      busy ? React.createElement('span', { className: 'sc-action-wait' }, text(t, 'feedback.refreshing'))
+        : operation.status === 'ready' && React.createElement('span', { className: 'sc-action-result' }, text(t, 'feedback.refreshed'))),
+    operation.status === 'error' && React.createElement('div', { className: 'dsh-super-code-feedback-refresh sc-action-result' },
+      React.createElement('span', { role: 'alert' }, text(t, 'feedback.refreshError', { count: operation.failed.length })),
+      React.createElement(ActionButton, { type: 'button', className: 'dsh-super-code-view-button', onClick: () => {
+        refreshButton.current?.focus({ preventScroll: true })
+        void reload(true)
+      } }, text(t, 'feedback.retryRefresh'))),
     React.createElement(FeedbackVirtualList, { items, root: view.root, saved, openDetail, t, watchCatalog }))
 }
 

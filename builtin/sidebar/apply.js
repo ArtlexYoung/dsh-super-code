@@ -26,7 +26,13 @@ function applySidebar(ctx, t, state) {
   const openMemory = (sessionId, row) => ctx.sidebarRight.openTab(treeKind, { params: { memory: memoryLibraryAddress(sessionId, row) } })
   const treeActions = {
     treeStates,
-    refresh: id => ctx.sessions.refreshSubagents ? ctx.sessions.refreshSubagents(id) : ctx.sessions.refreshProjections(id),
+    refresh: async id => {
+      const sessions = ctx.sessions
+      if (!sessions.refreshSubagents) return sessions.refreshProjections(id)
+      await sessions.refreshSubagents(id)
+      // The host reports recoverable catalog errors in its snapshot, even when the promise resolves.
+      if (sessions.list.getSnapshot().subagentsByParent?.[id]?.state === 'error') throw new Error('Agent catalog could not be refreshed')
+    },
     watchCatalog: (id, open) => watchAgentCatalog(ctx.sessions, id, open),
     openDetail: child => ctx.sidebarRight.openResource(agentDetailAddress(child), { kind: 'super-agent-detail' }),
   }

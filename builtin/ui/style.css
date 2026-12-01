@@ -349,6 +349,11 @@
 .dsh-super-code-feedback{height:100%;min-height:0;min-width:0;display:flex;flex-direction:column}
 .dsh-super-code-feedback>header{display:flex;align-items:center;gap:8px;min-height:40px;padding:8px 16px;border-bottom:1px solid var(--sc-line)}
 .dsh-super-code-feedback>header h2{margin:0;font-size:13px;line-height:20px;font-weight:600}
+.dsh-super-code-feedback-refresh:empty{position:absolute;inline-size:1px;block-size:1px;padding:0;overflow:hidden;clip-path:inset(50%)}
+.dsh-super-code-feedback-refresh{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;padding:5px 12px;color:var(--sc-muted);font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+.dsh-super-code-feedback-refresh>[role=alert]{color:var(--sc-error)}
+.dsh-super-code-feedback-refresh>button,.dsh-super-code-feedback [data-retry]{background:var(--sc-selected);color:var(--sc-accent-ink)}
+.dsh-super-code-feedback-refresh>button:hover,.dsh-super-code-feedback [data-retry]:hover{background:var(--sc-hover);color:var(--sc-text)}
 .dsh-super-code-feedback-scroll{flex:1;min-height:0;overflow:auto;padding:8px 12px 12px;overscroll-behavior:contain;overflow-anchor:none}
 .dsh-super-code-feedback-list{position:relative;list-style:none;padding:0;margin:0}
 .dsh-super-code-feedback-list>li{position:absolute;top:0;left:0;width:100%;display:flow-root;min-width:0;font-size:12px;line-height:20px;overflow-wrap:anywhere}

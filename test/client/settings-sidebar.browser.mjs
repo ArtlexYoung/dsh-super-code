@@ -44,6 +44,29 @@ const tab = {signal:new AbortController().signal,contentId:'',visible:true};
 const state = {current:'demo',byId:{demo:{id:'demo',title:'整理项目设置',projectionValues:{superCodeTasks:{current:{kind:'task',title:'统一侧栏与设置页面',goal:'采用同一套设置行、开关和导航样式',status:'active'}},superCodeFeedback:{todos:[{content:'核对设置与侧栏',status:'completed'},{content:'完成页面适配',status:'in_progress'},{content:'检查实际界面',status:'pending'}],files:[]}}}},subagentsByParent:{demo:{state:'ready',entries:[]}}};
 if(location.search==='?tools')state.byId.demo.projectionValues.superCodeFeedback.activities=[{tool:'read',status:'succeeded'},{tool:'edit',status:'failed'},{tool:'bash',status:'running'}];
 if(location.search==='?agents'){state.byId.demo.running=true;state.subagentsByParent.demo.entries=['核对翻译','检查界面','更新文档','验证构建'].map((label,index)=>({id:'worker-'+index,label,activity:'inactive',mode:'continuable'}))}
+if (location.search === '?taskRefresh') {
+  state.subagentsByParent.demo.entries = [{ id: 'worker', label: '核对结果', activity: 'inactive', mode: 'continuable' }];
+  state.byId.demo.projectionValues.superCodeFeedback.history = Array.from({ length: 35 }, (_, index) => ({ seq: index, request: '旧任务 ' + index, todos: [] }));
+}
+const taskCalls = [];
+const taskGates = new Map();
+window.taskRefresh = {
+  calls: taskCalls,
+  hold(id) {
+    const request = new Promise(resolve => taskGates.set(id, resolve));
+    return request;
+  },
+  settle(id, result) { taskGates.get(id)(result); taskGates.delete(id); },
+};
+async function refreshTask(id) {
+  if (location.search !== '?taskRefresh') return;
+  taskCalls.push(id);
+  if (await window.taskRefresh.hold(id) === 'error') throw Error('Cannot refresh ' + id);
+}
+function openTask(node) {
+  if (window.failTaskOpen) throw Error('Cannot open ' + node.id);
+  window.lastAgent = node.id;
+}
 if(location.search==='?largeAgents')state.subagentsByParent.demo.entries=Array.from({length:190},(_,index)=>({id:'worker-'+index,label:'Worker '+index,activity:'running',mode:'continuable'}));
 const memories=[{id:'build',topic:'开发',summary:'提交之前先运行类型检查，并保留测试报告方便复查',kind:'constraint'},{id:'layout',topic:'界面',summary:'在窄侧栏里保留完整的操作名称',kind:'experience'}];
 const memoryReadGates = new Map();
@@ -83,7 +106,7 @@ function App(){const [language,setLanguage]=useState('zh'),[records,setRecords]=
 if(workerFile)catalog.byId.worker={id:'worker',projectionValues:{superCodeFeedback:{files:[workerFile]}}};
 window.editFile=(child,seq)=>{const path='file-'+seq;changedFiles=[...changedFiles,{path,head:1,worktree:2}];const fact={path,operation:'edit',seq,tool:'edit'};if(child)setWorkerFile(fact);else setRecords([fact])};
 const sidebarValue=available?sidebarWorkbench:null;sidebarLanguage=language;window.test={locale:setLanguage,theme:dark=>document.body.toggleAttribute('data-ds-dark-theme',dark),configuration:()=>configuration,preference:()=>preferenceState,active:()=>workspaceStates.get(tab.signal)?.active,files:setRecords,workbench:setAvailable,sidebarVisible:setTabVisible};const t=key=>(language==='zh'?zh:en)[key]||key;
-return <main style={{display:'grid',gridTemplateColumns:'minmax(0,1fr) 340px',gap:24,padding:24,minHeight:'100vh'}}><div className='settings-host' style={{height:'calc(100vh - 220px)',overflowY:'auto',padding:12,minWidth:0}}><PresetSettings workbenchState={workbenchState} api={api} budgetApi={budgetApi} connectionApi={connectionApi} connectionSettings={connectionSettings} t={t}/></div><aside style={{height:760,border:'1px solid var(--sc-line)',minWidth:0}}><SuperCodeWorkspace t={t} useTabInfo={()=>({tab:{...tab,visible:tabVisible}})} useSessions={selector=>selector(catalog)} sessionId='demo' workspaceStates={workspaceStates} treeStates={treeStates} memoryStates={memoryStates} api={memoryApi} openDetail={node=>{window.lastAgent=node.id}} refresh={async()=>{}} watchCatalog={()=>{}} workbenchState={{subscribe:()=>()=>{},snapshot:()=>sidebarValue}} workbenchRemote={{}}/></aside></main>}
+return <main style={{display:'grid',gridTemplateColumns:'minmax(0,1fr) 340px',gap:24,padding:24,minHeight:'100vh'}}><div className='settings-host' style={{height:'calc(100vh - 220px)',overflowY:'auto',padding:12,minWidth:0}}><PresetSettings workbenchState={workbenchState} api={api} budgetApi={budgetApi} connectionApi={connectionApi} connectionSettings={connectionSettings} t={t}/></div><aside style={{height:760,border:'1px solid var(--sc-line)',minWidth:0}}><SuperCodeWorkspace t={t} useTabInfo={()=>({tab:{...tab,visible:tabVisible}})} useSessions={selector=>selector(catalog)} sessionId='demo' workspaceStates={workspaceStates} treeStates={treeStates} memoryStates={memoryStates} api={memoryApi} openDetail={openTask} refresh={refreshTask} watchCatalog={()=>{}} workbenchState={{subscribe:()=>()=>{},snapshot:()=>sidebarValue}} workbenchRemote={{}}/></aside></main>}
 createRoot(document.getElementById('root')).render(<App/>);
 `;
 const app = await build({ stdin: { contents: fixture, loader: 'jsx', resolveDir: repo }, bundle: true, write: false, format: 'esm', platform: 'browser', loader: { '.css': 'text' }, plugins: [{ name: 'host-icons', setup(b) { b.onResolve({ filter: /^@deepseek-ai\/dsh-client-ui-primitives$/ }, () => ({ path: 'icons', namespace: 'host-stub' })); b.onLoad({ filter: /.*/, namespace: 'host-stub' }, () => ({ contents: 'module.exports={}', loader: 'js' })); } }] });
@@ -127,6 +150,67 @@ try {
       }
       await capture(page,'任务-工具调用',tools);
     }finally{await page.close()}
+  });
+  await test('任务刷新等待所有请求完成，只重试失败的 Agent', async () => {
+    const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: 'reduce' });
+    page.setDefaultTimeout(2400);
+    try {
+      await page.goto('http://127.0.0.1:' + server.address().port + '/?taskRefresh');
+      const sidebar = page.locator('main>aside');
+      const refresh = sidebar.getByRole('button', { name: '刷新任务状态', exact: true });
+      const waiting = sidebar.getByRole('status').filter({ hasText: '正在刷新任务状态' });
+      await refresh.press('Enter');
+      await waiting.waitFor();
+      assert.equal(await waiting.locator('.sc-action-wait').evaluate(node => getComputedStyle(node, '::before').animationName), 'none');
+      await page.evaluate(() => window.taskRefresh.settle('demo', 'error'));
+      await waiting.waitFor();
+      assert.equal(await refresh.getAttribute('aria-busy'), 'true');
+      assert.equal(await refresh.evaluate(node => node === document.activeElement), true);
+      await sidebar.locator('[data-workspace-section=memory]').click();
+      await sidebar.locator('[data-workspace-section=tasks]').click();
+      await waiting.waitFor();
+      await page.evaluate(() => window.taskRefresh.settle('worker', 'ok'));
+      await sidebar.getByRole('alert').filter({ hasText: '1 个 Agent 的任务状态未能刷新' }).waitFor();
+      await sidebar.getByText('统一侧栏与设置页面', { exact: true }).waitFor();
+      const retry = sidebar.getByRole('button', { name: '重试刷新任务', exact: true });
+      await retry.press('Enter');
+      await waiting.waitFor();
+      await page.evaluate(() => window.taskRefresh.settle('demo', 'ok'));
+      await sidebar.getByRole('status').filter({ hasText: '任务状态已刷新' }).waitFor();
+      assert.deepEqual(await page.evaluate(() => window.taskRefresh.calls), ['demo', 'worker', 'demo']);
+      assert.equal(await refresh.evaluate(node => node === document.activeElement), true);
+    } finally { await page.close(); }
+  });
+  await test('任务执行记录打开失败时在原行显示重试', async () => {
+    const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+    page.setDefaultTimeout(2400);
+    try {
+      await page.goto('http://127.0.0.1:' + server.address().port + '/?taskRefresh');
+      const row = page.locator('[data-feedback-agent=demo][data-feedback-kind=open]');
+      const openLog = row.getByRole('button', { name: '查看执行记录', exact: true });
+      await openLog.waitFor();
+      assert.ok(await openLog.evaluate(button => {
+        const viewport = button.closest('.dsh-super-code-feedback-scroll');
+        return viewport.scrollTop === 0 && button.getBoundingClientRect().bottom <= viewport.getBoundingClientRect().bottom;
+      }));
+      await page.evaluate(() => { window.failTaskOpen = true; });
+      await openLog.press('Enter');
+      await row.getByRole('alert').filter({ hasText: '执行记录未能打开' }).waitFor();
+      const retry = row.getByRole('button', { name: '重试打开执行记录', exact: true });
+      assert.equal(await retry.evaluate(node => node === document.activeElement), true);
+      await page.evaluate(() => { window.failTaskOpen = false; });
+      await retry.press('Enter');
+      assert.equal(await page.evaluate(() => window.lastAgent), 'demo');
+      assert.equal(await row.getByRole('alert').count(), 0);
+      await page.evaluate(() => { window.editFile(false, 1); window.failTaskOpen = true; });
+      await page.locator('.dsh-super-code-feedback-scroll').evaluate(node => { node.scrollTop = node.scrollHeight; });
+      const fileRow = page.locator('[data-feedback-kind=file]');
+      await fileRow.getByRole('button', { name: '查看文件操作记录 file-1', exact: true }).press('Enter');
+      await fileRow.getByRole('alert').waitFor();
+      await page.evaluate(() => { window.failTaskOpen = false; });
+      await fileRow.getByRole('button', { name: '重试打开执行记录 file-1', exact: true }).press('Enter');
+      assert.equal(await fileRow.getByRole('alert').count(), 0);
+    } finally { await page.close(); }
   });
   await test('主任务和子 Agent 编辑文件后，折叠栏自动更新项目文件数',async()=>{
     const page=await browser.newPage();

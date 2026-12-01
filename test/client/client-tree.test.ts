@@ -531,9 +531,10 @@ test('automatic depth folding, catalog chronology, cycles and ten thousand nodes
   assert.equal(plugin.visibleAgentRows(plugin.agentTreeDisplay(cycle).view, () => true, 200).rows.length, 2)
 })
 
-test('plugin opens read-only resource tabs without navigating the main conversation', () => {
+test('plugin opens read-only resource tabs and reports host catalog refresh failures', async () => {
   const slots: { config: Record<string, unknown>; component: unknown }[] = []
   const opened: object[] = [], pages: object[] = [], definitions: any[] = []
+  const catalog = { state: 'ready' }
   const context = {
     effect: () => {},
     remote: { $mount: async () => () => {}, superCodeMemory: {} },
@@ -541,7 +542,11 @@ test('plugin opens read-only resource tabs without navigating the main conversat
     inject: (_deps: string[], ready: (ctx: object) => void) => { if (_deps.join(',') !== 'sessions,sidebarRightTabs' && !_deps.includes('remote.skills')) ready(context) },
     slots: { inject: (_name: string, register: () => any) => { const result = register(); if (result?.[Symbol.iterator]) for (const _ of result) { /* Consume keyed registrations. */ } }, register: (config: Record<string, unknown>, component: unknown) => slots.push({ config, component }) },
     sidebarRightTabs: { register: (definition: any) => { definitions.push(definition); return () => {} } },
-    sessions: { openSubagent: () => assert.fail('must not switch conversations'), open: () => assert.fail('must not switch conversations') },
+    sessions: {
+      openSubagent: () => assert.fail('must not switch conversations'), open: () => assert.fail('must not switch conversations'),
+      refreshSubagents: async () => {},
+      list: { getSnapshot: () => ({ subagentsByParent: { parent: catalog } }) },
+    },
     sidebarRight: { openTab: (kind: string, options: object) => pages.push({ kind, options }), openResource: (address: string, options: object) => opened.push({ address, options }) },
   }
   plugin.apply(context)
@@ -552,7 +557,10 @@ test('plugin opens read-only resource tabs without navigating the main conversat
   assert.equal(slots.some(slot => slot.config.name === 'settings.plugin.item'), false)
   assert.equal(plugin.inject.includes('settingsScope'), false)
   const tree = slots.find(slot => slot.config.key === 'dsh-super-code' && slot.config.name === 'sidebar.right.pane.tab')!
-  const props = (tree.config.inject as () => { openDetail: (node: Node) => void })()
+  const props = (tree.config.inject as () => { openDetail: (node: Node) => void; refresh: (id: string) => Promise<void> })()
+  await props.refresh('parent')
+  catalog.state = 'error'
+  await assert.rejects(props.refresh('parent'), /catalog could not be refreshed/)
   props.openDetail({ id: 'child', parentId: 'parent', mode: 'continuable' })
   props.openDetail({ id: 'parent' })
   assert.equal(JSON.stringify(opened), JSON.stringify([
@@ -1150,7 +1158,7 @@ test('expanded feedback includes every loaded descendant, step, activity and fil
   assert.equal(items.filter(item => item.kind === 'file').length, 260)
   assert.equal(new Set(items.map(item => item.key)).size, items.length)
   const first = items.filter(item => item.row?.id === 'agent0')
-  assert.equal(first.map(item => item.kind).join(','), ['task', ...Array(12).fill('step'), 'tools', 'open'].join(','))
+  assert.equal(first.map(item => item.kind).join(','), ['task', 'open', ...Array(12).fill('step'), 'tools'].join(','))
   assert.deepEqual(JSON.parse(JSON.stringify(first.find(item => item.kind === 'tools').tools)), [{ tool: 'bash', succeeded: 80, failed: 0, running: false }])
   assert.ok(items.every(item => item.signature.length < 1500), 'measurement identity must not serialize whole session projections')
 })

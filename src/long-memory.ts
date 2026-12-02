@@ -41,14 +41,21 @@ export const longMemoryTopicSchema: z.ZodType<LongMemoryTopic> = z.object({
   workspace: z.string().length(64), topic: id, revision: z.number().int().positive(),
   entries: z.array(longMemoryEntrySchema).max(20),
 }).strict()
+type StoredLongMemoryTopic = LongMemoryTopic | { readonly corrupt: true }
+// The host opens the entire table at once. Keep decoded but invalid records
+// identifiable by key so a single broken topic cannot hide healthy topics.
+const storedLongMemoryTopicSchema = z.unknown().transform((raw): StoredLongMemoryTopic => {
+  const parsed = longMemoryTopicSchema.safeParse(raw)
+  return parsed.success ? parsed.data : { corrupt: true }
+})
 const additionsSchema = z.array(longMemoryEntrySchema).min(1).max(8)
 const entryTokenSchema = z.string().regex(/^(?:[a-f0-9]{64})?$/)
 
 /** One atomic record per topic; workspaces and profiles remain separate. */
 export const longMemoryDomainSpec: { readonly name: string; readonly version: number; readonly layout: 'per-record';
-  readonly tables: { readonly topics: DomainTableSpec<string, LongMemoryTopic> } } = defineDomain({
+  readonly tables: { readonly topics: DomainTableSpec<string, StoredLongMemoryTopic> } } = defineDomain({
   name: 'super_code_memory', version: 1, layout: 'per-record',
-  tables: { topics: domainTable<string, LongMemoryTopic>(longMemoryTopicSchema) },
+  tables: { topics: domainTable<string, StoredLongMemoryTopic>(storedLongMemoryTopicSchema) },
 })
 
 /** Canonical identity of the session's current workspace, never a tool-supplied path. */
@@ -81,25 +88,28 @@ export type MemoryLibraryChange = { kind: 'saved'; entry: LongMemoryEntry } | { 
 export class LongMemoryStore {
   private tail: Promise<unknown> = Promise.resolve()
 
-  constructor(private readonly table: KvTable<string, LongMemoryTopic>) {}
+  constructor(private readonly table: Pick<KvTable<string, StoredLongMemoryTopic>, 'entries' | 'get' | 'put'>) {}
 
   private full(workspace: string): boolean {
     let count = 0
     for (const [, value] of this.table.entries()) {
-      if (value.workspace === workspace && value.entries.length && ++count >= 200) return true
+      if (!('corrupt' in value) && value.workspace === workspace && value.entries.length && ++count >= 200) return true
     }
     return false
   }
 
   topics(workspace: string): { topic: string; revision: number; count: number }[] {
-    return [...this.table.entries()].filter(([, value]) => value.workspace === workspace)
-      .map(([, value]) => ({ topic: value.topic, revision: value.revision, count: value.entries.length }))
+    return [...this.table.entries()].flatMap(([, value]) => {
+      if ('corrupt' in value || value.workspace !== workspace) return []
+      return [{ topic: value.topic, revision: value.revision, count: value.entries.length }]
+    })
       .sort((a, b) => a.topic.localeCompare(b.topic))
   }
 
   read(workspace: string, topic: string): LongMemoryRead {
     id.parse(topic)
     const record = this.table.get(recordKey(workspace, topic))
+    if (record && 'corrupt' in record) throw new Error(`Stored long memory topic ${topic} is damaged. Restore it from a backup before editing.`)
     return record?.workspace === workspace && record.topic === topic ? { kind: 'found', value: record } : { kind: 'missing' }
   }
 

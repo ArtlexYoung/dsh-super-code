@@ -5,13 +5,14 @@ import type { WorkbenchRoot } from './files.js'
 
 export const INDEX_BYTES: number = 16 * 1024 * 1024
 const OWNER = 'dsh-super-code-workbench'
-const CACHE_PATH = '.dsh-super-code/index/workbench-v3.json'
+export const INDEX_DIRECTORY = '.dsh-super-code/index'
+const CACHE_PATH = `${INDEX_DIRECTORY}/workbench-v3.json`
 const FORMAT = 3
 const ENTRY_BYTES = INDEX_BYTES - 1024
 const FILTER_WORDS = 64
 const MAX_FILTER_WORD = 0xffffffff
 const MAX_SYMBOL_CHARS = 2 * 1024 * 1024
-const path = z.string().min(1).max(4096).refine(value => !/[\\\0]/.test(value) && !value.startsWith('/') && !/^[a-z]:/i.test(value) && value.split('/').every(part => part && part !== '.' && part !== '..') && !value.startsWith('.dsh-super-code/index/'))
+const path = z.string().min(1).max(4096).refine(value => !/[\\\0]/.test(value) && !value.startsWith('/') && !/^[a-z]:/i.test(value) && value.split('/').every(part => part && part !== '.' && part !== '..') && !value.startsWith(`${INDEX_DIRECTORY}/`))
 const version = z.string().min(1).max(4096)
 const filter = z.array(z.number().int().min(0).max(MAX_FILTER_WORD)).length(FILTER_WORDS)
 const key = z.string().regex(/^[a-z]+:[a-f0-9]{64}$/)

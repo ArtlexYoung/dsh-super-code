@@ -8,6 +8,7 @@ import { textDiff } from './diff.js'
 import type { GitDiff } from './request.js'
 import { remoteUrl } from './request.js'
 import { MAX_FILE_BYTES } from '../files.js'
+import { INDEX_DIRECTORY } from '../project-index.js'
 import { updateFileVersions } from './version.js'
 import type { HistoryReader } from './history-reader.js'
 import { batchedHistory, GitObjectBatch } from './native-history.js'
@@ -109,10 +110,12 @@ export class NativeGit {
     const changes = new Map<string, GitChange>()
     for (const record of status.split('\0').filter(Boolean)) {
       const x = record[0]!, y = record[1]!, path = record.slice(3)
+      const old = changes.get(path)
+      // The editor rewrites its index in the background. Only hide untracked cache files.
+      if (x === '?' && !old && path.startsWith(`${INDEX_DIRECTORY}/`)) continue
       const head = x === 'A' || x === '?' ? 0 : 1
       const stage = x === 'D' || x === '?' ? 0 : x === ' ' ? head : 2
       const worktree = y === 'D' || x === 'D' && y === ' ' ? 0 : y === ' ' ? stage : 3
-      const old = changes.get(path)
       changes.set(path, old && x === '?' ? { ...old, worktree: 3 } : { path, head, stage, worktree, conflict: x === 'U' || y === 'U' || x === 'A' && y === 'A' || x === 'D' && y === 'D' })
     }
     state.changes = [...changes.values()]

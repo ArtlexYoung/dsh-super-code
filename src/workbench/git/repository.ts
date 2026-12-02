@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto'
 import type { Stats } from 'node:fs'
 import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
 import type { PromiseFsClient } from 'isomorphic-git'
+import { INDEX_DIRECTORY } from '../project-index.js'
 import { library } from './library.js'
 import { containsPath, gitFileSystem } from './filesystem.js'
 import { gitRequestSchema, remoteUrl } from './request.js'
@@ -78,7 +79,10 @@ async function snapshot(options: Options, writable: boolean, signal: AbortSignal
   const hash = createHash('sha256')
   if (state.exists) {
     const { rows, index } = await builtinStatus(options, signal)
-    state.changes = rows.filter(([, head, worktree, stage]) => head !== worktree || head !== stage).map(([path, head, worktree, stage]) => ({ path, head, worktree, stage }))
+    state.changes = rows.filter(([path, head, worktree, stage]) => {
+      if (head === 0 && stage === 0 && path.startsWith(`${INDEX_DIRECTORY}/`)) return false
+      return head !== worktree || head !== stage
+    }).map(([path, head, worktree, stage]) => ({ path, head, worktree, stage }))
     state.branch = await git.currentBranch(options) || null
     state.head = await builtinHead(options)
     state.branches = await git.listBranches(options)

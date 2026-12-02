@@ -2,7 +2,7 @@
 import { z } from 'zod'
 import type { FileSystem, FsTarget } from '@deepseek-ai/dsh-fs'
 import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
-import { ProjectIndex, indexEntries } from './project-index.js'
+import { INDEX_DIRECTORY, ProjectIndex, indexEntries } from './project-index.js'
 import { describeLargeFile, FILE_BLOCK_BYTES, largeBlockSchema, largeChangesSchema, readLargeBlock, rewriteLargeFile, saveLargeBlocks } from './large-file.js'
 import { decodeFile, encodeFile, encodingSchema } from './file-format.js'
 import type { FileEncoding } from './file-format.js'
@@ -208,7 +208,7 @@ export class WorkbenchFiles {
           active.throwIfAborted()
           if (skipped.has(entry.name) || !this.fs.contains(root, entry.target)) continue
           const path = folder.path ? `${folder.path}/${entry.name}` : entry.name
-          if (path === '.dsh-super-code/index') continue
+          if (path === INDEX_DIRECTORY) continue
           if (entry.type === 'directory' && !seen.has(entry.target.targetKey)) {
             seen.add(entry.target.targetKey); queue.push({ target: entry.target, path })
           } else if (entry.type === 'file' && sourceExtension.test(entry.name) && (entry.size ?? 0) <= MAX_FILE_BYTES) {

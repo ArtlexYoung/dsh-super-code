@@ -2,7 +2,7 @@ import type { FileSystem, FsTarget } from '@deepseek-ai/dsh-fs'
 import { z } from 'zod'
 import type { WorkbenchFiles, WorkbenchRoot } from './files.js'
 import { pathSchema } from './files.js'
-import type { IndexEntry } from './project-index.js'
+import { INDEX_DIRECTORY, type IndexEntry } from './project-index.js'
 import { searchMatches, locationBatches, searchExpression, searchPathFilter, searchText } from './search-query.js'
 import type { SearchLocation } from './search-query.js'
 import { textFilter, mayContain } from './text-filter.js'
@@ -44,7 +44,7 @@ export async function* searchProject(fs: FileSystem, files: WorkbenchFiles, root
         signal.throwIfAborted()
         if (excluded.has(entry.name) || !fs.contains(base, entry.target)) continue
         const path = folder.path ? `${folder.path}/${entry.name}` : entry.name
-        if (path === '.dsh-super-code/index') continue
+        if (path === INDEX_DIRECTORY) continue
         if (entry.type === 'directory' && scope.directory(path) && !seen.has(entry.target.targetKey)) { seen.add(entry.target.targetKey); queue.push({ target: entry.target, path }); continue }
         if (entry.type !== 'file' || !scope.file(path)) continue
         retained.add(path)

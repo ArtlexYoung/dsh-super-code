@@ -9,13 +9,19 @@ import { BROWSER_MINIMUM_VERSION, browserVersionSupported } from '../workbench/b
 import type { BrowserAction, BrowserAvailability, BrowserCommandResult, BrowserEvent } from '../workbench/browser/types.js'
 import { BrowserRelay } from '../workbench/browser/relay.js'
 import { browserDriverCode } from '../workbench/browser/driver.js'
-import { toolAllowed } from './tool-access.js'
+import { toolAllowed, toolRuntime } from './tool-access.js'
+import { toolExecution } from './tool-presentation.js'
 
 interface BatchToolRuntime {
-  registered(name: string, agent: Agent): unknown
+  registered?(name: string, agent: Agent): unknown
+  executable?(name: string, agent: Agent): unknown
   execute(input: { calls: readonly ToolCallBlock[]; agent: Agent; signal: AbortSignal }): Promise<{
     results: readonly { callId: ToolCallId; result: { isError?: boolean } }[]
   }>
+}
+
+function batchToolRuntime(tools: NonNullable<Context['tools']>): BatchToolRuntime | undefined {
+  if ('registered' in tools || 'executable' in tools) return tools as unknown as BatchToolRuntime
 }
 
 function hostVersion(ctx: Context): string {
@@ -50,10 +56,14 @@ export class WorkbenchBrowser {
   private tool(sessionId: string): string | undefined {
     const agent = this.ctx.get('agents')?.get(SessionId(sessionId)), tools = this.ctx.get('tools')
     if (!agent || !tools) return
-    const batch = 'registered' in tools ? tools as unknown as BatchToolRuntime : undefined
-    // New PTC hosts bind the Agent's registered tools inside run_code.
-    return ['mcp__playwright-mcp__browser_run_code_unsafe', 'mcp__playwright-mcp__browser_run_code'].find(name =>
-      toolAllowed(this.ctx, agent, name) && (tools.get(name, agent) || batch && tools.get('run_code', agent) && batch.registered(name, agent)))
+    const batch = batchToolRuntime(tools)
+    return ['mcp__playwright-mcp__browser_run_code_unsafe', 'mcp__playwright-mcp__browser_run_code'].find(name => {
+      if (!toolAllowed(this.ctx, agent, name)) return false
+      // The alpha.2 registry separates visible definitions from tools callable outside a model step.
+      if (batch?.executable && !batch.registered) return batch.executable(name, agent)
+      // New PTC hosts bind the Agent's registered tools inside run_code.
+      return tools.get(name, agent) || tools.get('run_code', agent) && batch?.registered?.(name, agent)
+    })
   }
 
   async connect(sessionId: string, signal: AbortSignal): Promise<string> {
@@ -81,10 +91,18 @@ export class WorkbenchBrowser {
     const agent = this.ctx.get('agents')?.get(SessionId(sessionId)), tools = this.ctx.get('tools'), name = this.tool(sessionId)
     if (!agent || !tools || !name) throw new Error('WORKBENCH_BROWSER_SESSION')
     const endpoint = await relay.open(), code = browserDriverCode(endpoint, relay.token)
-    const batch = 'registered' in tools ? tools as unknown as BatchToolRuntime : undefined
+    const batch = batchToolRuntime(tools)
     // The new PTC runner uses a persistent REPL. Legacy hosts evaluate a function body.
-    const request = tools.get('run_code', agent)
-      ? { name: 'run_code', arguments: { code: `${batch ? '' : 'return '}await tools[${JSON.stringify(name)}](${JSON.stringify({ code })})`, description: 'Connect the workbench to the current browser page' } }
+    let runCode = !!tools.get('run_code', agent)
+    if (batch?.executable && !batch.registered) {
+      // Alpha.2's PTC executor owns the reserved transport without registering it as a tool.
+      const profile = toolRuntime(this.ctx, agent)?.profile(agent)
+      runCode ||= !!profile && toolExecution(this.ctx, agent, profile.execution).execution === 'ptc'
+    }
+    const programFormat = (this.ctx.get('ptcRuntime') as { programFormat?: string } | undefined)?.programFormat
+    const needsReturn = !batch || programFormat === 'function-body'
+    const request = runCode
+      ? { name: 'run_code', arguments: { code: `${needsReturn ? 'return ' : ''}await tools[${JSON.stringify(name)}](${JSON.stringify({ code })})`, description: 'Connect the workbench to the current browser page' } }
       : { name, arguments: { code } }
     const callId = ToolCallId(`super-code-browser-${randomUUID()}`)
     // The scoped registry in newer hosts executes batches, even for one call outside a conversation turn.

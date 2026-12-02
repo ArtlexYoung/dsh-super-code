@@ -86,6 +86,55 @@ test('PTC 模式通过宿主 run_code 连接原工具，保留 Agent 和权限�
   } finally { await ctx.fiber.dispose() }
 })
 
+test('alpha.2 通过宿主批量执行器连接，仅使用会话外可执行的工具', async () => {
+  const ctx = new Context(), agent = { id: 'alpha2' }, presetKey = {}
+  const preset = createScope(ctx, presetKey)
+  const agentScope = createScope(preset.ctx, agent, { parent: presetKey })
+  const service = new WorkbenchBrowser(ctx, '0.2.3-alpha.2')
+  const name = 'mcp__playwright-mcp__browser_run_code_unsafe'
+  const definition = { name }
+  const signal = new AbortController().signal
+  let executable = true, refused = false
+  let profile = builtinToolProfiles[1]!
+  const executions: string[] = []
+  ctx.provide('browserUse', { providerName: 'playwright-mcp' })
+  ctx.provide('agents', { get: () => agent })
+  ctx.provide('ptcRuntime', { programFormat: 'function-body' })
+  installToolRuntime(preset.ctx, { profile: () => profile, allows: () => true, refresh: () => {}, status: () => [] })
+  ctx.provide('tools', {
+    get: (tool: string) => tool === name ? definition : undefined,
+    resolve: () => assert.fail('Connecting the workbench is outside a model step'),
+    executable: (tool: string, scope: unknown) => executable && tool === name && scope === agent ? definition : undefined,
+    execute: async (input: { calls: { id: string; name: string; arguments: string }[]; agent: unknown; signal: AbortSignal; toolSet?: unknown }) => {
+      assert.equal(input.agent, agent)
+      assert.equal(input.signal, signal)
+      assert.equal(input.toolSet, undefined)
+      assert.ok(Array.isArray(input.calls), 'The alpha.2 host requires a batch')
+      assert.equal(input.calls.length, 1)
+      const [call] = input.calls
+      const { code } = JSON.parse(call!.arguments)
+      assert.equal(typeof code, 'string')
+      if (call!.name === 'run_code') assert.ok(code.startsWith(`return await tools[${JSON.stringify(name)}](`))
+      executions.push(call!.name)
+      return { results: [{ callId: call!.id, result: { isError: refused } }] }
+    },
+  })
+  try {
+    refused = true
+    await assert.rejects(service.connect(agent.id, signal), /WORKBENCH_BROWSER_CONNECT/)
+    refused = false
+    const id = await service.connect(agent.id, signal)
+    await service.disconnect(agent.id, id)
+    profile = builtinToolProfiles[0]!
+    const ptcId = await service.connect(agent.id, signal)
+    await service.disconnect(agent.id, ptcId)
+    executable = false
+    assert.equal(service.availability(agent.id).reason, 'tool')
+    await assert.rejects(service.connect(agent.id, signal), /WORKBENCH_BROWSER_TOOL/)
+    assert.deepEqual(executions, [name, name, 'run_code'])
+  } finally { await agentScope.dispose(); await ctx.fiber.dispose() }
+})
+
 test('alpha.3 从当前会话的原始注册表发现 PTC 浏览器工具，并尊重停用设置', async () => {
   const owner = new Context(), agent = { id: 'ptc' }, other = { id: 'other' }, presetKey = {}
   const preset = createScope(owner, presetKey)

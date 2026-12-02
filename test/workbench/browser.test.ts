@@ -1,11 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { runInNewContext } from 'node:vm'
 import { Context } from '@deepseek-ai/cordis'
 import { createScope } from '@deepseek-ai/dsh-scope'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { installToolRuntime } from '../../src/dsh/tool-access.js'
 import { builtinToolProfiles } from '../../src/dsh/tool-profiles.js'
 import { BrowserRelay } from '../../src/workbench/browser/relay.js'
+import { browserDriverCode } from '../../src/workbench/browser/driver.js'
 import { browserVersionSupported, browserActionSchema } from '../../src/workbench/browser/types.js'
 import { WorkbenchBrowser } from '../../src/dsh/workbench-browser.js'
 
@@ -68,6 +70,66 @@ test('画面桥接只接受鉴权请求，只保留最新画面，取消的操�
   await fetch(endpoint + '/result', { method: 'POST', headers, body: JSON.stringify({ id: body.id, result: {} }) })
   assert.deepEqual(await command, {})
   abort.abort(); await frames.return(undefined)
+})
+
+
+test('连续导航后保留新页面的最后一帧，即使它到达时还在限帧间隔内', async () => {
+  const sent: { url: string; data: string }[] = []
+  const acknowledgements: number[] = []
+  let url = 'http://127.0.0.1/next'
+  let clock = 1000
+  let onFrame: (frame: { sessionId: number; data: string; metadata: { deviceWidth: number; deviceHeight: number } }) => void = () => assert.fail('画面未订阅')
+  const cdp = {
+    on: (_name: string, listener: typeof onFrame) => { onFrame = listener },
+    send: async (method: string, args?: { sessionId: number }) => {
+      if (method === 'Page.screencastFrameAck') acknowledgements.push(args!.sessionId)
+    },
+    detach: async () => {},
+  }
+  const context = { newCDPSession: async () => cdp, __superCodeLiveBrowser: undefined as (() => Promise<void>) | undefined }
+  const poll = Promise.withResolvers<{ ok: () => boolean; dispose: () => Promise<void> }>()
+  const pendingWaits: (() => void)[] = []
+  const page = {
+    context: () => context,
+    url: () => url,
+    once: () => {},
+    off: () => {},
+    waitForTimeout: () => new Promise<void>(resolve => { pendingWaits.push(resolve) }),
+    request: {
+      get: () => poll.promise,
+      post: async (path: string, { data }: { data: { url: string; data: string } }) => {
+        if (path.endsWith('/frame')) sent.push({ url: data.url, data: data.data })
+        return { ok: () => true, dispose: async () => {} }
+      },
+    },
+  }
+  const start: (target: typeof page) => Promise<unknown> = runInNewContext(browserDriverCode('http://127.0.0.1:3000', 'fixture'), { Date: { now: () => clock } })
+  const frame = (sequence: number, data: string): void => onFrame({ sessionId: sequence, data, metadata: { deviceWidth: 800, deviceHeight: 600 } })
+  await start(page)
+  try {
+    frame(1, 'first')
+    await new Promise<void>(resolve => setImmediate(resolve))
+    clock += 20
+    url = 'http://127.0.0.1/'
+    frame(2, 'intermediate')
+    frame(3, 'final')
+    assert.equal(sent.length, 1)
+    assert.deepEqual(acknowledgements, [1, 2, 3])
+    clock += 60
+    assert.equal(pendingWaits.length, 1)
+    pendingWaits.shift()!()
+    await new Promise<void>(resolve => setImmediate(resolve))
+    assert.deepEqual(sent, [{ url: 'http://127.0.0.1/next', data: 'first' }, { url, data: 'final' }])
+    clock += 20
+    frame(4, 'queued before closing')
+    assert.equal(pendingWaits.length, 1)
+  } finally {
+    await context.__superCodeLiveBrowser?.()
+    poll.resolve({ ok: () => false, dispose: async () => {} })
+  }
+  pendingWaits.shift()!()
+  await new Promise<void>(resolve => setImmediate(resolve))
+  assert.equal(sent.length, 2)
 })
 
 

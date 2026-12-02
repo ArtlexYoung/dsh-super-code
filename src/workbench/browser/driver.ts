@@ -10,6 +10,7 @@ const DRIVER = `async page => {
     const close = async () => {
       if (!active) return;
       active = false;
+      pending = undefined;
       page.off('close', close);
       delete context.__superCodeLiveBrowser;
       try { await post('/closed', {}); } catch {}
@@ -26,14 +27,25 @@ const DRIVER = `async page => {
       if (sending) return;
       sending = true;
       try {
-        while (active && pending) { const frame = pending; pending = undefined; await post('/frame', frame); }
+        while (active && pending) {
+          const wait = 80 - (Date.now() - lastFrame);
+          // The provider evaluates this function with Playwright APIs; Node
+          // timer globals are not available in its evaluation scope.
+          if (wait > 0) await page.waitForTimeout(wait);
+          if (!active || !pending) return;
+          const frame = pending;
+          pending = undefined;
+          lastFrame = Date.now();
+          await post('/frame', frame);
+        }
       } catch { await close(); }
       finally { sending = false; }
     };
     cdp.on('Page.screencastFrame', event => {
       void cdp.send('Page.screencastFrameAck', { sessionId: event.sessionId }).catch(close);
-      if (!active || Date.now() - lastFrame < 80) return;
-      lastFrame = Date.now();
+      if (!active) return;
+      // A static page may send no more events after navigation. Keep its last
+      // frame while the rate limit or an in-flight post delays transmission.
       pending = { kind: 'frame', sequence: ++sequence, data: event.data,
         width: event.metadata.deviceWidth, height: event.metadata.deviceHeight, url: page.url() };
       void flush();

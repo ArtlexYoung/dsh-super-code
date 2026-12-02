@@ -1,9 +1,12 @@
 import { windowsShellInstructions } from './windows-shell-instructions.js'
 /** Select the host's standard shell tool; Windows can use the bundled Bash executable. */
 import { createRequire } from 'node:module'
+import { win32 } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { Context, Plugin } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import { createUserMessage } from '@deepseek-ai/dsh-llm'
+import type { ToolExecutionResult } from '@deepseek-ai/dsh-tools'
 import { configurationOf } from './budgets.js'
 import { prepareWindowsRuntime, windowsRuntimeEnvironment } from '../core/windows-runtime.js'
 import { findGitBash } from '../core/windows-git-bash.js'
@@ -126,6 +129,31 @@ export function applyWindowsShell(ctx: Context): void {
 export const name = 'super-code-shell'
 export const inject: string[] = ['tools', 'systemPrompt', 'shell']
 
+const windowsBashPathRecovery = 'Bundled Windows Bash could not use a path in this command. '
+  + 'For a read-only operation, use native read on the same intended path. Before continuing a command that may have changed files, '
+  + 'inspect the affected paths with native read-only tools. Use native write or edit only for work that still needs to be done. '
+  + 'Do not replay the original command. If the file is also missing in native tools, report it as missing.'
+
+function isWindowsBashPathFailure(result: ToolExecutionResult): boolean {
+  const value = result.value
+  if (result.isError || !value || typeof value !== 'object' || Array.isArray(value) || value.kind !== 'foreground'
+    || typeof value.exitCode !== 'number' || value.exitCode === 0 || value.signal || value.aborted || value.timedOut || value.stopped) return false
+  const sandbox = value.sandbox
+  if (sandbox && typeof sandbox === 'object' && !Array.isArray(sandbox) && (sandbox.denied || sandbox.runnerFailed)) return false
+  const stderr = value.stderr
+  if (!stderr || typeof stderr !== 'object' || Array.isArray(stderr) || typeof stderr.text !== 'string') return false
+  if (/permission denied|access is denied|operation not permitted|remote.*(?:disconnect|closed)|super_code_bash_sandbox/i.test(stderr.text)) return false
+  if (/(?:^|: )(?:file ?name too long|the filename or extension is too long)\.?\s*$/im.test(stderr.text)) return true
+
+  // BusyBox ash reports a long cd target as missing. The same error for a short path is ordinary ENOENT.
+  const failedDirectory = /(?:^|: )cd: line \d+: can't cd to ([^\r\n]+): No such file or directory\r?$/im.exec(stderr.text)?.[1]
+  if (!failedDirectory) return false
+  const cwd = typeof value.cwd === 'string' ? value.cwd : ''
+  const directory = win32.isAbsolute(failedDirectory) || !win32.isAbsolute(cwd)
+    ? win32.normalize(failedDirectory) : win32.resolve(cwd, failedDirectory)
+  return directory.length >= 259
+}
+
 /** Contribute an inherited tool without changing the host provider or session policy. */
 export async function mountBundledBash(ctx: Context): Promise<false | (() => Promise<void>)> {
   const host = ctx.get('shell') as unknown as HostShell
@@ -140,6 +168,15 @@ export async function mountBundledBash(ctx: Context): Promise<false | (() => Pro
   const bash = ctx.isolate('shell').isolate('settings')
   await bash.plugin({ inject: [...Base.inject ?? []], apply(scope: Context) { new Bundled(scope, host.config) } })
   await bash.plugin(await hostTool(ctx, '@deepseek-ai/dsh-tool-bash'))
+  if (process.platform === 'win32') bash.on('tools/post-execute', async (exec, result, next) => {
+    const decision = await next()
+    if (decision.kind !== 'accept' || decision.value !== undefined || exec.name !== 'bash' || !exec.agent || exec.signal.aborted
+      || !runtime || runtime.source === 'git' || !isWindowsBashPathFailure(result) || registeredTool(ctx, 'remote_bash', exec.agent)) return decision
+    // PTC forwards sub-call contexts to run_code. Native forwards them beside the original result.
+    const notice = createUserMessage({ source: { kind: 'plugin', plugin: 'dsh-super-code/windows-shell' },
+      content: [{ type: 'text', text: windowsBashPathRecovery }] })
+    return { ...decision, additionalContexts: [...decision.additionalContexts ?? [], notice] }
+  })
   return async () => {
     const service = ctx.get('superCodeShell')
     if (!service) throw new Error('Super Code shell service is unavailable')

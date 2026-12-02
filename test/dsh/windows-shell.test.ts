@@ -45,7 +45,7 @@ test('Windows confinement refuses Bash before execution and accepts only the hos
 })
 
 /** Fake host executors avoid platform binaries; the real scope, tool and prompt engines run. */
-async function fixture(t: test.TestContext, options: { platform?: NodeJS.Platform; customProvider?: boolean; preparationGate?: Promise<void>; profileContext?: boolean; official?: string; brokenTool?: boolean; sharedGeneration?: boolean; modernOwnership?: boolean } = {}) {
+async function fixture(t: test.TestContext, options: { platform?: NodeJS.Platform; customProvider?: boolean; preparationGate?: Promise<void>; profileContext?: boolean; official?: string; brokenTool?: boolean; sharedGeneration?: boolean; modernOwnership?: boolean; gitRuntime?: boolean; bashResults?: Record<string, object>; ptcCommand?: string } = {}) {
   const ctx = new Context(), root = await mkdtemp(join(tmpdir(), 'super-code-shell-test-'))
   t.after(async () => { await ctx.fiber.dispose(); await rm(root, { recursive: true, force: true }) })
   const require = createRequire(import.meta.url)
@@ -67,16 +67,31 @@ async function fixture(t: test.TestContext, options: { platform?: NodeJS.Platfor
   for (const name of ['bash', 'pwsh']) await module('@deepseek-ai/dsh-tool-' + name, `
     import { defineTool } from ${JSON.stringify(url('@deepseek-ai/dsh-tools'))}
     export const inject = ['tools', 'systemPrompt', 'shell']
+    const bashResults = ${JSON.stringify(name === 'bash' ? options.bashResults ?? {} : {})}
     export function apply(ctx) {
       if (${options.brokenTool && name === 'bash' ? 'true' : 'false'}) throw new Error('Fixture Bash tool registration failed')
       ctx.systemPrompt.section({ name: 'tool:${name}', order: 10, text: '${name} host instructions' })
       ctx.tools.register(defineTool({ name: '${name}', description: 'Fixture executor without subprocesses',
         parameters: { command: { type: 'string', required: true } },
-        output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
-        async execute(args) { return ctx.shell.argv(ctx.shell.resolve(args)).join('|') }
+        output: { schema: { oneOf: [{ type: 'string' }, { type: 'object', additionalProperties: true }] },
+          render: (_args, value) => [{ type: 'text', text: typeof value === 'string' ? value : value.stderr?.text ?? '' }] },
+        async execute(args) {
+          const argv = ctx.shell.argv(ctx.shell.resolve(args));
+          return Object.hasOwn(bashResults, args.command) ? bashResults[args.command] : argv.join('|')
+        }
       }))
     }`)
-  await ctx.plugin(SystemPrompt); await ctx.plugin(Tools)
+  await ctx.plugin(SystemPrompt)
+  await ctx.plugin(Tools, { mode: options.ptcCommand ? 'ptc' : 'native' })
+  if (options.ptcCommand) {
+    const command = options.ptcCommand
+    type Run = Context['codeRuntime']['run']
+    const run: Run = async request => {
+      const value = await request.bindings[0]!.functions.bash!({ command })
+      return { logs: [], value }
+    }
+    ctx.provide('codeRuntime', { language: 'typescript', isolation: 'fixture', run } as Context['codeRuntime'])
+  }
   const { default: Provider } = await import(base)
   if (options.customProvider) ctx.provide('shell', { config: {}, resolve: (request: unknown) => request,
     argv: (spec: { command: string }) => ['custom-shell', spec.command] })
@@ -92,7 +107,7 @@ async function fixture(t: test.TestContext, options: { platform?: NodeJS.Platfor
       started.resolve()
       await options.preparationGate
       if (broken) throw new Error('Fixture payload unavailable')
-      return { root, bin: root, bash: 'verified-bash.exe', version: 'fixture', arch: 'x64' }
+      return { root, bin: root, bash: 'verified-bash.exe', version: 'fixture', arch: 'x64', ...options.gitRuntime ? { source: 'git' as const } : {} }
     },
   })
   if (options.profileContext === false) ctx.baseUrl = pathToFileURL(root + '/').href
@@ -152,7 +167,12 @@ async function fixture(t: test.TestContext, options: { platform?: NodeJS.Platfor
     scope.ctx.effect(() => () => { creators.delete(agent) })
     if (deny) scope.ctx.get('tools')!.restrict({ deny })
     return { agent, scope, binding,
-      ready: () => ctx.serial(scopeTarget(agent, agent), 'agent/created', { agent, source: 'fresh' as never }),
+      async ready() {
+        const platform = process.platform
+        Object.defineProperty(process, 'platform', { value: options.platform ?? 'win32' })
+        try { await ctx.serial(scopeTarget(agent, agent), 'agent/created', { agent, source: 'fresh' as never }) }
+        finally { Object.defineProperty(process, 'platform', { value: platform }) }
+      },
       step: () => ctx.waterfall(scopeTarget(agent, agent), 'agent/pre-step', {
         agent, messages: [], turn: 1, step: 1, signal: new AbortController().signal,
       } as any, async () => ({ kind: 'enter' as const, messages: [] })),
@@ -160,7 +180,7 @@ async function fixture(t: test.TestContext, options: { platform?: NodeJS.Platfor
   }
   const names = (agent: Agent) => ctx.systemPrompt.assemble({ agent, scope: agent }).then(value => value.tools.map(tool => tool.name))
   const prompt = (agent: Agent) => ctx.systemPrompt.assemble({ agent, scope: agent }).then(value => value.sections.map(section => section.text).join('\n'))
-  const call = (agent: Agent, name: string) => ctx.tools.execute({ name, arguments: { command: 'literal command' },
+  const call = (agent: Agent, name: string, args = { command: 'literal command' } as Record<string, string>) => ctx.tools.execute({ name, arguments: args,
     callId: ToolCallId('shell-fixture-' + crypto.randomUUID()), agent, signal: new AbortController().signal })
   const anotherPreset = async (id: string) => {
     const key = {}, next = createScope(ctx, key)
@@ -248,6 +268,75 @@ test('Windows BusyBox recovery distinguishes read failures from partial writes a
   const local = f.make('busybox-error-recovery-linux')
   await local.ready()
   assert.doesNotMatch(await f.prompt(local.agent), /After a BusyBox path-related error/)
+})
+
+const longDirectory = Array.from({ length: 6 }, () => `深 测试 ${'x'.repeat(54)}`).join('/')
+const longCdError = `test: cd: line 0: can't cd to ${longDirectory}: No such file or directory`
+const foreground = { kind: 'foreground', exitCode: 2, cwd: 'D:\\workspace', signal: null, timedOut: false, aborted: false,
+  stdout: { text: '', truncated: false }, stderr: { text: longCdError, truncated: false } }
+
+test('Windows bundled Bash attaches scoped path recovery to failed native results', async t => {
+  const cases = {
+    longDirectory: foreground,
+    explicitLongPath: { ...foreground, stderr: { text: '/usr/bin/cat: File name too long' } },
+    shortMissingFile: { ...foreground, stderr: { text: 'cat: missing.txt: No such file or directory' } },
+    shortMissingDirectory: { ...foreground, stderr: { text: "test: cd: line 0: can't cd to missing: No such file or directory" } },
+    permissionDenied: { ...foreground, stderr: { text: longCdError + '\ncat: Permission denied' } },
+    sandboxDenied: { ...foreground, sandbox: { denied: true } },
+    sandboxFailed: { ...foreground, sandbox: { runnerFailed: true } },
+    remoteDisconnected: { ...foreground, stderr: { text: longCdError + '\nremote connection closed' } },
+    interrupted: { ...foreground, signal: 'SIGTERM' },
+    cancelled: { ...foreground, aborted: true },
+    timedOut: { ...foreground, timedOut: true },
+    stopped: { ...foreground, stopped: 'idle' },
+    success: { ...foreground, exitCode: 0 },
+    background: { ...foreground, kind: 'background' },
+    stdoutAlone: { ...foreground, stdout: foreground.stderr, stderr: { text: '' } },
+  }
+  for (const options of [{}, { official: 'standard' }]) {
+    const f = await fixture(t, { ...options, bashResults: cases })
+    f.policy.windowsBashForOfficialPresets = true
+    const local = f.make('native-path-recovery')
+    await local.ready()
+    for (const [command, expected] of Object.entries(cases)) {
+      const result = await f.call(local.agent, 'bash', { command })
+      assert.equal(result.isError, false, command)
+      assert.deepEqual(result.value, expected, command)
+      assert.deepEqual(result.content, [{ type: 'text', text: expected.stderr.text }], command)
+      if (command === 'longDirectory' || command === 'explicitLongPath') {
+        assert.equal(result.additionalContexts?.length, 1, command)
+        const block = result.additionalContexts?.[0]?.content[0]
+        assert.equal(block?.type, 'text', command)
+        assert.match(block.text, /native read.*same intended path.*inspect.*native write or edit.*Do not replay/i)
+      } else assert.equal(result.additionalContexts, undefined, command)
+    }
+  }
+})
+
+test('Windows bundled Bash forwards nested PTC path recovery on the run_code result', async t => {
+  const f = await fixture(t, { ptcCommand: 'fail', bashResults: { fail: foreground } })
+  const local = f.make('ptc-path-recovery')
+  await local.ready()
+  const result = await f.call(local.agent, 'run_code', { code: 'return await sdk.bash({ command: "fail" })', description: 'Reproduce the path error' })
+  assert.equal(result.isError, false, JSON.stringify(result))
+  assert.equal(result.additionalContexts?.length, 1)
+  assert.deepEqual(result.additionalContexts?.[0]?.source, { kind: 'plugin', plugin: 'dsh-super-code/windows-shell' })
+  const block = result.additionalContexts?.[0]?.content[0]
+  assert.equal(block?.type, 'text')
+  assert.match(block.text, /Do not replay the original command/)
+})
+
+test('Windows path recovery does not affect Linux, Git Bash, or a remote tool scope', async t => {
+  for (const options of [{ platform: 'linux' as const }, { gitRuntime: true }, { remote: true }]) {
+    const f = await fixture(t, { ...options, bashResults: { fail: foreground } })
+    const local = f.make('no-path-recovery')
+    await local.ready()
+    if ('remote' in options) local.scope.ctx.get('tools')!.register(defineTool({ name: 'remote_bash', description: 'Remote shell', parameters: {},
+      output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] }, execute: async () => '' }))
+    const result = await f.call(local.agent, 'bash', { command: 'fail' })
+    assert.equal(result.isError, false)
+    assert.equal(result.additionalContexts, undefined)
+  }
 })
 
 test('rc.2 ownership keeps root and child shells usable without the removed agent registry API', async t => {

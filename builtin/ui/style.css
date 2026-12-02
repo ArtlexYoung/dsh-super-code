@@ -615,7 +615,8 @@
 .dsh-super-code-graph{position:relative;transform-origin:0 0}
 .dsh-super-code-graph-edges{position:absolute;inset:0;pointer-events:none;stroke:color-mix(in srgb,var(--sc-muted) 35%,var(--sc-surface));stroke-width:1.25}
 .dsh-super-code-graph-node{position:absolute;display:flex;align-items:center;flex-direction:column;width:128px;height:var(--sc-agent-node-height);gap:16px;padding:0 4px;border:0;border-radius:12px;background:transparent;cursor:pointer}
-.dsh-super-code-graph-node[aria-disabled]{cursor:default;opacity:.65}
+.dsh-super-code-graph-node[aria-disabled]{cursor:default}
+.dsh-super-code-graph-node[aria-disabled]>.dsh-super-code-circle{opacity:.65}
 .dsh-super-code-graph-node>.dsh-super-code-circle{position:relative;display:grid;place-items:center;flex:none;width:40px;height:40px;border-radius:50%!important;corner-shape:round!important;background:linear-gradient(145deg,color-mix(in srgb,var(--state-color) 83%,white),var(--state-color));box-shadow:inset 0 1px 1px #ffffff40,0 2px 6px #00000012;color:#fff;font-size:13px;font-weight:600}
 .dsh-super-code-graph-node>.dsh-super-code-circle:after{content:"";position:absolute;inset:-5px;border:1px solid color-mix(in srgb,var(--state-color) 22%,transparent);border-radius:50%;corner-shape:round;pointer-events:none}
 .dsh-super-code-graph-node>.dsh-super-code-circle.idle:after{animation:super-agent-breathe 3s ease-in-out infinite;animation-play-state:var(--sc-ambient-motion,paused)}
@@ -633,6 +634,7 @@
 .dsh-super-code-node-status>i{width:5px;height:5px;border-radius:50%;background:currentColor;flex:none}
 .dsh-super-code-node-status[data-tone=active]{color:var(--sc-accent)}
 .dsh-super-code-node-status[data-tone=unavailable]{color:var(--sc-warning)}
+body[data-ds-dark-theme] .dsh-super-code-node-status[data-tone=unavailable]{color:#eab059}
 .dsh-super-code-node-status[data-tone=idle]>i{background:transparent;border:1px solid currentColor}
 .dsh-super-code-tree-usage{display:flex;flex-direction:column;gap:0;font-size:11px;line-height:12px;color:var(--sc-muted);font-variant-numeric:tabular-nums}
 .dsh-super-code-tree-usage>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

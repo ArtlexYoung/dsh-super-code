@@ -168,15 +168,19 @@ export async function mountBundledBash(ctx: Context): Promise<false | (() => Pro
   const bash = ctx.isolate('shell').isolate('settings')
   await bash.plugin({ inject: [...Base.inject ?? []], apply(scope: Context) { new Bundled(scope, host.config) } })
   await bash.plugin(await hostTool(ctx, '@deepseek-ai/dsh-tool-bash'))
-  if (process.platform === 'win32') bash.on('tools/post-execute', async (exec, result, next) => {
+  const ownerScope = scopeOf(ctx)
+  // Tool executors can have a different Cordis service scope from the isolated shell.
+  // Route by the preset's agent ownership explicitly, and wrap downstream post-execute policy.
+  if (process.platform === 'win32' && ownerScope) ctx.on('tools/post-execute', async (exec, result, next) => {
     const decision = await next()
     if (decision.kind !== 'accept' || decision.value !== undefined || exec.name !== 'bash' || !exec.agent || exec.signal.aborted
-      || !runtime || runtime.source === 'git' || !isWindowsBashPathFailure(result) || registeredTool(ctx, 'remote_bash', exec.agent)) return decision
+      || !scopeChainOf(exec.agent).includes(ownerScope) || !runtime || runtime.source === 'git'
+      || !isWindowsBashPathFailure(result) || registeredTool(ctx, 'remote_bash', exec.agent)) return decision
     // PTC forwards sub-call contexts to run_code. Native forwards them beside the original result.
     const notice = createUserMessage({ source: { kind: 'plugin', plugin: 'dsh-super-code/windows-shell' },
       content: [{ type: 'text', text: windowsBashPathRecovery }] })
     return { ...decision, additionalContexts: [...decision.additionalContexts ?? [], notice] }
-  })
+  }, { global: true, prepend: true })
   return async () => {
     const service = ctx.get('superCodeShell')
     if (!service) throw new Error('Super Code shell service is unavailable')

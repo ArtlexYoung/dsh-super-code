@@ -313,6 +313,15 @@ test('Windows bundled Bash attaches scoped path recovery to failed native result
   }
 })
 
+test('Windows path recovery wraps a downstream policy that accepts without invoking next', async t => {
+  const f = await fixture(t, { bashResults: { fail: foreground } })
+  f.ctx.on('tools/post-execute', async () => ({ kind: 'accept' as const }))
+  const local = f.make('windows-recovery-policy'); await local.ready()
+  const result = await f.call(local.agent, 'bash', { command: 'fail' })
+  assert.equal(result.isError, false)
+  assert.equal(result.additionalContexts?.length, 1)
+})
+
 test('Windows bundled Bash forwards nested PTC path recovery on the run_code result', async t => {
   const f = await fixture(t, { ptcCommand: 'fail', bashResults: { fail: foreground } })
   const local = f.make('ptc-path-recovery')

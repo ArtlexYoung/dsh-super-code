@@ -94,6 +94,10 @@ if (location.search === '?taskRefresh') {
   state.subagentsByParent.demo.entries = [{ id: 'worker', label: '核对结果', activity: 'inactive', mode: 'continuable' }];
   state.byId.demo.projectionValues.superCodeFeedback.history = Array.from({ length: 35 }, (_, index) => ({ seq: index, request: '旧任务 ' + index, todos: [] }));
 }
+if (location.search === '?taskReconnect') {
+  state.subagentsByParent.demo.entries = Array.from({ length: 35 }, (_, index) => ({ id: 'reconnect-worker-' + index, label: '读页 Agent ' + index, mode: 'continuable' }));
+  state.byId.demo.projectionValues.superCodeFeedback.history = Array.from({ length: 30 }, (_, index) => ({ seq: index, request: '重连前的历史要求 ' + index, todos: [] }));
+}
 const taskCalls = [];
 const taskGates = new Map();
 window.taskRefresh = {
@@ -154,6 +158,10 @@ function Changes({revision,expanded,toggle}){return <FileChanges workbench={file
 const sidebarWorkbench = {ui:{Changes}};
 function App(){const [language,setLanguage]=useState('zh'),[records,setRecords]=useState([]),[available,setAvailable]=useState(true),[tabVisible,setTabVisible]=useState(true);const catalog={...state,byId:{...state.byId,demo:{...state.byId.demo,projectionValues:{...state.byId.demo.projectionValues,superCodeFeedback:{...state.byId.demo.projectionValues.superCodeFeedback,files:records}}}}};const [workerFile,setWorkerFile]=useState(null);
 if(workerFile)catalog.byId.worker={id:'worker',projectionValues:{superCodeFeedback:{files:[workerFile]}}};
+const [feedbackConnected, setFeedbackConnected] = useState(true);
+window.setFeedbackConnected = setFeedbackConnected;
+if (!feedbackConnected) delete catalog.byId.demo.projectionValues.superCodeFeedback;
+
 window.editFile=(child,seq)=>{const path='file-'+seq;changedFiles=[...changedFiles,{path,head:1,worktree:2}];const fact={path,operation:'edit',seq,tool:'edit'};if(child)setWorkerFile(fact);else setRecords([fact])};
 const sidebarValue=available?sidebarWorkbench:null;sidebarLanguage=language;window.test={locale:setLanguage,theme:dark=>document.body.toggleAttribute('data-ds-dark-theme',dark),configuration:()=>configuration,preference:()=>preferenceState,active:()=>workspaceStates.get(tab.signal)?.active,files:setRecords,workbench:setAvailable,sidebarVisible:setTabVisible};const t=key=>(language==='zh'?zh:en)[key]||key;
 return <main style={{display:'grid',gridTemplateColumns:'minmax(0,1fr) 340px',gap:24,padding:24,minHeight:'100vh'}}><div className='settings-host' style={{height:'calc(100vh - 220px)',overflowY:'auto',padding:12,minWidth:0}}><PresetSettings {...strengthProps} workbenchState={workbenchState} api={api} budgetApi={budgetApi} connectionApi={connectionApi} connectionSettings={connectionSettings} t={t}/></div><aside style={{height:760,border:'1px solid var(--sc-line)',minWidth:0}}><SuperCodeWorkspace t={t} useTabInfo={()=>({tab:{...tab,visible:tabVisible}})} useSessions={selector=>selector(catalog)} sessionId='demo' workspaceStates={workspaceStates} treeStates={treeStates} memoryStates={memoryStates} api={memoryApi} openDetail={openTask} refresh={refreshTask} watchCatalog={()=>{}} workbenchState={{subscribe:()=>()=>{},snapshot:()=>sidebarValue}} workbenchRemote={{}}/></aside></main>}
@@ -519,6 +527,36 @@ try {
       await sidebar.getByRole('status').filter({ hasText: '任务状态已刷新' }).waitFor();
       assert.deepEqual(await page.evaluate(() => window.taskRefresh.calls), ['demo', 'worker', 'demo']);
       assert.equal(await refresh.evaluate(node => node === document.activeElement), true);
+    } finally { await page.close(); }
+  });
+  await test('重连暂时缺少历史要求时，任务列表保留阅读位置', async () => {
+    const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+    page.setDefaultTimeout(2400);
+    try {
+      await page.goto('http://127.0.0.1:' + server.address().port + '/?taskReconnect');
+      const viewport = page.locator('.dsh-super-code-feedback-scroll');
+      const list = viewport.locator('[data-feedback-total]');
+      const readPosition = () => viewport.evaluate(node => {
+        const top = node.getBoundingClientRect().top + 4;
+        const first = [...node.querySelectorAll('[data-feedback-key]')].find(row => row.getBoundingClientRect().bottom > top);
+        return { key: first.dataset.feedbackKey, offset: first.getBoundingClientRect().top - top };
+      });
+      const settle = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      const total = Number(await list.getAttribute('data-feedback-total'));
+      await viewport.evaluate(node => { node.scrollTop = 650; });
+      await settle();
+      const before = await readPosition();
+      assert.match(before.key, /"history"/);
+      await page.evaluate(() => window.setFeedbackConnected(false));
+      await page.waitForFunction(count => Number(document.querySelector('[data-feedback-total]').dataset.feedbackTotal) < count, total);
+      await settle();
+      assert.match((await readPosition()).key, /reconnect-worker-/);
+      await page.evaluate(() => window.setFeedbackConnected(true));
+      await page.waitForFunction(count => Number(document.querySelector('[data-feedback-total]').dataset.feedbackTotal) === count, total);
+      await settle();
+      const after = await readPosition();
+      assert.equal(after.key, before.key);
+      assert.ok(Math.abs(after.offset - before.offset) <= 2, JSON.stringify({ before, after }));
     } finally { await page.close(); }
   });
   await test('任务执行记录打开失败时在原行显示重试', async () => {

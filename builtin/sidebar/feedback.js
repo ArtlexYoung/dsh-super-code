@@ -135,14 +135,15 @@ function feedbackListWindow(layout, scrollTop, height) {
   return { top, start: feedbackListIndex(layout, Math.max(0, top - 240)),
     end: layout.height ? Math.min(layout.offsets.length - 1, feedbackListIndex(layout, top + height + 240) + 1) : 0 }
 }
+function feedbackListPosition(items, layout, scrollTop) {
+  const index = feedbackListIndex(layout, scrollTop), item = items[index]
+  if (item) return { key: item.key, offset: Math.max(0, scrollTop - layout.offsets[index]) }
+}
 /** Keep the same visible fact in place when earlier rows resize or arrive. */
-function feedbackListAnchor(previous, next, scrollTop, height) {
-  if (!previous || !previous.layout.height) return Math.max(0, Math.min(scrollTop, Math.max(0, next.layout.height - height)))
-  const index = feedbackListIndex(previous.layout, scrollTop), key = previous.items[index]?.key
-  const nextIndex = next.layout.byKey.get(key)
-  const top = nextIndex === undefined ? scrollTop : next.layout.offsets[nextIndex] + Math.min(
-    Math.max(0, scrollTop - previous.layout.offsets[index]), next.layout.offsets[nextIndex + 1] - next.layout.offsets[nextIndex] - 1)
-  return Math.max(0, Math.min(top, Math.max(0, next.layout.height - height)))
+function feedbackListAnchor(previous, next, scrollTop, height, position = previous && feedbackListPosition(previous.items, previous.layout, scrollTop)) {
+  const { layout } = next, index = layout.byKey.get(position?.key)
+  const top = index === undefined ? scrollTop : layout.offsets[index] + Math.min(position.offset, layout.offsets[index + 1] - layout.offsets[index] - 1)
+  return Math.max(0, Math.min(top, Math.max(0, layout.height - height)))
 }
 function FeedbackRowContent({ item, root, openDetail, t }) {
   const row = item.row
@@ -200,7 +201,7 @@ function FeedbackRecordButton({ item, openDetail, t }) {
 }
 
 function FeedbackVirtualList({ items, root, saved, openDetail, t, watchCatalog, label = 'feedback.title' }) {
-  const viewport = useRef(null), list = useRef(null), previous = useRef(null), pendingFocus = useRef('')
+  const viewport = useRef(null), list = useRef(null), pendingFocus = useRef('')
   const language = localeCode(t)
   const [scroll, setScroll] = useState({ top: saved.feedbackTop || 0, height: 640, width: saved.feedbackWidth || 0 })
   const measurements = useRef(saved.feedbackHeights || new Map())
@@ -232,9 +233,10 @@ function FeedbackVirtualList({ items, root, saved, openDetail, t, watchCatalog, 
   }, [saved, language])
   useLayoutEffect(() => {
     const element = viewport.current
-    const top = feedbackListAnchor(previous.current, { items, layout }, previous.current?.top ?? saved.feedbackTop ?? 0, element.clientHeight)
+    const top = feedbackListAnchor(null, { layout }, saved.feedbackTop ?? 0, element.clientHeight, saved.feedbackPosition)
     element.scrollTop = top; saved.feedbackTop = element.scrollTop
-    previous.current = { items, layout, top: element.scrollTop }
+    // Reconnect may briefly remove historical rows. Keep the reader's position until they return or the reader scrolls.
+    saved.feedbackPosition ??= feedbackListPosition(items, layout, element.scrollTop)
     setScroll(value => value.top === element.scrollTop ? value : { ...value, top: element.scrollTop })
     // Retain only current identities; long-running sessions must not leak measurements.
     for (const key of measurements.current.keys()) if (!layout.byKey.has(key)) measurements.current.delete(key)
@@ -267,6 +269,13 @@ function FeedbackVirtualList({ items, root, saved, openDetail, t, watchCatalog, 
     const button = element?.querySelector('button')
     if (button) { button.focus({ preventScroll: true }); pendingFocus.current = '' }
   }, [renderKey, items, layout, focused])
+  const updateScrollPosition = element => {
+    const top = element.scrollTop
+    if (saved.feedbackTop === top) return
+    saved.feedbackTop = top
+    saved.feedbackPosition = feedbackListPosition(items, layout, top)
+    setScroll(value => ({ ...value, top }))
+  }
   const tab = event => {
     if (event.key !== 'Tab') return
     const current = layout.byKey.get(focused)
@@ -276,17 +285,14 @@ function FeedbackVirtualList({ items, root, saved, openDetail, t, watchCatalog, 
       if (!items[index].focusable) continue
       event.preventDefault(); pendingFocus.current = items[index].key; setFocused(items[index].key)
       const top = Math.max(0, Math.min(layout.offsets[index], Math.max(0, layout.height - viewport.current.clientHeight)))
-      viewport.current.scrollTop = top; saved.feedbackTop = top
-      if (previous.current) previous.current.top = top
-      setScroll(value => ({ ...value, top })); return
+      viewport.current.scrollTop = top
+      updateScrollPosition(viewport.current)
+      return
     }
   }
   return React.createElement('div', { ref: viewport, className: 'dsh-super-code-feedback-scroll', tabIndex: 0, 'aria-label': text(t, label), onKeyDown: tab,
-    onScroll: event => {
-      const top = event.currentTarget.scrollTop; saved.feedbackTop = top
-      if (previous.current) previous.current.top = top
-      setScroll(value => value.top === top ? value : { ...value, top })
-    }, onFocusCapture: event => setFocused(event.target.closest('[data-feedback-key]')?.dataset.feedbackKey || ''),
+    onScroll: event => updateScrollPosition(event.currentTarget),
+    onFocusCapture: event => setFocused(event.target.closest('[data-feedback-key]')?.dataset.feedbackKey || ''),
     onBlurCapture: event => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused('') } },
     [...watched].map(id => React.createElement(AgentCatalogWatch, { key: id, id, watchCatalog })),
     React.createElement('ol', { ref: list, className: 'dsh-super-code-feedback-list', 'aria-label': text(t, label), style: { height: layout.height }, 'data-feedback-total': items.length },

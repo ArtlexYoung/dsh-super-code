@@ -22,6 +22,7 @@ One preset for coding tasks.
 6. **Remote projects** use `dsh-ssh-workspaces` to run commands on a server. Full remote sessions run Super Code on the server. Lightweight sessions keep task and memory tools and use `remote_bash` for commands and file edits. [Remote project guide](docs/en/UsageGuide.md#remote-projects)
 7. **dsh-Go / NEXT** remote sessions can call tools and manage tasks and memory. [Remote control guide](docs/en/UsageGuide.md#dsh-go--dsh-next-remote-control)
 8. **MCP connection** lets MCP-compatible coding tools delegate tasks to DSH. It is off by default.
+9. **Preset strength** keeps 0.4.X behavior in Balanced mode. Enhanced mode uses token totals close to Official Standard while improving pass rates. Set a global default or override individual conversations; changes apply after the current turn finishes.
 
 **We use more demanding benchmarks with each release, for example by removing tasks that all configurations can solve. This can make measured gains smaller than in earlier rounds, even as performance continues to improve across releases.**
 
@@ -56,10 +57,11 @@ One preset for coding tasks.
 
 Read and edit code directly in DSH.
 
-1. **Code editing** uses familiar controls from IntelliJ IDEA and VS Code in a lightweight editor.
-2. **Git** shows repository status, changes, and function history. Compare files, manage branches, and push to remotes from the workbench.
-3. **Background indexing** and caching help keep the editor responsive while it processes project files.
-4. **Learning mode** explains code and implementation choices using the current project.
+1. **Files and code** support ordinary and large files, JSON formatting, and encoding, line-ending, and indentation conversion.
+2. **Reading and navigation** provide IntelliJ IDEA New, IntelliJ IDEA, and VS Code workbench themes, plus Reader mode, quick navigation, outlines, and keyboard controls.
+3. **Browser and Git** share the tab strip with code, while Git covers diffs, history, staging, and branches.
+4. **Performance** uses parallel directory and index prefetching, reuses symbol and search caches, and prioritizes foreground file operations.
+5. **Learning mode** explains code and implementation choices using the current project.
 
 Explore more in the [Code Workbench guide](docs/en/CodeWorkbench.md).
 
@@ -103,19 +105,18 @@ Enable the corresponding workflow under **Settings → Super Code → Preset Ski
 
 # 2 Recent releases
 
-**0.4.4**
+**0.5.0**
 
-- **Workflow consoles.** Matt, PStack, and OpenSpec each have a console tailored to their workflow.
-- **Code Workbench.** On by default. Adds file renaming and moving, quick navigation, search and replace previews, Git hunk staging, and review of edits to selected code. Reopen the workbench to restore drafts, file tabs, and learning progress.
-- **Lightweight SSH projects.** Commands and file edits use `remote_bash` to avoid writing to a local directory if the mount fails.
-- **Windows compatibility.** The plugin rebuilds incomplete Bash caches and fixes OpenSpec startup on long installation paths. Desktop hosts with workspace permission repair can scan for and repair Low integrity labels left by the sandbox under **Settings → Windows**.
-- **Harness compatibility.** Adds support for `0.2.3-alpha.1`, `0.2.3-alpha.2`, and `0.2.3-alpha.3`, and allows later `0.2.3` releases to install. **Avoid the official `0.2.3-alpha.1` build due to a startup issue.**
-- **Bug fixes.** Fixes preset language sync, tool inheritance on the first turn of child agents, persistent Bash shutdown timeouts on macOS, and guidance on arguments for global memory.
-- **Bundled Skills and dependencies.** Updates oil-ui and the `marked` Markdown parser.
+- **Preset improvements.** Super Code adds Enhanced mode, which can be selected manually for each conversation and takes effect promptly.
+- **Better UI.** A comprehensive redesign unifies the appearance, animations, and operation feedback across settings, the sidebar, Code Workbench, and workflows for a more comfortable experience.
+- **Code Workbench features.** Adds browser tabs, allowing AI to debug directly in embedded web pages, along with file-format conversion and expanded file operations, search and replace, Git review, and staging.
+- **Code Workbench performance.** Improves support for files larger than 1 GB, reduces repeated work in editing, dragging, Git, and syntax trees, and prefetches directories, indexes, and search data in parallel to shorten initial load and query times in large projects.
+- **Workflows and sidebar.** Show actual execution progress and final replies, support Agent lookup and quoting, allow the current goal to be edited, and improve task actions in Matt, PStack, and OpenSpec.
+- **Bundled capabilities.** Add the Frontend Skills group, headless SDK readiness checks, and workflow module guidance, together with Harness `0.2.3-alpha.3` compatibility and updated evaluation material.
+
+**0.4.4** added Matt, PStack, and OpenSpec workflow consoles, enabled Code Workbench by default, and improved remote projects, Windows support, and Harness `0.2.3` alpha compatibility.
 
 **0.4.3** adds tool profiles and the Code Workbench for code editing, Git, and learning. Settings, tools, memory, connections, and workbenches now have separate lifecycles.
-
-**0.4.2** adds remote projects and dsh-Go / NEXT remote control. It also fixes task recovery, offline dependency resolution, long-path operations in Windows BusyBox, and image rendering.
 
 [Full changelog](docs/en/Changelog.md)
 
@@ -161,13 +162,13 @@ Desktop: enter the full path of the package in "Package name or address", then c
 Web: run the following command (use the actual file name):
 
 ```bash
-dsh plugin --profile web add ./dsh-super-code-0.4.4.tgz
+dsh plugin --profile web add ./dsh-super-code-0.5.0.tgz
 ```
 
 For offline installation, download the `.tgz` and install Harness in advance. For Web, add `--offline` to prevent the installer from making network requests.
 
 ```bash
-dsh plugin --profile web add ./dsh-super-code-0.4.4.tgz --offline
+dsh plugin --profile web add ./dsh-super-code-0.5.0.tgz --offline
 ```
 
 </details>

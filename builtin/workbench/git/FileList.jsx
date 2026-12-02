@@ -26,8 +26,11 @@ export function FileList({ items, rowHeight, className = '', children, visible, 
   }, [focusKey, focusRequest, items, rowHeight, height]);
   useLayoutEffect(() => { visible?.(items.slice(start, end)); }, [items, start, end, visible]);
   return <div id={id} ref={viewport} className={`sc-wb-git-file-list ${className}`} onScroll={event => setTop(event.currentTarget.scrollTop)}>
-    <div style={{ height: start * rowHeight }} aria-hidden />
-    {items.slice(start, end).map((item, index) => <div key={item.key} style={{ height: rowHeight }}>{children(item, start + index)}</div>)}
-    <div style={{ height: (items.length - end) * rowHeight }} aria-hidden />
+    {/* Keep the scroll box stable when WebKit replaces the visible rows. */}
+    <div style={{ position: 'relative', height: items.length * rowHeight }}>
+      <div className="sc-wb-virtual-rows" style={{ position: 'absolute', insetInline: 0, top: start * rowHeight }}>
+        {items.slice(start, end).map((item, index) => <div key={item.key} style={{ height: rowHeight }}>{children(item, start + index)}</div>)}
+      </div>
+    </div>
   </div>;
 }

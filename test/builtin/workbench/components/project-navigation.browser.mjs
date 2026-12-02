@@ -41,7 +41,15 @@ try {
     const input = target => target.getByRole('combobox', { name: /^(快速导航|Quick navigation)$/ });
     const results = target => target.locator('.sc-wb-navigator-list [role=option]');
     const start = async (target = page) => { await target.locator('[data-toolbar-action=navigateFiles]').click(); await input(target).waitFor(); };
-    const choose = async (query, target = page) => { await input(target).fill(query); await results(target).first().waitFor(); await input(target).press('Enter'); };
+    const choose = async (query, target = page) => {
+      await input(target).fill(query);
+      await target.waitForFunction(pattern => {
+        const field = Array.from(document.querySelectorAll('input[role=combobox]')).find(node => pattern.includes(node.getAttribute('aria-label')));
+        const activeId = field?.getAttribute('aria-activedescendant');
+        return activeId && document.getElementById(activeId)?.getAttribute('aria-selected') === 'true';
+      }, ['快速导航', 'Quick navigation']);
+      await input(target).press('Enter');
+    };
     t.beforeEach(async () => {
       page = await browser.newPage({ viewport: { width: 1280, height: 920 } }); errors = [];
       page.setDefaultTimeout(6000); page.on('pageerror', error => errors.push(error.message));
@@ -139,7 +147,7 @@ try {
       await start(); await choose('b.ts:999:999');
       await page.waitForFunction(() => window.test.controller.snapshot().file === 'b.ts');
       assert.equal(await page.evaluate(() => window.test.controller.view().state.selection.main.head), await page.evaluate(() => window.test.controller.view().state.doc.length));
-      await start(); await input(page).fill('b.ts:0'); await results(page).waitFor({ state: 'detached' });
+      await start(); await input(page).fill('b.ts:0'); await results(page).first().waitFor({ state: 'detached' });
       await input(page).press('Escape');
     });
     await t.test('取消符号导航保持选区与滚动位置，键盘选结果不会预先跳转', async () => {
@@ -207,9 +215,12 @@ try {
     await t.test('英文200%下模式和来源可读，查询仍可操作', async () => {
       await page.evaluate(() => {window.test.locale();document.body.style.zoom='2';});
       await start(); await page.getByRole('button', { name: 'Project symbols', exact: true }).click();
-      await input(page).fill('#add'); await results(page).first().waitFor();
+      await input(page).fill('#add');
+      const result = results(page).filter({ hasText: 'add' }).first();
+      await result.waitFor();
+      const { top, bottom } = await result.evaluate(node => ({ top: node.getBoundingClientRect().top, bottom: node.getBoundingClientRect().bottom }));
+      assert.ok(top >= 0 && bottom <= 920);
       await capture(page, 'navigation-english-200');
-      const box=await results(page).first().boundingBox(); assert.ok(box.y>=0 && box.y+box.height<=920);
       await input(page).press('Escape');
     });
   });

@@ -144,7 +144,7 @@ export async function apply(ctx: Context): Promise<void> {
   providers = await mountToolProviders(ctx, runtime)
   installToolRuntime(ctx, runtime)
   ctx.effect(() => source.watch(() => runtime.refresh()))
-  applyShellLifecycle(ctx, add)
+  applyShellLifecycle(ctx, add, { waitForWorkspaceTools: false })
   ctx.on('agent/disposed', ({ agent }) => { runtime.remove(agent) })
   ctx.on('agent-preset/selected', sessionId => {
     const agent = ctx.agents.list().find(candidate => candidate.id === sessionId)

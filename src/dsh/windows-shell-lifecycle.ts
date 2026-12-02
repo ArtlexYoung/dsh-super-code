@@ -1,5 +1,6 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import { win32 } from 'node:path'
 
 declare module '@deepseek-ai/cordis' {
   interface Events {
@@ -65,12 +66,27 @@ export function creatorOf(ctx: Context, agent: Agent): Agent | false {
   }
 }
 
-/** 创建阶段只暂缓尚未登记的归属，首次执行前必须完成初始化。 */
+interface ShellLifecycleOptions {
+  prepend?: boolean
+  preparePendingOwnership?: (agent: Agent) => Promise<void>
+  waitForWorkspaceTools?: boolean
+}
+
+function hasPublishedWorkspace(ctx: Context, agent: Agent): boolean {
+  // 新宿主同步分发创建通知，旧宿主可能逐个等待监听器，保留其原有时序。
+  if (typeof ctx.get('agents')?.isOwnedBy !== 'function') return false
+  const cwd = agent.session?.header.cwd
+  if (!cwd || !win32.isAbsolute(cwd)) return false
+  const workspaceRegistry = ctx.get('workspaceRegistry') as { list(): readonly { path: string }[] } | undefined
+  const path = win32.normalize(cwd)
+  return workspaceRegistry?.list().some(workspace => win32.normalize(workspace.path) === path) ?? false
+}
+
+/** 在创建或发布子任务时准备工具，首次执行前补齐。 */
 export function applyShellLifecycle(
   ctx: Context,
   install: (agent: Agent) => void | Promise<void>,
-  prepend = false,
-  preparePendingOwnership?: (agent: Agent) => Promise<void>,
+  { prepend = false, preparePendingOwnership, waitForWorkspaceTools = true }: ShellLifecycleOptions = {},
 ): (agent: Agent) => Promise<void> {
   const reported = new WeakSet<Agent>()
   const prepare = async (agent: Agent): Promise<void> => {
@@ -84,6 +100,8 @@ export function applyShellLifecycle(
     }
   }
   ctx.on('agent/created', async ({ agent }) => {
+    // 轻量远程插件也在创建通知中同步注册会话工具。等本轮监听器完成后再判断 Shell。
+    if (waitForWorkspaceTools && hasPublishedWorkspace(ctx, agent)) await Promise.resolve()
     try { await prepare(agent) }
     catch (error) {
       if (!(error instanceof ShellOwnershipPending)) throw error

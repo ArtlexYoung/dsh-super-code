@@ -10,7 +10,6 @@ import type { BrowserAction, BrowserAvailability, BrowserCommandResult, BrowserE
 import { BrowserRelay } from '../workbench/browser/relay.js'
 import { browserDriverCode } from '../workbench/browser/driver.js'
 import { toolAllowed, toolRuntime } from './tool-access.js'
-import { toolExecution } from './tool-presentation.js'
 
 interface BatchToolRuntime {
   registered?(name: string, agent: Agent): unknown
@@ -96,8 +95,9 @@ export class WorkbenchBrowser {
     let runCode = !!tools.get('run_code', agent)
     if (batch?.executable && !batch.registered) {
       // Alpha.2's PTC executor owns the reserved transport without registering it as a tool.
-      const profile = toolRuntime(this.ctx, agent)?.profile(agent)
-      runCode ||= !!profile && toolExecution(this.ctx, agent, profile.execution).execution === 'ptc'
+      const runtime = toolRuntime(this.ctx, agent)
+      const selection = runtime?.status().find(status => status.sessionId === sessionId)
+      runCode ||= (selection?.execution ?? runtime?.profile(agent).execution) === 'ptc'
     }
     const programFormat = 'ptcRuntime' in this.ctx
       ? (this.ctx.get('ptcRuntime') as { programFormat?: string } | undefined)?.programFormat

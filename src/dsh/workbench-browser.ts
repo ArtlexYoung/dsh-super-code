@@ -99,7 +99,9 @@ export class WorkbenchBrowser {
       const profile = toolRuntime(this.ctx, agent)?.profile(agent)
       runCode ||= !!profile && toolExecution(this.ctx, agent, profile.execution).execution === 'ptc'
     }
-    const programFormat = (this.ctx.get('ptcRuntime') as { programFormat?: string } | undefined)?.programFormat
+    const programFormat = 'ptcRuntime' in this.ctx
+      ? (this.ctx.get('ptcRuntime') as { programFormat?: string } | undefined)?.programFormat
+      : undefined
     const needsReturn = !batch || programFormat === 'function-body'
     const request = runCode
       ? { name: 'run_code', arguments: { code: `${needsReturn ? 'return ' : ''}await tools[${JSON.stringify(name)}](${JSON.stringify({ code })})`, description: 'Connect the workbench to the current browser page' } }

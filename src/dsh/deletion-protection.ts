@@ -29,12 +29,15 @@ interface Approver {
 
 export async function applyDeletionProtection(ctx: Context): Promise<void> {
   await ctx.inject(['tools', 'systemPrompt'], owner => {
+    let active = true
+    owner.effect(() => () => { active = false })
     const modeFor = (agent?: Agent): DeletionProtectionMode => deletionModeFor(owner, agent)
     owner.systemPrompt.section({ name: 'super-code:deletion-protection', order: 95,
       text: ({ agent }) => instruction(modeFor(agent)) })
     // Minimal owns a complete system prompt and suppresses global context.
     // Use its public pre-step message seam so the policy remains logged and replayable.
     owner.on('agent/pre-step', async ({ agent, signal }, next) => {
+      if (!active) return next()
       const desired = (): string => (owner.get('agentPresets') as Presets | undefined)?.composedPreset(agent.ctx) === 'minimal'
         ? instruction(modeFor(agent)) : ''
       const retireStale = (text: string): void => {
@@ -44,7 +47,7 @@ export async function applyDeletionProtection(ctx: Context): Promise<void> {
       }
       retireStale(desired())
       const result = await next()
-      if (result.kind !== 'enter') return result
+      if (!active || result.kind !== 'enter') return result
       const text = desired()
       // Configuration can change while the host waits for pre-step maintenance.
       retireStale(text)
@@ -55,7 +58,7 @@ export async function applyDeletionProtection(ctx: Context): Promise<void> {
       return { ...result, messages: [...result.messages, notice] }
     }, true)
     owner.on('tools/execute', async (exec, next) => {
-      if (!['bash', 'pwsh'].includes(exec.name) || modeFor(exec.agent) !== 'strict') return next()
+      if (!active || !['bash', 'pwsh'].includes(exec.name) || modeFor(exec.agent) !== 'strict') return next()
       const args = exec.arguments as { command?: unknown; workdir?: unknown } | null
       if (typeof args?.command !== 'string' || !deletionCommand(args.command, exec.name === 'pwsh')) return next()
       exec.signal.throwIfAborted()

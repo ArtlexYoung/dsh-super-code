@@ -364,6 +364,23 @@ test('minimal reconciles a configuration change during pre-step and cancelled up
   assert.deepEqual(f.officialAgent.session.snapshotEvents(), before)
 })
 
+test('a pre-step resumed after unloading preserves the downstream decision and history', { timeout: 5000 }, async t => {
+  const f = await fixture(t)
+  f.preset('minimal')
+  f.configure({ deletionProtection: 'strict', deletionProtectionForOfficialPresets: true })
+  await loggedMinimalStep(f)
+  const before = f.officialAgent.session.snapshotEvents()
+  const downstream = { kind: 'enter' as const, messages: [] }
+  const decision = await f.ctx.waterfall(scopeTarget({}, f.officialAgent), 'agent/pre-step', {
+    agent: f.officialAgent, messages: [], turn: 1, step: 1, signal: new AbortController().signal,
+  }, async () => {
+    await f.plugin.dispose()
+    return downstream
+  })
+  assert.equal(decision, downstream)
+  assert.deepEqual(f.officialAgent.session.snapshotEvents(), before)
+})
+
 test('only an actual one-time outcome grants execution; repeats and changed commands ask again', async t => {
   const f = await fixture(t)
   const requests: any[] = []
@@ -396,6 +413,49 @@ test('real host approval audits grants, rejection and never policy without reusi
   const events = f.agent.session.snapshotEvents()
   assert.equal(events.filter(e => e.type === 'approval/asked').length, 3)
   assert.equal(events.filter(e => e.type === 'approval/decided').length, 3)
+})
+
+test('unloading during a pending approval lets other captured tool wrappers finish', { timeout: 5000 }, async t => {
+  const f = await fixture(t)
+  await f.ctx.plugin(ApprovalService)
+  f.configure({ deletionProtection: 'strict', deletionProtectionForOfficialPresets: true })
+  const approvalStarted = Promise.withResolvers<void>(), releaseApproval = Promise.withResolvers<void>()
+  const wrapperStarted = Promise.withResolvers<void>(), releaseWrapper = Promise.withResolvers<void>()
+  let wrapperCompleted = false
+  f.ctx.on('approval/request', async () => {
+    approvalStarted.resolve()
+    await releaseApproval.promise
+    return 'rejected'
+  })
+  f.ctx.on('tools/execute', async (exec, next) => {
+    if (exec.agent !== f.officialAgent) return next()
+    wrapperStarted.resolve()
+    await releaseWrapper.promise
+    const result = await next()
+    wrapperCompleted = true
+    return result
+  }, true)
+
+  const deletion = f.execute('rm build')
+  const ordinary = f.execute('printf hello', f.officialAgent)
+  try {
+    await Promise.all([approvalStarted.promise, wrapperStarted.promise])
+    await f.plugin.dispose()
+  } finally {
+    releaseApproval.resolve()
+    releaseWrapper.resolve()
+  }
+
+  const [rejected, completed] = await Promise.all([deletion, ordinary])
+  assert.equal(rejected.isError, true)
+  assert.match(JSON.stringify(rejected.content), /Approval: rejected/)
+  assert.equal(completed.isError, false, JSON.stringify(completed.content))
+  assert.equal(completed.value, 'printf hello')
+  assert.equal(wrapperCompleted, true)
+  assert.equal(f.bodies(), 1)
+  const events = f.agent.session.snapshotEvents()
+  assert.equal(events.filter(event => event.type === 'approval/asked').length, 1)
+  assert.deepEqual(events.filter(event => event.type === 'approval/decided').map(event => event.data.outcome), ['rejected'])
 })
 
 test('existing host denial is preserved; cancellation and failed approval never execute', async t => {

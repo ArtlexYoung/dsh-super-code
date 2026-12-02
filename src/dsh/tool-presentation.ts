@@ -206,6 +206,7 @@ export async function apply(ctx: Context): Promise<void> {
     return { ...assembled,
       ...legacy ? { tools: unavailable ? [] : assembled.tools.filter(tool => !remoteUnsupported(tool.name)) } : {},
       sections: assembled.sections.filter(section => section.name !== 'super-code:windows-shell'
+        && section.name !== 'tools:sdk' && section.name !== 'tools:ptc-only'
         && (!section.name.startsWith('tool:') || !remoteUnsupported(section.name.slice(5).split(':')[0]!.replaceAll('-', '_')))),
     }
   })

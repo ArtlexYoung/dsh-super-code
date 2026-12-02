@@ -82,8 +82,20 @@ function budgetSectionConfiguration(section, draft, snapshot) {
     ? { ...current, deletionProtection: draft.deletionProtection, deletionProtectionForOfficialPresets: draft.deletionProtectionForOfficialPresets }
     : { ...parsed.configuration, ...Object.fromEntries(skillPackageKeys.map(key => [key, current[key]])), windowsBash: current.windowsBash, windowsBashForOfficialPresets: current.windowsBashForOfficialPresets, deletionProtection: current.deletionProtection, deletionProtectionForOfficialPresets: current.deletionProtectionForOfficialPresets } }
 }
+const budgetSectionFields = {
+  context: ['applyToOfficialPresets', 'pressureBasis', ...budgetFields.map(field => field.key)],
+  protection: ['deletionProtection', 'deletionProtectionForOfficialPresets'],
+  shell: ['windowsBash', 'windowsBashForOfficialPresets'],
+  skills: skillPackageKeys,
+}
 function createBudgetAutosave(api, section = 'context') {
-  return createAutosave(api, { draft: budgetDraft({}), toDraft: budgetDraft,
+  // Drafts share a service document, but only edits to the same section conflict on reload.
+  const fields = budgetSectionFields[section] ?? budgetSectionFields.context
+  const toDraft = configuration => {
+    const draft = budgetDraft(configuration)
+    return Object.fromEntries(fields.map(key => [key, draft[key]]))
+  }
+  return createAutosave(api, { draftKey: `budgets:${section}`, draft: toDraft({}), toDraft,
     toConfiguration: (draft, snapshot) => budgetSectionConfiguration(section, draft, snapshot) })
 }
 

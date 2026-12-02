@@ -6,10 +6,10 @@ import { validateConfiguration } from '../../src/dsh/budgets.js'
 
 type SettingsClient = Pick<typeof import('../../builtin/settings/budgets.js'), 'createBudgetAutosave' | 'createBudgetEditors'>
 
-function loadSettingsClient(): SettingsClient {
+function loadSettingsClient(sessionStorage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>): SettingsClient {
   let plugin: SettingsClient | undefined
   runInNewContext(readFileSync(new URL('../../dist/client.js', import.meta.url), 'utf8'), {
-    setTimeout, clearTimeout,
+    setTimeout, clearTimeout, sessionStorage,
     __ModuleLoader__: {
       load: ({ factory }: { factory: (requireModule: (id: string) => object) => SettingsClient }) => {
         plugin = factory(id => id === 'react' ? { forwardRef: () => 'button' } : {})
@@ -56,6 +56,61 @@ for (const [section, key, initial, changed] of [
   assert.equal(active.getSnapshot().draft[key], initial)
   assert.equal(active.getSnapshot().error, '')
   assert.equal(active.hasChanges(), false)
+})
+
+for (const [section, key, baseline, changed, otherKey, otherValue] of [
+  ['context', 'maxTasks', 32, '48', 'windowsBash', false],
+  ['protection', 'deletionProtection', 'relaxed', 'strict', 'grillMeSkill', true],
+  ['skills', 'grillMeSkill', false, true, 'maxTasks', 63],
+  ['shell', 'windowsBash', true, false, 'deletionProtection', 'strict'],
+] as const) test(`${section} restores a failed draft after reload without overwriting another section`, async () => {
+  const storage = new Map<string, string>()
+  const client = loadSettingsClient({ getItem: key => storage.get(key) ?? null,
+    setItem: (key, value) => { storage.set(key, value) }, removeItem: key => { storage.delete(key) } })
+  const original = { revision: 1, writable: true, configuration: { [key]: baseline } }
+  const initial = client.createBudgetAutosave({ saveConfig: async () => ({ ok: false }) }, section)
+  initial.receive(original)
+  initial.change({ [key]: changed })
+  await initial.flush()
+  assert.equal(initial.getSnapshot().error, 'save-failed')
+
+  let stored = { ...original, revision: 2, configuration: { ...original.configuration, [otherKey]: otherValue } }
+  let writes = 0
+  const api = { saveConfig: async (content: string, expected: string) => {
+    writes++
+    assert.equal(expected, String(stored.revision))
+    stored = { ...stored, revision: stored.revision + 1, configuration: JSON.parse(content) }
+    return { ok: true, value: { ok: true, snapshot: stored } }
+  } }
+  const reloaded = client.createBudgetAutosave(api, section)
+  reloaded.receive(stored)
+  await reloaded.flush()
+  assert.equal(reloaded.getSnapshot().draft[key], changed)
+  assert.equal(reloaded.getSnapshot().error, 'save-failed')
+  assert.equal(writes, 0)
+  await reloaded.retry()
+  assert.equal(writes, 1)
+  assert.equal(stored.configuration[key], section === 'context' ? Number(changed) : changed)
+  assert.equal(stored.configuration[otherKey], otherValue)
+  assert.equal(storage.size, 0)
+})
+
+test('a recovered context draft cannot overwrite another tab’s newer context settings', async () => {
+  const storage = new Map<string, string>()
+  const client = loadSettingsClient({ getItem: key => storage.get(key) ?? null,
+    setItem: (key, value) => { storage.set(key, value) }, removeItem: key => { storage.delete(key) } })
+  const original = { revision: 1, writable: true, configuration: { maxTasks: 32 } }
+  const initial = client.createBudgetAutosave({ saveConfig: async () => ({ ok: false }) })
+  initial.receive(original)
+  initial.change({ maxTasks: '48' })
+  await initial.flush()
+  let writes = 0
+  const reloaded = client.createBudgetAutosave({ saveConfig: async () => { writes++; return { ok: false } } })
+  reloaded.receive({ ...original, revision: 2, configuration: { maxTasks: 64 } })
+  assert.equal(reloaded.getSnapshot().draft.maxTasks, '48')
+  assert.equal(reloaded.getSnapshot().error, 'conflict')
+  await reloaded.retry()
+  assert.equal(writes, 0)
 })
 
 for (const localWrites of [1, 2]) test(`a restarted settings service cannot rebase or save an old draft after ${localWrites} new Skill saves`, async () => {

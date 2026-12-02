@@ -79,51 +79,39 @@ async function applyExecutors(ctx: Context, tools: ExecutorTools): Promise<void>
     ptc = new PtcExecutor(ctx)
     ptcAvailable = true
   } catch (error) { ctx.logger.warn('PTC is unavailable; using the native tool executor.', error) }
-  const executor = (nativeOnly: boolean, agent?: Agent): HostExecutor => {
-    const useNative = () => nativeOnly || usesEnhancedTurn(agent)
-    return {
-      sections: nativeOnly ? [] : ptc.sections?.map(section => ({ ...section, text: definitions => {
-        if (useNative() || remoteTools(definitions)) return ''
-        const selected = projectToolSchemas(ctx, visible(ctx, definitions, agent), agent)
-        const text = typeof section.text === 'function' ? section.text(selected) : section.text
-        const language = (ctx.get('codeRuntime') as { language?: string } | undefined)?.language ?? 'typescript'
-        return text + (section.name === 'tools:sdk' ? toolUsageExamples(selected.map(tool => ({ ...tool, output: tool.output.schema })), language) : '')
-      } })),
-      describe: definitions => {
-        const filtered = projectToolSchemas(ctx, visible(ctx, definitions, agent), agent)
-        return remoteTools(definitions)
-          ? { ...native.describe(filtered.filter(tool => !remoteUnsupported(tool.name))), knownNames: definitions.map(tool => tool.name) }
-          : { ...(useNative() ? native : ptc).describe(filtered), knownNames: definitions.map(tool => tool.name) }
-      },
-      execute: input => (useNative() || ctx.tools.get('remote_bash', input.agent) ? native : ptc).execute(input),
-    }
+  const requested = new WeakMap<Agent, 'native' | 'ptc'>()
+  const scope = scopeOf(ctx)
+  const currentAgent = (): Agent | undefined => {
+    const agent = ctx.agents.currentInitiator?.()
+    return agent && scopeChainOf(agent).includes(scope!) ? agent : undefined
   }
-  tools.setExecutor(executor(false))
-  const selected = new Map<Agent, { mode: boolean; release: () => void }>(), scope = scopeOf(ctx)
-  const select = (agent: Agent, mode: 'native' | 'ptc'): void => {
-    // Enhanced is evaluated when the executor is used, never stored in the profile.
-    const nativeOnly = mode === 'native' || !!ctx.tools.get('remote_bash', agent) || windowsLongDirectory(agent)
-    if (!nativeOnly && !ptcAvailable) throw new Error('The selected PTC executor is unavailable')
-    const previous = selected.get(agent)
-    if (previous?.mode === nativeOnly) return
-    previous?.release()
-    const set = (native: boolean) => (agent.ctx.get('tools') as unknown as ExecutorTools).setExecutor(executor(native, agent))
-    try { selected.set(agent, { mode: nativeOnly, release: set(nativeOnly) }) }
-    catch (error) {
-      if (previous) selected.set(agent, { mode: previous.mode, release: set(previous.mode) })
-      throw error
-    }
-    if (!previous) agent.ctx.effect(() => () => { selected.get(agent)?.release(); selected.delete(agent) })
-  }
-  installToolPresentation(ctx, select)
-  ctx.effect(() => () => { for (const value of selected.values()) value.release(); selected.clear() })
-  const install = (agent: Agent): void => {
-    if (selected.has(agent) || !windowsLongDirectory(agent) || !scopeChainOf(agent).includes(scope!)) return
-    select(agent, 'native')
-  }
-  ctx.on('agent/created', ({ agent }) => { install(agent); return undefined })
-  ctx.on('agent/pre-step', ({ agent }, next) => { install(agent); return next() })
-  for (const agent of ctx.agents.list()) install(agent)
+  const useNative = (agent?: Agent): boolean => !ptcAvailable || !!agent
+    && toolExecution(ctx, agent, requested.get(agent) ?? 'ptc').execution === 'native'
+  // 空白会话可以切到其他预设。执行器留在预设作用域，由宿主按会话当前归属选择。
+  tools.setExecutor({
+    sections: ptc.sections?.map(section => ({ ...section, text: definitions => {
+      const agent = currentAgent()
+      if (useNative(agent) || remoteTools(definitions)) return ''
+      const selected = projectToolSchemas(ctx, visible(ctx, definitions, agent), agent)
+      const text = typeof section.text === 'function' ? section.text(selected) : section.text
+      const language = (ctx.get('codeRuntime') as { language?: string } | undefined)?.language ?? 'typescript'
+      return text + (section.name === 'tools:sdk' ? toolUsageExamples(selected.map(tool => ({ ...tool, output: tool.output.schema })), language) : '')
+    } })),
+    describe: definitions => {
+      const agent = currentAgent()
+      const filtered = projectToolSchemas(ctx, visible(ctx, definitions, agent), agent)
+      const remote = remoteTools(definitions)
+      const provider = remote || useNative(agent) ? native : ptc
+      return { ...provider.describe(remote ? filtered.filter(tool => !remoteUnsupported(tool.name)) : filtered),
+        knownNames: definitions.map(tool => tool.name) }
+    },
+    execute: input => (useNative(input.agent) ? native : ptc).execute(input),
+  })
+  installToolPresentation(ctx, (agent, mode) => {
+    if (toolExecution(ctx, agent, mode).execution === 'ptc' && !ptcAvailable)
+      throw new Error('The selected PTC executor is unavailable')
+    requested.set(agent, mode)
+  })
 }
 
 async function applyLegacy(ctx: Context): Promise<void> {

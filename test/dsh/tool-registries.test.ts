@@ -59,7 +59,8 @@ test('root registries retain definition identity, filter program bindings and is
   const first = agent(), second = agent(), inherited = roots.get(scopeOf(preset.ctx))!
   assert.equal(inherited.getAll(first)[0]!.name, 'run_code')
   selectToolPresentation(preset.ctx, first, 'native')
-  const selected = roots.get(first)!
+  assert.equal(roots.has(first), false, 'a session must not retain the preset registry after rebinding')
+  const selected = inherited
   const captured = selected.getAll(first)[0]
   assert.equal(selected.get('bash', first), captured, 'the executed entry must be the exact model-declared definition')
   assert.equal(selected.getAll(first)[0], captured)

@@ -72,12 +72,6 @@ export async function applyToolRegistries(ctx: Context, policy: RegistryPolicy):
   }
   const tools = ctx.tools as unknown as RegistryTools
   tools.setRoot(create(ctx))
-  const installed = new WeakSet<Agent>()
-  installToolPresentation(ctx, (agent, mode) => {
-    modes.set(agent, mode)
-    if (installed.has(agent)) return
-    const scopedTools = agent.ctx.get('tools') as unknown as RegistryTools
-    scopedTools.setRoot(create(agent.ctx))
-    installed.add(agent)
-  })
+  // 根注册表随预设切换。会话只记录选择，不覆盖官方预设的根注册表。
+  installToolPresentation(ctx, (agent, mode) => { modes.set(agent, mode) })
 }

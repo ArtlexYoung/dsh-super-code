@@ -9,7 +9,7 @@ import { mountToolProviders } from './tool-providers.js'
 import { creatorOf, applyShellLifecycle } from './windows-shell-lifecycle.js'
 import { toolExecution } from './tool-presentation.js'
 import * as presentation from './tool-presentation.js'
-import { selectWindowsShell } from './windows-shell.js'
+import { releaseWindowsShell, selectWindowsShell } from './windows-shell.js'
 
 export const name = 'super-code-tool-runtime'
 export const inject: string[] = ['tools', 'systemPrompt', 'agents', 'superCodeTools']
@@ -81,6 +81,7 @@ export class ToolSelections implements ToolRuntime {
         let task: Promise<void>
         try {
           task = agent.runMaintenance(async () => {
+            if (selection.disposed) return
             const desired = selection.desired
             selection.state = 'applying'
             this.select(agent, desired)
@@ -145,6 +146,13 @@ export async function apply(ctx: Context): Promise<void> {
   ctx.effect(() => source.watch(() => runtime.refresh()))
   applyShellLifecycle(ctx, add)
   ctx.on('agent/disposed', ({ agent }) => { runtime.remove(agent) })
+  ctx.on('agent-preset/selected', sessionId => {
+    const agent = ctx.agents.list().find(candidate => candidate.id === sessionId)
+    if (!agent) return
+    if (belongs(agent)) { add(agent); return }
+    releaseWindowsShell(ctx, agent)
+    runtime.remove(agent)
+  })
   ctx.on('agent/status', ({ agent, status }) => { if (status === 'idle' && belongs(agent)) runtime.refresh() })
   for (const agent of ctx.agents.list()) add(agent)
   ctx.effect(() => () => { for (const agent of ctx.agents.list()) runtime.remove(agent) })

@@ -14,14 +14,22 @@ import { toolRuntime, registeredTool } from './tool-access.js'
 import { scopeChainOf, scopeOf } from '@deepseek-ai/dsh-scope'
 import type { ToolProfile } from './tool-profiles.js'
 
-const shellSelections = new WeakMap<object, (agent: Agent, kind: ToolProfile['shell']) => void>()
+const shellSelections = new WeakMap<object, {
+  select(agent: Agent, kind: ToolProfile['shell']): void
+  release(agent: Agent): void
+}>()
 
 /** 在空闲维护阶段同步切换限制，先于宿主冻结下一步工具集合。 */
 export function selectWindowsShell(ctx: Context, agent: Agent, kind: ToolProfile['shell']): void {
   for (const scope of scopeChainOf(agent)) {
-    const select = shellSelections.get(scope)
-    if (select) { select(agent, kind); return }
+    const selection = shellSelections.get(scope)
+    if (selection) { selection.select(agent, kind); return }
   }
+}
+
+/** Remove restrictions installed by this preset when a blank Agent moves to another preset. */
+export function releaseWindowsShell(ctx: Context, agent: Agent): void {
+  shellSelections.get(scopeOf(ctx)!)?.release(agent)
 }
 
 export { creatorOf } from './windows-shell-lifecycle.js'
@@ -156,10 +164,12 @@ export async function apply(ctx: Context): Promise<void> {
   }
   let disposed = false
   ctx.effect(() => () => { disposed = true })
+  const failedShellRestrictions = new WeakMap<Agent, () => void>()
   const restrict = (agent: Agent, deny: string[]): void => {
-    if (disposed) return
+    if (disposed || !scopeChainOf(agent).includes(scopeOf(ctx)!)) return
     const tools = agent.ctx.get('tools')!
     const release = ctx.effect(() => tools.restrict({ deny }))
+    failedShellRestrictions.set(agent, release)
     agent.ctx.effect(() => release)
   }
   const choices = new WeakMap<Agent, { deny: string; release: () => void }>()
@@ -176,7 +186,15 @@ export async function apply(ctx: Context): Promise<void> {
   const { scopeParentOf } = await hostModule(ctx, '@deepseek-ai/dsh-scope') as { scopeParentOf(key: object): object | undefined }
   const attachSelection = (enabled: (agent: Agent) => boolean): void => {
     const scope = scopeOf(ctx)!
-    shellSelections.set(scope, (agent, kind) => restrictChoice(agent, enabled(agent), kind))
+    shellSelections.set(scope, {
+      select: (agent, kind) => restrictChoice(agent, enabled(agent), kind),
+      release: agent => {
+        choices.get(agent)?.release()
+        choices.delete(agent)
+        failedShellRestrictions.get(agent)?.()
+        failedShellRestrictions.delete(agent)
+      },
+    })
     ctx.effect(() => () => { shellSelections.delete(scope) })
   }
   const prepare = await mountBundledBash(ctx)

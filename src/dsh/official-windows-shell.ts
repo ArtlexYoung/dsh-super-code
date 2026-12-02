@@ -121,8 +121,13 @@ export function applyOfficialWindowsShell(ctx: Context): void {
       })()
       return state.ready
     }
-    // Blank conversations can switch preset before their first step.
-    applyShellLifecycle(owner, install, true)
+    const prepare = applyShellLifecycle(owner, install, true)
+    // The host captures tools before pre-step, so update the filter as soon as the preset is rebound.
+    owner.on('agent-preset/selected', sessionId => {
+      const agent = owner.agents.list().find(candidate => candidate.id === sessionId)
+      if (!agent) return
+      void prepare(agent).catch(error => owner.logger.warn('Failed to update the shell after a preset change.', error))
+    })
     owner.systemPrompt.section({ name: 'super-code:official-windows-shell', order: 94,
       text: ({ agent }) => agent && selected.get(agent)?.enabled
         ? windowsShellInstructions : '' })

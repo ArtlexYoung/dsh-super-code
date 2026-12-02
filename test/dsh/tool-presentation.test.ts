@@ -60,7 +60,8 @@ async function fixture(t: test.TestContext, existing = false, modern = false, br
   ctx.provide('profileContext', { installAnchor: join(root, 'package.json') })
   ctx.provide('codeRuntime', { language: 'typescript' })
   const agents: Agent[] = []
-  ctx.provide('agents', { list: () => agents })
+  let initiator: Agent | undefined
+  ctx.provide('agents', { list: () => agents, currentInitiator: () => initiator })
   const preset = createScope(ctx, {})
   await preset.ctx.plugin(superCode)
   let localCalls = 0, remoteCalls = 0, disconnected = false, denied = false
@@ -105,8 +106,17 @@ async function fixture(t: test.TestContext, existing = false, modern = false, br
     if (denied && exec.name === 'remote_bash') return 'approval rejected'
     if (['run_code', 'bash', 'subagent'].includes(exec.name)) return 'use remote_bash'
   })
-  return { ctx, preset, initial, make, bind, names, call, guard, mounted,
-    executor: (agent?: Agent) => agent && scopedExecutors.get(agent) || executor,
+  const withInitiator = <T>(agent: Agent, read: () => T): T => {
+    initiator = agent
+    try { return read() }
+    finally { initiator = undefined }
+  }
+  return { ctx, preset, initial, make, bind, names, call, guard, mounted, scopedExecutors,
+    executor: (agent?: Agent): CapturedExecutor => !agent ? executor : {
+      ...executor,
+      describe: tools => withInitiator(agent, () => executor.describe(tools)),
+      sections: executor.sections.map(section => ({ text: tools => withInitiator(agent, () => section.text(tools)) })),
+    },
     counts: () => ({ local: localCalls, remote: remoteCalls }),
     disconnect: (value: boolean) => { disconnected = value }, deny: (value: boolean) => { denied = value } }
 }
@@ -245,6 +255,7 @@ test('modern per-agent native schemas and PTC SDK omit excluded external tools w
   installToolRuntime(f.preset.ctx, runtime); runtime.add(agent)
   const definitions = ['external_tool', 'allowed_external', 'read'].map(name => ({ name, description: name, parameters: {},
     output: { schema: { type: 'string' } } }))
+  assert.equal(f.scopedExecutors.has(agent), false, 'the executor must follow the preset when an empty session is rebound')
   assert.deepEqual(f.executor(agent).describe(definitions).schemas.map(tool => tool.name), ['allowed_external', 'read'])
   assert.equal(runtime.allows(other, 'external_tool'), true)
   profile = { ...profile, execution: 'ptc' }

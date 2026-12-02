@@ -46,10 +46,12 @@ test('tool profiles inherit published child ownership before first-step tool adm
   }, namesOf(agent: Agent) { return { self: String(agent.id), parent: agent === parent ? undefined : String(parent.id) } } } as any)
   const generation = {}, preset = createScope(ctx, generation)
   await preset.ctx.plugin(runtime)
+  const bindings = new Map<Agent, ReturnType<typeof bindScopeParent>>()
   const make = (id: string) => {
     const agent = { id, whenIdle: async () => {} } as unknown as Agent
     const scope = createScope(preset.ctx, agent)
-    bindScopeParent(agent, generation); Object.assign(agent, { ctx: scope.ctx }); agents.push(agent)
+    bindings.set(agent, bindScopeParent(agent, generation))
+    Object.assign(agent, { ctx: scope.ctx }); agents.push(agent)
     return agent
   }
   const created = (agent: Agent) => ctx.serial(scopeTarget(agent, agent), 'agent/created', { agent, source: 'fresh' } as any)
@@ -65,6 +67,12 @@ test('tool profiles inherit published child ownership before first-step tool adm
   assert.equal(toolAllowed(preset.ctx, child, 'workflow'), true, 'inherit Standard from the parent, not the new Minimal default')
   await step(child)
   assert.equal(status!().find(item => item.sessionId === 'child')!.profileId, 'builtin:standard')
+  bindings.get(parent)!.rebind({})
+  ctx.emit('agent-preset/selected', parent.id, 'standard')
+  assert(!status!().some(item => item.sessionId === parent.id), 'a session that left Super Code must not be counted')
+  bindings.get(parent)!.rebind(generation)
+  ctx.emit('agent-preset/selected', parent.id, 'super-code')
+  assert.equal(status!().find(item => item.sessionId === parent.id)!.profileId, 'builtin:minimal')
   failure = Object.assign(new Error('ownership storage failed'), { code: 'EIO' })
   await assert.rejects(created(make('broken')), error => error === failure)
 })

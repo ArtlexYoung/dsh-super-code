@@ -1,6 +1,12 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 
+declare module '@deepseek-ai/cordis' {
+  interface Events {
+    'agent-preset/selected'(sessionId: Agent['id'], presetId: string): void
+  }
+}
+
 class ShellOwnershipPending extends Error {}
 
 /** 仅在受影响命令已经禁用后使用，归属或权限安装失败不能转换为此错误。 */
@@ -60,7 +66,7 @@ export function creatorOf(ctx: Context, agent: Agent): Agent | false {
 }
 
 /** 创建阶段只暂缓尚未登记的归属，首次执行前必须完成初始化。 */
-export function applyShellLifecycle(ctx: Context, install: (agent: Agent) => void | Promise<void>, prepend = false): void {
+export function applyShellLifecycle(ctx: Context, install: (agent: Agent) => void | Promise<void>, prepend = false): (agent: Agent) => Promise<void> {
   const reported = new WeakSet<Agent>()
   const prepare = async (agent: Agent): Promise<void> => {
     try { await install(agent) }
@@ -86,4 +92,5 @@ export function applyShellLifecycle(ctx: Context, install: (agent: Agent) => voi
     await prepare(agent)
     return next()
   }, prepend)
+  return prepare
 }

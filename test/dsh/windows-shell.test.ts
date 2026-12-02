@@ -329,7 +329,7 @@ test('Windows bundled Bash forwards nested PTC path recovery on the run_code res
   const result = await f.call(local.agent, 'run_code', { code: 'return await sdk.bash({ command: "fail" })', description: 'Reproduce the path error' })
   assert.equal(result.isError, false, JSON.stringify(result))
   assert.equal(result.additionalContexts?.length, 1)
-  assert.deepEqual(result.additionalContexts?.[0]?.source, { kind: 'plugin', plugin: 'dsh-super-code/windows-shell' })
+  assert.deepEqual(result.additionalContexts?.[0]?.source, { kind: 'dsh-super-code/windows-shell' })
   const block = result.additionalContexts?.[0]?.content[0]
   assert.equal(block?.type, 'text')
   assert.match(block.text, /Do not replay the original command/)

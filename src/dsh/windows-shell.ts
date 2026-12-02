@@ -17,6 +17,10 @@ import { toolRuntime, registeredTool } from './tool-access.js'
 import { scopeChainOf, scopeOf } from '@deepseek-ai/dsh-scope'
 import type { ToolProfile } from './tool-profiles.js'
 
+declare module '@deepseek-ai/dsh-llm' {
+  interface MessageSourceMap { 'dsh-super-code/windows-shell': { kind: 'dsh-super-code/windows-shell' } }
+}
+
 const shellSelections = new WeakMap<object, {
   select(agent: Agent, kind: ToolProfile['shell']): void
   release(agent: Agent): void
@@ -177,7 +181,8 @@ export async function mountBundledBash(ctx: Context): Promise<false | (() => Pro
       || !scopeChainOf(exec.agent).includes(ownerScope) || !runtime || runtime.source === 'git'
       || !isWindowsBashPathFailure(result) || registeredTool(ctx, 'remote_bash', exec.agent)) return decision
     // PTC forwards sub-call contexts to run_code. Native forwards them beside the original result.
-    const notice = createUserMessage({ source: { kind: 'plugin', plugin: 'dsh-super-code/windows-shell' },
+    // Session format v4 requires the producer's own source kind.
+    const notice = createUserMessage({ source: { kind: 'dsh-super-code/windows-shell' },
       content: [{ type: 'text', text: windowsBashPathRecovery }] })
     return { ...decision, additionalContexts: [...decision.additionalContexts ?? [], notice] }
   }, { global: true, prepend: true })

@@ -21,13 +21,14 @@ test('isolated provider services activate before mounting tools and all release 
     await mkdir(location, { recursive: true })
     await writeFile(join(location, 'package.json'), JSON.stringify({ type: 'module', main: 'index.js' }))
     const isTerminalBackend = module === 'dsh-terminal-bash'
-    await writeFile(join(location, 'index.js'), `export const inject = ['tools'${module.startsWith('dsh-tool-bash') ? ", 'shell'" : ''}];
+    const dependency = module === 'dsh-tool-bash' ? 'shell' : module === 'dsh-tool-bash-persistent' ? 'workingDirectory' : undefined
+    await writeFile(join(location, 'index.js'), `export const inject = ['tools'${dependency ? ', ' + JSON.stringify(dependency) : ''}];
       ${isTerminalBackend ? 'export let mountedConfig;' : ''}
       export function apply(ctx, config) { ${isTerminalBackend ? 'mountedConfig = config;' : ''} ${module === 'dsh-tool-fs' ? `ctx.inject(['attachments'], nested => nested.tools.register({ name: 'read_image', parameters: {}, output: { schema: {} } }));` : ''}
-        ${name ? `ctx.effect(() => ctx.tools.register({ name: ${JSON.stringify(name)},
+        ${name ? `ctx.tools.register({ name: ${JSON.stringify(name)},
         parameters: { type: 'object', properties: { command: { type: 'string' }, ${module === 'dsh-tool-bash' ? "description: { type: 'string' }" : ''} },
           required: ['command'${module === 'dsh-tool-bash' ? ", 'description'" : ''}], additionalProperties: true },
-        output: { schema: {} } }))` : ''} }`)
+        output: { schema: {} } })` : ''} }`)
   }
   class Tools extends Service {
     constructor(ctx: Context) { super(ctx, 'tools') }
@@ -39,6 +40,7 @@ test('isolated provider services activate before mounting tools and all release 
   new Tools(ctx)
   ctx.provide('systemPrompt', {} as any)
   const shellOwner = await ctx.plugin({ apply(scope: Context) { scope.provide('shell', {} as any) } })
+  const directoryOwner = await ctx.plugin({ apply(scope: Context) { scope.provide('workingDirectory', {} as never) } })
   ctx.provide('attachments', {} as any)
   let providers!: Awaited<ReturnType<typeof mountToolProviders>>
   const standard = { id: 'standard' } as Agent, persistent = { id: 'persistent' } as Agent
@@ -74,10 +76,19 @@ test('isolated provider services activate before mounting tools and all release 
   await shellOwner.dispose()
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(providers.shellAvailable('standard'), false)
+  assert.equal(providers.shellAvailable('persistent'), true)
+  assert.equal(providers.catalog().find(tool => tool.name === 'bash')!.available, true)
+  await directoryOwner.dispose()
+  await new Promise(resolve => setImmediate(resolve))
   assert.equal(providers.shellAvailable('persistent'), false)
   assert.equal(providers.catalog().find(tool => tool.name === 'bash')!.available, false)
   assert.deepEqual(projectToolSchemas(ctx, shells, standard), [], 'losing a shell must not abort the entire prompt')
   assert.deepEqual(projectToolSchemas(ctx, shells, persistent), [])
+  await ctx.plugin({ apply(scope: Context) { scope.provide('workingDirectory', {} as never) } })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(providers.shellAvailable('standard'), false)
+  assert.equal(providers.shellAvailable('persistent'), true)
+  assert.deepEqual(projectToolSchemas(ctx, shells, persistent)[0]!.parameters.required, ['command'])
   await ctx.plugin({ apply(scope: Context) { scope.provide('shell', {} as any) } })
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(providers.shellAvailable('standard'), true)

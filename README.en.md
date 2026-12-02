@@ -63,7 +63,7 @@ Read and edit code directly in DSH.
 
 Explore more in the [Code Workbench guide](docs/en/CodeWorkbench.md).
 
-[![Code workbench: files, outline and editor](docs/images/workbench-en-display.svg)](docs/images/workbench-en.png)
+[![Code Workbench: file tree, editor, outline, and conversation](docs/images/readme-workbench-en.png)](docs/images/readme-workbench-en.png)
 
 ### 1.2.2 Workflow consoles
 
@@ -73,7 +73,24 @@ Enable the corresponding workflow under **Settings → Super Code → Preset Ski
 2. **PStack** organizes notes by topic, including the current state, design decisions, implementation plans, and checks.
 3. **OpenSpec** shows project change folders, proposals, designs, specifications, and task progress.
 
-[![Three workflow pages, left to right: Matt task cards, PStack journal, and OpenSpec change documents](docs/images/workflows-en.png)](docs/images/workflows-en.png)
+<details open>
+<summary>Matt task cards</summary>
+
+[![Matt task cards](docs/images/readme-workflow-mattpocock-en.png)](docs/images/readme-workflow-mattpocock-en.png)
+
+</details>
+<details>
+<summary>PStack work journal</summary>
+
+[![PStack work journal](docs/images/readme-workflow-pstack-en.png)](docs/images/readme-workflow-pstack-en.png)
+
+</details>
+<details>
+<summary>OpenSpec change documents</summary>
+
+[![OpenSpec change documents](docs/images/readme-workflow-openspec-en.png)](docs/images/readme-workflow-openspec-en.png)
+
+</details>
 
 [Workflow guide](docs/en/Workflows.md) · [Update bundled Skills and dependencies automatically](docs/en/Workflows.md#maintaining-bundled-resources)
 
@@ -176,7 +193,7 @@ The **Super Code** right sidebar contains three sections:
 
 Only one section is open at a time, with Tasks open by default. Clicking the active heading does not collapse it.
 
-[![Task sidebar](docs/images/task-status-display.svg)](docs/images/task-status.png)
+<a href="docs/images/readme-task-sidebar-en.png"><img src="docs/images/readme-task-sidebar-en.png" alt="Task sidebar: goal, step progress, and changed files" width="340"></a>
 
 [More sidebar screenshots and instructions](docs/en/UsageGuide.md#sidebar)
 

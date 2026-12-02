@@ -50,7 +50,8 @@
 3. 索引优化：做了很多的缓存、索引、异步等优化提升工作台性能。
 4. 学习模式：结合当前项目讲解代码和实现思路。
 5. 更多功能等待你的发现...
-[![代码工作台：文件树、文件结构与编辑器](docs/images/workbench-zh-display.svg)](docs/images/workbench-zh.png)
+
+[![代码工作台：文件树、编辑器、文件结构和对话](docs/images/readme-workbench-zh.png)](docs/images/readme-workbench-zh.png)
 
 ### 1.2.2 工作流控制台
 
@@ -60,7 +61,24 @@
 2. PStack：按主题记录现状、设计决定、开发安排和检查结果。
 3. OpenSpec：浏览项目中的变更目录、提案、设计、规格和任务进度。
 
-[![三种工作流，从左到右为 Matt 任务卡、PStack 工作笔记和 OpenSpec 变更文档](docs/images/workflows-zh.png)](docs/images/workflows-zh.png)
+<details open>
+<summary>Matt 任务卡</summary>
+
+[![Matt 任务卡](docs/images/readme-workflow-mattpocock-zh.png)](docs/images/readme-workflow-mattpocock-zh.png)
+
+</details>
+<details>
+<summary>PStack 工作笔记</summary>
+
+[![PStack 工作笔记](docs/images/readme-workflow-pstack-zh.png)](docs/images/readme-workflow-pstack-zh.png)
+
+</details>
+<details>
+<summary>OpenSpec 变更文档</summary>
+
+[![OpenSpec 变更文档](docs/images/readme-workflow-openspec-zh.png)](docs/images/readme-workflow-openspec-zh.png)
+
+</details>
 
 [工作流使用指南](docs/Workflows.md) · [自动更新内置 Skill 与依赖](docs/Workflows.md#自动维护内置资源)
 
@@ -165,7 +183,7 @@ dsh plugin --profile web add ./dsh-super-code-0.4.4.tgz --offline
 
 一次只展开一个部分，默认显示「任务」。再次点击当前标题不会将它收起。
 
-[![任务侧边栏](docs/images/task-status-display.svg)](docs/images/task-status.png)
+<a href="docs/images/readme-task-sidebar-zh.png"><img src="docs/images/readme-task-sidebar-zh.png" alt="任务侧边栏：目标、步骤进度和已修改的文件" width="340"></a>
 
 [更多侧栏截图与操作说明](docs/UsageGuide.md#侧边栏)
 

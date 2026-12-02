@@ -14,7 +14,7 @@ function toolSummary(tool, t) {
 }
 
 function createToolAutosave(api) {
-  return createAutosave(api, { draft: { version: 1, activeId: 'builtin:super-code', custom: [] },
+  return createAutosave(api, { draftKey: 'tools', draft: { version: 1, activeId: 'builtin:super-code', custom: [] },
     toDraft: value => structuredClone(value),
     toConfiguration: draft => ({ ok: draft.custom.every(profile => profile.name.trim().length > 0 && profile.name.trim().length <= 60), configuration: draft }),
   })

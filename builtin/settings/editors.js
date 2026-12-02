@@ -51,11 +51,26 @@ function autosaveState(editing) {
  * Serialize writes and retain newer edits while an earlier revision is being saved.
  * `toConfiguration` returns `{ ok, configuration }` or `{ ok: false, error? }`; invalid drafts never write.
  */
-function createAutosave(api, { draft: initialDraft, toDraft, toConfiguration }) {
+function createAutosave(api, { draft: initialDraft, toDraft, toConfiguration, draftKey }) {
+  const storageKey = draftKey && `dsh-super-code:settings-draft:v1:${draftKey}`
+  const readDraft = () => {
+    if (!storageKey) return undefined
+    try { return JSON.parse(globalThis.sessionStorage?.getItem(storageKey) ?? 'null') }
+    catch { return undefined }
+  }
+  let pendingDraft = readDraft(), recoveryBase
   let state = { snapshot: false, draft: initialDraft, saving: false, error: '', notice: '', saveCount: 0 }
   let version = 0, acknowledged = 0, blocked = -1, timer = false, running = false
   const listeners = new Set()
   const update = patch => { state = { ...state, ...patch }; for (const listener of listeners) listener() }
+  const remember = () => {
+    if (!storageKey || !state.snapshot) return
+    try {
+      const storage = globalThis.sessionStorage
+      if (version === acknowledged) storage?.removeItem(storageKey)
+      else storage?.setItem(storageKey, JSON.stringify({ base: recoveryBase ?? toDraft(state.snapshot.configuration), draft: state.draft }))
+    } catch { /* Storage may be disabled. Keep the in-page editor available. */ }
+  }
   const flush = () => {
     if (timer) { clearTimeout(timer); timer = false }
     if (running) return running
@@ -72,6 +87,7 @@ function createAutosave(api, { draft: initialDraft, toDraft, toConfiguration }) 
           acknowledged = sent
           update({ snapshot: result.value.snapshot, saveCount: state.saveCount + 1,
             ...(sent === version ? { draft: toDraft(result.value.snapshot.configuration), notice: 'saved' } : {}) })
+          remember()
         }
       } catch { blocked = version; update({ error: 'save-failed' }) }
       finally { update({ saving: false }) }
@@ -83,8 +99,22 @@ function createAutosave(api, { draft: initialDraft, toDraft, toConfiguration }) 
     subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener) },
     hasChanges: () => version !== acknowledged || state.saving,
     receive: (snapshot, draft = toDraft(snapshot.configuration)) => {
+      const recovered = pendingDraft
+      pendingDraft = undefined
+      const current = JSON.stringify(draft)
+      if (recovered?.draft && recovered.base && JSON.stringify(recovered.draft) !== current) {
+        // A refresh can follow a failed write or a lost response. Do not send
+        // anything until the user retries, and keep concurrent changes safe.
+        blocked = ++version
+        const error = JSON.stringify(recovered.base) === current ? 'save-failed' : 'conflict'
+        recoveryBase = error === 'conflict' ? recovered.base : undefined
+        update({ snapshot, draft: recovered.draft, error, notice: '' })
+        return
+      }
+      recoveryBase = undefined
       acknowledged = ++version
       update({ snapshot, draft, error: '', notice: '' })
+      remember()
     },
     permissions: writable => {
       // Keep the draft and its CAS baseline while reflecting current host permissions.
@@ -99,14 +129,21 @@ function createAutosave(api, { draft: initialDraft, toDraft, toConfiguration }) 
         [key, JSON.stringify(state.draft[key]) === JSON.stringify(previous[key]) ? value : state.draft[key]])) })
     },
     change: (patch, delay = 0) => {
+      const conflict = recoveryBase !== undefined
       version++
-      update({ draft: { ...state.draft, ...patch }, error: '', notice: '' })
+      update({ draft: { ...state.draft, ...patch }, error: conflict ? 'conflict' : '', notice: '' })
+      remember()
+      if (conflict) { blocked = version; return }
       if (timer) { clearTimeout(timer); timer = false }
       if (delay) timer = setTimeout(() => { timer = false; void flush() }, delay)
       else void flush()
     },
     /** Retry the last blocked or failed draft without requiring another edit. */
-    retry: () => { blocked = -1; return flush() },
+    retry: () => {
+      if (recoveryBase !== undefined) return Promise.resolve()
+      blocked = -1
+      return flush()
+    },
     flush,
   }
 }

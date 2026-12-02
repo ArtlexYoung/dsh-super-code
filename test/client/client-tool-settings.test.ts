@@ -46,6 +46,55 @@ test('tool autosave preserves failed drafts, does not replay after reconnect, an
   assert.equal(calls, 2)
   assert.equal(editor.getSnapshot().notice, 'saved')
 })
+test('tool autosave restores a failed draft in the same tab after reloading', async () => {
+  const storage = new Map<string, string>()
+  const sessionStorage = { getItem: storage.get.bind(storage), setItem: storage.set.bind(storage), removeItem: storage.delete.bind(storage) }
+  const initial = client({}, { sessionStorage }).createToolAutosave({ saveConfig: async () => { throw Error('offline') } })
+  initial.receive(snapshot())
+  initial.change({ activeId: 'custom:one' })
+  await initial.flush()
+
+  let calls = 0
+  const reloaded = client({}, { sessionStorage }).createToolAutosave({ saveConfig: async (content: string, expected: string) => {
+    calls++
+    assert.equal(expected, '1:host-two')
+    return { ok: true, value: { ok: true, snapshot: { ...snapshot(), revision: 2, configuration: JSON.parse(content) } } }
+  } })
+  reloaded.receive({ ...snapshot(), generation: 'host-two' })
+  await reloaded.flush()
+  assert.equal(calls, 0)
+  assert.equal(reloaded.getSnapshot().draft.activeId, 'custom:one')
+  await reloaded.retry()
+  assert.equal(calls, 1)
+  assert.equal(storage.size, 0)
+})
+
+test('refresh clears acknowledged drafts and protects another tab’s subsequent edits', async () => {
+  for (const [savedId, expectedError] of [['custom:one', ''], ['builtin:standard', 'conflict']]) {
+    const storage = new Map<string, string>()
+    const sessionStorage = { getItem: storage.get.bind(storage), setItem: storage.set.bind(storage), removeItem: storage.delete.bind(storage) }
+    let calls = 0
+    const saveConfig = async () => { calls++; throw Error('response lost') }
+    const initial = client({}, { sessionStorage }).createToolAutosave({ saveConfig })
+    initial.receive(snapshot())
+    initial.change({ activeId: 'custom:one' })
+    await initial.flush()
+    const newer = { ...snapshot(), revision: 2, configuration: { ...configuration(), activeId: savedId } }
+    const reloaded = client({}, { sessionStorage }).createToolAutosave({ saveConfig })
+    reloaded.receive(newer)
+    assert.equal(reloaded.getSnapshot().error, expectedError)
+    if (expectedError) {
+      reloaded.change({ activeId: 'builtin:minimal' })
+      await reloaded.retry()
+      assert.equal(reloaded.getSnapshot().error, 'conflict')
+      assert.equal(reloaded.getSnapshot().draft.activeId, 'builtin:minimal')
+      reloaded.receive(newer)
+    }
+    assert.equal(calls, 1)
+    assert.equal(storage.size, 0)
+  }
+})
+
 test('conflicts retain tool drafts and invalid names never write', async () => {
   let calls = 0
   const editor = client().createToolAutosave({ saveConfig: async () => { calls++; return { ok: true, value: { ok: false, error: 'conflict' } } } })

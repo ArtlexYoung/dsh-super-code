@@ -18,6 +18,12 @@ interface Mount {
   users: number
   closing?: Promise<void>
 }
+interface MountLease { mount: Mount; release(): void }
+interface AgentMount {
+  readonly key: object
+  readonly lease: Promise<MountLease>
+  release(): void
+}
 interface Selection {
   readonly key: object
   readonly enabled: boolean
@@ -34,7 +40,8 @@ export function applyOfficialWindowsShell(ctx: Context): void {
     const registry = owner.get('agentPresets') as Registry
     const { scopeParentOf, createScope } = await hostModule(owner, '@deepseek-ai/dsh-scope') as unknown as ScopeApi
     const mounts = new WeakMap<object, Mount>(), selected = new WeakMap<Agent, Selection>()
-    const acquire = async (key: object): Promise<{ mount: Mount; release(): void }> => {
+    const agentMounts = new WeakMap<Agent, AgentMount>()
+    const acquire = async (key: object): Promise<MountLease> => {
       let mount = mounts.get(key)
       if (mount?.closing) { await mount.closing; return acquire(key) }
       if (!mount) {
@@ -56,14 +63,34 @@ export function applyOfficialWindowsShell(ctx: Context): void {
         })
       } }
     }
+    const presetKey = (agent: Agent): object | undefined => {
+      const id = registry.composedPreset(agent.ctx)
+      return presets.has(id ?? '') ? scopeParentOf(agent) : undefined
+    }
+    const retainMount = (agent: Agent, key: object): AgentMount => {
+      const previous = agentMounts.get(agent)
+      if (previous?.key === key) return previous
+      previous?.release()
+      const lease = acquire(key)
+      const release = owner.effect(() => () => {
+        agentMounts.delete(agent)
+        void lease.then(entry => entry.release(), () => {})
+      })
+      const entry = { key, lease, release }
+      agentMounts.set(agent, entry)
+      agent.ctx.effect(() => release)
+      return entry
+    }
     const install = (agent: Agent): Promise<void> => {
       const previous = selected.get(agent)
-      const id = registry.composedPreset(agent.ctx)
-      const key = presets.has(id ?? '') ? scopeParentOf(agent) : undefined
+      const key = presetKey(agent)
       if (previous && previous.key === key) return previous.ready
       previous?.release()
       selected.delete(agent)
-      if (!key) return Promise.resolve()
+      if (!key) {
+        agentMounts.get(agent)?.release()
+        return Promise.resolve()
+      }
       const config = configurationOf(owner, agent)
       const creator = creatorOf(owner, agent)
       const parent = creator ? selected.get(creator) : undefined
@@ -87,10 +114,11 @@ export function applyOfficialWindowsShell(ctx: Context): void {
       }
       // 已挂载的工具必须在首步快照前筛选；子任务发布通知不等待异步监听器。
       restrictChoice()
+      const mount = retainMount(agent, key)
+      cleanups.push(mount.release)
       state.ready = (async () => {
-        const lease = await acquire(key)
-        cleanups.push(lease.release)
-        if (state.disposed) { lease.release(); return }
+        const lease = await mount.lease
+        if (state.disposed) return
         let prepare: Awaited<Mount['ready']>
         try { prepare = await lease.mount.ready }
         catch (error) {
@@ -121,7 +149,14 @@ export function applyOfficialWindowsShell(ctx: Context): void {
       })()
       return state.ready
     }
-    const prepare = applyShellLifecycle(owner, install, true)
+    const prepare = applyShellLifecycle(owner, install, true, async agent => {
+      // rc.2 等待创建监听器，但此时还没登记子 Agent 的归属。先注册预设工具，发布子任务时再决定 Shell。
+      const key = presetKey(agent)
+      if (!key) return
+      const { lease } = retainMount(agent, key)
+      // 预设工具注册失败由 install 处理，保留关闭 Bash 时原有的 PowerShell 路径。
+      await lease.then(entry => entry.mount.ready).catch(() => {})
+    })
     // The host captures tools before pre-step, so update the filter as soon as the preset is rebound.
     owner.on('agent-preset/selected', sessionId => {
       const agent = owner.agents.list().find(candidate => candidate.id === sessionId)

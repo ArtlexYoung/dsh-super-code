@@ -66,7 +66,12 @@ export function creatorOf(ctx: Context, agent: Agent): Agent | false {
 }
 
 /** 创建阶段只暂缓尚未登记的归属，首次执行前必须完成初始化。 */
-export function applyShellLifecycle(ctx: Context, install: (agent: Agent) => void | Promise<void>, prepend = false): (agent: Agent) => Promise<void> {
+export function applyShellLifecycle(
+  ctx: Context,
+  install: (agent: Agent) => void | Promise<void>,
+  prepend = false,
+  preparePendingOwnership?: (agent: Agent) => Promise<void>,
+): (agent: Agent) => Promise<void> {
   const reported = new WeakSet<Agent>()
   const prepare = async (agent: Agent): Promise<void> => {
     try { await install(agent) }
@@ -80,7 +85,10 @@ export function applyShellLifecycle(ctx: Context, install: (agent: Agent) => voi
   }
   ctx.on('agent/created', async ({ agent }) => {
     try { await prepare(agent) }
-    catch (error) { if (!(error instanceof ShellOwnershipPending)) throw error }
+    catch (error) {
+      if (!(error instanceof ShellOwnershipPending)) throw error
+      await preparePendingOwnership?.(agent)
+    }
   })
   // 新版宿主在发布子任务时已登记归属；首步工具解析早于 agent/pre-step。
   ;(ctx as unknown as SubagentLifecycle).on('subagent/start', ({ id, local }) => {

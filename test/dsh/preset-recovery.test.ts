@@ -180,7 +180,7 @@ test('re-enabling the plugin during roster loading cancels a pending fallback', 
   assert.equal(agent.session.seq, 1, 'a live plugin never receives an uninstall notice')
 })
 
-test('a selection changed while the roster loads is not overwritten by recovery', async t => {
+test('re-enabling during roster loading preserves the newer mounted preset', async t => {
   const f = await fixture(t), agent = f.agent()
   await f.service.remember(agent)
   f.records.delete('renamed-code')
@@ -189,11 +189,32 @@ test('a selection changed while the roster loads is not overwritten by recovery'
   f.registry.list = async () => { entered.resolve(); await gate.promise; return [] }
   const mounting = f.registry.mount(agent.ctx, 'renamed-code')
   await entered.promise
+  f.ctx.provide('superCodeConfiguration', {})
+  f.records.set('renamed-code', { id: 'renamed-code', content: 'restored owned composition' })
+  await f.registry.mount(agent.ctx, 'standard')
+  agent.session.append('agent-preset/selected', { agentPreset: 'standard' })
+  const before = agent.session.snapshotEvents()
+  gate.resolve()
+  assert.equal((await mounting).id, 'standard')
+  assert.equal(f.registry.composedPreset(agent.ctx), 'standard')
+  assert.deepEqual(agent.session.snapshotEvents(), before)
+})
+
+test('a selection changed while the roster loads is not overwritten by recovery', async t => {
+  const f = await fixture(t), agent = f.agent()
+  await f.service.remember(agent)
+  f.records.delete('renamed-code')
+  f.records.set('ptc', { id: 'ptc', content: 'official ptc' })
+  const entered = Promise.withResolvers<void>(), gate = Promise.withResolvers<void>()
+  t.after(() => gate.resolve())
+  f.registry.list = async () => { entered.resolve(); await gate.promise; return [] }
+  const mounting = f.registry.mount(agent.ctx, 'renamed-code')
+  await entered.promise
   agent.session.append('agent-preset/selected', { agentPreset: 'ptc' })
   const before = agent.session.snapshotEvents()
   gate.resolve()
-  await assert.rejects(mounting, /Unusable renamed-code/)
-  assert.deepEqual(f.mounts, [], 'stale requests go back to the host rather than mounting standard')
+  assert.equal((await mounting).id, 'ptc')
+  assert.deepEqual(f.mounts, ['ptc'])
   assert.deepEqual(agent.session.snapshotEvents(), before)
 })
 

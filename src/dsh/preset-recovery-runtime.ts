@@ -233,10 +233,10 @@ export function installRecovery(ctx: Context, state: RecoveryState, config: Reco
       && selected(agent.session, ctx) === id && saved.createdAt === agent.session.header.createdAt && saved.cwd === agent.session.header.cwd
     if (!eligible()) return originalMount.call(this, agentCtx, id)
     const preset = (await this.list()).find(row => row.id === id)
-    if (preset && (!preset.broken || await documentHash(id) !== saved.fingerprint)) return originalMount.call(this, agentCtx, id)
-    // Roster/document reads can yield to reinstallation, a selection change or
-    // teardown. A stale wrapper must return control to the host in each case.
-    if (!eligible()) return originalMount.call(this, agentCtx, id)
+    const hostOwnsPreset = preset && (!preset.broken || await documentHash(id) !== saved.fingerprint)
+    // A selection made during roster or document loading takes precedence,
+    // even if re-enabling the plugin has made the old request valid again.
+    if (hostOwnsPreset || !eligible()) return originalMount.call(this, agentCtx, selected(agent.session, ctx) ?? id)
     const mounted = await originalMount.call(this, agentCtx, 'standard')
     const current = selected(agent.session, ctx)
     if (!unavailable()) return originalMount.call(this, agentCtx, current ?? id)

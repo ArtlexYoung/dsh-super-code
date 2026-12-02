@@ -9,6 +9,7 @@ import yaml from 'js-yaml'
 import { appendProfilePatches, declarationSchema } from './preset-declaration.js'
 import { RecoveryState, compositionContent, fingerprint } from './preset-recovery-runtime.js'
 import type { RecoveryConfig } from './preset-recovery-runtime.js'
+import { registeredTool } from './tool-access.js'
 
 const entryId = 'super-code-session-recovery'
 const ownedEntryId = new RegExp(`^${entryId}(?:-[a-f0-9]{24})?$`)
@@ -133,6 +134,7 @@ export async function registerRecoverySessions(ctx: Context): Promise<void> {
 
 export function applyPresetRecovery(ctx: Context): void {
   ctx.inject(['agentPresets', 'sessionProjections', 'tools'], async owner => {
+    owner.provide('superCodeRecoveryHasTask', agent => registeredTool(owner, 'super_code_task', agent) !== undefined)
     const profile = owner.get('profileContext') as { patchPath?: string; installAnchor?: string } | undefined
     let patchPath = profile?.patchPath
     if (!patchPath) {

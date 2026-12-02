@@ -37,7 +37,8 @@ async function fixture(t: test.TestContext, forms = false, beforeMount: (id: str
     for (const e of session.snapshotEvents()) if (e.type === 'agent-preset/selected') id = e.data.agentPreset
     return id
   } })
-  ctx.provide('tools', { get: (_name: string, agent: Agent) => bound.has(agent.ctx) })
+  const tools = { get: (_name: string, agent: Agent) => bound.has(agent.ctx) || undefined }
+  ctx.provide('tools', tools)
   let language = 'zh'
   ctx.provide('settings', forms ? { describe: () => [{ ns: 'locale', value: { preference: language } }] }
     : { get: () => ({ preference: language }) })
@@ -50,8 +51,23 @@ async function fixture(t: test.TestContext, forms = false, beforeMount: (id: str
   }
   const owner = ctx.plugin({ apply() {} }).ctx
   const service = installRecovery(owner, state, config, { scopeOf, message: createUserMessage })
-  return { ctx, root, config, state, registry, service, owner, agent, records, mounts, language: (value: string) => { language = value } }
+  return { ctx, root, config, state, registry, service, owner, agent, records, mounts, tools, language: (value: string) => { language = value } }
 }
+
+test('records a fresh PTC session when the task tool is registered only inside the SDK', async t => {
+  const f = await fixture(t), owned = f.agent(), unrelated = f.agent('unrelated-session')
+  f.tools.get = () => undefined
+  f.ctx.provide('superCodeRecoveryHasTask', agent => agent === owned)
+  await f.service.remember(owned)
+  await f.service.remember(unrelated)
+  const recovered = await RecoveryState.open(f.config.statePath)
+  assert.equal(recovered.value.sessions[owned.session.id]?.preset, 'renamed-code')
+  assert.equal(recovered.value.sessions[unrelated.session.id], undefined)
+  f.records.delete('renamed-code')
+  await f.registry.mount(owned.ctx, 'renamed-code')
+  await assert.rejects(f.registry.mount(unrelated.ctx, 'renamed-code'), /Unusable/)
+  assert.deepEqual(f.mounts, ['standard'])
+})
 
 test('cold uninstall continues an owned renamed session with standard, preserving history and one visible notice', async t => {
   const f = await fixture(t), agent = f.agent()

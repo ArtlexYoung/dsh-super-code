@@ -189,7 +189,9 @@ export function installRecovery(ctx: Context, state: RecoveryState, config: Reco
   const service: RecoveryService = {
     async remember(agent) {
       await update(agent.session.id, async () => {
-        if (!ctx.get('tools')?.get('super_code_task', agent)) return
+        // The PTC root exposes only run_code. While installed, check registrations inside its SDK too.
+        const hasTask = ctx.get('superCodeRecoveryHasTask')
+        if (hasTask ? !hasTask(agent) : !ctx.get('tools')?.get('super_code_task', agent)) return
         const preset = registry.composedPreset(agent.ctx)
         if (preset) await rememberHeader(agent.session.header, preset)
       })
@@ -311,7 +313,12 @@ export function apply(ctx: Context, config: RecoveryConfig): void {
   })
 }
 
-declare module '@deepseek-ai/cordis' { interface Context { superCodeSessionRecovery: RecoveryService } }
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    superCodeSessionRecovery: RecoveryService
+    superCodeRecoveryHasTask(agent: Agent): boolean
+  }
+}
 
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {

@@ -9,13 +9,13 @@ function rankByName(items: any[], query: string) {
   return items.filter(item => pattern.test(item.name) || item.label && pattern.test(item.label))
 }
 
-function fixture() {
+function fixture({ legacyHost = false } = {}) {
   let plugin: any, skills: any[] = [], calls = 0, subagent = false
   runInNewContext(readFileSync(new URL('../../dist/client.js', import.meta.url), 'utf8'), {
     AbortController,
     __ModuleLoader__: { load: ({ factory }: any) => {
       plugin = factory((id: string) => id === 'react' ? { forwardRef: () => 'button' }
-        : id === '@deepseek-ai/dsh-client-ui-primitives' ? { rankByName } : {})
+        : id === '@deepseek-ai/dsh-client-ui-primitives' && !legacyHost ? { rankByName } : {})
     } },
   })
   const session = { sessionId: 'session-a' }, abort = new AbortController()
@@ -44,6 +44,16 @@ test('package search discovers PStack workflows without duplicating native name 
   assert.equal(f.source.trigger, '/')
   assert.deepEqual({ ...f.source.onPick({ candidate: candidates[0] }) }, { text: '/poteto-mode ' })
   assert.deepEqual(Array.from(await f.query('poteto')), [], 'specific-name search stays with the native source')
+})
+
+test('older hosts discover package-only matches and let native search own duplicate Skill names', async () => {
+  const f = fixture({ legacyHost: true })
+  f.catalog([skill('poteto-mode', 'pstack/dsh/skills/poteto-mode'), skill('setup-pstack', 'pstack/dsh/skills/setup-pstack'),
+    skill('openspec-propose', 'openspec/skills/openspec-propose')])
+  assert.deepEqual(Array.from(await f.query('PSTACK'), (item: { name: string }) => item.name), ['poteto-mode'])
+  assert.deepEqual(Array.from(await f.query('pstck'), (item: { name: string }) => item.name), ['poteto-mode'])
+  assert.deepEqual(Array.from(await f.query('openspec')), [])
+  assert.deepEqual(Array.from(await f.query('poteto-mode')), [])
 })
 
 test('all package entries use the resolved native catalog, including both grill-me entrypoints', async () => {

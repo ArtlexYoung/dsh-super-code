@@ -53,7 +53,8 @@ const workbenchValue = {preference};
 const workbenchState = { subscribe:()=>()=>{}, snapshot:()=>workbenchValue };
 let installedPreset = location.search !== '?installPreset';
 let presetId = 'super-code', presetName = 'Super Code';
-const presetSnapshot = () => ({ state: installedPreset ? 'installed' : 'missing', id: presetId, name: presetName, pluginVersion: '0.4.4', presetVersion: '0.4.4', authorable: true, delivery: 'directory', reinstallable: installedPreset, skillPacks: true });
+let presetVersion = location.search === '?presetUpdate' ? '0.4.3' : '0.4.4';
+const presetSnapshot = () => ({ state: installedPreset ? 'installed' : 'missing', id: presetId, name: presetName, pluginVersion: '0.4.4', presetVersion, authorable: true, delivery: 'directory', reinstallable: installedPreset, skillPacks: true });
 const presetGates = new Map();
 window.presetCalls = [];
 window.holdPreset = action => {
@@ -69,7 +70,7 @@ const writePreset = async (action, id, name, previousId) => {
   const result = await waitForPreset(action, id, name, previousId);
   if (result === 'offline') return { ok: false };
   if (result === 'name-taken') return ok({ ok: false, error: result, status: presetSnapshot() });
-  installedPreset = true; presetId = id; presetName = name;
+  installedPreset = true; presetId = id; presetName = name; presetVersion = '0.4.4';
   return result === 'lost-receipt' ? { ok: false } : ok({ ok: true, status: presetSnapshot() });
 };
 const api = {
@@ -78,6 +79,12 @@ const api = {
   installPreset: (id, name) => writePreset('install', id, name),
   reinstallPreset: (previousId, id, name) => writePreset('reinstall', id, name, previousId),
 };
+const strengthConfiguration = { configuration: { defaultStrength: 'balanced', overrides: {} } };
+const strengthStore = { subscribe: () => () => {}, getSnapshot: () => strengthConfiguration };
+const strengthRows = Array.from({length: 45}, (_, index) => ({id: 'session-' + index, title: '测试对话 ' + index, updatedAt: '2026-12-02T00:00:00Z'}));
+const strengthSnapshot = { phase: 'ready', ids: strengthRows.map(row => row.id), byId: Object.fromEntries(strengthRows.map(row => [row.id, row])) };
+const strengthSessions = { list: { subscribe: () => () => {}, getSnapshot: () => strengthSnapshot } };
+const strengthProps = location.search === '?strengthScroll' ? { strengthStore, strengthSessions } : {};
 const workspaceStates = new Map(), treeStates = new Map(), memoryStates = new Map();
 const tab = {signal:new AbortController().signal,contentId:'',visible:true};
 const state = {current:'demo',byId:{demo:{id:'demo',title:'整理项目设置',projectionValues:{superCodeTasks:{current:{kind:'task',title:'统一侧栏与设置页面',goal:'采用同一套设置行、开关和导航样式',status:'active'}},superCodeFeedback:{result:'设置和侧栏已统一。后续另有两项检查。',todos:[{content:'核对设置与侧栏',status:'completed'},{content:'完成页面适配',status:'in_progress'},{content:'检查实际界面',status:'pending'}],files:[]}}}},subagentsByParent:{demo:{state:'ready',entries:[]}}};
@@ -149,7 +156,7 @@ function App(){const [language,setLanguage]=useState('zh'),[records,setRecords]=
 if(workerFile)catalog.byId.worker={id:'worker',projectionValues:{superCodeFeedback:{files:[workerFile]}}};
 window.editFile=(child,seq)=>{const path='file-'+seq;changedFiles=[...changedFiles,{path,head:1,worktree:2}];const fact={path,operation:'edit',seq,tool:'edit'};if(child)setWorkerFile(fact);else setRecords([fact])};
 const sidebarValue=available?sidebarWorkbench:null;sidebarLanguage=language;window.test={locale:setLanguage,theme:dark=>document.body.toggleAttribute('data-ds-dark-theme',dark),configuration:()=>configuration,preference:()=>preferenceState,active:()=>workspaceStates.get(tab.signal)?.active,files:setRecords,workbench:setAvailable,sidebarVisible:setTabVisible};const t=key=>(language==='zh'?zh:en)[key]||key;
-return <main style={{display:'grid',gridTemplateColumns:'minmax(0,1fr) 340px',gap:24,padding:24,minHeight:'100vh'}}><div className='settings-host' style={{height:'calc(100vh - 220px)',overflowY:'auto',padding:12,minWidth:0}}><PresetSettings workbenchState={workbenchState} api={api} budgetApi={budgetApi} connectionApi={connectionApi} connectionSettings={connectionSettings} t={t}/></div><aside style={{height:760,border:'1px solid var(--sc-line)',minWidth:0}}><SuperCodeWorkspace t={t} useTabInfo={()=>({tab:{...tab,visible:tabVisible}})} useSessions={selector=>selector(catalog)} sessionId='demo' workspaceStates={workspaceStates} treeStates={treeStates} memoryStates={memoryStates} api={memoryApi} openDetail={openTask} refresh={refreshTask} watchCatalog={()=>{}} workbenchState={{subscribe:()=>()=>{},snapshot:()=>sidebarValue}} workbenchRemote={{}}/></aside></main>}
+return <main style={{display:'grid',gridTemplateColumns:'minmax(0,1fr) 340px',gap:24,padding:24,minHeight:'100vh'}}><div className='settings-host' style={{height:'calc(100vh - 220px)',overflowY:'auto',padding:12,minWidth:0}}><PresetSettings {...strengthProps} workbenchState={workbenchState} api={api} budgetApi={budgetApi} connectionApi={connectionApi} connectionSettings={connectionSettings} t={t}/></div><aside style={{height:760,border:'1px solid var(--sc-line)',minWidth:0}}><SuperCodeWorkspace t={t} useTabInfo={()=>({tab:{...tab,visible:tabVisible}})} useSessions={selector=>selector(catalog)} sessionId='demo' workspaceStates={workspaceStates} treeStates={treeStates} memoryStates={memoryStates} api={memoryApi} openDetail={openTask} refresh={refreshTask} watchCatalog={()=>{}} workbenchState={{subscribe:()=>()=>{},snapshot:()=>sidebarValue}} workbenchRemote={{}}/></aside></main>}
 createRoot(document.getElementById('root')).render(<App/>);
 `;
 const app = await build({ stdin: { contents: fixture, loader: 'jsx', resolveDir: repo }, bundle: true, write: false, format: 'esm', platform: 'browser', loader: { '.css': 'text' }, plugins: [{ name: 'host-icons', setup(b) { b.onResolve({ filter: /^@deepseek-ai\/dsh-client-ui-primitives$/ }, () => ({ path: 'icons', namespace: 'host-stub' })); b.onLoad({ filter: /.*/, namespace: 'host-stub' }, () => ({ contents: 'module.exports={}', loader: 'js' })); } }] });
@@ -158,6 +165,74 @@ await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const browser = await chromium.launch({ headless: true, ...(process.env.SC_TEST_EXECUTABLE ? { executablePath: process.env.SC_TEST_EXECUTABLE } : {}) });
 const capture = async (page, name, region = page) => { if (process.env.SC_TEST_ARTIFACTS) { await mkdir(process.env.SC_TEST_ARTIFACTS, {recursive:true}); await page.mouse.move(0,0); await region.screenshot({path:join(process.env.SC_TEST_ARTIFACTS,name+'.png'),animations:'disabled'}); } };
 try {
+  await test('首页直接更新旧预设，确认前不写入，取消后回到更新按钮', async () => {
+    const page = await browser.newPage({viewport: {width: 1360, height: 1000}});
+    try {
+      await page.goto('http://127.0.0.1:' + server.address().port + '/?presetUpdate');
+      const update = page.getByRole('button', {name: '更新预设', exact: true});
+      await update.click();
+      const dialog = page.getByRole('dialog');
+      await dialog.waitFor();
+      assert.match(await page.locator('#super-code-panel-home').textContent(), /旧预设和其中的自定义内容会自动备份/);
+      assert.equal(await page.locator('#super-code-tab-home').getAttribute('aria-current'), 'location');
+      assert.equal(await page.evaluate(() => window.presetCalls.some(([action]) => action === 'reinstall')), false);
+      await page.keyboard.press('Escape');
+      assert.equal(await update.evaluate(node => node === document.activeElement), true);
+      await update.click();
+      await page.evaluate(() => window.holdPreset('reinstall'));
+      await dialog.getByRole('button', {name: '确认重装'}).click();
+      assert.deepEqual((await page.evaluate(() => window.presetCalls)).at(-1), ['reinstall', 'super-code', 'Super Code', 'super-code']);
+      await page.evaluate(() => window.releasePreset('name-taken'));
+      await page.locator('#super-code-panel-home [role=alert]').waitFor();
+      assert.equal(await page.locator('#super-code-tab-home').getAttribute('aria-current'), 'location');
+    } finally { await page.close(); }
+  });
+  await test('自然滚过吸顶边界时强度设置不移动，按对话设置独立滚动', async () => {
+    const page = await browser.newPage({viewport: {width: 1360, height: 1000}});
+    try {
+      await page.goto('http://127.0.0.1:' + server.address().port + '/?strengthScroll');
+      const preset = page.locator('#super-code-panel-preset');
+      const list = preset.getByRole('list', {name: '按对话设置'});
+      await list.waitFor({state:'attached'});
+      const body = page.locator('.dsh-super-code-settings-body');
+      const measure = () => body.evaluate(node => {
+        const card = node.querySelector('#super-code-panel-preset');
+        const top = node.getBoundingClientRect().top;
+        return {scroll:node.scrollTop, start:card.offsetTop, heading:card.firstElementChild.getBoundingClientRect().top - top,
+          content:card.querySelector('#super-code-strength').getBoundingClientRect().top - top};
+      });
+      await body.evaluate(node => { node.scrollTop = node.querySelector('#super-code-panel-preset').offsetTop - 32; });
+      await page.locator('#super-code-tab-home[aria-current=location]').waitFor();
+      const before = await measure();
+      const box = await body.boundingBox();
+      await page.mouse.move(box.x + 4, box.y + 140);
+      await page.mouse.wheel(0, 64);
+      await page.locator('#super-code-tab-preset[aria-current=location]').waitFor();
+      const after = await measure();
+      assert.equal(after.start, before.start);
+      assert.ok(Math.abs(after.heading) <= 1);
+      assert.ok(Math.abs(before.content - after.content - 64) <= 1);
+      assert.notEqual(await page.locator('#super-code-strength-overview input[type=radio]').first().getAttribute('name'),
+        await preset.locator('input[type=radio]').first().getAttribute('name'));
+      await list.scrollIntoViewIfNeeded();
+      const bounds = await list.boundingBox();
+      assert.ok(bounds.height <= 280);
+      await list.hover();
+      const outerScroll = await body.evaluate(node => node.scrollTop);
+      await page.mouse.wheel(0, 140);
+      await page.waitForFunction(() => document.querySelector('.dsh-super-code-strength-rows').scrollTop > 0);
+      assert.equal(await body.evaluate(node => node.scrollTop), outerScroll);
+      await list.focus();
+      await page.keyboard.press('End');
+      await page.waitForFunction(() => {
+        const node = document.querySelector('.dsh-super-code-strength-rows');
+        return node.scrollHeight > node.clientHeight && Math.abs(node.scrollHeight - node.clientHeight - node.scrollTop) <= 1;
+      });
+      await page.mouse.wheel(0, 140);
+      await page.waitForFunction(previous => document.querySelector('.dsh-super-code-settings-body').scrollTop > previous, outerScroll);
+      await capture(page, '设置-预设强度-独立滚动', preset);
+    } finally { await page.close(); }
+  });
   await test('设置主按钮在明暗主题和鼠标悬停时保留文字对比度', async () => {
     const page = await browser.newPage({viewport:{width:1500,height:980}});
     try {

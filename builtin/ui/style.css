@@ -754,7 +754,7 @@
 
 .dsh-super-code-strength-home{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;font-size:13px;color:var(--dsw-alias-label-secondary,#6a707a)}
 .dsh-super-code-strength-sessions{margin-top:14px}
-.dsh-super-code-strength-rows{padding:0;margin:0 0 8px;list-style:none}
+.dsh-super-code-strength-rows{max-height:min(280px,35dvh);overflow-y:auto;scrollbar-width:thin;scrollbar-gutter:stable;padding:0;margin:0 0 8px;list-style:none}
 .dsh-super-code-strength-rows .dsh-super-code-setting-row-text{min-width:0;overflow-wrap:anywhere}
 /* Keep readable navigation inside the narrower DSH settings window. */
 @container super-code-settings (max-width:760px){

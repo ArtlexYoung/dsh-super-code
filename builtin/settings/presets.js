@@ -178,6 +178,7 @@ function PresetSettings({ strengthStore, strengthSessions, workbenchState, workb
   const [confirmation, setConfirmation] = useState(null)
   const dialog = useRef(null), submitButton = useRef(null), restoreSubmitFocus = useRef(false)
   const alive = useRef(false), pending = useRef(false)
+  const updateButton = useRef(null), confirmationTrigger = useRef(null)
   const closeConfirmation = () => {
     restoreSubmitFocus.current = true
     setConfirmation(null)
@@ -185,7 +186,7 @@ function PresetSettings({ strengthStore, strengthSessions, workbenchState, workb
   useLayoutEffect(() => {
     if (confirmation || !restoreSubmitFocus.current) return
     restoreSubmitFocus.current = false
-    submitButton.current?.focus({ preventScroll: true })
+    confirmationTrigger.current?.focus({ preventScroll: true })
   }, [confirmation])
   useEffect(() => {
     if (!confirmation || !dialog.current) return
@@ -256,7 +257,9 @@ function PresetSettings({ strengthStore, strengthSessions, workbenchState, workb
     if (!validDraft) return
     const useDefaultName = customDisplayName === null && (!reinstall || displayName === t('preset.title'))
     const draft = { id: name.trim(), name: useDefaultName ? '' : displayName.trim() }
+    setUpdateFromHome(false)
     if (reinstall) {
+      confirmationTrigger.current = submitButton.current
       setConfirmation([{ ...draft, previousId: status.id, label: displayName.trim() }])
       return
     }
@@ -271,7 +274,17 @@ function PresetSettings({ strengthStore, strengthSessions, workbenchState, workb
   const versionState = status?.presetVersion ? status.presetVersion === status.pluginVersion ? 'match' : 'mismatch' : 'unknown'
   const stateProblem = Boolean(status) && ['missing', 'broken', 'conflict'].includes(status.state)
   const versionProblem = Boolean(status) && status.state !== 'missing' && versionState !== 'match'
+  const canUpdate = status?.authorable && reinstall && versionProblem
+  const updatePreset = () => {
+    if (busy || pending.current) return
+    if (recovery) { run(writeFeedback.phase); return }
+    const label = status.name || t('preset.title')
+    confirmationTrigger.current = updateButton.current
+    setUpdateFromHome(true)
+    setConfirmation([{ id: status.id, previousId: status.id, name: label === t('preset.title') ? '' : label, label }])
+  }
   const [overviewRevision, setOverviewRevision] = useState(0)
+  const [updateFromHome, setUpdateFromHome] = useState(false)
   const onSaved = () => setOverviewRevision(value => value + 1)
   const panel = (key, ...children) => React.createElement('section', { role: 'region', id: `super-code-panel-${key}`, 'aria-labelledby': `super-code-tab-${key}`, 'data-section': key },
     key !== 'home' && React.createElement('header', { className: 'dsh-super-code-settings-page-heading' },
@@ -321,13 +334,20 @@ function PresetSettings({ strengthStore, strengthSessions, workbenchState, workb
           versionProblem && React.createElement('p', { 'data-version-state': versionState },
             t(versionState === 'mismatch' ? 'preset.versionMismatch' : 'preset.versionUnknownHint')),
           // The fix goes on its own line, so no locale-specific sentence joiner is needed.
-          versionProblem && versionState === 'mismatch' && React.createElement('p', { className: 'dsh-super-code-preset-notice-fix' },
-            t(reinstall && status.authorable ? 'preset.versionReinstallHint' : 'preset.versionReloadHint'))),
-        status.authorable && React.createElement(ActionButton, { type: 'button', className: 'dsh-super-code-primary-button', onClick: () => setTab('preset') },
+          (canUpdate || versionState === 'mismatch') && versionProblem && React.createElement('p', { className: 'dsh-super-code-preset-notice-fix' },
+            t(canUpdate ? 'preset.versionReinstallHint' : 'preset.versionReloadHint'))),
+        canUpdate && React.createElement(ActionButton, { ref: updateButton, type: 'button', className: 'dsh-super-code-primary-button',
+          'aria-disabled': busy || undefined, 'aria-busy': updateFromHome && writeBusy || undefined, onClick: updatePreset },
+          t(updateFromHome && (writeBusy || recovery) ? writeLabel : 'preset.update')),
+        status.authorable && !canUpdate && React.createElement(ActionButton, { type: 'button', className: 'dsh-super-code-primary-button', onClick: () => setTab('preset') },
           t(status.state === 'missing' ? status.delivery === 'declaration' ? 'preset.installDeclared' : 'preset.install' : 'home.managePreset')))),
-      strengthStore && tab === 'home' && featureView(StrengthSettingsPanel, { store: strengthStore, t })),
+      updateFromHome && writeProblem && React.createElement(Callout, { tone: 'error',
+        action: recovery && !canUpdate && React.createElement(ActionButton, { onClick: updatePreset }, t(writeLabel)) },
+        React.createElement('p', { className: 'sc-action-result' }, t(writeFeedback.message))),
+      updateFromHome && writeBusy && React.createElement('span', { className: 'sc-action-announcement', role: 'status' }, t(writeLabel)),
+      strengthStore && featureView(StrengthSettingsPanel, { id: 'super-code-strength-overview', store: strengthStore, t })),
       panel('preset',
-      strengthStore && tab === 'preset' && featureView(StrengthSettingsPanel, { store: strengthStore, sessions: strengthSessions, presetId: status?.id, t }),
+      strengthStore && featureView(StrengthSettingsPanel, { id: 'super-code-strength', store: strengthStore, sessions: strengthSessions, presetId: status?.id, t }),
       (status?.authorable || writeFeedback) && React.createElement('form', { onSubmit: event => { event.preventDefault(); submit() } },
         React.createElement('div', { className: 'dsh-super-code-settings-field' },
           React.createElement('label', { htmlFor: 'super-code-display-name' }, t('preset.displayName')),

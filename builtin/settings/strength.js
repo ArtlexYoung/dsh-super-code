@@ -107,7 +107,7 @@ function modeFor(configuration, sessionId) {
   return Object.hasOwn(configuration.overrides, sessionId) ? configuration.overrides[sessionId] : 'inherit'
 }
 
-export function StrengthSettingsPanel({ store, sessions, presetId, t }) {
+export function StrengthSettingsPanel({ id, store, sessions, presetId, t }) {
   const { configuration, pending, error } = useSyncExternalStore(store.subscribe, store.getSnapshot)
   const list = sessions?.list ?? unavailableList
   const snapshot = useSyncExternalStore(list.subscribe, list.getSnapshot)
@@ -123,17 +123,17 @@ export function StrengthSettingsPanel({ store, sessions, presetId, t }) {
   const perSession = [['inherit', t('strength.inherit')], ...choices]
   if (!configuration && !error) return null
   const searchPending = query && typeof sessions?.search === 'function' && !result
-  return React.createElement(SettingsSection, { id: 'super-code-strength', title: t('strength.title'), description: t(sessions ? 'strength.settingsHint' : 'strength.defaultHint') },
+  return React.createElement(SettingsSection, { id, title: t('strength.title'), description: t(sessions ? 'strength.settingsHint' : 'strength.defaultHint') },
     error && React.createElement(Callout, { tone: 'error', action: React.createElement(ActionButton, { onClick: store.reload }, t('preset.refresh')) }, t('strength.failed')),
-    configuration && React.createElement(ChoiceCards, { name: 'super-code-default-strength', label: t('strength.default'),
+    configuration && React.createElement(ChoiceCards, { name: `${id}-default`, label: t('strength.default'),
       value: pending?.sessionId === '' ? pending.mode : configuration.defaultStrength,
       choices, disabled: Boolean(pending), onChange: value => void store.save('', value) }),
     configuration && sessions && React.createElement('div', { className: 'dsh-super-code-strength-sessions' },
       React.createElement('div', { className: 'dsh-super-code-settings-field' },
-        React.createElement('label', { htmlFor: 'super-code-strength-search' }, t('strength.sessions')),
-        React.createElement('input', { id: 'super-code-strength-search', type: 'search', value: input, placeholder: t('strength.search'), maxLength: 200,
+        React.createElement('label', { htmlFor: `${id}-search`, id: `${id}-sessions` }, t('strength.sessions')),
+        React.createElement('input', { id: `${id}-search`, type: 'search', value: input, placeholder: t('strength.search'), maxLength: 200,
           onChange: event => { setInput(event.target.value); setLimit(30) } })),
-      rows.length > 0 && React.createElement('ul', { className: 'dsh-super-code-strength-rows' }, ...rows.slice(0, limit).map(row => {
+      rows.length > 0 && React.createElement('ul', { className: 'dsh-super-code-strength-rows', role: 'list', tabIndex: 0, 'aria-labelledby': `${id}-sessions` }, ...rows.slice(0, limit).map(row => {
         const title = row.displayTitle || row.title || row.id
         const updatedAt = new Date(row.updatedAt)
         const updatedLabel = Number.isFinite(updatedAt.getTime()) ? dateFormat.format(updatedAt) : ''

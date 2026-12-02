@@ -150,16 +150,18 @@ export function applyOfficialWindowsShell(ctx: Context): void {
       })()
       return state.ready
     }
+    const mountWithoutSelection = async (agent: Agent): Promise<void> => {
+      const key = presetKey(agent)
+      if (!key || registeredTool(owner, 'remote_bash', agent)) return
+      const { lease } = retainMount(agent, key)
+      // 提前注册供首步工具解析，挂载错误交由正式选择处理。
+      await lease.then(entry => entry.mount.ready).catch(() => {})
+    }
     const prepare = applyShellLifecycle(owner, install, {
       prepend: true,
-      async preparePendingOwnership(agent) {
-        // rc.2 等待创建监听器，但此时还没登记子 Agent 的归属。先注册预设工具，发布子任务时再决定 Shell。
-        const key = presetKey(agent)
-        if (!key) return
-        const { lease } = retainMount(agent, key)
-        // 预设工具注册失败由 install 处理，保留关闭 Bash 时原有的 PowerShell 路径。
-        await lease.then(entry => entry.mount.ready).catch(() => {})
-      },
+      // rc.2 会等待创建监听器，但这时尚未登记子 Agent 的归属。
+      preparePendingOwnership: mountWithoutSelection,
+      mountPendingWorkspace: mountWithoutSelection,
     })
     // The host captures tools before pre-step, so update the filter as soon as the preset is rebound.
     owner.on('agent-preset/selected', sessionId => {

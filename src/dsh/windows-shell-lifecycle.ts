@@ -70,23 +70,27 @@ interface ShellLifecycleOptions {
   prepend?: boolean
   preparePendingOwnership?: (agent: Agent) => Promise<void>
   waitForWorkspaceTools?: boolean
+  mountPendingWorkspace?: (agent: Agent) => Promise<void>
 }
 
 function hasPublishedWorkspace(ctx: Context, agent: Agent): boolean {
-  // 新宿主同步分发创建通知，旧宿主可能逐个等待监听器，保留其原有时序。
-  if (typeof ctx.get('agents')?.isOwnedBy !== 'function') return false
+  const tools = agent.ctx.get('tools')
+  // 早期宿主保留创建阶段的准备时序。新的执行器接口支持按会话选择工具。
+  if (!tools || !('setExecutor' in tools || 'setRoot' in tools)) return false
   const cwd = agent.session?.header.cwd
   if (!cwd || !win32.isAbsolute(cwd)) return false
   const workspaceRegistry = ctx.get('workspaceRegistry') as { list(): readonly { path: string }[] } | undefined
-  const path = win32.normalize(cwd)
-  return workspaceRegistry?.list().some(workspace => win32.normalize(workspace.path) === path) ?? false
+  return workspaceRegistry?.list().some(({ path }) => {
+    const relative = win32.relative(path, cwd)
+    return relative !== '..' && !relative.startsWith('..\\') && !win32.isAbsolute(relative)
+  }) ?? false
 }
 
 /** 在创建或发布子任务时准备工具，首次执行前补齐。 */
 export function applyShellLifecycle(
   ctx: Context,
   install: (agent: Agent) => void | Promise<void>,
-  { prepend = false, preparePendingOwnership, waitForWorkspaceTools = true }: ShellLifecycleOptions = {},
+  { prepend = false, preparePendingOwnership, waitForWorkspaceTools = true, mountPendingWorkspace }: ShellLifecycleOptions = {},
 ): (agent: Agent) => Promise<void> {
   const reported = new WeakSet<Agent>()
   const prepare = async (agent: Agent): Promise<void> => {
@@ -99,15 +103,33 @@ export function applyShellLifecycle(
       }
     }
   }
+  const pending = new WeakSet<Agent>()
+  let active = true
+  ctx.effect(() => () => { active = false })
+  const prepareAfterPublication = (agent: Agent): void => {
+    if (!active || !pending.has(agent)) return
+    pending.delete(agent)
+    void prepare(agent).catch(error => ctx.logger.warn('Failed to prepare Shell after workspace publication.', error))
+  }
   ctx.on('agent/created', async ({ agent }) => {
-    // 轻量远程插件也在创建通知中同步注册会话工具。等本轮监听器完成后再判断 Shell。
-    if (waitForWorkspaceTools && hasPublishedWorkspace(ctx, agent)) await Promise.resolve()
+    if (waitForWorkspaceTools && hasPublishedWorkspace(ctx, agent)) {
+      // 创建监听器可能串行等待。宿主结束创建维护任务后，远程插件已经完成绑定。
+      await mountPendingWorkspace?.(agent)
+      pending.add(agent)
+      void agent.whenIdle().then(() => prepareAfterPublication(agent), error => {
+        ctx.logger.warn('Failed to wait for workspace publication.', error)
+      })
+      return
+    }
     try { await prepare(agent) }
     catch (error) {
       if (!(error instanceof ShellOwnershipPending)) throw error
       await preparePendingOwnership?.(agent)
     }
   })
+  ctx.on('agent/disposed', ({ agent }) => { pending.delete(agent) })
+  // 已排队的输入可在维护任务完成时立刻启动，早于 whenIdle 回调和首步工具解析。
+  ctx.on('agent/status', ({ agent, status }) => { if (status === 'running') prepareAfterPublication(agent) }, true)
   // 新版宿主在发布子任务时已登记归属；首步工具解析早于 agent/pre-step。
   ;(ctx as unknown as SubagentLifecycle).on('subagent/start', ({ id, local }) => {
     if (!local) return

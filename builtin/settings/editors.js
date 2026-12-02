@@ -106,7 +106,8 @@ function createAutosave(api, { draft: initialDraft, toDraft, toConfiguration, dr
         // A refresh can follow a failed write or a lost response. Do not send
         // anything until the user retries, and keep concurrent changes safe.
         blocked = ++version
-        const error = JSON.stringify(recovered.base) === current ? 'save-failed' : 'conflict'
+        const stored = JSON.stringify(toDraft(snapshot.configuration))
+        const error = JSON.stringify(recovered.base) === stored ? 'save-failed' : 'conflict'
         recoveryBase = error === 'conflict' ? recovered.base : undefined
         update({ snapshot, draft: recovered.draft, error, notice: '' })
         return

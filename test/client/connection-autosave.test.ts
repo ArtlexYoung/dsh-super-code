@@ -3,10 +3,10 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 
-function editor(api: object) {
+function editor(api: object, sessionStorage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>) {
   let plugin: any
   runInNewContext(readFileSync(new URL('../../dist/client.js', import.meta.url), 'utf8'), {
-    setTimeout, clearTimeout,
+    setTimeout, clearTimeout, sessionStorage,
     __ModuleLoader__: { load: ({ factory }: any) => { plugin = factory((id: string) => id === 'react' ? { forwardRef: () => 'button' } : {}) } },
   })
   return plugin.createConnectionAutosave(api)
@@ -142,4 +142,38 @@ test('save conflicts and failed writes retain input without reporting success or
     assert.equal(save.getSnapshot().notice, '')
     assert.equal(save.getSnapshot().saving, false)
   }
+})
+
+test('a failed port draft survives refresh and retries once with suggested workspaces', async () => {
+  const persisted = new Map<string, string>()
+  const storage = {
+    getItem: (key: string) => persisted.get(key) ?? null,
+    setItem: (key: string, value: string) => { persisted.set(key, value) },
+    removeItem: (key: string) => { persisted.delete(key) },
+  }
+  const saved = initial()
+  const snapshot = { ...saved, configuration: { ...saved.configuration, allowedDirectories: [], directoriesConfigured: false } }
+  const suggested = { ...snapshot.configuration, port: String(snapshot.configuration.port),
+    maxConnections: String(snapshot.configuration.maxConnections), allowedDirectories: ['/project'] }
+  const attempts: { port: number; revision: string }[] = []
+  const api = { saveConfig: async (content: string, revision: string) => {
+    const configuration = JSON.parse(content)
+    attempts.push({ port: configuration.port, revision })
+    if (attempts.length === 1) return { ok: false }
+    return { ok: true, value: { ok: true, snapshot: { ...snapshot, revision: Number(revision) + 1, configuration } } }
+  } }
+  const first = editor(api, storage)
+  first.receive(snapshot, suggested)
+  first.change({ port: '41805' }); await first.flush()
+  assert.equal(first.getSnapshot().error, 'save-failed')
+  const refreshed = editor(api, storage)
+  refreshed.receive(snapshot, suggested)
+  await refreshed.flush()
+  assert.equal(refreshed.getSnapshot().draft.port, '41805')
+  assert.equal(refreshed.getSnapshot().error, 'save-failed')
+  assert.deepEqual(attempts, [{ port: 41805, revision: '1' }])
+  await refreshed.retry()
+  assert.deepEqual(attempts, [{ port: 41805, revision: '1' }, { port: 41805, revision: '1' }])
+  assert.equal(refreshed.getSnapshot().snapshot.configuration.port, 41805)
+  assert.equal(persisted.size, 0)
 })

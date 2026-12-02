@@ -14,7 +14,7 @@ function connectionConfiguration(draft) {
   return { ok: true, configuration: { enabled: draft.enabled, allowNewConversations: draft.allowNewConversations, allowCallerApproval: draft.allowCallerApproval, port, allowedDirectories, maxConcurrent: maxConnections, maxConnections, directoriesConfigured: true, knownDirectories: draft.knownDirectories } }
 }
 function createConnectionAutosave(api) {
-  return createAutosave(api, { draft: connectionDraft({ enabled: false, port: 23457, allowedDirectories: [] }),
+  return createAutosave(api, { draftKey: 'connection', draft: connectionDraft({ enabled: false, port: 23457, allowedDirectories: [] }),
     toDraft: connectionDraft, toConfiguration: draft => connectionConfiguration(draft) })
 }
 function DirectoryBrowser({ api, t, onSelect, onClose }) {

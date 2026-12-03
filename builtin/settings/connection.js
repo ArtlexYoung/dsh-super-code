@@ -247,54 +247,80 @@ function ConnectionSettings({ api, settings, t, active, openSession, onSaved = (
         onClick: () => { if (!disabled && !editor.getSnapshot().saving) void editor.retry() } }, t('save.retry'))),
     browser && React.createElement(DirectoryBrowser, { api, t, onSelect: choose, onClose: () => setBrowser(false) }))
 }
+function watchDirectoryRequests(api, remote, publish) {
+  let disposed = false, timer, stream, delay = 500
+  const close = () => {
+    const current = stream
+    stream = undefined
+    if (current) void (async () => { await current.dispose() })().catch(error => console.warn('Super Code directory consent cleanup:', error))
+  }
+  const watch = async () => {
+    let received = false
+    try {
+      stream = remote.$stream({ name: 'Super Code directory consent', open: signal => api.watchDirectories(signal),
+        ended: () => new Error('Directory consent stream ended'), carrierFailed: () => { if (!disposed) publish([]) } })
+      const current = stream
+      for await (const item of current) {
+        if (disposed || current.signal.aborted) return
+        received = true; delay = 500
+        publish(item.value)
+        item.accept()
+      }
+    } catch {
+      // A failed notification stream can still have a working request API.
+    } finally { close() }
+    if (disposed) return
+    if (received) publish([])
+    try {
+      const result = await api.pendingDirectories()
+      if (disposed) return
+      if (!result.ok) throw result.error
+      publish(result.value)
+    } catch {
+      if (disposed) return
+      publish([])
+    }
+    timer = setTimeout(() => { void watch() }, delay)
+    delay = Math.min(delay * 2, 4000)
+  }
+  void watch()
+  return () => { disposed = true; clearTimeout(timer); close() }
+}
+
 function ConnectionConsent({ api, remote, t }) {
-  const [requests, setRequests] = useState([]), [busy, setBusy] = useState(false), [error, setError] = useState(false)
+  const [requests, setRequests] = useState([]), [busy, setBusy] = useState(false), [failedId, setFailedId] = useState(null)
   const dialog = useRef(null), alive = useRef(false), resolving = useRef(false), settled = useRef(new Set())
   const current = requests[0]
   useEffect(() => {
     alive.current = true
-    let stream, disposed = false
-    void (async () => {
-      stream = remote.$stream({ name: 'Super Code directory consent', open: signal => api.watchDirectories(signal),
-        ended: () => new Error('Directory consent stream ended'), carrierFailed: () => { if (!disposed) setRequests([]) } })
-      for await (const item of stream) {
-        if (disposed || stream.signal.aborted) return
-        setError(false)
-        setRequests(item.value.filter(row => !settled.current.has(row.id)))
-        item.accept()
-      }
-    })().catch(error => { if (!disposed) { setRequests([]); setError(true); console.warn('Super Code directory consent:', error) } })
-    return () => {
-      alive.current = false; disposed = true
-      void (async () => { await stream?.dispose() })().catch(error => console.warn('Super Code directory consent cleanup:', error))
-    }
+    const stop = watchDirectoryRequests(api, remote, rows => setRequests(rows.filter(row => !settled.current.has(row.id))))
+    return () => { alive.current = false; stop() }
   }, [api, remote])
   const resolve = async decision => {
     if (resolving.current || !current) return
-    resolving.current = true; setBusy(true); setError(false)
+    resolving.current = true; setBusy(true); setFailedId(null)
     try {
       const result = await api.resolveDirectory(current.id, decision)
       if (!result.ok) throw new Error()
       if (alive.current) { settled.current.add(current.id); setRequests(rows => rows.filter(row => row.id !== current.id)); window.dispatchEvent(new Event('super-code-directories-changed')) }
-    } catch { if (alive.current) setError(true) }
+    } catch { if (alive.current) setFailedId(current.id) }
     finally { resolving.current = false; if (alive.current) setBusy(false) }
   }
   useEffect(() => {
     if (!current || !dialog.current) return
-    setError(false)
     const element = dialog.current; element.showModal(); element.querySelector('[data-consent-reject]')?.focus()
     const escape = event => { if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); if (!resolving.current) resolve('rejected') } }
     window.addEventListener('keydown', escape, true)
     return () => { window.removeEventListener('keydown', escape, true); if (element.open) element.close() }
   }, [current?.id])
-  if (!current) return error ? React.createElement('p', { role: 'alert', className: 'dsh-super-code-connection-hint' }, t('connection.requestUnavailable')) : null
+  if (!current) return null
   return React.createElement('dialog', { ref: dialog, className: 'dsh-super-code-confirm', 'aria-labelledby': 'super-code-consent-title',
     onCancel: event => { event.preventDefault(); event.stopPropagation(); resolve('rejected') } },
     React.createElement('h3', { id: 'super-code-consent-title' }, t('connection.requestTitle')),
     React.createElement('p', null, t('connection.requestHint')),
     React.createElement('dl', { className: 'dsh-super-code-directory-request' },
       ...[['requestClient', current.client], ['requestPath', current.path], ['requestReason', current.reason]].map(([key, value]) => React.createElement('div', { key }, React.createElement('dt', null, t(`connection.${key}`)), React.createElement('dd', null, value)))),
-    error && React.createElement('p', { role: 'alert' }, t('connection.requestError')),
+    failedId === current.id && React.createElement('p', { role: 'alert' }, t('connection.requestError')),
     React.createElement('div', { className: 'dsh-super-code-confirm-actions' },
       React.createElement(ActionButton, { type: 'button', disabled: busy, 'data-consent-reject': true, onClick: () => resolve('rejected') }, t('connection.rejectDirectory')),
       React.createElement(ActionButton, { type: 'button', disabled: busy, className: 'dsh-super-code-primary-button', onClick: () => resolve('approved') }, t('connection.approveDirectory'))))

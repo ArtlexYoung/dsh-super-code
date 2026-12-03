@@ -25,7 +25,7 @@ const initial = () => ({ revision: 2, writable: true, state: 'error', error: 'cl
     allowedDirectories: ['/project'], knownDirectories: [], directoriesConfigured: true } })
 
 function fixture(api: any, options: { home?: boolean; budgetApi?: any; budgetSection?: string; timers?: Function[];
-  preset?: boolean; presetApi?: any; reload?: () => void; consent?: boolean; remote?: any } = {}) {
+  preset?: boolean; presetApi?: any; reload?: () => void; consent?: boolean; remote?: any; retryTimers?: Map<number, () => void> } = {}) {
   let plugin: any, Settings: any, settingsProps: any, Consent: any, consentProps: any, current: any
   const instances = new Map<Function, any>()
   const react = {
@@ -51,8 +51,11 @@ function fixture(api: any, options: { home?: boolean; budgetApi?: any; budgetSec
     useSyncExternalStore: (_subscribe: Function, read: Function) => read(),
   }
   Object.assign(react, { useLayoutEffect: react.useEffect })
+  let retryId = 0
   clientScript.runInNewContext({
-    URL, Event, setTimeout, clearTimeout, setInterval: (callback: Function) => { options.timers?.push(callback); return 1 }, clearInterval() {},
+    URL, Event, AbortController,
+    setTimeout: options.retryTimers ? (callback: () => void) => { options.retryTimers?.set(++retryId, callback); return retryId } : setTimeout,
+    clearTimeout: options.retryTimers ? (id: number) => { options.retryTimers?.delete(id) } : clearTimeout, setInterval: (callback: Function) => { options.timers?.push(callback); return 1 }, clearInterval() {},
     window: { addEventListener() {}, removeEventListener() {}, location: { reload: () => options.reload?.() },
       dispatchEvent() {},
       __ModuleLoader__: { load: ({ factory }: any) => { plugin = factory((id: string) => id === 'react' ? react : {}) } } },
@@ -103,10 +106,10 @@ test('empty directory consent has no polling timer or repeated reads', async () 
   const timers: Function[] = []
   let reads = 0
   const api = { pendingDirectories: async () => { reads++; return { ok: true, value: [] } } }
-  const lifetime = new AbortController()
+  const lifetime = new AbortController(), closed = Promise.withResolvers<void>()
   const render = fixture(api, { consent: true, timers, remote: { $stream: () => ({
-    signal: lifetime.signal, dispose: async () => { lifetime.abort() },
-    async *[Symbol.asyncIterator]() { yield { value: [], accept() {} } },
+    signal: lifetime.signal, dispose: async () => { lifetime.abort(); closed.resolve() },
+    async *[Symbol.asyncIterator]() { yield { value: [], accept() {} }; await closed.promise },
   }) } })
   try {
     assert.equal(render(), null); await tick()
@@ -169,14 +172,55 @@ test('consent requires an explicit retry after an uncertain decision and ignores
   } finally { f.render.unmount() }
 })
 
-test('a broken consent stream factory shows a local error and leaves the component mounted', async () => {
-  const render = fixture({}, { consent: true, remote: { $stream() { throw new Error('Unavailable stream API') } } })
+test('a terminal directory stream failure never shows a global warning and reconnects without a reload', async () => {
+  const timers = new Map<number, () => void>(), live = new AbortController(), closed = Promise.withResolvers<void>()
+  const request = { id: 'new', path: '/requested', client: 'Caller', reason: 'Test' }
+  let opened = 0, reads = 0, accepted = 0
+  const api = { pendingDirectories: async () => { reads++; return { ok: true, value: [] } } }
+  const render = fixture(api, { consent: true, retryTimers: timers, remote: { $stream: () => {
+    if (++opened === 1) throw new Error('Fixture: temporarily unavailable')
+    return { signal: live.signal, dispose: async () => { live.abort(); closed.resolve() },
+      async *[Symbol.asyncIterator]() { yield { value: [request], accept: () => { accepted++ } }; await closed.promise } }
+  } } })
   try {
     assert.equal(render(), null); await tick()
-    const tree = render()
-    assert.equal(tree.props.role, 'alert')
-    assert.ok(tree.children.includes('connection.requestUnavailable'))
+    assert.equal(render(), null, 'the failed subscription must not show a global directory warning')
+    assert.equal(reads, 1)
+    assert.equal(timers.size, 1)
+    for (const [id, fire] of timers) { timers.delete(id); fire(); break }
+    await tick()
+    assert.ok(nodes(render()).some(row => row.children.includes('connection.approveDirectory')))
+    assert.equal(opened, 2); assert.equal(accepted, 1); assert.equal(reads, 1); assert.equal(timers.size, 0)
   } finally { render.unmount() }
+  assert.equal(live.signal.aborted, true)
+})
+
+test('directory requests still arrive when stream delivery is unsupported, and unmount stops retries', async () => {
+  const timers = new Map<number, () => void>(), decisions: string[] = []
+  const request = { id: 'new', path: '/requested', client: 'Caller', reason: 'Test' }
+  let online = true, rows: typeof request[] = []
+  const api = { pendingDirectories: async () => online ? { ok: true, value: rows } : { ok: false },
+    resolveDirectory: async (id: string, decision: string) => { decisions.push(`${id}:${decision}`); return { ok: true } } }
+  const render = fixture(api, { consent: true, retryTimers: timers })
+  const update = async () => {
+    assert.equal(timers.size, 1)
+    for (const [id, fire] of timers) { timers.delete(id); fire(); break }
+    await tick()
+  }
+  try {
+    render(); await tick()
+    assert.equal(render(), null)
+    rows = [request]; await update()
+    assert.ok(nodes(render()).some(row => row.children.includes('connection.approveDirectory')))
+    online = false; await update(); assert.equal(render(), null)
+    online = true; await update()
+    const approve = nodes(render()).find(row => row.children.includes('connection.approveDirectory') && row.props.onClick)
+    assert.deepEqual(decisions, [])
+    await approve.props.onClick(); await update()
+    assert.equal(render(), null)
+    assert.deepEqual(decisions, ['new:approved'])
+  } finally { render.unmount() }
+  assert.equal(timers.size, 0)
 })
 
 test('a throwing host stream disposer does not escape consent cleanup', async () => {

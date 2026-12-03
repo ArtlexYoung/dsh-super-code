@@ -3,6 +3,9 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
+export const excludedChannels = ['next'];
+export const excludedCaseIds = ['darwin-next', 'win32-next', 'phone-next-allow', 'phone-next-decline', 'phone-next-cancel', 'phone-next-reconnect', 'next-desktop-remote', 'next-desktop-remote-arm64-vm', 'next-desktop-native-x64', 'next-desktop-remote-native-x64'];
+
 export const retiredVersions = ['0.1.7-alpha.1', '0.2.2-alpha.2', '0.2.2-alpha.3'];
 
 // Keep local paths and historical evidence in their original configuration files.
@@ -14,6 +17,8 @@ export async function updateSupportScope(root, apply = false) {
     if (name === 'Suite.json') {
       data.versions = data.versions.filter(version => !retiredVersions.includes(version));
       data.cases = data.cases.filter(row => !retiredVersions.includes(row.version));
+      data.excludedChannels = [...new Set([...(data.excludedChannels ?? []), ...excludedChannels])];
+      data.excludedCaseIds = [...new Set([...(data.excludedCaseIds ?? []), ...excludedCaseIds])];
       data.retiredVersions = [...new Set([...(data.retiredVersions ?? []), ...retiredVersions])];
     } else {
       for (const version of retiredVersions) delete data[version];

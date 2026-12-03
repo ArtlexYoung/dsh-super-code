@@ -1,27 +1,28 @@
+diff --git a/acceptance.test.mjs b/acceptance.test.mjs
 --- a/acceptance.test.mjs
 +++ b/acceptance.test.mjs
-@@ -13 +13 @@
+@@ -13 +13 @@ function candidateArchive(directory) {
 -  writeFileSync(join(directory,'package/package.json'),JSON.stringify({name:'dsh-super-code',version:'test'}));
 +  writeFileSync(join(directory,'package/package.json'),JSON.stringify({name:'dsh-super-code',version:'0.0.0-test'}));
-@@ -100 +100 @@
+@@ -100 +100 @@ test('actual worker and entry resume only unstarted work and completed reruns st
 -    for(const name of ['run.mjs','run-batch.mjs','linux-storage.mjs','export-volume.py','preflight.mjs','workflow.mjs','scheduler.mjs','reports.mjs','catalog.mjs','worker.mjs','desktop-package.mjs','ConsoleChild.cs','ConsoleChild.ps1','cleanup-success.mjs','windows-queue.mjs','queue.mjs','events.mjs','timing.mjs','lifecycle-fixture.mjs','lifecycle-fixture-windows.mjs','windows'])cpSync(new URL(name,import.meta.url),join(root,name),{recursive:true,filter:path=>!path.includes('/windows/')||/\.(mjs|py)$/.test(path)});
 +    for(const name of ['host-leases.mjs','linux-pool.mjs','summary.mjs','run.mjs','run-batch.mjs','linux-storage.mjs','export-volume.py','preflight.mjs','workflow.mjs','scheduler.mjs','reports.mjs','catalog.mjs','worker.mjs','desktop-package.mjs','ConsoleChild.cs','ConsoleChild.ps1','cleanup-success.mjs','windows-queue.mjs','queue.mjs','events.mjs','timing.mjs','lifecycle-fixture.mjs','lifecycle-fixture-windows.mjs','windows'])cpSync(new URL(name,import.meta.url),join(root,name),{recursive:true,filter:path=>!path.includes('/windows/')||/\.(mjs|py)$/.test(path)});
-@@ -105 +105 @@
+@@ -105 +105 @@ test('actual worker and entry resume only unstarted work and completed reruns st
 -      writeFileSync(join(packageRoot,'package.json'),JSON.stringify({name:'@deepseek-ai/'+name,version:'test'}));writeFileSync(join(packageRoot,'lib/bin.js'),'');
 +      writeFileSync(join(packageRoot,'package.json'),JSON.stringify({name:'@deepseek-ai/'+name,version:'0.0.0-test'}));writeFileSync(join(packageRoot,'lib/bin.js'),'');
-@@ -110,2 +110,3 @@
+@@ -110,2 +110,3 @@ test('actual worker and entry resume only unstarted work and completed reruns st
 -    const rows=['first','second'].map(id=>({id,platform:process.platform,version:'test',channel:'web',driver:'drivers/probe.mjs'}));
 -    writeFileSync(join(root,'Suite.json'),JSON.stringify({candidate:{path:candidate,version:'test',sha256},versions:['test'],cases:rows,workspaces:[],historicalEvidence:[],limitations:[]}));
 +    const evidence=join(directory,'source.log'),sourceEvidence=join(directory,'source.json');writeFileSync(evidence,'fixture only');writeFileSync(sourceEvidence,JSON.stringify({candidateSha256:sha256,checks:['test','typecheck','build','pack:check'].map(action=>({action,passed:true,evidence,sha256:createHash('sha256').update('fixture only').digest('hex')}))}));
 +    const rows=['first','second'].map(id=>({id,platform:process.platform,version:'0.0.0-test',channel:'web',driver:'drivers/probe.mjs'}));
 +    writeFileSync(join(root,'Suite.json'),JSON.stringify({candidate:{path:candidate,version:'0.0.0-test',sha256},versions:['0.0.0-test'],cases:rows,workspaces:[],historicalEvidence:[],limitations:[]}));
-@@ -113 +114 @@
+@@ -113 +114 @@ test('actual worker and entry resume only unstarted work and completed reruns st
 -    for(const name of ['Mac','Linux','Windows'])writeFileSync(join(root,name+'-hosts.json'),JSON.stringify({test:host}));
 +    for(const name of ['Mac','Linux','Windows'])writeFileSync(join(root,name+'-hosts.json'),JSON.stringify({'0.0.0-test':host}));
-@@ -116 +117 @@
+@@ -116 +117 @@ test('actual worker and entry resume only unstarted work and completed reruns st
 -      const child=spawn(process.execPath,[join(root,'run.mjs'),mode,'--platform='+process.platform,'--output='+output],{stdio:['ignore','pipe','pipe']});
 +      const child=spawn(process.execPath,[join(root,'run.mjs'),mode,'--candidate='+candidate,'--source-evidence='+sourceEvidence,'--platform='+process.platform,'--output='+output],{stdio:['ignore','pipe','pipe']});
-@@ -143,7 +144,4 @@
+@@ -143,7 +144,4 @@ test('actual worker and entry resume only unstarted work and completed reruns st
 -test('Linux export failure preserves storage and blocks replay; successful export retires only its resources', async () => {
 -  const {cpSync,mkdirSync,existsSync}=await import('node:fs');
 -  const {execFile}=await import('node:child_process');
@@ -33,7 +34,7 @@
 +  const {exportVolume}=await import('./linux-storage.mjs');
 +  const {existsSync}=await import('node:fs');
 +  const directory=realpathSync(mkdtempSync(join(tmpdir(),'acceptance-export-')));
-@@ -151,9 +149,2 @@
+@@ -151,9 +149,2 @@ test('Linux export failure preserves storage and blocks replay; successful expor
 -    mkdirSync(root);
 -    for(const name of ['run.mjs','run-batch.mjs','linux-storage.mjs','export-volume.py','preflight.mjs','workflow.mjs','scheduler.mjs','reports.mjs','catalog.mjs','worker.mjs','desktop-package.mjs','ConsoleChild.cs','ConsoleChild.ps1','cleanup-success.mjs','windows-queue.mjs','queue.mjs','events.mjs','timing.mjs','lifecycle-fixture.mjs','lifecycle-fixture-windows.mjs','windows'])cpSync(new URL(name,import.meta.url),join(root,name),{recursive:true,filter:path=>!path.includes('/windows/')||/\.(mjs|py)$/.test(path)});
 -    mkdirSync(join(root,'mobile'),{recursive:true});for(const name of ['ports.mjs','leases.mjs','queue.mjs','case-modules.mjs','phases.mjs'])cpSync(new URL('./mobile/'+name,import.meta.url),join(root,'mobile',name));
@@ -45,7 +46,7 @@
 -    for(const name of ['Mac','Linux','Windows'])writeFileSync(join(root,name+'-hosts.json'),JSON.stringify({test:directory}));
 +    const out=join(directory,'out'),fault=join(directory,'fault'),calls=join(directory,'calls');mkdirSync(out);
 +    writeFileSync(join(out,'case.started.json'),'{}');writeFileSync(fault,'fail');
-@@ -162,9 +153,2 @@
+@@ -162,9 +153,2 @@ test('Linux export failure preserves storage and blocks replay; successful expor
 -const fs=require('node:fs'),p=require('node:path');const args=process.argv.slice(2);fs.appendFileSync(${JSON.stringify(calls)},JSON.stringify(args)+'\\n');
 -if(args[0]==='image')console.log('test-image');
 -const failed=fs.existsSync(${JSON.stringify(caseFailure)});
@@ -57,7 +58,7 @@
 -if(args[0]==='cp'){if(fs.existsSync(${JSON.stringify(fault)}))process.exit(23);const target=p.join(${JSON.stringify(directory)},'archive-case');fs.mkdirSync(target,{recursive:true});fs.writeFileSync(p.join(target,'Result.json'),JSON.stringify({passed:!failed,archiveSha256:${JSON.stringify(sha256)}}));require('node:child_process').execFileSync('tar',['-cf','-','-C',${JSON.stringify(directory)},'archive-case'],{stdio:['ignore',1,2],env:{...process.env,COPYFILE_DISABLE:'1'}});}
 +const fs=require('node:fs'),p=require('node:path'),args=process.argv.slice(2);fs.appendFileSync(${JSON.stringify(calls)},JSON.stringify(args)+'\\n');
 +if(args[0]==='cp'){if(fs.existsSync(${JSON.stringify(fault)}))process.exit(23);const target=p.join(${JSON.stringify(directory)},'case');fs.mkdirSync(target,{recursive:true});fs.writeFileSync(p.join(target,'Result.json'),'{}');require('node:child_process').execFileSync('tar',['-cf','-','-C',${JSON.stringify(directory)},'case'],{stdio:['ignore',1,2],env:{...process.env,COPYFILE_DISABLE:'1'}});}
-@@ -172,23 +156,5 @@
+@@ -172,23 +156,18 @@ if(args[0]==='cp'){if(fs.existsSync(${JSON.stringify(fault)}))process.exit(23);c
 -    writeFileSync(join(root,'Resources.json'),JSON.stringify({docker,linuxImage:'test-image',pnpm:docker,product:directory}));
 -    const launch=async output=>{
 -      try{return {code:0,...await promisify(execFile)(process.execPath,[join(root,'run.mjs'),'run','--platform=linux','--output='+output])}}
@@ -86,7 +87,8 @@
 +    assert(!readFileSync(calls,'utf8').includes('["rm",'));rmSync(fault);rmSync(join(out,'case.tar'));
 +    exportVolume(args);assert(existsSync(join(out,'case/Result.json')));assert.equal(JSON.parse(readFileSync(join(out,'Storage.json'))).status,'removed-after-export');
 +    assert.match(readFileSync(calls,'utf8'),/owned-container/);
-@@ -196,0 +163,13 @@
++  } finally {rmSync(directory,{recursive:true})}
++});
 +
 + test('persistent pool export failure preserves evidence and successful recovery keeps the pool', async () => {
 +  const {exportPoolEvidence}=await import('./linux-pool.mjs');
@@ -98,13 +100,12 @@
 +    assert.throws(()=>exportPoolEvidence(args),/incomplete/);assert.equal(calls.length,1);
 +    rmSync(join(directory,'case.exporting'),{recursive:true});failing=false;exportPoolEvidence(args);
 +    assert.equal(JSON.parse(readFileSync(join(directory,'Storage.json'))).status,'retained-reusable');assert(calls.every(args=>args[0]==='cp'));
-+  } finally {rmSync(directory,{recursive:true})}
-+});
+diff --git a/build-candidate.mjs b/build-candidate.mjs
 --- a/build-candidate.mjs
 +++ b/build-candidate.mjs
 @@ -0,0 +1 @@
 +import {pathToFileURL} from 'node:url';
-@@ -31,0 +33,9 @@
+@@ -31,0 +33,9 @@ export async function buildCandidate(workspace, output, {signal} = {}) {
 +  const entry = join(workspace.path, 'scripts/checks/run.mjs');
 +  if (existsSync(entry)) {
 +    const {runChecks} = await import(pathToFileURL(entry).href);
@@ -114,6 +115,8 @@
 +    readSourceEvidence(candidate.evidence, candidate);
 +    return candidate;
 +  }
+diff --git a/host-leases.mjs b/host-leases.mjs
+new file mode 100644
 --- /dev/null
 +++ b/host-leases.mjs
 @@ -0,0 +1,53 @@
@@ -170,6 +173,8 @@
 +  if(busy(output).length)throw Error('Registered Linux DSH host is already running in container '+container+'; preserve the external process');
 + }
 +}
+diff --git a/linux-pool.mjs b/linux-pool.mjs
+new file mode 100644
 --- /dev/null
 +++ b/linux-pool.mjs
 @@ -0,0 +1,44 @@
@@ -217,9 +222,11 @@
 +  save(join(out,'Storage.json'),{...pool,work,output:out,status:'retained-reusable',cases:rows.map(row=>row.id)});
 + }catch(error){save(join(out,'Storage.json'),{...pool,work,output:out,status:'retained-export-failed',error:error.message});throw error;}
 +}
+diff --git a/maintainability.test.mjs b/maintainability.test.mjs
+new file mode 100644
 --- /dev/null
 +++ b/maintainability.test.mjs
-@@ -0,0 +1,79 @@
+@@ -0,0 +1,89 @@
 +import test from 'node:test';
 +import assert from 'node:assert/strict';
 +import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
@@ -299,17 +306,30 @@
 + await pkg(profile,'@deepseek-ai/dsh-session',{},"module.exports='CANONICAL'");
 + assert.equal(createRequire(join(profile,'package.json'))('bridge'),'helper:CANONICAL');
 +});
++
++
++test('excluded products stay out of current and historical queues without erasing evidence',async()=>{
++ const {catalogFor}=await import('./catalog.mjs');
++ const historicalCases=[{id:'next-old',status:'passed'},{id:'alias',definition:{id:'next-old'},status:'passed'},{id:'nested',originalDefinition:{channel:'next'},status:'passed'},{id:'official-desktop',status:'passed'}];
++ const suite={excludedChannels:['next'],excludedCaseIds:['next-old'],cases:[{id:'web',channel:'web'},{id:'desktop',channel:'desktop-latest'},{id:'next-new',channel:'next'}],historicalCases,historicalManifest:{path:'old',candidate:{sha256:'old'}}};
++ const before=JSON.stringify(suite);
++ assert.deepEqual(catalogFor(suite).map(row=>row.id),['web','desktop','official-desktop']);
++ assert.equal(JSON.stringify(suite),before);
++});
+diff --git a/mobile/environment.mjs b/mobile/environment.mjs
 --- a/mobile/environment.mjs
 +++ b/mobile/environment.mjs
-@@ -193 +193 @@
+@@ -193 +193 @@ export function createEnvironment({root,sdk,apk,containerName,measure,stopping})
 -   const container=JSON.parse((await run('docker',['inspect',record.container])).stdout)[0];assert.equal(container.Config.Labels['sc.acceptance'],containerName);
 +   const container=JSON.parse((await run('docker',['inspect',record.container])).stdout)[0];assert.equal(record.pool?container.Config.Labels['sc.acceptance.pool']:container.Config.Labels['sc.acceptance'],record.pool?record.digest:containerName);
-@@ -195,2 +195,3 @@
+@@ -195,2 +195,3 @@ export function createEnvironment({root,sdk,apk,containerName,measure,stopping})
 -   const state=JSON.parse((await run('docker',['inspect','--format','{{json .State}}',record.container])).stdout);assert.equal(state.ExitCode,0,'Container abnormal exit');
 -   await run('docker',['rm','-v',record.container]);return {removed:true,state};
 +   const state=JSON.parse((await run('docker',['inspect','--format','{{json .State}}',record.container])).stdout);assert(!state.Running&&!state.OOMKilled&&!state.Error,'Container did not stop cleanly');
 +   assert(record.pool?[0,143].includes(state.ExitCode):state.ExitCode===0,'Container abnormal exit: '+state.ExitCode);
 +   if(!record.pool)await run('docker',['rm','-v',record.container]);return {removed:!record.pool,retainedReusable:!!record.pool,state};
+diff --git a/mobile/host-pool.mjs b/mobile/host-pool.mjs
+new file mode 100644
 --- /dev/null
 +++ b/mobile/host-pool.mjs
 @@ -0,0 +1,38 @@
@@ -351,30 +371,32 @@
 + await writeFile(join(resources.cache,'mobile-host-pool.json'),JSON.stringify({...record,identity}));
 + return record;
 +}
+diff --git a/mobile/host-service-linux.mjs b/mobile/host-service-linux.mjs
 --- a/mobile/host-service-linux.mjs
 +++ b/mobile/host-service-linux.mjs
 @@ -0,0 +1,2 @@
 +import {mobileHostVersion} from './host-identity.mjs';
 +import {copyPluginDependencies} from './plugin-dependencies.mjs';
-@@ -15,0 +18 @@
+@@ -15,0 +18 @@ const root='/task',base='/Users/admin/Code/project/dsh-plugin';
 +await writeFile(join(root,'HostService.json'),JSON.stringify({pid:process.pid}));
-@@ -26,2 +29,2 @@
+@@ -26,2 +29,2 @@ for(const[name,port]of [['phone-a',hostPort]]){
 - const version=transport==='aa'?'0.2.2-rc.3':'0.2.2-rc.5';
 - const original=transport==='aa'?settings.channels.aa.host:hosts[version];
 + const version=mobileHostVersion(transport,resources);
 + const original=hosts[version];
-@@ -42,2 +45,2 @@
+@@ -42,2 +45,2 @@ for(const[name,port]of [['phone-a',hostPort]]){
 -  identity:{recipe:installedProfileRecipe,installer:createHash('sha256').update(await readFile(new URL(import.meta.url))).digest('hex'),
 -   candidate:{sha256:candidate.sha256,version:candidate.version},host:version,hostManifest:createHash('sha256').update(await readFile(join(host,'package.json'))).digest('hex'),image:resources.linuxImage,platform:process.platform,arch:process.arch,profile:'web'},
 +  identity:{recipe:installedProfileRecipe,installer:installedProfileRecipe,addons:transport==='aa'?{bridge:JSON.parse(await readFile(join(settings.channels.aa.host,'node_modules/@agents-anywhere/dsh-bridge-next/package.json'),'utf8')).version,lock:createHash('sha256').update(await readFile(join(settings.channels.aa.host,'package-lock.json'))).digest('hex'),recipe:createHash('sha256').update(await readFile(new URL('./plugin-dependencies.mjs',import.meta.url))).digest('hex'),identity:runtime.bridgeIdentity}:null,
 +   candidate:{sha256:candidate.sha256,version:candidate.version},host:version,hostManifest:createHash('sha256').update(await readFile(join(host,'package.json'))).update(await readFile(join(host,'package-lock.json'))).digest('hex'),image:resources.linuxImage,platform:process.platform,arch:process.arch,profile:'web'},
-@@ -50,0 +54 @@
+@@ -50,0 +54 @@ for(const[name,port]of [['phone-a',hostPort]]){
 +   if(transport==='aa'){const dependencies=await copyPluginDependencies(join(settings.channels.aa.host,'node_modules/@agents-anywhere/dsh-bridge-next'),join(profile,'node_modules'));await writeFile(join(staging,'BridgeDependencies.json'),JSON.stringify(dependencies,null,2));}
+diff --git a/mobile/host-service.mjs b/mobile/host-service.mjs
 --- a/mobile/host-service.mjs
 +++ b/mobile/host-service.mjs
 @@ -0,0 +1 @@
 +import {mobilePool} from './host-pool.mjs';
-@@ -16,16 +16,0 @@
+@@ -16,16 +16,0 @@ const name=process.env.SC_MOBILE_CONTAINER,password=randomBytes(12).toString('he
 -const guestStorage=[];
 -const nativeHostVolume=runtime.nativeHostVolume??process.env.SC_MOBILE_HOST_VOLUME;
 -if(nativeHostVolume){
@@ -391,14 +413,14 @@
 - }
 -}
 -const args=['run','--pull=never','-d','--name',name,'--label','sc.acceptance='+name,'-p','127.0.0.1:'+sshPort+':22','-p','127.0.0.1:'+hostPort+':'+hostPort,'-e','SC_MOBILE_OUTPUT=/task','-e',provider.apiKeyEnv,'-e','PATH=/acceptance-bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin','--mount','type=bind,src='+resources.pnpm+',dst=/pnpm,readonly','--mount','type=bind,src='+base+'/source/compatibility_package/dsh-super-code/acceptance/bin,dst=/acceptance-bin,readonly','--mount','type=bind,src='+base+',dst='+base+',readonly','--mount','type=bind,src='+root+',dst=/task','--mount','type=bind,src='+templates+',dst=/installed-profiles',...guestStorage,'--entrypoint','node',resources.linuxImage,base+'/source/compatibility_package/dsh-super-code/acceptance/mobile/host-service-linux.mjs'];
-@@ -33,2 +18,2 @@
+@@ -33,2 +18,2 @@ const {measure}=createTiming(phase=>appendFileSync(join(root,'Host-startup.ndjso
 -const c=await measure('container-start',()=>run('docker',args,{env:{...process.env,[provider.apiKeyEnv]:secret}}));const container=c.stdout.trim();
 -await writeFile(join(root,'MobileContainer.json'),JSON.stringify({container,name,ports:[sshPort,hostPort]}));
 +const record=await measure('container-start',()=>mobilePool({base,root,resources,runtime})),container=record.container;
 +await writeFile(join(root,'MobileContainer.json'),JSON.stringify(record));
-@@ -38,0 +24 @@
+@@ -38,0 +24 @@ await measure('container-credentials',async()=>{
 +const service=spawn(resources.docker??'docker',['exec',container,'node',base+'/source/compatibility_package/dsh-super-code/acceptance/mobile/host-service-linux.mjs'],{stdio:['ignore','inherit','inherit']});
-@@ -41 +27,9 @@
+@@ -41 +27,9 @@ control.listen(controlPort,'127.0.0.1',()=>console.log('Isolated mobile hosts st
 -let ending=false;async function stop(){if(ending)return;ending=true;control.close();await run('docker',['stop','-t',String(hostStopGraceSeconds),container]);await writeFile(join(root,'MobileContainerExit.json'),(await run('docker',['inspect','--format','{{json .State}}',container])).stdout);process.exit(0)}
 +let ending=false;async function stop(){
 + if(ending)return;ending=true;control.close();
@@ -409,65 +431,67 @@
 + await run(resources.docker??'docker',['stop','-t',String(hostStopGraceSeconds),container]);
 + await writeFile(join(root,'MobileContainerExit.json'),(await run(resources.docker??'docker',['inspect','--format','{{json .State}}',container])).stdout);process.exit(0)
 +}
+diff --git a/mobile/queue.mjs b/mobile/queue.mjs
 --- a/mobile/queue.mjs
 +++ b/mobile/queue.mjs
 @@ -0,0 +1 @@
 +import {mobileHostVersion} from './host-identity.mjs';
-@@ -8 +9 @@
+@@ -8 +9 @@ export async function runMobile(context, {out, selected, report, persist}) {
 -  const {root, output, identity, resources, aaWeb, webInputs, apkSha256, mobileFixedHosts, read, save, command, scheduler, session, isolatedWindows, parallelWindows, attemptId, executeTask, stopped} = context;
 +  const {root, output, identity, resources, aaWeb, webInputs, apkSha256, mobileFixedHosts, read, save, command, scheduler, session, isolatedWindows, parallelWindows, attemptId, executeTask, leaseHosts, stopped} = context;
-@@ -21,0 +23,3 @@
+@@ -21,0 +23,3 @@ export async function runMobile(context, {out, selected, report, persist}) {
 +  const poolFile=join(resources.cache??out,'mobile-host-pool.json');
 +  const previousPool=existsSync(poolFile)?read(poolFile):undefined;
 +  let sharedPorts=previousPool&&previousPool.identity?.image===resources.linuxImage?{sshPort:previousPool.identity.sshPort,hostPort:previousPool.identity.hostPort}:undefined;
-@@ -25 +29,3 @@
+@@ -25 +29,3 @@ export async function runMobile(context, {out, selected, report, persist}) {
 -    const ports = await selectMobilePorts({transport}, reserved);reserved.push(...Object.values(ports), ports.emulatorPort + 1);
 +    const ports = await selectMobilePorts({transport,...sharedPorts}, reserved);
 +    if(transport!=='next'){if(sharedPorts)Object.assign(ports,sharedPorts);else sharedPorts={sshPort:ports.sshPort,hostPort:ports.hostPort};}
 +    reserved.push(...Object.values(ports), ports.emulatorPort + 1);
-@@ -29 +35 @@
+@@ -29 +35 @@ export async function runMobile(context, {out, selected, report, persist}) {
 -    tasks.push({transport, chosen, attempt, runtime: {transport, nativeHostVolume:mobileFixedHosts?.[transport]?.volume, nextGate, nextOfflineGate, independentDevice, nextEarlyLogin, androidBase:resources.android?.base?.id, androidApks:resources.android?.base?.apks, apkSha256:apkSha256?.[transport], stagedApk:resources.android?.base?.apks?.[['aa','next'].includes(transport)?'aa':'go'], deviceAfterHost: deferred.has(transport), ...ports, phoneGate: join(attempt, 'Phone.request')}});
 +    tasks.push({transport, chosen, attempt, runtime: {transport, bridgeIdentity:context.bridgeIdentity, nativeHostVolume:mobileFixedHosts?.[transport]?.volume, nextGate, nextOfflineGate, independentDevice, nextEarlyLogin, androidBase:resources.android?.base?.id, androidApks:resources.android?.base?.apks, apkSha256:apkSha256?.[transport], stagedApk:resources.android?.base?.apks?.[['aa','next'].includes(transport)?'aa':'go'], deviceAfterHost: deferred.has(transport), ...ports, phoneGate: join(attempt, 'Phone.request')}});
-@@ -69,0 +76 @@
+@@ -69,0 +76 @@ export async function runMobile(context, {out, selected, report, persist}) {
 +        if(!result.cleanup?.length||result.cleanup.some(row=>!row.passed))throw Error('Mobile host cleanup failed; keep the host lease for inspection');
-@@ -75 +82,5 @@
+@@ -75 +82,5 @@ export async function runMobile(context, {out, selected, report, persist}) {
 -      if (!runtime.nextGate) { await executeTask('mobile/'+transport, run); return; }
 +      if (!runtime.nextGate) {
 +        const version=mobileHostVersion(transport,resources);
 +        await executeTask('mobile/'+transport,()=>leaseHosts(transport==='next'?'win32':'linux',[version],run));
 +        return;
 +      }
-@@ -79,2 +90,4 @@
+@@ -79,2 +90,4 @@ export async function runMobile(context, {out, selected, report, persist}) {
 -        save(runtime.nextGate, {windowsSession:task.windowsSession, input:task.input});
 -        return runner;
 +        return leaseHosts('win32',[mobileHostVersion('next',resources)],async()=>{
 +          save(runtime.nextGate, {windowsSession:task.windowsSession, input:task.input});
 +          return runner;
 +        });
-@@ -96 +109,2 @@
+@@ -96 +109,2 @@ export async function runMobile(context, {out, selected, report, persist}) {
 -  await Promise.all([...tasks.map(runChannel), offline, web]);
 +  let linuxQueue=Promise.resolve();
 +  await Promise.all([...tasks.map(task=>task.transport==='next'?runChannel(task):(linuxQueue=linuxQueue.then(()=>runChannel(task)))), offline, web]);
+diff --git a/run.mjs b/run.mjs
 --- a/run.mjs
 +++ b/run.mjs
 @@ -0,0 +1,3 @@
 +import {withHostLeases,assertHostsIdle} from './host-leases.mjs';
 +import {ensureLinuxPool,exportPoolEvidence} from './linux-pool.mjs';
 +import {compactSummary,runOutcome} from './summary.mjs';
-@@ -2 +4,0 @@
+@@ -2 +4,0 @@ import assert from 'node:assert/strict';
 -import {exportVolume} from './linux-storage.mjs';
-@@ -11,0 +14 @@
+@@ -11,0 +14 @@ import {runMobile} from './mobile/queue.mjs';
 +import {mobileHostVersion} from './mobile/host-identity.mjs';
-@@ -30,0 +34,2 @@
+@@ -30,0 +34,2 @@ const option=(name,fallback)=>args.find(value=>value.startsWith(`--${name}=`))?.
 +if(['run','probe','plan'].includes(mode))assert(option('candidate')||option('build-workspace'),'Specify --candidate=<tgz> or --build-workspace=<registered id> before preparing environments');
 +if(mode==='status'){const directory=option('output');assert(directory,'status requires --output');const path=resolve(directory,'Report.json');console.log(JSON.stringify(existsSync(path)?compactSummary(read(path),path):{state:'not-started',report:path}));process.exit(0);}
-@@ -55 +60 @@
+@@ -55 +60 @@ const windowsMode=option('windows-mode','shared');
 -assert(['shared','isolated','parallel'].includes(windowsMode),'Windows mode must be shared, isolated or parallel');
 +assert(windowsMode==='shared','Unique-host acceptance requires --windows-mode=shared');
-@@ -85,0 +91,2 @@
+@@ -85,0 +91,2 @@ let cancelled=false,scheduler,earlyAttempt;
 +const hostLeaseDirectory=join(root,'host-leases');
 +const leaseHosts=(platform,versions,operation)=>withHostLeases(hostLeaseDirectory,[...new Set(versions)].map(version=>({system:platform,version})),{run:explicitOutput??'acceptance'},operation,{before:()=>assertHostsIdle(platform,versions,{resources,maps})});
-@@ -155,4 +162,3 @@
+@@ -155,4 +162,3 @@ const mobileAndroid=mobileChannelsSelected.length?{boot:resources.android.base?'
 -const windowsResumeBase=option('windows-resume-base');
 -const windowsBase=!needsWindows?undefined:windowsResumeBase
 - ?(await import('./windows/resume.mjs')).readWindowsResumeBase(windowsResumeBase)
@@ -475,53 +499,53 @@
 +assert(!option('windows-resume-base'),'Unique-host acceptance reuses the canonical Windows disks; resume clones are not a second installation');
 +// The canonical mutable disks are already registered under windows/. Do not clone per candidate.
 +const windowsBase=undefined;
-@@ -212,3 +218,3 @@
+@@ -212,3 +218,3 @@ const linuxMobileChannels=mobileChannelsSelected.filter(channel=>['go-ssh','aa',
 -if(linuxMobileChannels.length&&resources.mobile?.linuxHosts){
 - const versions=Object.fromEntries(linuxMobileChannels.map(channel=>[channel,channel==='aa'?'0.2.2-rc.3':'0.2.2-rc.5']));
 - const hosts=Object.fromEntries(linuxMobileChannels.map(channel=>[versions[channel],channel==='aa'?mobileChannels.aa.host:maps.linux[versions[channel]]]));
 +if(linuxMobileChannels.length&&resources.linuxHosts){
 + const versions=Object.fromEntries(linuxMobileChannels.map(channel=>[channel,mobileHostVersion(channel,resources)]));
 + const hosts=Object.fromEntries(linuxMobileChannels.map(channel=>[versions[channel],maps.linux[versions[channel]]]));
-@@ -216 +222 @@
+@@ -216 +222 @@ if(linuxMobileChannels.length&&resources.mobile?.linuxHosts){
 - const layer=readLinuxHostLayer(resolve(root,resources.mobile.linuxHosts),resources.linuxImage,hosts);
 + const layer=readLinuxHostLayer(resolve(root,resources.linuxHosts),resources.linuxImage,hosts);
-@@ -272 +278,2 @@
+@@ -272 +278,2 @@ function currentCases(){
 - const directory=claim&&existsSync(claim)?read(claim).output:batch?.directory;
 + const assigned=active?readShared(join(batch.directory,'Lanes.json'))?.[row.id]:undefined;
 + const directory=claim&&existsSync(claim)?read(claim).output:assigned??batch?.directory;
-@@ -310,0 +318,3 @@
+@@ -310,0 +318,3 @@ if(mode==='workspace'){
 +}else if(mode==='run'&&prior?.state==='finished'&&!prior.executionComplete&&!retry.length&&!option('resume-condition')){
 + assert.equal(prior.fingerprint,fingerprint,'Inputs changed; use a new output directory and inherit intact evidence');
 + console.log(JSON.stringify(compactSummary(prior,reportFile)));process.exitCode=prior.outcome==='passed'?0:1;
-@@ -317 +327 @@
+@@ -317 +327 @@ if(mode==='workspace'){
 - console.log(JSON.stringify(prior,null,2));process.exitCode=prior.complete?0:1;
 + console.log(JSON.stringify(compactSummary(prior,reportFile)));process.exitCode=prior.outcome==='passed'?0:1;
-@@ -325,0 +336,2 @@
+@@ -325,0 +336,2 @@ if(mode==='workspace'){
 + const condition=option('resume-condition')?hash(resolve(option('resume-condition'))):undefined;
 + if(condition&&prior)assert.notEqual(condition,prior.resumeCondition,'Resume condition has not changed; inspect the previous blocker');
-@@ -327 +339 @@
+@@ -327 +339 @@ if(mode==='workspace'){
 - const report={workflow,executionContext:{budget,linuxJobs,darwinJobs,windowsJobs,linuxStorage,windowsExecution,linuxHostLayer,mobileFixedHosts,mobileDeviceAdmission,mobileAndroid},reportVersion:sourceHashes['reports.mjs'],activeAttempt:{id:attemptRecord.id,evidence:attemptRecord.evidence},attempts:attemptRecord.previous,fingerprint,caseFingerprints,mode,candidate:identity,startedAt:new Date().toISOString(),environment:[],rows:[],cleanup:[],complete:false,executionComplete:false,scope:'Selected requirements; blocked historical scenarios remain visible and are not passes.'};
 + const report={resumeCondition:condition,workflow,executionContext:{budget,linuxJobs,darwinJobs,windowsJobs,linuxStorage,windowsExecution,linuxHostLayer,mobileFixedHosts,mobileDeviceAdmission,mobileAndroid},reportVersion:sourceHashes['reports.mjs'],activeAttempt:{id:attemptRecord.id,evidence:attemptRecord.evidence},attempts:attemptRecord.previous,fingerprint,caseFingerprints,mode,candidate:identity,startedAt:new Date().toISOString(),environment:[],rows:[],cleanup:[],complete:false,executionComplete:false,scope:'Selected requirements; blocked historical scenarios remain visible and are not passes.'};
-@@ -383 +395 @@
+@@ -383 +395 @@ if(mode==='workspace'){
 -  const runUnix = ({lane,directory,cases,report}) => unix(lane,directory,cases,report);
 +  const runUnix = ({lane,directory,cases,report}) => leaseHosts(lane,cases.map(row=>row.version),()=>unix(lane,directory,cases,report));
-@@ -386,2 +398,2 @@
+@@ -386,2 +398,2 @@ if(mode==='workspace'){
 -   remote:({directory,cases,report,check})=>mode==='probe'?report.environment.push({platform:'remote',...check}):scheduler.run('remote',{memory:2,cpu:1},()=>remote(directory,cases,report)),
 -   win32:({directory,cases,report,persist},{taskIds,executeTask})=>runWindows({root,resources,suite,candidate,candidateVersion,fingerprint,mode,read,save,hash,stopped:()=>cancelled,persist,windowsJobs,scheduler,session:sessionFor('win32'),prepareWindows:taskIds.includes('windows/prepare')?operation=>executeTask('windows/prepare',operation):operation=>operation()},directory,cases,report),
 +   remote:({directory,cases,report,check})=>mode==='probe'?report.environment.push({platform:'remote',...check}):scheduler.run('remote',{memory:2,cpu:1},()=>leaseHosts('darwin',cases.map(row=>row.version).filter(Boolean),()=>remote(directory,cases,report))),
 +   win32:({directory,cases,report,persist},{taskIds,executeTask})=>leaseHosts('win32',cases.map(row=>row.version),()=>runWindows({root,resources,suite,candidate,candidateVersion,fingerprint,mode,read,save,hash,stopped:()=>cancelled,persist,windowsJobs,scheduler,session:sessionFor('win32'),prepareWindows:taskIds.includes('windows/prepare')?operation=>executeTask('windows/prepare',operation):operation=>operation()},directory,cases,report)),
-@@ -391 +403 @@
+@@ -391 +403 @@ if(mode==='workspace'){
 -    return runMobile({root,output,identity,resources,aaWeb,webInputs,nextPayload,apkSha256,mobileFixedHosts,read,save,command,scheduler,session:sessionFor('mobile'),isolatedWindows,parallelWindows,attemptId:attemptRecord.id,executeTask,stopped:()=>cancelled},{out:directory,selected:cases,report,persist});
 +    return runMobile({root,output,identity,resources,aaWeb,webInputs,nextPayload,apkSha256,mobileFixedHosts,read,save,command,scheduler,session:sessionFor('mobile'),isolatedWindows,parallelWindows,attemptId:attemptRecord.id,executeTask,leaseHosts,bridgeIdentity:createHash('sha256').update(JSON.stringify(channelInputs.aa??null)).digest('hex'),stopped:()=>cancelled},{out:directory,selected:cases,report,persist});
-@@ -402 +414 @@
+@@ -402 +414 @@ if(mode==='workspace'){
 -  };let result;try{result=await (lane==='mobile'?perform():executeTask(lane,perform));return result;}catch(error){const blocked={environment:[{platform:lane,passed:false,reason:error.message}],rows:[],cleanup:[{platform:lane,passed:true,notStarted:true}]};const out=join(output,lane);mkdirSync(out,{recursive:true});save(join(out,'Platform-report.json'),blocked);report.environment.push(...blocked.environment);report.cleanup.push(...blocked.cleanup);}finally{
 +  };let result;try{result=await (lane==='mobile'?perform():executeTask(lane,perform));return result;}catch(error){const blocked={environment:[{platform:lane,passed:false,reason:error.message}],rows:[],cleanup:[{platform:lane,passed:false,reason:'Lane failed; inspect the retained host lease and owned resources'}]};const out=join(output,lane);mkdirSync(out,{recursive:true});save(join(out,'Platform-report.json'),blocked);report.environment.push(...blocked.environment);report.cleanup.push(...blocked.cleanup);}finally{
-@@ -422,2 +434,2 @@
+@@ -422,2 +434,2 @@ if(mode==='workspace'){
 -  finishAttempt(report,attemptRecord);delete report.activeAttempt;save(reportFile,report);
 -  console.log(JSON.stringify({output,status:report.status,counts:report.counts,durationMs:report.durationMs,complete:report.complete,executionComplete:report.executionComplete,problems:[...report.environment,...report.cleanup].filter(row=>!row.passed)},null,2));process.exitCode=report.complete?0:1;
 +  finishAttempt(report,attemptRecord);delete report.activeAttempt;Object.assign(report,runOutcome(report));save(reportFile,report);
 +  console.log(JSON.stringify(compactSummary(report,reportFile)));process.exitCode=(mode==='probe'?report.executionComplete:report.outcome==='passed')?0:1;
-@@ -443,4 +455,7 @@
+@@ -443,4 +455,7 @@ async function unix(platform,out,selected,report){
 -  const queue=join(out,'claims');mkdirSync(queue,{recursive:true});
 -  const count=Math.min(jobs,selected.length);
 -  const ports=platform==='darwin'?await allocateLocalPorts(count):[];
@@ -533,13 +557,13 @@
 +   const assigned=versions.filter((version,offset)=>offset%count===index),lane=join(out,'lane-'+(index+1));mkdirSync(lane,{recursive:true});
 +   await unixWorker(platform,lane,selected.filter(row=>assigned.includes(row.version)),report,undefined,ports[index]);
 +  }));
-@@ -460,0 +476 @@
+@@ -460,0 +476 @@ async function unixWorker(platform,out,selected,report,queue,port){
 + assert(!existsSync(join(out,'Storage.json'))||read(join(out,'Storage.json')).status!=='retained-export-failed','Inspect retained Linux storage before replay');
-@@ -466 +482,2 @@
+@@ -466 +482,2 @@ async function unixWorker(platform,out,selected,report,queue,port){
 - const worker=join(root,'worker.mjs');let volume,container;let argv=[process.execPath,worker,root,out];
 + const worker=join(root,'worker.mjs');let pool,work;
 + let argv=[process.execPath,worker,root,out];
-@@ -468,15 +485,6 @@
+@@ -468,13 +485,5 @@ async function unixWorker(platform,out,selected,report,queue,port){
 -  assert.equal(execFileSync(resources.docker,['image','inspect',image,'--format','{{.Id}}'],{encoding:'utf8'}).trim(),image);
 -  const storage=queue?['--mount',`type=bind,source=${queue},target=${queue}`]:[];
 -  if(fixed?.kind==='volume')storage.push('--mount',`type=volume,source=${fixed.volume},target=/dsh-acceptance-hosts,readonly`);
@@ -553,28 +577,27 @@
 -  }
 -  container=`dsh-acceptance-${process.pid}-${basename(out)}-${Date.now()}`;
 -  argv=[resources.docker,'run','--pull=never',...(volume?[]:['--rm']),'--init','--network','none','--name',container,'--mount',`type=bind,source=${project},target=${project},readonly`,'--mount',`type=bind,source=${out},target=${out}`,'--mount',`type=bind,source=${realpathSync(resources.pnpm)},target=/pnpm,readonly`,'--env',`PATH=${join(root,'bin')}:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`,...storage,image,'node',worker,root,out];
-- }
-- if(volume)save(join(out,'Storage.json'),{volume,container,output:out,status:'running'});
 +  assert(out.startsWith(join(project,'.development')+'/')||out.startsWith(join(project,'source/validation/dsh-super-code')+'/'),'Pool output must be inside a registered validation directory');
 +  pool=ensureLinuxPool({root,project,resources,fixed});
 +  work='/acceptance-work/'+createHash('sha256').update(out).digest('hex').slice(0,24);
 +  argv=[resources.docker,'exec','--env','SC_WORK_ROOT='+work,pool.name,'node',worker,root,out];
 +  save(join(out,'Storage.json'),{...pool,work,output:out,status:'reused-persistent-environment'});
-+ }
-@@ -484 +491,0 @@
+@@ -482 +490,0 @@ async function unixWorker(platform,out,selected,report,queue,port){
+- if(volume)save(join(out,'Storage.json'),{volume,container,output:out,status:'running'});
+@@ -484 +491,0 @@ async function unixWorker(platform,out,selected,report,queue,port){
 - if(volume)save(join(out,'Storage.json'),{volume,container,output:out,status:'awaiting-export'});
-@@ -486 +493,3 @@
+@@ -486 +493,3 @@ async function unixWorker(platform,out,selected,report,queue,port){
 - if(volume)try{exportVolume({root,resources,save,volume,container,out,selected,rows:r.rows})}catch(error){report.cleanup.push({platform,passed:false,reason:'Inspect retained Linux storage: '+join(out,'Storage.json')});throw error}
 + if(pool){
 +  exportPoolEvidence({pool,work,out,rows:r.rows,save,copy:args=>execFileSync(resources.docker,args,{stdio:'pipe'})});
 + }
-@@ -490,2 +499,4 @@
+@@ -490 +499,3 @@ async function unixWorker(platform,out,selected,report,queue,port){
 - report.cleanup.push({platform,passed:(exit.code===0||interrupted||completedWithFailedCase)&&!exit.signal,interrupted,exit});
--}
 + const cleaned=(exit.code===0||interrupted||completedWithFailedCase)&&!exit.signal;
 + report.cleanup.push({platform,passed:cleaned,interrupted,exit});
 + assert(cleaned&&!r.rows.some(row=>row.cleanupError),'Host cleanup failed; inspect retained lease');
-+}
+diff --git a/summary.mjs b/summary.mjs
+new file mode 100644
 --- /dev/null
 +++ b/summary.mjs
 @@ -0,0 +1,19 @@
@@ -597,24 +620,25 @@
 + while(Buffer.byteLength(JSON.stringify(summary))>limit&&summary.problems.length){summary.problems.pop();summary.omittedProblems++;}
 + return summary;
 +}
+diff --git a/unified.test.mjs b/unified.test.mjs
 --- a/unified.test.mjs
 +++ b/unified.test.mjs
-@@ -12 +12 @@
+@@ -12 +12 @@ function fixture(){
 - for(const name of ['run.mjs','run-batch.mjs','linux-storage.mjs','build-candidate.mjs','preflight.mjs','workflow.mjs','scheduler.mjs','reports.mjs','catalog.mjs','worker.mjs','desktop-package.mjs','cleanup-success.mjs','windows-queue.mjs','queue.mjs','events.mjs','timing.mjs'])cpSync(new URL(name,import.meta.url),join(root,name));
 + for(const name of ['host-leases.mjs','linux-pool.mjs','summary.mjs','run.mjs','run-batch.mjs','linux-storage.mjs','build-candidate.mjs','preflight.mjs','workflow.mjs','scheduler.mjs','reports.mjs','catalog.mjs','worker.mjs','desktop-package.mjs','cleanup-success.mjs','windows-queue.mjs','queue.mjs','events.mjs','timing.mjs'])cpSync(new URL(name,import.meta.url),join(root,name));
-@@ -14 +14 @@
+@@ -14 +14 @@ function fixture(){
 - for(const name of ['ports.mjs','leases.mjs','queue.mjs','case-modules.mjs','phases.mjs'])cpSync(new URL('./mobile/'+name,import.meta.url),join(root,'mobile',name));
 + for(const name of ['host-identity.mjs','ports.mjs','leases.mjs','queue.mjs','case-modules.mjs','phases.mjs'])cpSync(new URL('./mobile/'+name,import.meta.url),join(root,'mobile',name));
-@@ -16 +16,2 @@
+@@ -16 +16,2 @@ function fixture(){
 - const candidate=join(directory,'candidate.tgz');mkdirSync(join(directory,'package'));writeFileSync(join(directory,'package/package.json'),JSON.stringify({name:'dsh-super-code',version:'test'}));execFileSync('tar',['-czf',candidate,'-C',directory,'package']);const sha256=createHash('sha256').update(readFileSync(candidate)).digest('hex');
 + const candidate=join(directory,'candidate.tgz');mkdirSync(join(directory,'package'));writeFileSync(join(directory,'package/package.json'),JSON.stringify({name:'dsh-super-code',version:'0.0.0-test'}));execFileSync('tar',['-czf',candidate,'-C',directory,'package']);const sha256=createHash('sha256').update(readFileSync(candidate)).digest('hex');
 + const evidence=join(directory,'Source.log'),sourceEvidence=join(directory,'Source.json');writeFileSync(evidence,'fixture only');writeFileSync(sourceEvidence,JSON.stringify({candidateSha256:sha256,checks:['test','typecheck','build','pack:check'].map(action=>({action,passed:true,evidence,sha256:createHash('sha256').update('fixture only').digest('hex')}))}));
-@@ -18,2 +19,2 @@
+@@ -18,2 +19,2 @@ function fixture(){
 - for(const name of ['dsh-session','dsh-llm','dsh']){const packageRoot=join(host,'node_modules/@deepseek-ai',name);mkdirSync(join(packageRoot,'lib'),{recursive:true});writeFileSync(join(packageRoot,'package.json'),JSON.stringify({name:'@deepseek-ai/'+name,version:'test'}));writeFileSync(join(packageRoot,'lib/bin.js'),'')}
 - for(const name of ['Mac','Linux','Windows'])writeFileSync(join(root,name+'-hosts.json'),JSON.stringify({test:host}));
 + for(const name of ['dsh-session','dsh-llm','dsh']){const packageRoot=join(host,'node_modules/@deepseek-ai',name);mkdirSync(join(packageRoot,'lib'),{recursive:true});writeFileSync(join(packageRoot,'package.json'),JSON.stringify({name:'@deepseek-ai/'+name,version:'0.0.0-test'}));writeFileSync(join(packageRoot,'lib/bin.js'),'')}
 + for(const name of ['Mac','Linux','Windows'])writeFileSync(join(root,name+'-hosts.json'),JSON.stringify({'0.0.0-test':host}));
-@@ -24,4 +25,6 @@
+@@ -24,4 +25,6 @@ function fixture(){
 - const suite={candidate:{path:candidate,version:'test',sha256},versions:['test'],workspaces:[],cases:[{id:'life',group:'lifecycle',execution:'lifecycle',platform:process.platform,channel:'web',version:'test',driver:'drivers/probe.mjs'},{id:'phone',group:'mobile',execution:'mobile',platform:'android',driver:'mobile/runner.mjs'},{id:'ssh',group:'remote',execution:'remote',platform:'darwin',version:'test',driver:'remote/probe.mjs'}]};
 - writeFileSync(join(root,'Suite.json'),JSON.stringify(suite));writeFileSync(join(root,'Resources.json'),JSON.stringify({product:directory,mobile:{apk:candidate},android:{sdk:'.'}}));
 - async function launch(...args){try{return {code:0,...await execute(process.execPath,[join(root,'run.mjs'),...args,'--output='+output])}}catch(error){return {code:error.code,stdout:error.stdout,stderr:error.stderr}}}
@@ -625,93 +649,93 @@
 + writeFileSync(join(root,'Suite.json'),JSON.stringify(suite));writeFileSync(join(root,'Resources.json'),JSON.stringify({docker,product:directory,mobile:{apk:candidate,channels:{next:{harness:'0.0.0-test',archive:candidate,python:candidate,wheels:join(directory,'wheels.json'),sha256}}},android:{sdk:'.'}}));
 + async function launch(...args){try{return {code:0,...await execute(process.execPath,[join(root,'run.mjs'),...args,...(args.some(arg=>arg.startsWith('--candidate=')||arg.startsWith('--build-workspace='))?[]:['--candidate='+candidate]),...(args.some(arg=>arg.startsWith('--build-workspace=')||arg.startsWith('--source-evidence='))?[]:['--source-evidence='+sourceEvidence]),'--output='+output])}}catch(error){return {code:error.code,stdout:error.stdout,stderr:error.stderr}}}
 + return {directory,root,output,suite,sourceEvidence,launch,calls:()=>existsSync(join(directory,'Calls.ndjson'))?readFileSync(join(directory,'Calls.ndjson'),'utf8').trim().split('\n').map(JSON.parse):[],dispose:()=>rmSync(directory,{recursive:true})};
-@@ -34 +37 @@
+@@ -34 +37 @@ test('one real entry runs all domains, isolates preparation failure, resumes onl
 -  writeFileSync(join(f.directory,'Ready'),'ready');assert.equal((await f.launch('run')).code,0);
 +  writeFileSync(join(f.directory,'Ready'),'ready');assert.equal((await f.launch('run','--resume-condition='+join(f.directory,'Ready'))).code,0);
-@@ -50 +53 @@
+@@ -50 +53 @@ test('explicit archive supplies its version and a conflicting version fails befo
 -  const report=read(join(f.output,'Report.json'));assert.equal(report.candidate.version,'test');
 +  const report=read(join(f.output,'Report.json'));assert.equal(report.candidate.version,'0.0.0-test');
-@@ -130 +133 @@
+@@ -130 +133 @@ test('unchanged cases can inherit across outputs while a changed mobile driver r
 -  writeFileSync(join(f.directory,'Ready'),'ready');assert.equal((await f.launch('run')).code,0);
 +  writeFileSync(join(f.directory,'Ready'),'ready');assert.equal((await f.launch('run','--resume-condition='+join(f.directory,'Ready'))).code,0);
-@@ -134,2 +137,2 @@
+@@ -134,2 +137,2 @@ test('unchanged cases can inherit across outputs while a changed mobile driver r
 -  const result=await execute(process.execPath,[join(f.root,'run.mjs'),'run','--output='+next,'--inherit-from='+f.output]);
 -  assert.match(result.stdout,/"complete": true/);assert.equal(f.calls().length,firstCalls+1);assert.equal(f.calls().at(-1).kind,'mobile');
 +  const result=await execute(process.execPath,[join(f.root,'run.mjs'),'run','--candidate='+f.suite.candidate.path,'--source-evidence='+f.sourceEvidence,'--output='+next,'--inherit-from='+f.output]);
 +  assert.match(result.stdout,/"complete":\s*true/);assert.equal(f.calls().length,firstCalls+1);assert.equal(f.calls().at(-1).kind,'mobile');
-@@ -137 +140 @@
+@@ -137 +140 @@ test('unchanged cases can inherit across outputs while a changed mobile driver r
 -  const third=join(f.directory,'third');await execute(process.execPath,[join(f.root,'run.mjs'),'run','--output='+third,'--inherit-from='+next]);assert.equal(f.calls().length,firstCalls+1);
 +  const third=join(f.directory,'third');await execute(process.execPath,[join(f.root,'run.mjs'),'run','--candidate='+f.suite.candidate.path,'--source-evidence='+f.sourceEvidence,'--output='+third,'--inherit-from='+next]);assert.equal(f.calls().length,firstCalls+1);
-@@ -151 +154 @@
+@@ -151 +154 @@ test('selecting fewer channels inherits unchanged successful mobile evidence',as
 -  const resources=read(join(f.root,'Resources.json'));resources.mobile.channels={relay:{plugin:f.root+'/drivers',version:'test'}};
 +  const resources=read(join(f.root,'Resources.json'));resources.mobile.channels={relay:{plugin:f.root+'/drivers',version:'0.0.0-test'}};
-@@ -154 +157 @@
+@@ -154 +157 @@ test('selecting fewer channels inherits unchanged successful mobile evidence',as
 -  await execute(process.execPath,[join(f.root,'run.mjs'),'run','--only=phone','--output='+next,'--inherit-from='+f.output]);
 +  await execute(process.execPath,[join(f.root,'run.mjs'),'run','--candidate='+f.suite.candidate.path,'--source-evidence='+f.sourceEvidence,'--only=phone','--output='+next,'--inherit-from='+f.output]);
-@@ -196 +199 @@
+@@ -196 +199 @@ test('mobile channels isolate failures and retain successful channel evidence ac
 -  assert.equal((await f.launch('run')).code,0);assert.equal(f.calls().length,4);assert.equal(readFileSync(join(f.output,'mobile/phone-aa.json'),'utf8'),aa);
 +  assert.equal((await f.launch('run','--resume-condition='+join(f.directory,'Ready'))).code,0);assert.equal(f.calls().length,4);assert.equal(readFileSync(join(f.output,'mobile/phone-aa.json'),'utf8'),aa);
-@@ -210 +213 @@
+@@ -210 +213 @@ test('NEXT Android can start after offline preparation while desktop still waits
 -  f.suite.cases=[{id:'windows',group:'lifecycle',execution:'lifecycle',platform:'win32',channel:'web',version:'test',driver:'drivers/probe.mjs'},{id:'next',group:'mobile',execution:'mobile',platform:'android',channel:'next',driver:'mobile/runner.mjs'}];
 +  f.suite.cases=[{id:'windows',group:'lifecycle',execution:'lifecycle',platform:'win32',channel:'web',version:'0.0.0-test',driver:'drivers/probe.mjs'},{id:'next',group:'mobile',execution:'mobile',platform:'android',channel:'next',driver:'mobile/runner.mjs'}];
-@@ -225 +228 @@
+@@ -225 +228 @@ test('NEXT does not reuse a guest after the Windows lifecycle failed',async()=>{
 -  f.suite.cases=[{id:'windows',group:'lifecycle',execution:'lifecycle',platform:'win32',channel:'web',version:'test',driver:'drivers/probe.mjs'},{id:'next',group:'mobile',execution:'mobile',platform:'android',channel:'next',driver:'mobile/runner.mjs'}];
 +  f.suite.cases=[{id:'windows',group:'lifecycle',execution:'lifecycle',platform:'win32',channel:'web',version:'0.0.0-test',driver:'drivers/probe.mjs'},{id:'next',group:'mobile',execution:'mobile',platform:'android',channel:'next',driver:'mobile/runner.mjs'}];
-@@ -235 +238 @@
+@@ -235 +238 @@ test('NEXT resumes offline preparation after a Windows pass without replaying it
 -  f.suite.cases=[{id:'windows',group:'lifecycle',execution:'lifecycle',platform:'win32',channel:'web',version:'test',driver:'drivers/probe.mjs'},{id:'next',group:'mobile',execution:'mobile',platform:'android',channel:'next',driver:'mobile/runner.mjs'}];
 +  f.suite.cases=[{id:'windows',group:'lifecycle',execution:'lifecycle',platform:'win32',channel:'web',version:'0.0.0-test',driver:'drivers/probe.mjs'},{id:'next',group:'mobile',execution:'mobile',platform:'android',channel:'next',driver:'mobile/runner.mjs'}];
-@@ -249 +252 @@
+@@ -249 +252 @@ test('NEXT resumes offline preparation after a Windows pass without replaying it
 -  const second=await f.launch('run');assert.equal(second.code,0,second.stdout+second.stderr);
 +  const second=await f.launch('run','--resume-condition='+join(f.directory,'Ready'));assert.equal(second.code,0,second.stdout+second.stderr);
-@@ -267 +270 @@
+@@ -267 +270 @@ test('a NEXT-only driver edit reruns NEXT and inherits unchanged AA evidence',as
 -  await execute(process.execPath,[join(f.root,'run.mjs'),'run','--output='+next,'--inherit-from='+f.output]);
 +  await execute(process.execPath,[join(f.root,'run.mjs'),'run','--candidate='+f.suite.candidate.path,'--source-evidence='+f.sourceEvidence,'--output='+next,'--inherit-from='+f.output]);
-@@ -272 +275 @@
+@@ -272 +275 @@ test('a NEXT-only driver edit reruns NEXT and inherits unchanged AA evidence',as
 -  await execute(process.execPath,[join(f.root,'run.mjs'),'run','--output='+final,'--inherit-from='+next]);
 +  await execute(process.execPath,[join(f.root,'run.mjs'),'run','--candidate='+f.suite.candidate.path,'--source-evidence='+f.sourceEvidence,'--output='+final,'--inherit-from='+next]);
-@@ -358 +361 @@
+@@ -358 +361 @@ test('cancelling while NEXT is prepared releases it without granting its phone o
 -  const child=spawn(process.execPath,[join(f.root,'run.mjs'),'run','--output='+f.output],{stdio:'ignore'}),done=new Promise(resolve=>child.once('exit',resolve));
 +  const child=spawn(process.execPath,[join(f.root,'run.mjs'),'run','--candidate='+f.suite.candidate.path,'--source-evidence='+f.sourceEvidence,'--output='+f.output],{stdio:'ignore'}),done=new Promise(resolve=>child.once('exit',resolve));
-@@ -491 +494 @@
+@@ -491 +494 @@ test('report-only changes inherit all behavior evidence; phone concurrency only
 -  writeFileSync(join(f.directory,'Ready'),'ready');assert.equal((await f.launch('run')).code,0);const count=f.calls().length;
 +  writeFileSync(join(f.directory,'Ready'),'ready');assert.equal((await f.launch('run','--resume-condition='+join(f.directory,'Ready'))).code,0);const count=f.calls().length;
-@@ -493,2 +496,2 @@
+@@ -493,2 +496,2 @@ test('report-only changes inherit all behavior evidence; phone concurrency only
 -  const second=join(f.directory,'second');await execute(process.execPath,[join(f.root,'run.mjs'),'run','--output='+second,'--inherit-from='+f.output]);assert.equal(f.calls().length,count);
 -  const third=join(f.directory,'third');await execute(process.execPath,[join(f.root,'run.mjs'),'run','--phone-jobs=2','--output='+third,'--inherit-from='+second]);assert.equal(f.calls().length,count+1);assert.equal(f.calls().at(-1).kind,'mobile');
 +  const second=join(f.directory,'second');await execute(process.execPath,[join(f.root,'run.mjs'),'run','--candidate='+f.suite.candidate.path,'--source-evidence='+f.sourceEvidence,'--output='+second,'--inherit-from='+f.output]);assert.equal(f.calls().length,count);
 +  const third=join(f.directory,'third');await execute(process.execPath,[join(f.root,'run.mjs'),'run','--candidate='+f.suite.candidate.path,'--source-evidence='+f.sourceEvidence,'--phone-jobs=2','--output='+third,'--inherit-from='+second]);assert.equal(f.calls().length,count+1);assert.equal(f.calls().at(-1).kind,'mobile');
-@@ -496 +499 @@
+@@ -496 +499 @@ test('report-only changes inherit all behavior evidence; phone concurrency only
 -  const fourth=join(f.directory,'fourth');await execute(process.execPath,[join(f.root,'run.mjs'),'run','--phone-jobs=2','--device-jobs=3','--output='+fourth,'--inherit-from='+third]);assert.equal(f.calls().length,count+2);assert.equal(f.calls().at(-1).kind,'mobile');
 +  const fourth=join(f.directory,'fourth');await execute(process.execPath,[join(f.root,'run.mjs'),'run','--candidate='+f.suite.candidate.path,'--source-evidence='+f.sourceEvidence,'--phone-jobs=2','--device-jobs=3','--output='+fourth,'--inherit-from='+third]);assert.equal(f.calls().length,count+2);assert.equal(f.calls().at(-1).kind,'mobile');
-@@ -509 +512 @@
+@@ -509 +512 @@ test('startup concurrency is opt-in, reaches the scheduler and changes execution
 -  await execute(process.execPath,[join(f.root,'run.mjs'),'run','--startup-jobs=4','--output='+expanded]);
 +  await execute(process.execPath,[join(f.root,'run.mjs'),'run','--candidate='+f.suite.candidate.path,'--source-evidence='+f.sourceEvidence,'--startup-jobs=4','--output='+expanded]);
-@@ -523 +526 @@
+@@ -523 +526 @@ test('declared cross-platform dependency runs first and unavailable dependency b
 -  f.suite.cases[0].dependsOn=['ssh'];writeFileSync(join(f.root,'Suite.json'),JSON.stringify(f.suite));writeFileSync(join(f.directory,'Ready'),'ready');assert.equal((await f.launch('run')).code,0);
 +  f.suite.cases[0].dependsOn=['ssh'];writeFileSync(join(f.root,'Suite.json'),JSON.stringify(f.suite));writeFileSync(join(f.directory,'Ready'),'ready');assert.equal((await f.launch('run','--resume-condition='+join(f.directory,'Ready'))).code,0);
-@@ -526 +529 @@
+@@ -526 +529 @@ test('declared cross-platform dependency runs first and unavailable dependency b
 -  const next=join(f.directory,'blocked');await assert.rejects(execute(process.execPath,[join(f.root,'run.mjs'),'run','--output='+next],{timeout:5000}),error=>error.code===1&&!error.killed);
 +  const next=join(f.directory,'blocked');await assert.rejects(execute(process.execPath,[join(f.root,'run.mjs'),'run','--candidate='+f.suite.candidate.path,'--source-evidence='+f.sourceEvidence,'--output='+next],{timeout:5000}),error=>error.code===1&&!error.killed);
-@@ -536 +539 @@
+@@ -536 +539 @@ test('build uses the same lock and command timer, resumes checks and validates s
 -  writeFileSync(join(workspace,'package.json'),JSON.stringify({version:'test',scripts}));const calls=join(f.directory,'BuildCalls'),fail=join(f.directory,'BuildFail');writeFileSync(fail,'');
 +  writeFileSync(join(workspace,'package.json'),JSON.stringify({version:'0.0.0-test',scripts}));const calls=join(f.directory,'BuildCalls'),fail=join(f.directory,'BuildFail');writeFileSync(fail,'');
-@@ -540 +543 @@
+@@ -540 +543 @@ const fs=require('node:fs'),p=require('node:path'),args=process.argv.slice(2);if
 -  const args=[join(f.root,'run.mjs'),'run','--build-workspace=fixture','--only=phone','--output='+f.output],options={env:{...process.env,PATH:bin+':'+process.env.PATH},timeout:10000};
 +  const args=[join(f.root,'run.mjs'),'run','--candidate='+f.suite.candidate.path,'--source-evidence='+f.sourceEvidence,'--build-workspace=fixture','--only=phone','--output='+f.output],options={env:{...process.env,PATH:bin+':'+process.env.PATH},timeout:10000};
-@@ -544 +547 @@
+@@ -544 +547 @@ const fs=require('node:fs'),p=require('node:path'),args=process.argv.slice(2);if
 -  const before=readFileSync(calls,'utf8');await assert.rejects(execute(process.execPath,[join(f.root,'run.mjs'),'run','--only=unknown','--build-workspace=fixture','--output='+f.output],options));assert.equal(readFileSync(calls,'utf8'),before);
 +  const before=readFileSync(calls,'utf8');await assert.rejects(execute(process.execPath,[join(f.root,'run.mjs'),'run','--candidate='+f.suite.candidate.path,'--source-evidence='+f.sourceEvidence,'--only=unknown','--build-workspace=fixture','--output='+f.output],options));assert.equal(readFileSync(calls,'utf8'),before);
-@@ -578,2 +581,2 @@
+@@ -578,2 +581,2 @@ test('changed recovery code reruns only that action and its declared session pre
 -  const output=join(f.directory,'changed'),res=await execute(process.execPath,[join(f.root,'run.mjs'),'run','--output='+output,'--inherit-from='+f.output]);
 -  assert.match(res.stdout,/"complete": true/);assert.equal(f.calls().length,priorCalls+1);
 +  const output=join(f.directory,'changed'),res=await execute(process.execPath,[join(f.root,'run.mjs'),'run','--candidate='+f.suite.candidate.path,'--source-evidence='+f.sourceEvidence,'--output='+output,'--inherit-from='+f.output]);
 +  assert.match(res.stdout,/"complete":\s*true/);assert.equal(f.calls().length,priorCalls+1);
-@@ -582,2 +585,2 @@
+@@ -582,2 +585,2 @@ test('changed recovery code reruns only that action and its declared session pre
 -  const onlyNext=join(f.directory,'only-next');const result=await execute(process.execPath,[join(f.root,'run.mjs'),'run','--only=relay-reconnect','--output='+onlyNext,'--inherit-from='+output]);
 -  assert.match(result.stdout,/"complete": true/);assert.equal(f.calls().length,priorCalls+1);
 +  const onlyNext=join(f.directory,'only-next');const result=await execute(process.execPath,[join(f.root,'run.mjs'),'run','--candidate='+f.suite.candidate.path,'--source-evidence='+f.sourceEvidence,'--only=relay-reconnect','--output='+onlyNext,'--inherit-from='+output]);
 +  assert.match(result.stdout,/"complete":\s*true/);assert.equal(f.calls().length,priorCalls+1);
-@@ -595,0 +599,34 @@
+@@ -595,0 +599,34 @@ test('a failed prerequisite is not automatically replayed by retrying its depend
 +
 +
 +test('successful cases without source evidence return incomplete and do not restart on repeat',async()=>{
@@ -746,17 +770,19 @@
 +  }finally{writeFileSync(release,'released');const result=await running;assert.equal(result.code,0,result.stdout+result.stderr);}
 + }finally{f.dispose()}
 +});
+diff --git a/windows-queue.mjs b/windows-queue.mjs
 --- a/windows-queue.mjs
 +++ b/windows-queue.mjs
-@@ -30 +30,2 @@
+@@ -30 +30,2 @@ export async function runWindows(context, out, selected, report) {
 -  await runQueue(selected.filter(row => row.channel === 'web'), windowsJobs, execute, stopped);
 +  const web=selected.filter(row=>row.channel==='web');
 +  await runQueue([...new Set(web.map(row=>row.version))],windowsJobs,async(version,lane)=>{for(const row of web.filter(row=>row.version===version)){if(stopped())break;await execute(row,lane);}},stopped);
-@@ -125,0 +127 @@
+@@ -125,0 +127 @@ async function runCase(row, lane, state) {
 +  assert(final.passed,'Stop and inspect the failed Windows case before reusing its host: '+row.id);
+diff --git a/workflow.mjs b/workflow.mjs
 --- a/workflow.mjs
 +++ b/workflow.mjs
-@@ -96,0 +97,11 @@
+@@ -96,0 +97,11 @@ export function readSourceEvidence(file, identity) {
 +  if (manifest.schema === 1 && manifest.mode === 'full' && manifest.candidate) {
 +    assert.equal(manifest.candidate.sha256, identity.sha256, 'Source evidence candidate differs');
 +    assert.equal(manifest.state, 'finished');assert.equal(manifest.outcome, 'passed');
@@ -768,18 +794,22 @@
 +    assert(manifest.build?.inputDigest&&manifest.build?.outputDigest,'Missing build identity');
 +    return {status:'passed',path,sha256:createHash('sha256').update(readFileSync(path)).digest('hex'),checks:manifest.checks};
 +  }
-@@ -109 +120 @@
+@@ -109 +120 @@ export function executionFiles(row, hashes, catalog = []) {
 -  const shared = new Set(['run.mjs','run-batch.mjs','catalog.mjs','events.mjs','timing.mjs','scheduler.mjs','workflow.mjs','preflight.mjs']);
 +  const shared = new Set(['run.mjs','run-batch.mjs','host-leases.mjs','summary.mjs','catalog.mjs','events.mjs','timing.mjs','scheduler.mjs','workflow.mjs','preflight.mjs']);
+diff --git a/catalog.mjs b/catalog.mjs
 --- a/catalog.mjs
 +++ b/catalog.mjs
-@@ -2 +2,3 @@
+@@ -2 +2,4 @@ export function catalogFor(suite){
 - const current=suite.cases.map(row=>({...row,group:row.group??'lifecycle',execution:row.execution??'lifecycle',history:[]}));
 + const retired=new Set(suite.retiredVersions??[]);
-+ const isRetired=row=>[row.version,row.definition?.version,row.originalDefinition?.version].some(version=>retired.has(version));
++ const excludedIds=new Set(suite.excludedCaseIds??[]),excludedChannels=new Set(suite.excludedChannels??[]);
++ const isRetired=row=>[row,row.definition,row.originalDefinition].filter(Boolean).some(value=>retired.has(value.version)||excludedIds.has(value.id)||excludedChannels.has(value.channel));
 + const current=suite.cases.filter(row=>!isRetired(row)).map(row=>({...row,group:row.group??'lifecycle',execution:row.execution??'lifecycle',history:[]}));
-@@ -5,0 +8 @@
+@@ -5,0 +9 @@ export function catalogFor(suite){
 +  if(isRetired(original))continue;
+diff --git a/mobile/host-identity.mjs b/mobile/host-identity.mjs
+new file mode 100644
 --- /dev/null
 +++ b/mobile/host-identity.mjs
 @@ -0,0 +1,8 @@
@@ -791,6 +821,8 @@
 + }
 + return transport==='aa'?'0.2.2-rc.3':'0.2.2-rc.5';
 +}
+diff --git a/mobile/plugin-dependencies.mjs b/mobile/plugin-dependencies.mjs
+new file mode 100644
 --- /dev/null
 +++ b/mobile/plugin-dependencies.mjs
 @@ -0,0 +1,39 @@

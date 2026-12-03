@@ -5,7 +5,7 @@
     {
       "path": "SKILL.md",
       "before": "3f499b58ae86ee2e42c53a9e1555adc42eee14de1f091511839ef15637cbb7be",
-      "after": "b1cbe6db4cf4818c8aa243a4f93376d678ffd2c208c356b965a9153f9f9538eb",
+      "after": "24b989874f768e711682890840d4d0118c6c48362efb3e39827595398ea02da0",
       "beforeLines": 59,
       "afterLines": 67
     },
@@ -26,9 +26,9 @@
     {
       "path": "references/implemented-runner.md",
       "before": null,
-      "after": "77dfa2904d70799f9a0de390137f93acfa83e4b4564b1aa025f088a72397a57e",
+      "after": "ad8c0fa8b0439e45cc71308af631b4193b4d513c9c5d1b768e477fe9e3261581",
       "beforeLines": 0,
-      "afterLines": 52
+      "afterLines": 56
     },
     {
       "path": "references/resource-lifecycle.md",

@@ -21,6 +21,6 @@ node scripts/acceptance/integration/apply.mjs --bundle skill --root /技能目�
 node scripts/acceptance/integration/support-scope.mjs --root /外层/source/compatibility_package/dsh-super-code/acceptance
 ```
 
-核对待调整文件后加 `--apply`，会从当前矩阵和三系统宿主映射移除三个退役版本，并登记 `retiredVersions`；保留历史用例、其它配置及已安装程序。先结束正在运行的队列，再调整配置。重新执行不会产生额外改动。
+核对待调整文件后加 `--apply`，会从当前矩阵和三系统宿主映射移除三个退役版本，并登记 `retiredVersions`；同时按用户要求登记 NEXT 的 `excludedChannels` 和 `excludedCaseIds`，从当前与历史队列排除 NEXT；保留历史用例、其它配置及已安装程序。先结束正在运行的队列，再调整配置。重新执行不会产生额外改动。
 
 补丁使用零行上下文，并由逐文件前摘要保护；应用时需要 `--unidiff-zero`。前摘要不匹配时必须合并，不能靠减少上下文绕过文件身份校验。

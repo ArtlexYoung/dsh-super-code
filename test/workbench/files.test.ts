@@ -1,21 +1,25 @@
-import test from 'node:test'
+import test, { type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, writeFile, readFile, symlink, rm, open, stat, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
+import { tmpdir } from 'node:os'
 import { Context } from '@deepseek-ai/cordis'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import { WorkbenchFiles, MAX_FILE_BYTES } from '../../src/workbench/files.js'
 import { decodeFile, encodeFile, type FileEncoding } from '../../src/workbench/text-encoding.js'
 import { validationRoot } from '../validation-root.js'
 
-async function fixture(t: any) {
-  await mkdir(validationRoot, { recursive: true })
-  const directory = await mkdtemp(join(validationRoot, 'workbench-')), root = join(directory, 'project')
-  await mkdir(root)
+async function fixture(t: TestContext, parent = validationRoot) {
+  await mkdir(parent, { recursive: true })
+  const directory = await mkdtemp(join(parent, 'workbench-')), root = join(directory, 'project')
   const ctx = new Context()
+  t.after(async () => {
+    try { await ctx.fiber.dispose() }
+    finally { await rm(directory, { recursive: true, force: true }) }
+  })
+  await mkdir(root)
   await ctx.plugin(LocalFileSystem, { cwd: root, diffBasisMaxBytes: 10 * 1024 * 1024 })
   const files = new WorkbenchFiles(ctx.fs, async id => { if (id !== 'session') throw new Error('WORKBENCH_SESSION'); return { cwd: root } })
-  t.after(async () => { await ctx.fiber.dispose(); await rm(directory, { recursive: true, force: true }) })
   return { files, root, directory, ctx }
 }
 
@@ -108,7 +112,7 @@ test('索引跳过依赖和循环链接，保留中文源文件并限制大文�
 
 
 test('工作台以 64 KiB 块打开和编辑 1 GiB 文件，保留跨界 Unicode、CRLF 和未修改的内容', { timeout: 120_000 }, async t => {
-  const { files, root, ctx } = await fixture(t)
+  const { files, root, ctx } = await fixture(t, tmpdir())
   const path = 'large.txt', bytes = 1024 ** 3, disk = join(root, path)
   const pattern = Buffer.from('abcdefgh0123456\n'.repeat(65_536))
   const output = await open(disk, 'w')

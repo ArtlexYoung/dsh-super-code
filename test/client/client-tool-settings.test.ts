@@ -128,7 +128,7 @@ function viewFixture(statusAvailable = true) {
   const effects: Function[] = []
   const React = { Fragment: 'fragment', createElement: (type: any, props: any, ...children: any[]) => ({ type, props: props ?? {}, children }),
     useState: (initial: any) => { const index = cursor++; if (!(index in values)) values[index] = initial; return [values[index], (value: any) => { values[index] = typeof value === 'function' ? value(values[index]) : value }] },
-    useRef: (initial: any) => ({ current: initial }), useEffect: (effect: Function) => effects.push(effect), useLayoutEffect() {},
+    useRef: (initial: unknown) => { const index = cursor++; if (!(index in values)) values[index] = { current: initial }; return values[index] }, useEffect: (effect: Function) => effects.push(effect), useLayoutEffect() {},
     useSyncExternalStore: (_subscribe: any, get: any) => get(), useMemo: (get: any) => get(),
   }
   const scheduled: Function[] = []
@@ -247,6 +247,9 @@ test('a failed delete retains its draft and saved profile, then explicit retry p
 })
 test('a delete conflict never overwrites another page and reload requires a visible confirmation', async () => {
   const f = viewFixture()
+  f.render()
+  const cleanups = f.effects.map(effect => effect())
+  await new Promise(resolve => setImmediate(resolve))
   f.failSave('conflict')
   confirmDelete(openDelete(f)).props.onClick(); await f.editor.flush()
   let nodes = f.render()
@@ -259,6 +262,7 @@ test('a delete conflict never overwrites another page and reload requires a visi
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(f.editor.getSnapshot().draft.custom.length, 1)
   assert.equal(f.editor.getSnapshot().error, '')
+  for (const cleanup of cleanups) cleanup?.()
 })
 test('confirmation reflects revoked write access before committing a delete', () => {
   const f = viewFixture(); openDelete(f); f.writable(false)
@@ -361,7 +365,7 @@ test('actual Tools component reports a failed status response without replaying 
   const cleanups = f.effects.map(effect => effect())
   await new Promise(resolve => setImmediate(resolve))
   await f.scheduled.at(-1)!()
-  assert(f.render().some(node => node.children.includes('tools.error.connection')))
+  assert(f.render().some(node => node.children.includes('tools.error.readStatus')))
   assert.equal(f.writes(), 0)
   assert.deepEqual(f.editor.getSnapshot().draft, configuration())
   for (const cleanup of cleanups) cleanup?.()

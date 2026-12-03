@@ -70,9 +70,10 @@ function apply(ctx) {
     updateWorkbench({ preference, ui })
   })
   ctx.inject(['remote.superCodeWorkbench', 'remote.superCodeConnection'], ready => {
+    const subscribeReset = listener => ready.on('connection/reset', listener)
     ready.slots.inject('conversation.session.header.actions', () => ready.slots.register({
       name: 'conversation.session.header.actions', id: 'super-code-directory-recovery', order: 140, locale: LOCALE_NS,
-      inject: () => ({ api: ready.remote.superCodeWorkbench, directoryApi: ready.remote.superCodeConnection, openSession: id => navigation.openSession(id) }),
+      inject: () => ({ api: ready.remote.superCodeWorkbench, directoryApi: ready.remote.superCodeConnection, subscribeReset, openSession: id => navigation.openSession(id) }),
     }, DirectoryRecovery))
   })
   const strengthStore = createStrengthSettings(ctx)

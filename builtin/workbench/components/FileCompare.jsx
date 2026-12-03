@@ -50,7 +50,8 @@ export function FileCompare({ panel, workbench, Button, t, palette }) {
       <input aria-label={t('fileCompareTarget')} placeholder={t('fileCompareTarget')} value={target} autoFocus onChange={event => { request.current?.abort.abort(); setRead(null); setPending(null); setError(null); setSelection(null); setTarget(event.target.value); setDiff(null); }} />
       <Button type="submit" disabled={busy || !target || target === panel.path}>{t(busy ? 'working' : 'fileCompare')}</Button>
     </form>
-    {(failure || catalog.error) && <p role="alert">{failure || errorText(catalog.error, t)}</p>}
+    {failure && <p role="alert">{failure}</p>}
+    {catalog.error && <p role="alert">{errorText(catalog.error, t)}{' '}<Button onClick={files.reset}>{t('fileSearchRetry')}</Button></p>}
     {diff ? <GitDiff diff={diff} labels={[panel.path, diff.target]} palette={palette} t={t} Button={Button} /> : <>
       <p className="sc-wb-setting-note" role="status">{busy ? <span className="sc-action-wait sc-wb-diff-wait"><span title={target}>{message(t, 'fileCompareReading', { path: target })}</span></span> : t(catalog.searching ? 'loading' : 'fileCompareHint')}</p>
       {catalog.truncated && <small>{t('fileSearchLimit')}</small>}

@@ -7,7 +7,10 @@ import { BrowserScreen } from './Screen.jsx';
 export function BrowserPanel({ api, Button, t, revealConversation = () => {}, active = true, resizing = true }) {
   const [availability, setAvailability] = useState(null), [enabled, setEnabled] = useState(() => api.enabled), [phase, setPhase] = useState('off');
   const [error, setError] = useState(''), [frame, setFrame] = useState(null), [address, setAddress] = useState('');
-  const [picking, setPicking] = useState(false), [element, setElement] = useState(null), [note, setNote] = useState('');
+  const [picking, setPicking] = useState(false), [selection, setSelection] = useState(null);
+  const [availabilityError, setAvailabilityError] = useState(''), [availabilityAttempt, retryAvailability] = useState(0);
+  const selectionVersion = useRef(0);
+  function clearSelection() { selectionVersion.current++; setSelection(null); setPicking(false); }
   const [visible, setVisible] = useState(!document.hidden), [notes, setNotes] = useState(0);
   const commands = useRef(Promise.resolve());
   const navigationOwner = useRef(null), [navigation, setNavigation] = useState(null);
@@ -18,9 +21,14 @@ export function BrowserPanel({ api, Button, t, revealConversation = () => {}, ac
   const lastUrl = useRef(''), lifetime = useRef(null), host = useRef(null), intersecting = useRef(true);
   useEffect(() => {
     const abort = new AbortController();
-    void api.availability(abort.signal).then(value => { setAvailability(value); if (value.available && api.enabled) setEnabled(true); }).catch(error => { if (!abort.signal.aborted) setError(errorText(error, t)); });
+    setAvailability(null); setAvailabilityError('');
+    void api.availability(abort.signal).then(value => {
+      if (abort.signal.aborted) return;
+      setAvailability(value);
+      if (value.available && api.enabled) setEnabled(true);
+    }).catch(error => { if (!abort.signal.aborted) setAvailabilityError(errorText(error, t)); });
     return () => abort.abort();
-  }, [api, t]);
+  }, [api, t, availabilityAttempt]);
   useEffect(() => {
     const update = () => setVisible(!document.hidden && intersecting.current);
     document.addEventListener('visibilitychange', update);
@@ -42,12 +50,12 @@ export function BrowserPanel({ api, Button, t, revealConversation = () => {}, ac
           if (abort.signal.aborted) return;
           if (event.kind === 'closed') throw new Error(event.error);
           setFrame(event);
-          if (lastUrl.current !== event.url) { lastUrl.current = event.url; setAddress(event.url === 'about:blank' ? '' : event.url); setElement(null); }
+          if (lastUrl.current !== event.url) { lastUrl.current = event.url; setAddress(event.url === 'about:blank' ? '' : event.url); clearSelection(); }
         }
         if (!abort.signal.aborted) throw new Error('WORKBENCH_BROWSER_CLOSED');
       } catch (error) { if (!abort.signal.aborted) { setError(errorText(error, t)); setEnabled(false); setPhase('off'); } }
     })();
-    return () => { abort.abort(); lifetime.current = null; setPhase('off'); void connection?.close().catch(() => {}); };
+    return () => { abort.abort(); lifetime.current = null; selectionVersion.current++; setPhase('off'); void connection?.close().catch(() => {}); };
   }, [api, enabled, availability?.available, visible, active, t]);
   async function command(action) {
     if (!lifetime.current || phase !== 'live') return;
@@ -60,29 +68,37 @@ export function BrowserPanel({ api, Button, t, revealConversation = () => {}, ac
   async function navigate(action) {
     const owner = lifetime.current;
     if (!owner || navigationOwner.current === owner) return;
-    navigationOwner.current = owner; setNavigation(owner);
+    navigationOwner.current = owner; setNavigation(owner); clearSelection();
     try { await command(action); }
     finally {
       if (navigationOwner.current === owner) { navigationOwner.current = null; setNavigation(null); }
     }
   }
   const select = async point => {
-    const selected = await command({ action: 'select', ...point });
-    if (selected?.element) { setElement(selected.element); setPicking(false); }
+    const version = ++selectionVersion.current;
+    const result = await command({ action: 'select', ...point });
+    if (selectionVersion.current !== version || !result?.element || result.element.url !== lastUrl.current) return;
+    setSelection({ version, element: result.element }); setPicking(false);
   };
+  const togglePicking = () => {
+    clearSelection(); setPicking(!picking);
+  };
+  const closeNote = () => setSelection(current => current === selection ? null : current);
   const addNote = () => {
-    setNotes(value => value + 1); setElement(null); setNote('');
-    revealConversation();
+    setNotes(value => value + 1); closeNote(); revealConversation();
   };
+  const element = selection?.element;
   const live = phase === 'live';
   const navigating = live && navigation !== null && navigation === lifetime.current;
   return <section ref={host} className="sc-wb-browser" aria-label={t('browserTitle')}>
     <BrowserHeading phase={phase} navigating={navigating} enabled={enabled} paused={!visible || !active} availability={availability} change={value => { api.enabled = value; setEnabled(value); }} t={t} />
-    <BrowserNavigation address={address} change={setAddress} live={live} navigating={navigating} frame={frame} picking={picking} pick={() => setPicking(value => !value)} command={navigate} Button={Button} t={t} />
+    <BrowserNavigation address={address} change={setAddress} live={live} navigating={navigating} frame={frame} picking={picking} pick={togglePicking} command={navigate} Button={Button} t={t} />
     {error && <p className="sc-browser-error" role="alert">{error}</p>}
-    <BrowserAvailability availability={availability} enabled={enabled} enable={() => { api.enabled = true; setEnabled(true); }} Button={Button} t={t} />
+    {availabilityError ? <div className="sc-browser-error"><span role="alert">{availabilityError}</span>{' '}
+      <Button onClick={() => retryAvailability(value => value + 1)}>{t('retryOperation')}</Button></div> :
+      <BrowserAvailability availability={availability} enabled={enabled} enable={() => { api.enabled = true; setEnabled(true); }} Button={Button} t={t} />}
     {enabled && <BrowserScreen frame={frame} live={live} resizing={resizing && active} focusEpoch={focusEpoch} picking={picking} element={element} command={command} select={select} t={t} />}
-    {element && <BrowserNote api={api} element={element} note={note} change={setNote} close={() => setElement(null)} added={addNote} Button={Button} t={t} />}
+    {element && <BrowserNote key={selection.version} api={api} element={element} close={closeNote} added={addNote} Button={Button} t={t} />}
     <BrowserFooter picking={picking} notes={notes} t={t} />
   </section>;
 }

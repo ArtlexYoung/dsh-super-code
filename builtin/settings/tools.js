@@ -34,7 +34,8 @@ function ToolSettings({ api, editor, t, active }) {
   const editing = useSyncExternalStore(editor.subscribe, editor.getSnapshot, editor.getSnapshot)
   const [selected, setSelected] = useState(''), [sessions, setSessions] = useState([]), [error, setError] = useState('')
   const [busy, setBusy] = useState(false), [confirmation, setConfirmation] = useState('')
-  const dialog = useRef(null)
+  const [configurationError, setConfigurationError] = useState(false), [statusError, setStatusError] = useState(false)
+  const dialog = useRef(null), reloadConfiguration = useRef(null)
   useEffect(() => {
     if (!active) { setConfirmation(''); return undefined }
     if (!confirmation) return undefined
@@ -53,46 +54,58 @@ function ToolSettings({ api, editor, t, active }) {
       if (element.open) element.close()
     }
   }, [active, confirmation])
-  const reload = async () => {
-    setBusy(true)
-    try {
-      const response = await api.readConfig()
-      if (!response.ok) throw new Error('Remote unavailable')
-      editor.receive(response.value); setSessions(response.value.sessions); setError('')
-    } catch { setError('connection') }
-    finally { setBusy(false) }
-  }
   useEffect(() => {
     if (!active) return undefined
-    let disposed = false, timer
-    const read = async () => {
+    let disposed = false, timer, generation = 0, reloading = false, needsConfiguration = true
+    const read = async (current, replaceDraft = false) => {
+      const previous = editor.getSnapshot().snapshot
       try {
-        await editor.flush()
-        if (editor.hasChanges()) return
         const response = await api.readConfig()
-        if (disposed) return
+        if (!current()) return
         if (!response.ok) throw new Error('Remote unavailable')
-        editor.receive(response.value)
+        needsConfiguration = false
+        setConfigurationError(false); setStatusError(false)
+        if (replaceDraft) setError('')
+        // A draft or acknowledged edit may have arrived while the read was pending.
+        if (replaceDraft || !editor.hasChanges() && editor.getSnapshot().snapshot === previous) editor.receive(response.value)
         setSessions(response.value.sessions)
-        setError('')
-      } catch { if (!disposed) setError('connection') }
-    }
-    const status = async () => {
-      try {
-        const result = await api.status()
-        if (!result.ok) throw new Error('Remote unavailable')
-        if (!disposed) setSessions(result.value)
+      } catch {
+        if (current()) { needsConfiguration = true; setConfigurationError(true) }
       }
-      catch { if (!disposed) setError('connection') }
-      finally { if (!disposed) timer = setTimeout(status, 2000) }
     }
-    void read()
-    timer = setTimeout(status, 2000)
-    return () => { disposed = true; clearTimeout(timer) }
+    const poll = async () => {
+      const request = generation
+      const current = () => !disposed && request === generation
+      if (!reloading) {
+        if (needsConfiguration && !editor.hasChanges()) await read(current)
+        else {
+          try {
+            const result = await api.status()
+            if (!result.ok) throw new Error('Remote unavailable')
+            if (current()) { setSessions(result.value); setStatusError(false) }
+          } catch { if (current()) setStatusError(true) }
+        }
+      }
+      if (!disposed) timer = setTimeout(poll, 2000)
+    }
+    reloadConfiguration.current = async () => {
+      if (reloading) return
+      reloading = true; generation++; setBusy(true)
+      const current = () => !disposed
+      try { await read(current, true) }
+      finally { reloading = false; if (current()) setBusy(false) }
+    }
+    void poll()
+    return () => {
+      disposed = true; clearTimeout(timer); reloadConfiguration.current = null
+      if (reloading) setBusy(false)
+    }
   }, [active, api, editor])
+  const reload = () => reloadConfiguration.current?.()
   const snapshot = editing.snapshot
-  if (!snapshot) return React.createElement(Callout, { tone: error ? 'error' : 'info',
-    action: error && React.createElement(ActionButton, { disabled: busy, onClick: reload }, t('budget.reload')) }, t(error ? 'tools.error.connection' : 'tools.loading'))
+  const readError = configurationError ? 'tools.error.readConfiguration' : statusError ? 'tools.error.readStatus' : ''
+  if (!snapshot) return React.createElement(Callout, { tone: readError ? 'error' : 'info',
+    action: readError && React.createElement(ActionButton, { disabled: busy, onClick: reload }, t('budget.reload')) }, t(readError || 'tools.loading'))
   const configuration = editing.draft
   const profiles = [...snapshot.builtins, ...configuration.custom]
   const profile = profiles.find(value => value.id === (selected || configuration.activeId)) ?? profiles[0]
@@ -147,6 +160,7 @@ function ToolSettings({ api, editor, t, active }) {
           ...failed.map(session => React.createElement('p', { key: session.sessionId }, React.createElement('code', null, session.sessionId), ' ', session.error))),
         React.createElement(SaveIndicator, { state: autosaveState(editing), t }),
         !snapshot.writable && React.createElement(Callout, {}, t('tools.readonly')),
+        readError && !error && !editing.error && React.createElement(Callout, { tone: 'error' }, t(readError)),
         (error || editing.error) && React.createElement(Callout, { tone: 'error',
           action: React.createElement(ActionButton, { disabled: busy, onClick: error === 'connection' || editing.error === 'conflict'
             ? () => setConfirmation('reload') : () => editor.retry() }, t(error === 'connection' || editing.error === 'conflict' ? 'budget.reload' : 'save.retry')) },

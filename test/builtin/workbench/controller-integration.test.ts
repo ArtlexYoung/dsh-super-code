@@ -356,7 +356,7 @@ test('真实磁盘与两个控制器：学习请求读取同项目另一会话�
   assert.equal(requests[0].buffers.find((buffer: any) => buffer.path === 'main.ts')?.text, '// shared draft\nconst value = 1;\nconst tail = 2;\n')
 })
 
-test('真实磁盘：替换部分失败后撤销保存失败仍保留草稿，可重试保存并重做', async t => {
+test('真实磁盘：全局替换的撤销写入失败时保持两视图和撤销记录，重试后可重做', async t => {
   const { create, api, files, read } = await fixture(t, { 'first.ts': 'old', 'second.ts': 'old' }), first = await create(), second = await create()
   await first.visit({ file: 'first.ts' }); await second.visit({ file: 'first.ts' })
   const save = api.save
@@ -370,9 +370,9 @@ test('真实磁盘：替换部分失败后撤销保存失败仍保留草稿，�
   rejected = 'first.ts'
   await assert.rejects(first.undo(), /write rejected/)
   assert.equal(await read('first.ts'), 'new')
-  for (const view of [first, second]) { assert.equal(text(view), 'old'); assert.equal(view.documents.get('first.ts').dirty, true) }
+  for (const view of [first, second]) { assert.equal(text(view), 'new'); assert.equal(view.documents.get('first.ts').dirty, false) }
   rejected = ''
-  await first.save(); assert.equal(await read('first.ts'), 'old')
+  await first.undo(); assert.equal(await read('first.ts'), 'old')
   await first.undo('redo'); assert.equal(await read('first.ts'), 'new')
   for (const view of [first, second]) { assert.equal(text(view), 'new'); assert.equal(view.documents.get('first.ts').dirty, false) }
 })
@@ -1282,4 +1282,55 @@ test('工作台可手动以 GBK 重开并保存，且从全局搜索跳到大文
   assert.equal(controller.snapshot().largeFile.jump.block, 1)
   await writeFile(join(root, large), 'new version')
   await assert.rejects(controller.visit({ ...match.matches[0], file: large, version: match.version }), /WORKBENCH_SEARCH_FILE_CHANGED/)
+})
+
+test('切换文件格式后同步另一视图，较旧的读取不能覆盖下一次转换', async t => {
+  const { create, api, read } = await fixture(t, { 'main.ts': 'line one\nline two\n' })
+  let reads = 0
+  const first = await create({ async read(path: string, signal?: AbortSignal) { reads++; return api.read(path, signal) } })
+  const release = Promise.withResolvers<void>()
+  const peerFinished = Promise.withResolvers<void>()
+  let holdRead = false, held = false
+  const second = await create({ async read(path: string, signal?: AbortSignal) {
+    const result = await api.read(path, signal)
+    if (holdRead && path === 'main.ts' && result.text.includes('\r\n') && !held) {
+      held = true; await release.promise; peerFinished.resolve()
+    }
+    return result
+  } })
+  await first.visit({ file: 'main.ts' }); await second.visit({ file: 'main.ts' })
+  holdRead = true; reads = 0
+  try {
+    await first.formatFileProperties('main.ts', { kind: 'eol', value: 'crlf' })
+    assert.equal(second.snapshot().fileFormat.eol, 'crlf')
+    await first.formatFileProperties('main.ts', { kind: 'eol', value: 'cr' })
+    await waitFor(() => second.snapshot().fileFormat.eol === 'cr', '第二次转换同步到另一视图')
+  } finally {
+    release.resolve()
+    if (held) await peerFinished.promise
+  }
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(await read(), 'line one\rline two\r')
+  assert.equal(second.snapshot().fileFormat.eol, 'cr')
+  assert.equal(second.documents.get('main.ts').original, await read())
+  assert.equal(reads, 2, '每次格式转换只由发起视图读取一次')
+  assert.equal(held, false, '其他视图直接使用同一份缓冲区')
+})
+
+test('按 GBK 打开的文件发生保存冲突后，按原编码读取并合并磁盘内容', async t => {
+  const { create, files, root } = await fixture(t, { 'main.ts': 'seed' })
+  const path = join(root, 'main.ts')
+  const writeGbk = (suffix: string) => writeFile(path, Buffer.concat([Buffer.from([0xc2, 0xa9]), Buffer.from(`\n${suffix}\n`)]))
+  await writeGbk('before')
+  const view = await create({ openEncodedFile: (path: string, encoding: 'gbk', signal?: AbortSignal) => files.open('demo', path, signal, encoding) })
+  await view.openAsGbk('main.ts')
+  edit(view, 0, 0, 'draft ')
+  await writeGbk('after external')
+  await assert.rejects(view.save(), /WORKBENCH_CONFLICT/)
+  const conflict = await view.readSaveConflict('main.ts')
+  assert.equal(conflict.disk.text, '漏\nafter external\n')
+  assert.equal(conflict.merged, 'draft 漏\nafter external\n')
+  await view.applySaveConflict(conflict, conflict.merged)
+  await view.save()
+  assert.deepEqual(await readFile(path), Buffer.concat([Buffer.from('draft '), Buffer.from([0xc2, 0xa9]), Buffer.from('\nafter external\n')]))
 })

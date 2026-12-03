@@ -5,12 +5,13 @@ export const MAX_RECOVERY_BYTES = 64 * 1024 * 1024;
 const entriesSchema = z.lazy(() => {
   const path = z.string().check(z.minLength(1), z.maxLength(4096), z.refine(value => !/[\\\0:]/.test(value) && !value.startsWith('/') && !value.split('/').some(part => !part || part === '..' || part === '.')));
   const diskVersion = z.string().check(z.minLength(1));
-  const text = z.object({ path, text: z.string(), original: z.string(), diskVersion });
+  const encoding = z.optional(z.literal('gbk'));
+  const text = z.object({ path, text: z.string(), original: z.string(), diskVersion, encoding });
   const blockBytes = 64 * 1024;
   const change = z.object({ offset: z.int().check(z.nonnegative(), z.multipleOf(blockBytes)), text: z.string().check(z.maxLength(blockBytes * 4), z.refine(value => !value.includes('\0') && !/[\uD800-\uDFFF]/u.test(value))) });
   const changes = z.array(change).check(z.minLength(1), z.maxLength(128), z.refine(value => new Set(value.map(entry => entry.offset)).size === value.length &&
     value.reduce((bytes, entry) => bytes + new TextEncoder().encode(entry.text).length, 0) <= 2 * 1024 ** 2));
-  const large = z.object({ kind: z.literal('large'), path, diskVersion, block: z.int().check(z.nonnegative()), changes });
+  const large = z.object({ kind: z.literal('large'), path, diskVersion, block: z.int().check(z.nonnegative()), changes, encoding });
   return z.array(z.union([large, text])).check(z.maxLength(100));
 });
 const recordSchema = z.lazy(() => z.object({ version: z.literal(1), revision: z.int().check(z.positive()),

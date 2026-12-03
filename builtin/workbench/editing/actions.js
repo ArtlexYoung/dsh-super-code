@@ -1,6 +1,8 @@
+import { ChangeSet } from '@codemirror/state';
 import { createBuffer } from '../buffer.js';
 import { asText, textChanges, undoChanges, mapChanges } from './history.js';
 import { replaceProject } from './replace.js';
+import { readTextFile } from './file-format.js';
 import { checkProjectMove, moveProjectFile, undoMove } from './move.js';
 
 function fileRequest(project, input) {
@@ -61,19 +63,35 @@ export async function undoEdit(editing, direction) {
 }
 
 async function undoText(editing, entry, direction, assertContext) {
-  const { project, api, owner, documents } = editing, disk = await api.read(entry.path);
+  const { project, api, owner, documents } = editing;
+  const open = project.documents.get(entry.path);
+  const disk = await readTextFile(api, entry.path, open?.encoding);
   assertContext();
-  let doc = project.documents.get(entry.path);
-  if (!doc) { doc = createBuffer(disk); project.documents.set(entry.path, doc); }
-  documents.set(entry.path, doc);
+  const doc = open || createBuffer(disk);
   const local = doc.state?.doc || asText(doc.text), original = asText(doc.original);
-  const external = textChanges(original, asText(disk.text));
-  if (!external.empty) editing.applyText(entry.path, mapChanges(external, textChanges(original, local)));
-  doc.original = disk.text; doc.version = disk.version;
-  const before = doc.state?.doc || asText(doc.text), change = undoChanges(entry, before);
-  editing.applyText(entry.path, change);
-  project.history.complete(owner, direction, entry, { kind: 'text', path: entry.path, before, after: change.apply(before), changes: change, saved: entry.saved });
-  if (entry.saved) await editing.persist(entry.path); else editing.schedule(entry.path);
+  const diskChanges = textChanges(original, asText(disk.text));
+  const external = diskChanges.empty ? ChangeSet.empty(local.length) : mapChanges(diskChanges, textChanges(original, local));
+  const before = external.apply(local), change = undoChanges(entry, before), after = change.apply(before);
+  const combined = external.compose(change);
+  let saved;
+  if (entry.saved) {
+    const separator = disk.text.includes('\r\n') ? '\r\n' : disk.text.includes('\r') ? '\r' : '\n';
+    saved = await api.save({ path: entry.path, text: after.sliceString(0, after.length, separator), version: disk.version,
+      ...(disk.encoding ? { encoding: disk.encoding } : {}) });
+  }
+  if (!open) project.documents.set(entry.path, doc);
+  if (editing.project === project) documents.set(entry.path, doc);
+  if (saved) {
+    editing.acceptDisk(doc, { ...saved, encoding: disk.encoding }, project, combined);
+    project.publish({ kind: 'saved', path: entry.path });
+  }
+  if (!saved) {
+    doc.original = disk.text; doc.version = disk.version;
+    if (!combined.empty) editing.applyText(entry.path, combined, project);
+    if (!doc.dirty) doc.writers.clear();
+    editing.schedule(entry.path);
+  }
+  project.history.complete(owner, direction, entry, { kind: 'text', path: entry.path, before, after, changes: change, saved: entry.saved });
   return entry;
 }
 

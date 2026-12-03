@@ -588,3 +588,20 @@ test('official shell scope autosaves independently and survives other tabs and a
   reopened.change({ windowsBashForOfficialPresets: 'true' }); await reopened.flush()
   assert.equal(reopened.getSnapshot().error, 'invalid')
 })
+
+test('a late settings read failure uses the newer successful read across sections', async () => {
+  const started = Promise.withResolvers<void>(), release = Promise.withResolvers<void>()
+  const latest = { revision: 3, generation: 'current', writable: true, configuration: { maxTasks: 16 } }
+  let reads = 0
+  const settings = createBudgetEditors({ async readConfig() {
+    if (++reads === 1) { started.resolve(); await release.promise; return { ok: false } }
+    return { ok: true, value: latest }
+  } })
+  const older = settings.readConfig()
+  await started.promise
+  try { assert.deepEqual((await settings.readConfig()).value, latest) }
+  finally { release.resolve() }
+  const response = await older
+  assert.equal(response.ok, true)
+  assert.deepEqual(response.value, latest)
+})

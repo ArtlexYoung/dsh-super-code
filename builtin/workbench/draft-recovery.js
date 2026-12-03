@@ -24,7 +24,7 @@ export function createDraftRecovery(store, t) {
   function projectChanged(tracker, event) {
     if (event.kind === 'beforeMove') {
       if (!tracker.loaded || tracker.state.loading || tracker.state.blocked) throw new Error('WORKBENCH_MOVE_RECOVERY');
-      if (tracker.candidates.has(event.to)) throw new Error('WORKBENCH_MOVE_RECOVERY');
+      if (tracker.consuming === event.from || tracker.candidates.has(event.to)) throw new Error('WORKBENCH_MOVE_RECOVERY');
       return;
     }
     if (event.kind === 'move') {
@@ -38,36 +38,44 @@ export function createDraftRecovery(store, t) {
     }
     if (['text', 'largeEdit', 'saved', 'files'].includes(event.kind)) schedule(tracker);
   }
-  function capture(tracker) {
+  function capture(tracker, consumed) {
     const entries = new Map(tracker.candidates);
+    entries.delete(consumed);
     if (tracker.finalEntries) {
       for (const entry of tracker.finalEntries) if (!entries.has(entry.path)) entries.set(entry.path, entry);
       return [...entries.values()];
     }
     for (const [path, doc] of tracker.project.documents) {
-      if (tracker.candidates.has(path) || !doc.dirty || !doc.writers.has(tracker.owner)) continue;
-      const common = { path, diskVersion: doc.version };
+      if (entries.has(path) || !doc.dirty || !doc.writers.has(tracker.owner)) continue;
+      const encoding = doc.large?.encoding ?? doc.encoding;
+      const common = { path, diskVersion: doc.version, ...(encoding === 'gbk' ? { encoding } : {}) };
       entries.set(path, doc.large ? { kind: 'large', ...common, block: doc.block, changes: doc.changes() }
         : { ...common, text: doc.text, original: doc.original });
     }
     return [...entries.values()];
   }
+  function write(tracker, entries, content, consumed) {
+    tracker.consuming = consumed;
+    tracker.pending = Promise.resolve().then(() => store.save(tracker.root, entries, tracker.revision)).then(record => {
+      tracker.revision = record.revision; tracker.content = content;
+      if (consumed !== undefined) tracker.candidates.delete(consumed);
+      publish(tracker, { candidates: [...tracker.candidates.keys()], updatedAt: record.updatedAt, error: '', blocked: false });
+    }).catch(error => {
+      publish(tracker, { error: errorText(error, t), blocked: error.message === 'WORKBENCH_RECOVERY_CHANGED' });
+      throw error;
+    }).finally(() => {
+      tracker.pending = null; tracker.consuming = undefined; publish(tracker, { busy: false });
+      if (tracker.again) { tracker.again = false; schedule(tracker); }
+    });
+    publish(tracker, { busy: true });
+    return tracker.pending;
+  }
   async function flush(tracker) {
     clearTimeout(tracker.timer);
     if (!tracker.loaded || tracker.state.blocked) return;
-    if (tracker.pending) { tracker.again = true; return tracker.pending; }
+    if (tracker.pending) { tracker.again = true; await tracker.pending.catch(() => {}); return; }
     const entries = capture(tracker), content = JSON.stringify(entries);
-    if (content === tracker.content) return;
-    publish(tracker, { busy: true });
-    tracker.pending = Promise.resolve().then(() => store.save(tracker.root, entries, tracker.revision)).then(record => {
-      tracker.revision = record.revision; tracker.content = content;
-      publish(tracker, { updatedAt: record.updatedAt, error: '', blocked: false });
-    }).catch(error => publish(tracker, { error: errorText(error, t), blocked: error.message === 'WORKBENCH_RECOVERY_CHANGED' }))
-      .finally(() => {
-        tracker.pending = null; publish(tracker, { busy: false });
-        if (tracker.again) { tracker.again = false; schedule(tracker); }
-      });
-    return tracker.pending;
+    if (content !== tracker.content) await write(tracker, entries, content).catch(() => {});
   }
   const flushAll = () => { for (const tracker of trackers.values()) void flush(tracker); };
   const hidden = () => { if (document.visibilityState === 'hidden') flushAll(); };
@@ -85,10 +93,10 @@ export function createDraftRecovery(store, t) {
     entry: (root, path) => trackers.get(root)?.candidates.get(path),
     async consume(root, path, entry) {
       const tracker = trackers.get(root);
-      if (tracker?.candidates.get(path) !== entry) throw new Error('WORKBENCH_RECOVERY_CHANGED');
-      tracker.candidates.delete(path);
-      publish(tracker, { candidates: [...tracker.candidates.keys()] });
-      await flush(tracker);
+      while (tracker?.pending) await tracker.pending.catch(() => {});
+      if (!tracker?.loaded || tracker.state.loading || tracker.state.blocked || tracker.candidates.get(path) !== entry) throw new Error('WORKBENCH_RECOVERY_CHANGED');
+      const entries = capture(tracker, path);
+      await write(tracker, entries, JSON.stringify(entries), path);
     },
     async retry(root) {
       const tracker = trackers.get(root);
@@ -98,7 +106,7 @@ export function createDraftRecovery(store, t) {
     },
     flush: root => { const tracker = trackers.get(root); return tracker && flush(tracker); },
     dispose() {
-      for (const tracker of trackers.values()) { tracker.finalEntries = capture(tracker); tracker.unsubscribe(); clearTimeout(tracker.timer); }
+      for (const tracker of trackers.values()) { tracker.finalEntries = capture(tracker, tracker.consuming); tracker.unsubscribe(); clearTimeout(tracker.timer); }
       flushAll();
       listeners.clear(); window.removeEventListener('pagehide', flushAll); document.removeEventListener('visibilitychange', hidden);
     },

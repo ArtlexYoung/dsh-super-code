@@ -31,14 +31,14 @@ function createSettingsEditors(api, factories) {
     await flush()
     const before = saveCount, response = await api.readConfig()
     await flush()
-    if (!response.ok) return response
+    if (!response.ok && (!latestRead || sequence > latestRead.sequence)) return response
     // A newer read may already belong to a restarted service. Never let an
     // older request bring the previous instance back into a form.
-    if (!latestRead || sequence > latestRead.sequence) latestRead = { sequence, snapshot: response.value }
-    const snapshot = latestRead.snapshot
+    if (response.ok && (!latestRead || sequence > latestRead.sequence)) latestRead = { sequence, response }
+    const snapshot = latestRead.response.value
     // A read already in flight must not undo a newer local save. A fresh read
     // still accepts a lower revision after the host restarts its settings service.
-    return { ...response, value: saveCount !== before && saved.generation === snapshot.generation && saved.revision > snapshot.revision
+    return { ...latestRead.response, value: saveCount !== before && saved.generation === snapshot.generation && saved.revision > snapshot.revision
       ? saved : snapshot }
   } }
 }

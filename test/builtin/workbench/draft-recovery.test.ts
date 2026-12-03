@@ -75,3 +75,32 @@ test('移动同步待恢复副本和脏缓冲路径，在途旧备份完成后�
   assert.equal(recovery.entry('/project', 'old.ts'), undefined)
   assert.deepEqual(recovery.snapshot('/project')?.candidates, ['moved.ts'])
 })
+
+test('删除恢复副本的存储失败时保留副本，重试成功后才从列表消失', async t => {
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window'), previousDocument = Object.getOwnPropertyDescriptor(globalThis, 'document')
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: new EventTarget() })
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: new EventTarget() })
+  const entry = { path: 'main.ts', text: 'draft', original: 'disk', diskVersion: 'v1' }
+  let saved = draftRecord([entry], 0), unavailable = true
+  const store = { read: async () => saved, async save(_root: string, entries: Parameters<typeof draftRecord>[0], revision: number) {
+    if (unavailable) throw new Error('WORKBENCH_DRAFT_STORAGE')
+    saved = draftRecord(entries, revision); return saved
+  } }
+  const recovery = createDraftRecovery(store, (key: string) => key)
+  t.after(() => {
+    recovery.dispose()
+    if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow); else Reflect.deleteProperty(globalThis, 'window')
+    if (previousDocument) Object.defineProperty(globalThis, 'document', previousDocument); else Reflect.deleteProperty(globalThis, 'document')
+  })
+  recovery.bind('/project', { documents: new Map(), subscribe: () => () => {} }, Symbol())
+  await new Promise(resolve => setImmediate(resolve))
+  const candidate = recovery.entry('/project', entry.path)!
+  await assert.rejects(recovery.consume('/project', entry.path, candidate), /WORKBENCH_DRAFT_STORAGE/)
+  assert.deepEqual(recovery.snapshot('/project')?.candidates, [entry.path])
+  assert.equal(recovery.entry('/project', entry.path), candidate)
+  assert.deepEqual(saved.entries, [entry])
+  unavailable = false
+  await recovery.consume('/project', entry.path, candidate)
+  assert.deepEqual(recovery.snapshot('/project')?.candidates, [])
+  assert.deepEqual(saved.entries, [])
+})

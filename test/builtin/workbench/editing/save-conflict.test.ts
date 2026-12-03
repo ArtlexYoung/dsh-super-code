@@ -68,3 +68,25 @@ test('读盘期间的编辑不会被旧快照覆盖，返回最新草稿供用�
   assert.equal(entry.draft, 'latest draft')
   editing.project.dispose()
 })
+
+test('恢复含义有歧义的 GBK 副本时按备份记录的解释读取文件', async () => {
+  const { draftRecord } = await import('../../../../builtin/workbench/draft-store.js')
+  const { restoreDraft } = await import('../../../../builtin/workbench/editing/drafts.js')
+  const path = 'legacy.txt', version = 'v1', text = '漏\n草稿'
+  const entry = draftRecord([{ path, text, original: '漏\n', diskVersion: version, encoding: 'gbk' }], 0).entries[0]
+  const api = {
+    async read() { return { path, version, text: '©\n' } },
+    async openEncodedFile(file: string, encoding: string) { assert.equal(file, path); return { path, version, encoding, text: '漏\n' } },
+  }
+  const project = createProject(api, assert.fail), owner = Symbol()
+  await restoreDraft({ api, project, owner, binding: {}, cancel() {}, applyText(_path: string, changes: ChangeSet) {
+    const doc = project.documents.get(path)
+    doc.state = EditorState.create({ doc: doc.text }).update({ changes }).state
+  } }, entry)
+  const doc = project.documents.get(path)
+  assert.equal(entry.encoding, 'gbk')
+  assert.equal(doc.encoding, 'gbk')
+  assert.equal(doc.text, text)
+  assert.equal(doc.original, '漏\n')
+  project.dispose()
+})

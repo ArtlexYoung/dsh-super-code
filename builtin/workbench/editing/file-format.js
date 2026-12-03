@@ -20,3 +20,10 @@ export function fileFormatOf(text) {
   }
   return { eol: eol || 'lf', indent: [2, 4, 8].includes(width) ? String(width) : '4' };
 }
+
+/** Keep the editor's GBK interpretation when rereading the same text buffer. */
+export async function readTextFile(api, path, encoding, signal) {
+  const file = await (encoding === 'gbk' && api.openEncodedFile ? api.openEncodedFile(path, 'gbk', signal) : api.read(path, signal));
+  if (file.large) throw new Error('WORKBENCH_FILE_SIZE');
+  return file;
+}

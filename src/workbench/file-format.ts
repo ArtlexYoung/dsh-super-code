@@ -1,7 +1,7 @@
 import type { FileSystem, FsTarget } from '@deepseek-ai/dsh-fs'
 import { z } from 'zod'
 import type { WorkbenchRoot } from './files.js'
-import { pathSchema, MAX_FILE_BYTES } from './files.js'
+import { pathSchema, MAX_FILE_BYTES } from './file-rules.js'
 import { rewriteLargeFile } from './large-file.js'
 
 export type FileEncoding = 'utf8' | 'utf8bom' | 'utf16le' | 'utf16be'

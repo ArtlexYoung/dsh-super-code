@@ -3,7 +3,7 @@ import { chmod, cp, lstat, readFile, readdir, writeFile } from 'node:fs/promises
 import { join, resolve } from 'node:path'
 import { homedir } from 'node:os'
 import yaml from 'js-yaml'
-import { declarationSchema } from './preset-declaration.js'
+import { declarationSchema } from './preset-schema.js'
 
 export interface PresetRoot { path: string; trust: 'user' | 'system' }
 export interface DirectoryPreset { id: string; name?: string; description?: string; path: string; trust: 'user' | 'system'; broken?: string }

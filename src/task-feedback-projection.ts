@@ -3,7 +3,7 @@ import { posix, win32 } from 'node:path'
 import { z } from 'zod'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
-import { recordedToolResult } from './core/host-messages.js'
+import { recordedToolResult } from './dsh/adapters/host-messages.js'
 
 const LIMIT = { activities: 80, files: 160, pending: 64, todos: 200, history: 20 }
 const phaseSchema = z.enum(['idle', 'running', 'waiting', 'error', 'interrupted'])

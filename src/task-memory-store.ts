@@ -8,7 +8,7 @@ import { z } from 'zod'
 import { taskMemoryEventOf, taskMemoryToolResultOf } from './task-memory-projection.js'
 import { emptyTaskMemory, foldTaskMemory, taskMemoryContext, taskMemoryEventSchema } from './core/task-memory.js'
 import type { TaskMemoryEvent, TaskMemoryState } from './core/task-memory.js'
-import { recordedToolResult } from './core/host-messages.js'
+import { recordedToolResult } from './dsh/adapters/host-messages.js'
 
 type MemoryChange = TaskMemoryEvent | { kind: 'unchanged'; id: string; revision: number }
 export interface MemoryReceipt { id: string; revision?: number; recordId?: string; unchanged?: true }

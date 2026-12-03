@@ -1,3 +1,5 @@
+import { pathSchema, MAX_FILE_BYTES } from './file-rules.js'
+export { pathSchema, MAX_FILE_BYTES } from './file-rules.js'
 /** 工作台只操作会话工作目录，通过宿主文件系统保留沙箱和版本检查。 */
 import { z } from 'zod'
 import type { FileSystem, FsTarget } from '@deepseek-ai/dsh-fs'
@@ -12,12 +14,10 @@ import { formatJson, jsonStyleSchema } from './json-format.js'
 import type { LargeBlock, LargeFileInfo } from './large-file.js'
 import type { IndexEntry } from './project-index.js'
 
-export const MAX_FILE_BYTES: number = 2 * 1024 * 1024
 const jsonLineEnding = (text: string): string => text.match(/\r\n|\n|\r/)?.[0] ?? '\n'
 const skipped = new Set(['.git', '.hg', '.svn', 'node_modules', '.env', '.venv', 'vendor', 'dist', 'build', 'coverage', '__pycache__', 'target'])
 const sourceExtension = /\.(?:[cm]?[jt]sx?|py|pyi|go|rs|c|h|cc|cpp|cxx|hpp|java|cs|kt|kts|swift|rb|php|sh|bash|zsh|json|ya?ml|html?|vue|svelte|css|scss|sql|md|toml)$/i
 export interface WorkbenchProject { files: string[]; truncated: boolean; cached?: Record<string, IndexEntry> }
-export const pathSchema: z.ZodString = z.string().max(4096).refine(value => !value.includes('\\') && !value.includes('\0') && !value.startsWith('/') && !/^[a-z]:/i.test(value) && !value.split('/').some(part => part === '..' || part === '.'), 'WORKBENCH_PATH')
 const saveSchema = z.object({ path: pathSchema.min(1), version: z.string().min(1).max(4096), text: z.string().refine(text => !text.includes('\0'), 'WORKBENCH_NOT_TEXT'), encoding: encodingSchema.optional() }).strict()
 
 export interface WorkbenchRoot { cwd: string; policy?: SandboxExecutionPolicy }

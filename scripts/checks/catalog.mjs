@@ -1,6 +1,7 @@
 import { filesUnder } from './identity.mjs';
 
 export const checkCatalog = [
+  { id: 'architecture', modes: ['fast', 'full'], command: ['node', 'scripts/checks/architecture.mjs'] },
   { id: 'types', modes: ['fast', 'full'], command: ['typescript', 'bin/tsc', '-p', 'tsconfig.json', '--noEmit'] },
   { id: 'skills-pstack', modes: ['fast', 'full'], command: ['node', 'scripts/skills/pstack/convert.mjs', '--check'] },
   { id: 'skills-catalog', modes: ['fast', 'full'], command: ['node', 'scripts/skills/catalog.mjs', '--check'] },

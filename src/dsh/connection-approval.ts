@@ -5,7 +5,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-user-approval'
 import type { ConnectionService } from '../connection/service.js'
 import type { ApprovalOutcome } from '../connection/approvals.js'
-import { recordedToolResult } from '../core/host-messages.js'
+import { recordedToolResult } from './adapters/host-messages.js'
 
 interface ApprovalRequest { agent: Agent; toolName: string; callId?: string; reason?: string; signal?: AbortSignal }
 interface ActiveCall { callId: string; toolName: string; arguments: string | false }

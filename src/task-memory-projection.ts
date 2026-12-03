@@ -3,7 +3,7 @@ import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import { emptyTaskMemory, foldTaskMemory, taskMemoryStateSchema, taskMemoryEventSchema } from './core/task-memory.js'
 import type { TaskMemoryState, TaskMemoryEvent } from './core/task-memory.js'
 import { z } from 'zod'
-import { recordedToolResult } from './core/host-messages.js'
+import { recordedToolResult } from './dsh/adapters/host-messages.js'
 
 export interface TaskMemoryView {
   tasks: { id: string; title: string; status: string }[]

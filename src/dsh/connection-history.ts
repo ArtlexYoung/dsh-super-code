@@ -1,6 +1,6 @@
 /** Bounded public journal reads. Never return streams, reasoning, headers or host configuration. */
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
-import { recordedToolResult } from '../core/host-messages.js'
+import { recordedToolResult } from './adapters/host-messages.js'
 import { ConnectionError } from '../connection/types.js'
 import type { HistoryCursor, HistoryPage, HistoryEntry } from '../connection/types.js'
 

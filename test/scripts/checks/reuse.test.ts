@@ -7,6 +7,8 @@ import { tmpdir } from 'node:os'
 import { behaviorKey, inheritedCheck } from '../../../scripts/checks/reuse.mjs'
 // @ts-ignore repository script used directly
 import { fileDigest } from '../../../scripts/checks/identity.mjs'
+// @ts-ignore repository-only check catalog
+import { checkCatalog, checkDependencies } from '../../../scripts/checks/catalog.mjs'
 
 test('type-check reuse tracks source, dependencies and execution code but excludes README assets', () => {
   const key = (path: string, hash: string) => behaviorKey({ id: 'types' }, { files: [{ path, sha256: hash }], toolchain: 'node-fixed' })
@@ -56,4 +58,18 @@ test('a new orchestration call does not invalidate unchanged behavior', () => {
     if (previous === undefined) delete process.env.CODEX_TOOL_CALL_ID
     else process.env.CODEX_TOOL_CALL_ID = previous
   }
+})
+
+test('every scheduled check describes its dependencies and Python staging excludes unrelated UI', () => {
+  for (const check of checkCatalog) {
+    const dependencies = checkDependencies(check)
+    assert.ok(dependencies.paths.length && dependencies.reason)
+    assert.deepEqual(dependencies.prerequisites, [...(check.build ? ['build'] : []), ...(check.candidate ? ['candidate'] : [])])
+  }
+  const key = (path: string, sha256: string) => behaviorKey({ id: 'storage-tests' }, { files: [{ path, sha256 }] })
+  assert.equal(key('builtin/workbench/components/Drafts.jsx', 'old'), key('builtin/workbench/components/Drafts.jsx', 'new'))
+  for (const path of ['runtime/storage/stage-evaluation-storage.py', 'runtime/storage/test_stage_evaluation_storage.py', 'runtime/storage/runtime-storage.mjs', 'scripts/checks/run.mjs']) {
+    assert.notEqual(key(path, 'old'), key(path, 'new'), path)
+  }
+  assert.deepEqual(checkDependencies({ id: 'unknown-check' }).paths, ['*'])
 })

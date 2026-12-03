@@ -1,20 +1,14 @@
-import { join } from 'node:path';
 import { digest, fileDigest, readJson } from './identity.mjs';
+import { checkDependencies } from './catalog.mjs';
 
-const selects = {
-  types: path => /^(?:src\/|tsconfig\.json$|package(?:-lock)?\.json$)/.test(path),
-  architecture: path => path.startsWith('src/'),
-  'skills-pstack': path => /^(?:builtin\/skills\/pstack\/|scripts\/skills\/pstack\/|package(?:-lock)?\.json$)/.test(path),
-  'skills-catalog': path => /^(?:builtin\/(?:skills|workflows)\/|scripts\/skills\/|package(?:-lock)?\.json$)/.test(path),
-  'skills-resources': path => /^(?:builtin\/skills\/|scripts\/skills\/|package(?:-lock)?\.json$)/.test(path),
-};
 export function behaviorKey(check, inputs, build) {
-  const select = selects[check.id] ?? (() => true);
+  const dependencies = checkDependencies(check);
   // Execution code is always part of the key, including newly introduced helpers.
-  const files = inputs.files.filter(row => select(row.path) || row.path.startsWith('scripts/checks/'));
+  const paths = [...dependencies.paths, ...dependencies.execution];
+  const files = inputs.files.filter(row => paths.some(path => path === '*' || (path.endsWith('/') ? row.path.startsWith(path) : row.path === path)));
   // The orchestration call ID changes on every command without changing test behavior.
   const environment = digest(JSON.stringify(Object.entries(process.env).filter(([key]) => !['_', 'SHLVL', 'OLDPWD', 'CODEX_TOOL_CALL_ID'].includes(key)).sort(([a], [b]) => a.localeCompare(b))));
-  return digest(JSON.stringify({ schema: 2, check, files, environment, toolchain: inputs.toolchain, output: check.build ? build?.outputDigest : undefined }));
+  return digest(JSON.stringify({ schema: 3, check, dependencies, files, environment, toolchain: inputs.toolchain, output: check.build ? build?.outputDigest : undefined }));
 }
 export async function inheritedCheck(previous, check, key, candidate) {
   if (!previous || check.candidate) return undefined;

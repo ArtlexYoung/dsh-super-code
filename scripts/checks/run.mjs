@@ -8,7 +8,7 @@ import { parseArgs } from 'node:util';
 import { buildIdentity, fileDigest, outputIdentity } from './identity.mjs';
 import { ensureBuild, saveJson } from './build.mjs';
 import { freezeCandidate, readCandidate, unpackCandidate } from './candidate.mjs';
-import { checkCatalog, discoverTests } from './catalog.mjs';
+import { checkCatalog, checkDependencies, discoverTests } from './catalog.mjs';
 import { runCommand, packageExecutable } from './process.mjs';
 
 function commandFor(root, check, suites) {
@@ -57,7 +57,7 @@ export async function runChecks({ root, mode = 'full', output, candidatePath, si
   if (!['fast', 'full', 'package', 'browser', 'plan', 'candidate'].includes(mode)) throw new Error(`Unknown check mode: ${mode}`);
   const suites = await discoverTests(root);
   const checks = checkCatalog.filter(check => check.modes.includes(mode));
-  if (mode === 'plan') return { checks: checkCatalog, suites };
+  if (mode === 'plan') return { checks: checkCatalog.map(check => ({ ...check, dependencies: checkDependencies(check) })), suites };
   const state = join(root, '.development/checks');
   await mkdir(state, { recursive: true });
   const directory = output ? resolve(output) : await mkdtemp(join(state, 'run-'));
@@ -86,7 +86,7 @@ export async function runChecks({ root, mode = 'full', output, candidatePath, si
       const inherited = !force && await inheritedCheck(previous, check, key, report.candidate);
       if (inherited && !shadow) { report.checks.push(inherited); await saveJson(reportPath, report); continue; }
       await executeCheck(check, report, env, signal, { key, previous: force || shadow ? undefined : previous });
-      Object.assign(report.checks.at(-1), { behaviorKey: key, execution: 'fresh', testedCandidate: report.candidate?.sha256, ...(shadow ? { shadowReuse: { eligible: Boolean(inherited), originalRun: inherited?.originalRun } } : {}) });
+      Object.assign(report.checks.at(-1), { dependencies: checkDependencies(check), behaviorKey: key, execution: 'fresh', testedCandidate: report.candidate?.sha256, ...(shadow ? { shadowReuse: { eligible: Boolean(inherited), originalRun: inherited?.originalRun } } : {}) });
     }
     if ((await buildIdentity(root, { distribution: true, tests: true })).digest !== report.inputs.digest) throw new Error('Inputs changed during checks');
     if (report.build && (await outputIdentity(root)).digest !== report.build.outputDigest) throw new Error('Build outputs changed during checks');

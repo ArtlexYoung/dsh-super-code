@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 // @ts-ignore no declaration is needed for repository-only build scripts
 import { publishOutputs, relocateSourceMaps } from '../../../scripts/checks/build.mjs'
 // @ts-ignore repository-only build scripts
-import { fileInventory, filesUnder } from '../../../scripts/checks/identity.mjs'
+import { buildIdentity, fileInventory, filesUnder } from '../../../scripts/checks/identity.mjs'
 // @ts-ignore repository-only build scripts
 import { checkCatalog, discoverTests } from '../../../scripts/checks/catalog.mjs'
 
@@ -79,4 +79,30 @@ test('full mode schedules all TS tests exactly once and explicitly registers ind
   assert.ok(suites.scripts.includes('test/readme/update-trends.test.mjs'))
   assert.ok(suites.scripts.includes('runtime/storage/session-snapshots.test.mjs'))
   assert.equal(checkCatalog.filter((check: { modes: string[]; candidate?: boolean }) => check.modes.includes('full') && check.candidate).length, 1)
+})
+
+test('acceptance-only edits preserve build identity but remain part of candidate identity', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'super-code-build-inputs-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const repository = new URL('../../../', import.meta.url).pathname
+  await symlink(join(repository, 'node_modules'), join(root, 'node_modules'), 'dir')
+  for (const directory of ['src', 'client', 'builtin', 'runtime', 'presets', 'locales', 'docs', 'scripts/acceptance', 'scripts/updates', 'scripts/checks', 'scripts/skills']) {
+    await mkdir(join(root, directory), { recursive: true })
+  }
+  for (const name of ['package.json', 'package-lock.json', 'tsconfig.json', 'cordis.patch.yml', 'README.md', 'README.en.md', 'LICENSE']) {
+    await writeFile(join(root, name), '{}')
+  }
+  await writeFile(join(root, 'src/main.ts'), 'export const value = 1')
+  const before = await buildIdentity(root)
+  const candidateBefore = await buildIdentity(root, { distribution: true })
+  for (const name of ['acceptance/runner.mjs', 'updates/run.mjs', 'checks/browser.mjs']) {
+    await writeFile(join(root, 'scripts', name), 'export const updated = true')
+  }
+  assert.equal((await buildIdentity(root)).digest, before.digest)
+  assert.notEqual((await buildIdentity(root, { distribution: true })).digest, candidateBefore.digest)
+  for (const name of ['src/main.ts', 'scripts/checks/build.mjs', 'scripts/checks/unknown-helper.mjs', 'scripts/skills/resources.mjs']) {
+    const prior = await buildIdentity(root)
+    await writeFile(join(root, name), 'export const changed = true')
+    assert.notEqual((await buildIdentity(root)).digest, prior.digest, name)
+  }
 })

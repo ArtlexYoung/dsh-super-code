@@ -59,7 +59,7 @@ diff --git a/references/implemented-runner.md b/references/implemented-runner.md
 new file mode 100644
 --- /dev/null
 +++ b/references/implemented-runner.md
-@@ -0,0 +1,61 @@
+@@ -0,0 +1,63 @@
 +# 已实现的统一入口
 +
 +适用：目标工作区含 `scripts/checks/run.mjs`，外层含 `acceptance/run.mjs`、`summary.mjs`、`host-leases.mjs`。先核对文件和当前分支，旧分支仍按已有入口执行。下例 `repo` 是插件仓库，`project` 是包含 `source/compatibility_package` 的外层目录；均使用实际绝对路径。
@@ -71,6 +71,8 @@ new file mode 100644
 +```
 +
 +从短输出取得 `Report.json` 和 `Candidate.json`；后者记录 tgz 的路径与 SHA。`full` 包含全部 TS、独立 JS、Python、类型、架构、Skill、包内容和空缓存离线安装检查，不含真实宿主或浏览器。快速反馈使用 `--mode fast`；全部覆盖仍由 `full` 承担。
++
++需要解释复验范围时查看 `--mode plan` 中每组的 `dependencies`。它记录输入、执行代码、构建和候选前置步骤。已知验收器及更新工具改动不要求重新编译产品，但仍改变相应候选或检查身份；动态读取尚未隔离的测试保留完整输入。
 +
 +```sh
 +node "$project/source/compatibility_package/dsh-super-code/acceptance/run.mjs" run \

@@ -656,6 +656,37 @@ test('真实磁盘与两个控制器：首次读取晚到不能覆盖共享缓�
   assert.equal(second.documents.get('main.ts').dirty, false)
 })
 
+test('大文件首次打开的读取晚到时保留另一视图已编辑的分块', async t => {
+  const path = 'large.txt', original = 'row\n'.repeat(550_000)
+  const { create, files, read } = await fixture(t, { [path]: original })
+  const api = {
+    openFile: (file: string, signal?: AbortSignal) => files.open('demo', file, signal),
+    largeBlock: (file: string, input: unknown, signal?: AbortSignal) => files.largeBlock('demo', file, input, signal),
+    saveLarge: (file: string, input: unknown) => files.saveLarge('demo', file, input),
+  }
+  const started = Promise.withResolvers<void>(), release = Promise.withResolvers<void>()
+  const first = await create({ ...api, async openFile(file: string, signal?: AbortSignal) {
+    const loaded = await api.openFile(file, signal)
+    started.resolve(); await release.promise
+    return loaded
+  } })
+  const second = await create(api)
+  const opening = first.visit({ file: path })
+  try {
+    await started.promise
+    await second.visit({ file: path })
+    const block = await second.readLarge(path, 0)
+    second.editLarge(path, second.snapshot().largeFile.version, 0, block.text, 'shared draft\n' + block.text)
+  } finally { release.resolve() }
+  assert.equal(await opening, true)
+  assert.equal(first.documents.get(path), second.documents.get(path))
+  assert.match((await first.readLarge(path, 0)).text, /^shared draft\n/)
+  assert.equal(await read(path), original)
+  await first.save()
+  assert.equal(await read(path), 'shared draft\n' + original)
+  assert.equal(second.hasUnsavedFiles(), false)
+})
+
 test('真实磁盘与两个控制器：跨会话编辑、非重叠撤销重做和保存保持同一内容', async t => {
   const { create, read } = await fixture(t), first = await create(), second = await create()
   await first.visit({ file: 'main.ts' }); await second.visit({ file: 'main.ts' })
@@ -900,6 +931,39 @@ test('批量关闭遇到草稿逐个确认，取消停止后续关闭，固定�
   assert.equal(controller.snapshot().file, 'a.ts'); assert.equal(text(controller), 'draft a')
   assert.equal(controller.snapshot().tabs.find(({ path }: { path: string }) => path === 'a.ts').preview, false)
   await controller.undo(); assert.equal(text(controller), 'a')
+})
+
+test('同一文件的两次关闭确认不会误保存批量操作中的下一份草稿', async t => {
+  const { create, read } = await fixture(t, { 'a.ts': 'a', 'b.ts': 'b', 'c.ts': 'c' }), view = await create()
+  await view.visit({ file: 'a.ts', keep: true }); edit(view, 0, 0, 'draft ')
+  await view.visit({ file: 'b.ts', keep: true }); edit(view, 0, 0, 'draft ')
+  await view.visit({ file: 'c.ts', keep: true })
+  await view.closeTabs('others', 'c.ts', 'file')
+  assert.equal(view.snapshot().closingFile, 'a.ts')
+  await Promise.all([view.closeFile('a.ts', 'keep'), view.closeFile('a.ts', 'save')])
+  assert.equal(await read('a.ts'), 'a')
+  assert.equal(await read('b.ts'), 'b')
+  assert.equal(view.snapshot().closingFile, 'b.ts')
+  assert.equal(view.documents.get('b.ts').dirty, true)
+})
+
+test('另一个文件保存失败不会挡住等待中的标签关闭和新建文件', async t => {
+  const { create, api, read } = await fixture(t, { 'a.ts': 'a', 'b.ts': 'b' }), view = await create()
+  await view.visit({ file: 'a.ts', keep: true }); edit(view, 0, 0, 'draft ')
+  await view.visit({ file: 'b.ts', keep: true })
+  for (const followup of [() => view.closeFile('b.ts'), () => view.fileOperation({ action: 'createFile', path: 'new.ts' })]) {
+    const writing = Promise.withResolvers<void>(), release = Promise.withResolvers<void>()
+    api.save = async () => { writing.resolve(); await release.promise; throw new Error('WORKBENCH_CONFLICT') }
+    const save = assert.rejects(view.save('a.ts'), /WORKBENCH_CONFLICT/)
+    await writing.promise
+    const next = followup()
+    release.resolve()
+    await Promise.all([save, next])
+    assert.equal(await read('a.ts'), 'a')
+    assert.equal(view.documents.get('a.ts').text, 'draft a')
+  }
+  assert.equal(view.snapshot().tabs.some(({ path }: { path: string }) => path === 'b.ts'), false)
+  assert.equal(await read('new.ts'), '')
 })
 
 test('批量保存并关闭失败时保留确认和后续标签，处理冲突前不继续', async t => {

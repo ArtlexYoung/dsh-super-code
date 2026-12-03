@@ -241,24 +241,20 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
     const targetProject = project;
     try {
       let doc = documents.get(file) || targetProject.documents.get(file);
-      const version = doc?.version;
       if (encoding && doc?.dirty) throw new Error('WORKBENCH_ENCODING_SAVE_FIRST');
       if (!useOpenBuffer && !doc?.dirty && (source || encoding || !doc?.large || fileTabs.isClosed(file))) {
+        const previous = doc, version = previous?.version;
         let result;
         const gbk = api.openEncodedFile && (encoding === 'gbk' || (doc?.large?.encoding ?? doc?.encoding) === 'gbk');
         try { result = source || await untilAborted(() => gbk ? api.openEncodedFile(file, 'gbk', abort.signal) : (api.openFile || api.read)(file, abort.signal), abort.signal); }
         catch (error) { if (abort.signal.aborted) return false; throw error; }
         if (turn !== generation || abort.signal.aborted) return false;
+        doc = targetProject.documents.get(file);
         if (encoding && doc?.dirty) throw new Error('WORKBENCH_ENCODING_SAVE_FIRST');
-        if (result.large && !doc?.dirty) {
-          if (!doc?.large || result.version !== version || result.large.encoding !== doc.large.encoding) {
-            doc = createLargeBuffer(result, api); targetProject.documents.set(file, doc);
-            targetProject.publish({ kind: 'largeEdit', path: file, source: origin });
-          }
-        } else if (doc?.large && doc.version === version && !doc.dirty) {
-          doc = createBuffer(result); targetProject.documents.set(file, doc);
-        } else if (doc) { if (!doc.large && doc.version === version && !doc.dirty) acceptDisk(doc, result); }
-        else { doc = targetProject.documents.get(file) || createBuffer(result); targetProject.documents.set(file, doc); }
+        if (!doc || doc === previous && doc.version === version && !doc.dirty) {
+          acceptOpenedFile(targetProject, { ...result, path: file }, origin);
+          doc = targetProject.documents.get(file);
+        } else if (encoding) throw new Error('WORKBENCH_TAB_CHANGED');
       }
       const fresh = !documents.has(file);
       documents.set(file, doc);
@@ -434,22 +430,23 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
     publish({ tabs: tabs(), closingFile: null, status: doc?.dirty ? t('tabClosedWithEdits') : snapshot.status, error: '' });
     cursor(); return true;
   }
-  async function closeTab(item, mode, preservePinned) {
+  async function closeTab(item, mode, request) {
     const ready = binding, currentTab = tabs().find(tab => tab.path === item.path && tab.kind === item.kind);
-    if (!currentTab || preservePinned && currentTab.pinned) return true;
+    if (!currentTab || request.preservePinned && currentTab.pinned) return true;
     if (item.kind === 'file' && !await confirmClose(item.path, mode)) return false;
-    if (binding !== ready || disposed) return false;
+    if (binding !== ready || disposed || pendingClose !== request) return false;
     return removeTab(item, mode, ready);
   }
   function runClose(request, mode = 'check') {
     stopRestoring();
-    const ready = binding;
+    const ready = binding, confirmed = request.items[0];
     if (pendingClose !== request) { pendingClose = request; publish({ closingFile: null }); }
     const work = navigation.then(async () => {
       await ready; await saving;
+      if (mode !== 'check' && request.items[0] !== confirmed) return;
       while (pendingClose === request && request.items.length && binding === ready && !disposed) {
         if (operation || project?.locked) throw new Error('WORKBENCH_FILE_BUSY');
-        if (!await closeTab(request.items[0], mode, request.preservePinned)) return;
+        if (!await closeTab(request.items[0], mode, request)) return;
         request.items.shift(); mode = 'check';
       }
     });
@@ -672,8 +669,11 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
       if (project !== target || binding !== ready) throw new Error('WORKBENCH_PROJECT_CHANGED');
       if (automatic && target.documents.get(path)?.saveReview) return;
       return persist(path);
-    }); saving = result;
-    try { await result; } finally { if (saving === result) saving = null; }
+    });
+    // Operations waiting for the file queue only need completion; the save caller gets its own error.
+    const settled = result.catch(() => {});
+    saving = settled;
+    try { await result; } finally { if (saving === settled) saving = null; }
   }
   function clearSaveFailure(path) {
     const { saveBatch, saveConflict } = snapshot;
@@ -959,15 +959,18 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
       publish({ fileFormat: { ...doc.format, encoding: doc.encoding } });
     }
   }
-  function acceptOpenedFile(target, loaded) {
+  function acceptOpenedFile(target, loaded, source) {
     const { path } = loaded, previous = target.documents.get(path);
-    if (previous?.version === loaded.version) return;
+    const previousEncoding = previous?.large?.encoding ?? previous?.encoding ?? 'utf8';
+    const encoding = loaded.large?.encoding ?? loaded.encoding ?? 'utf8';
+    if (previous?.version === loaded.version && Boolean(previous.large) === Boolean(loaded.large) && previousEncoding === encoding) return;
     if (previous && !previous.large && !loaded.large) { acceptDisk(previous, loaded, target); return; }
     const buffer = loaded.large ? createLargeBuffer(loaded, api) : createBuffer(loaded);
     if (previous?.pinned) buffer.pinned = true;
     if (buffer.large && previous?.large) buffer.block = Math.max(0, Math.min(previous.block, Math.ceil(buffer.large.size / buffer.large.blockBytes) - 1));
     target.documents.set(path, buffer);
-    target.publish({ kind: 'largeEdit', path });
+    if (project === target && source === origin) states.delete(path);
+    target.publish({ kind: 'largeEdit', path, source });
   }
   async function showTextBuffer(path, buffer) {
     const target = project, attached = editor, turn = generation;

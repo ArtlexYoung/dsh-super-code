@@ -152,16 +152,18 @@ const windowsBashSharingRecovery = 'Windows reported that a file needed by bundl
 function windowsBashRecovery(result: ToolExecutionResult): string | undefined {
   const value = result.value
   if (result.isError || !value || typeof value !== 'object' || Array.isArray(value) || value.kind !== 'foreground'
-    || typeof value.exitCode !== 'number' || value.exitCode === 0 || value.signal || value.aborted || value.timedOut || value.stopped) return
+    || typeof value.exitCode !== 'number' || value.signal || value.aborted || value.timedOut || value.stopped) return
   const sandbox = value.sandbox
   if (sandbox && typeof sandbox === 'object' && !Array.isArray(sandbox) && (sandbox.denied || sandbox.runnerFailed)) return
   const stderr = value.stderr
   const text = stderr && typeof stderr === 'object' && !Array.isArray(stderr) && typeof stderr.text === 'string' ? stderr.text : ''
   if (/permission denied|access is denied|operation not permitted|remote.*(?:disconnect|closed)|super_code_bash_sandbox/i.test(text)) return
   // Windows can return STATUS_SHARING_VIOLATION directly before Bash produces stderr.
+  // A failed applet can also emit stderr while the final pipeline stage exits successfully.
   if ((value.exitCode >>> 0) === 0xc0000043 || /(?:^|[\s:])\/usr\/bin\/[^:\r\n]+: Device or resource busy\r?$/im.test(text)) {
     return windowsBashSharingRecovery
   }
+  if (value.exitCode === 0) return
   if (/(?:^|: )(?:file ?name too long|the filename or extension is too long)\.?\s*$/im.test(text)) return windowsBashPathRecovery
 
   // BusyBox ash reports a long cd target as missing. The same error for a short path is ordinary ENOENT.

@@ -328,11 +328,16 @@ test('Windows bundled Bash attaches scoped path recovery to failed native result
 test('Windows bundled Bash reports sharing conflicts without replacing the tool result', async t => {
   const cases = {
     lockedApplet: { ...foreground, exitCode: 1, stderr: { text: '/usr/bin/cat: Device or resource busy\r\n' } },
+    maskedPipelineFailure: { ...foreground, exitCode: 0, stderr: { text: '/usr/bin/cat: Device or resource busy\r\n' } },
     startupStatus: { ...foreground, exitCode: 3221225539, stderr: { text: '' } },
     signedStartupStatus: { ...foreground, exitCode: -1073741757, stderr: { text: '' } },
     busyUserFile: { ...foreground, exitCode: 1, stderr: { text: 'cat: project/input.txt: Device or resource busy' } },
     denied: { ...foreground, exitCode: 3221225539, stderr: { text: '' }, sandbox: { denied: true } },
+    cancelled: { ...foreground, exitCode: 0, aborted: true, stderr: { text: '/usr/bin/cat: Device or resource busy' } },
+    ordinarySuccessfulCommand: { ...foreground, exitCode: 0, stderr: { text: 'cat: input.txt: Device or resource busy' } },
+    successfulWithPathError: { ...foreground, exitCode: 0 },
   }
+  const withRecovery = ['lockedApplet', 'maskedPipelineFailure', 'startupStatus', 'signedStartupStatus']
   const f = await fixture(t, { bashResults: cases })
   const local = f.make('sharing-recovery')
   await local.ready()
@@ -340,7 +345,7 @@ test('Windows bundled Bash reports sharing conflicts without replacing the tool 
     const result = await f.call(local.agent, 'bash', { command })
     assert.deepEqual(result.value, expected, command)
     assert.deepEqual(result.content, [{ type: 'text', text: expected.stderr.text }], command)
-    if (command === 'busyUserFile' || command === 'denied') {
+    if (!withRecovery.includes(command)) {
       assert.equal(result.additionalContexts, undefined, command)
       continue
     }

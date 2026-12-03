@@ -1400,3 +1400,80 @@ test('换工作区后可以立即格式化同名文件，旧请求结束不清�
   assert.equal(text(controller), '{ "name": 1 }')
   assert.equal(controller.snapshot().formattingJson, null)
 })
+
+test('大文件原始块被其他读取挤出缓存后，磁盘冲突仍可以看到并撤回本地编辑', async t => {
+  const path = 'large.txt', original = 'part\n'.repeat(450_000)
+  const { create, files, write, read } = await fixture(t, { [path]: original })
+  const view = await create({
+    openFile: (file: string, signal?: AbortSignal) => files.open('demo', file, signal),
+    largeBlock: (file: string, input: unknown, signal?: AbortSignal) => files.largeBlock('demo', file, input, signal),
+    saveLarge: (file: string, input: unknown) => files.saveLarge('demo', file, input),
+  })
+  await view.visit({ file: path })
+  const version = view.snapshot().largeFile.version, before = (await view.readLarge(path, 0)).text
+  const draft = 'kept draft\n' + before
+  view.editLarge(path, version, 0, before, draft)
+  for (let block = 1; block <= 26; block++) await view.readLarge(path, block)
+  const external = 'external\n' + original
+  await write(path, external)
+  await assert.rejects(view.save(), /WORKBENCH_CONFLICT/)
+  assert.equal((await view.readLarge(path, 0)).text, draft)
+  view.editLarge(path, version, 0, draft, before)
+  assert.equal(view.hasUnsavedFiles(), false)
+  assert.equal(await read(path), external)
+})
+
+test('格式化把大型 JSON 缩为普通文件后所有分栏均可直接编辑与保存', async t => {
+  const path = 'large.json', expected = '{"name":"文本"}'
+  const { create, files, read } = await fixture(t, { [path]: '{' + ' '.repeat(2 * 1024 * 1024) + '"name":"文本"}' })
+  const api = {
+    openFile: (file: string, signal?: AbortSignal) => files.open('demo', file, signal),
+    formatJson: (file: string, input: unknown) => files.formatJson('demo', file, input),
+  }
+  const first = await create(api), second = await create(api)
+  await first.visit({ file: path }); await second.visit({ file: path })
+  first.settings({ ...first.snapshot().preferences, jsonStyle: 'compact' })
+  await first.formatJson()
+  assert.equal(await read(path), expected)
+  await waitFor(() => text(first) === expected && text(second) === expected, '两个分栏都应显示普通编辑器')
+  assert.equal(first.snapshot().largeFile, null)
+  assert.equal(second.snapshot().largeFile, null)
+  edit(second, 0, expected.length, '{"name":"改动"}')
+  await second.save()
+  assert.equal(await read(path), '{"name":"改动"}')
+  assert.equal(text(first), '{"name":"改动"}')
+})
+
+test('切换 Git 分支会同步已打开的大文件和 GBK 文件给两个视图', async t => {
+  const large = 'large.txt', legacy = 'legacy.txt', largeContent = 'part\n'.repeat(450_000)
+  const { create, api, files, root, write } = await fixture(t, { [large]: largeContent, [legacy]: '' })
+  const run = async (input: { action: string; [key: string]: unknown }) => {
+    const state = await api.git({ action: 'status' })
+    return api.git({ ...input, ...(input.action === 'init' ? {} : { version: state.state.version }) })
+  }
+  const author = { name: '测试', email: 'test@example.invalid' }
+  await writeFile(join(root, legacy), Buffer.from('c2a131', 'hex'))
+  await run({ action: 'init', branch: 'main' }); await run({ action: 'stage', paths: [large, legacy] })
+  await run({ action: 'commit', message: '基线', author }); await run({ action: 'branch', branch: 'alternate' })
+  await run({ action: 'checkout', branch: 'alternate' })
+  await write(large, 'updated\n' + largeContent)
+  await writeFile(join(root, legacy), Buffer.from('c2a132', 'hex'))
+  await run({ action: 'stage', paths: [large, legacy] }); await run({ action: 'commit', message: '分支修改', author })
+  await run({ action: 'checkout', branch: 'main' })
+
+  const fileApi = {
+    openFile: (file: string, signal?: AbortSignal) => files.open('demo', file, signal),
+    openEncodedFile: (file: string, encoding: 'gbk', signal?: AbortSignal) => files.open('demo', file, signal, encoding),
+    largeBlock: (file: string, input: unknown, signal?: AbortSignal) => files.largeBlock('demo', file, input, signal),
+  }
+  const first = await create(fileApi), second = await create(fileApi)
+  await first.visit({ file: large }); await second.openAsGbk(legacy)
+  assert.equal(text(second), '隆1')
+  assert.ok((await first.readLarge(large, 0)).text.startsWith('part\n'))
+  const state = await first.git({ action: 'status' })
+  await first.git({ action: 'checkout', branch: 'alternate', version: state.state.version })
+  assert.equal(first.snapshot().error, '')
+  assert.ok((await first.readLarge(large, 0)).text.startsWith('updated\n'))
+  assert.equal(text(second), '隆2')
+  assert.equal(second.snapshot().fileFormat.encoding, 'gbk')
+})

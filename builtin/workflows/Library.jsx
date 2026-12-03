@@ -179,7 +179,7 @@ export function WorkflowLibrary({ api, subscribe, sessionId, useSessions, useInp
     } }}
     compose={<>
       {useInput && inputActions && <Compose key={`${skill.id}-${selection.cardId}`} skill={skill} availability={skillAvailability(skill, native.skills)} api={api} sessionId={sessionId} useInput={useInput} inputActions={inputActions} openView={openView} context={context}
-        beforeInsert={mission && mission.record.status !== 'completed' ? () => saveRecord('active') : undefined} onUsed={() => recordUse(skill.id)} t={t} />}
+        afterInsert={mission && mission.record.status !== 'completed' ? () => saveRecord('active') : undefined} onUsed={() => recordUse(skill.id)} t={t} />}
       <CopyCommand command={commandDraft(skill, '', context)} t={t} />
       {mission && !['active', 'completed'].includes(mission.record.status) && <button type="button" className="sc-flow-focus" disabled={cardState(step, persisted) === 'waiting'} onClick={() => saveRecord('active')}>{t('focusStage')}</button>}
     </>} />;

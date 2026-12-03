@@ -23,7 +23,7 @@ const saveSchema = z.object({ path: pathSchema.min(1), version: z.string().min(1
 
 export interface WorkbenchRoot { cwd: string; policy?: SandboxExecutionPolicy }
 export interface WorkbenchFile { path: string; text: string; version: string; encoding?: FileEncoding }
-export type JsonFormatResult = { text: string } | { version: string; size: number; large?: LargeFileInfo }
+export type JsonFormatResult = { text: string } | ({ version: string; size: number } & ({ large: LargeFileInfo } | { text: string; encoding: FileEncoding }))
 export interface WorkbenchEntry { name: string; path: string; type: 'file' | 'directory'; size?: number }
 
 export class WorkbenchFiles {
@@ -150,6 +150,7 @@ export class WorkbenchFiles {
     const { root, target, policy } = await this.locate(sessionId, pathSchema.min(1).parse(path), signal)
     const { size } = await largeFileVersion(this.fs, target, request.version, signal)
     const { encoding } = await largeText(this.fs, target, request.version, size, signal, request.encoding)
+    let output: string[] | undefined = [], outputBytes = 0
     const result = await rewriteLargeFile(this.fs, root, target, policy, request.version, async function* (source) {
       const decode = textDecoder(encoding)
       const text = async function* (): AsyncGenerator<string> {
@@ -163,9 +164,19 @@ export class WorkbenchFiles {
         for await (const chunk of source(0, Math.min(size, FILE_BLOCK_BYTES + 4))) preview += head(chunk)
         lineEnding = jsonLineEnding(preview)
       }
-      for await (const chunk of formatJson(text(), request.style, signal, lineEnding)) yield encodeFile(chunk, encoding, false)
+      for await (const chunk of formatJson(text(), request.style, signal, lineEnding)) {
+        const bytes = encodeFile(chunk, encoding, false)
+        if (output) {
+          outputBytes += bytes.length
+          if (outputBytes > MAX_FILE_BYTES) output = undefined
+          else output.push(chunk)
+        }
+        yield bytes
+      }
     }, signal)
-    return result.size > MAX_FILE_BYTES ? { ...result, large: { size: result.size, blockBytes: FILE_BLOCK_BYTES, writable: true, ...(encoding === 'utf8' ? {} : { encoding }) } } : result
+    if (!output) return { ...result, large: { size: result.size, blockBytes: FILE_BLOCK_BYTES, writable: true, ...(encoding === 'utf8' ? {} : { encoding }) } }
+    const text = output.join('')
+    return { ...result, text: encoding === 'utf16le' || encoding === 'utf16be' ? text.slice(1) : text, encoding }
   }
 
   async read(sessionId: string, path: string, signal?: AbortSignal, projectRoot?: FsTarget, encodingOverride?: 'gbk'): Promise<WorkbenchFile> {

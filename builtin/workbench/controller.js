@@ -677,10 +677,17 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
   async function syncGitFile(target, path) {
     const ready = binding;
     try {
-      const loaded = await api.read(path), doc = target.documents.get(path);
-      if (doc) { acceptDisk(doc, loaded, target); target.publish({ kind: 'saved', path, source: origin }); }
+      const doc = target.documents.get(path);
+      const encoding = doc?.large?.encoding ?? doc?.encoding;
+      const loaded = encoding === 'gbk' && api.openEncodedFile
+        ? await api.openEncodedFile(path, 'gbk') : await (api.openFile || api.read)(path);
+      if (doc) {
+        acceptOpenedFile(target, { ...loaded, path });
+        target.publish({ kind: 'saved', path });
+      }
       if (project !== target || binding !== ready) return;
-      await index.change(path, loaded.text);
+      if (loaded.large) index.remove(path);
+      else await index.change(path, loaded.text);
     } catch (error) {
       if (!error.message.includes('WORKBENCH_NOT_FILE')) throw error;
       target.documents.delete(path); target.publish({ kind: 'files', path, source: origin });
@@ -909,6 +916,30 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
       publish({ fileFormat: { ...doc.format, encoding: doc.encoding } });
     }
   }
+  function acceptOpenedFile(target, loaded) {
+    const { path } = loaded, previous = target.documents.get(path);
+    if (previous?.version === loaded.version) return;
+    if (previous && !previous.large && !loaded.large) { acceptDisk(previous, loaded, target); return; }
+    const buffer = loaded.large ? createLargeBuffer(loaded, api) : createBuffer(loaded);
+    if (previous?.pinned) buffer.pinned = true;
+    if (buffer.large && previous?.large) buffer.block = Math.max(0, Math.min(previous.block, Math.ceil(buffer.large.size / buffer.large.blockBytes) - 1));
+    target.documents.set(path, buffer);
+    target.publish({ kind: 'largeEdit', path });
+  }
+  async function showTextBuffer(path, buffer) {
+    const target = project, attached = editor, turn = generation;
+    if (!attached) return;
+    const state = await attached.state(path, () => ({ text: buffer.text, format: buffer.format }), preferences);
+    if (disposed || target !== project || attached !== editor || turn !== generation || path !== current || documents.get(path) !== buffer) return;
+    const latest = asText(buffer.text);
+    const ready = state.doc.eq(latest) ? state : state.update({ changes: { from: 0, to: state.doc.length, insert: latest } }).state;
+    states.set(path, ready); buffer.state = ready;
+    attached.show(ready); attached.preferences(preferences); attached.readonly(project.locked);
+    reading.changed(path);
+    publish({ largeFile: null, fileFormat: { ...buffer.format, encoding: buffer.encoding } });
+    cursor();
+    void updateIndex(path).catch(fail);
+  }
   function projectChanged(event) {
     if (event.kind === 'beforeMove') { scanning?.abort(); clearTimeout(timer); publish({ indexing: false }); return; }
     if (event.kind === 'move') { moveViewFile(event.from, event.to); return; }
@@ -929,9 +960,14 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
     if (event.source === origin) return;
     if (event.kind === 'largeEdit' && documents.has(event.path)) {
       const buffer = project.documents.get(event.path);
-      if (buffer?.large && buffer !== documents.get(event.path)) {
+      if (buffer && buffer !== documents.get(event.path)) {
+        if (current === event.path && buffer.large) {
+          rememberEditor(); editor?.dispose();
+          index.remove(event.path);
+        }
         documents.set(event.path, buffer);
-        if (current === event.path) { rememberEditor(); editor?.dispose(); states.delete(event.path); }
+        states.delete(event.path);
+        if (!buffer.large && current === event.path) void showTextBuffer(event.path, buffer).catch(fail);
       }
     }
     if (event.kind === 'saved' && snapshot.saveConflict === event.path) publish({ saveConflict: null, error: '' });
@@ -1236,7 +1272,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
           try {
             const result = await api.formatJson(path, { kind: 'buffer', text, style, ...(doc.encoding && doc.encoding !== 'utf8' ? { encoding: doc.encoding } : {}) });
             if (!ownsStatus()) return;
-            if (binding !== ready || path !== current || editor?.view !== view || view.state.doc !== start || doc.text !== text) throw new Error('WORKBENCH_TAB_CHANGED');
+            if (binding !== ready || path !== current || !view || editor?.view !== view || view.state.doc !== start || doc.text !== text) throw new Error('WORKBENCH_TAB_CHANGED');
             const formatted = asText(result.text);
             if (!start.eq(formatted)) view.dispatch({ changes: { from: 0, to: start.length, insert: formatted } });
             return;
@@ -1250,12 +1286,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
           if (!ownsStatus()) return;
           if (binding !== ready || doc.dirty || doc.version !== version || target.documents.get(path) !== doc) throw new Error('WORKBENCH_TAB_CHANGED');
           const result = await api.formatJson(path, { kind: 'file', version, style, ...(doc.encoding === 'gbk' || doc.large?.encoding === 'gbk' ? { encoding: 'gbk' } : {}) });
-          if (doc.large) doc.replace(result);
-          else {
-            if (!result.large) throw new Error('WORKBENCH_TAB_CHANGED');
-            target.documents.set(path, createLargeBuffer({ path, version: result.version, large: result.large }, api));
-            target.publish({ kind: 'largeEdit', path });
-          }
+          acceptOpenedFile(target, { ...result, path });
           target.publish({ kind: 'saved', path });
         });
       } catch (error) {

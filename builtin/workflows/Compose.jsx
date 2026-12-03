@@ -3,10 +3,10 @@ import { commandDraft, skillAvailability } from './model.js';
 
 export const draftLocked = input => input.phase !== 'plain' || input.attachmentIds?.length > 0 || input.occurrences?.length > 0;
 
-function PreparedCommand({ skill, availability, api, sessionId, useInput, inputActions, openView, context, beforeInsert, onUsed, t, label = t('use'), hint = true, className = 'sc-flow-primary' }) {
+function PreparedCommand({ skill, availability, api, sessionId, useInput, inputActions, openView, context, beforeInsert, afterInsert, onUsed, t, label = t('use'), hint = true, className = 'sc-flow-primary' }) {
   const input = useInput(state => state), [error, setError] = useState(''), [busy, setBusy] = useState(false);
   const latest = useRef(input), lifetime = useRef(null);
-  latest.current = { input, context, beforeInsert, onUsed };
+  latest.current = { input, context, beforeInsert, afterInsert, onUsed };
   useEffect(() => { const abort = new AbortController(); lifetime.current = abort; return () => abort.abort(); }, []);
   const locked = draftLocked(input);
   const insert = async event => {
@@ -16,10 +16,14 @@ function PreparedCommand({ skill, availability, api, sessionId, useInput, inputA
       const response = await api.list({ sessionId }, lifetime.current.signal);
       if (lifetime.current.signal.aborted) return;
       if (!response.ok || skillAvailability(skill, response.value.skills) !== 'ready') throw new Error('Unavailable');
-      const { input: current, context: currentContext, beforeInsert: prepare, onUsed: used } = latest.current;
+      const { input: current, context: currentContext, beforeInsert: prepare, afterInsert: commit, onUsed: used } = latest.current;
       if (draftLocked(current)) throw new Error('Draft is busy');
       if (prepare?.() === false) return;
       inputActions.setDraft(commandDraft(skill, current.draft, currentContext));
+      if (commit?.() === false) {
+        inputActions.setDraft(current.draft);
+        return;
+      }
       used(); openView('chat', '', trigger);
     } catch { if (!lifetime.current.signal.aborted) setError(t('draftFailed')); }
     finally { if (!lifetime.current.signal.aborted) setBusy(false); }

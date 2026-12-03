@@ -912,6 +912,31 @@ try {
       await page.getByRole('heading', {name:'2026-11-19-sort-amounts',exact:true}).waitFor();
     } finally { await page.close(); }
   });
+  await test('Matt 草稿写入失败后任务仍未开始，重试成功后才更新进度', async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+    page.setDefaultTimeout(7000);
+    try {
+      await page.goto(`http://127.0.0.1:${server.address().port}`);
+      const prepare = page.locator('.sc-flow-task-card').first().getByRole('button', { name: '处理这张任务', exact: true });
+      const status = () => page.evaluate(() => window.fixture.store()?.runs.sample?.routes['matt-feature']?.stages['grill-with-docs']?.status);
+      await page.evaluate(() => window.fixture.draftFailure(true));
+      await prepare.click();
+      await page.getByRole('alert').getByText('未能写入草稿，原有内容已保留。').waitFor();
+      assert.equal(await status(), undefined);
+      assert.equal(await page.evaluate(() => window.fixture.draft().draft), '修复订单金额');
+      await page.evaluate(() => { window.fixture.draftFailure(false); window.fixture.failWrites(true); });
+      await prepare.click();
+      await page.getByRole('alert').getByText(/记录未能保存/).waitFor();
+      assert.equal(await status(), undefined);
+      assert.equal(await page.evaluate(() => window.fixture.draft().draft), '修复订单金额');
+      assert.equal(await page.evaluate(() => window.lastView), undefined);
+      await page.evaluate(() => window.fixture.failWrites(false));
+      await prepare.click();
+      await page.waitForFunction(() => window.lastView === 'chat');
+      assert.equal(await status(), 'active');
+      assert.match(await page.evaluate(() => window.fixture.draft().draft), /^\/grill-with-docs /);
+    } finally { await page.close(); }
+  });
   await test('workflow pages prepare and send through the same draft without navigating away', async () => {
     const page = await browser.newPage({viewport:{width:1440,height:1000}});
     page.setDefaultTimeout(7000);

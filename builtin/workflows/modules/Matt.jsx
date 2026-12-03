@@ -11,7 +11,7 @@ export function Matt({ memory, route, cards, persisted, index, choose, available
   return <div className="sc-flow-workspace"><Board memory={memory} key={route.id} recipe={route} cards={cards} run={persisted} selected={index} choose={index => select(cards[index])} invoke={cardIndex => {
     const card = cards[cardIndex], skill = availableSkills.find(item => item.id === `${route.pack}/${card.skill}`);
     return skill && <Compose skill={skill} availability={skillAvailability(skill, native.skills)} api={api} sessionId={sessionId} useInput={useInput} inputActions={inputActions} openView={openView} context={contextFor(card)} hint={false} label={t('handleTask')} className="sc-flow-card-action"
-      beforeInsert={() => { if (!saveRecord('active', cardIndex)) return false; select(card, false); return true; }} onUsed={() => recordUse(skill.id)} t={t} />;
+      afterInsert={() => { if (!saveRecord('active', cardIndex)) return false; select(card, false); return true; }} onUsed={() => recordUse(skill.id)} t={t} />;
   }} edit={setEditing} add={add} t={t} notice={notice} chooseTool={name => choose({ id: `${route.pack}/${name}` })} />
     <div className="sc-flow-inspector">{editing ? <TaskEditor key={editing.id} card={editing} cards={cards} skills={availableSkills.filter(skill => skill.pack === route.pack && skill.userInvocable)} save={saveCard} close={() => setEditing(null)} move={cards.some(card => card.id === editing.id) ? direction => commitRun(moveCard({ ...persisted, cards }, editing.id, direction), '__cards') : null} t={t} /> : detail}
       <Execution facts={facts} openFile={openFile} inspectCall={inspectCall} openChat={() => openView('chat', '')} t={t} attachedFiles={mission?.record.files} changeFiles={mission ? files => {

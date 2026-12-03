@@ -30,10 +30,10 @@ export function createLargeBuffer(file, api) {
     get dirty() { return edits.size > 0; },
     get editRevision() { return revision; },
     get text() { return ''; }, get original() { return ''; },
-    changes() { return [...edits].map(([block, text]) => ({ offset: block * buffer.large.blockBytes, text })); },
+    changes() { return [...edits].map(([block, edit]) => ({ offset: block * buffer.large.blockBytes, text: edit.text })); },
     restore(entry) {
       if (entry.diskVersion !== buffer.version || entry.changes.some(change => change.offset >= buffer.large.size)) throw new Error('WORKBENCH_LARGE_DRAFT_CHANGED');
-      for (const { offset, text } of entry.changes) edits.set(offset / buffer.large.blockBytes, text);
+      for (const { offset, text } of entry.changes) edits.set(offset / buffer.large.blockBytes, { text });
       buffer.block = Math.min(entry.block, Math.ceil(buffer.large.size / buffer.large.blockBytes) - 1);
       revision++;
     },
@@ -50,10 +50,13 @@ export function createLargeBuffer(file, api) {
     read(block) {
       const offset = block * buffer.large.blockBytes;
       if (offset < 0 || (offset !== 0 && offset >= buffer.large.size)) return Promise.resolve(null);
+      const edit = edits.get(block);
+      if (edit?.original) return Promise.resolve({ ...edit.original, text: edit.text });
       if (cache.has(block)) {
         const value = cache.get(block);
         cache.delete(block); cache.set(block, value);
-        return Promise.resolve({ ...value, text: edits.get(block) ?? value.text });
+        if (edit) edit.original = value;
+        return Promise.resolve(edit ? { ...value, text: edit.text } : value);
       }
       if (requests.has(block)) return requests.get(block);
       const signal = source.signal;
@@ -61,7 +64,9 @@ export function createLargeBuffer(file, api) {
         signal.throwIfAborted();
         cache.set(block, value);
         if (cache.size > CACHE_BLOCKS) cache.delete(cache.keys().next().value);
-        return { ...value, text: edits.get(block) ?? value.text };
+        const edit = edits.get(block);
+        if (edit) edit.original = value;
+        return edit ? { ...value, text: edit.text } : value;
       }).finally(() => { if (requests.get(block) === request) requests.delete(block); });
       requests.set(block, request);
       return request;
@@ -71,11 +76,12 @@ export function createLargeBuffer(file, api) {
       if (text.includes('\0') || /[\uD800-\uDFFF]/u.test(text)) throw new Error('WORKBENCH_NOT_TEXT');
       if (text.length > buffer.large.blockBytes * 4) throw new Error('WORKBENCH_LARGE_EDIT_LIMIT');
       const previous = edits.get(block);
-      if ((previous ?? cache.get(block)?.text) !== expected) throw new Error('WORKBENCH_CONFLICT');
-      if (text === cache.get(block)?.text) edits.delete(block);
-      else edits.set(block, text);
+      const original = previous?.original ?? cache.get(block);
+      if ((previous?.text ?? original?.text) !== expected) throw new Error('WORKBENCH_CONFLICT');
+      if (text === original?.text) edits.delete(block);
+      else edits.set(block, { text, original });
       let bytes = 0;
-      for (const value of edits.values()) bytes += encoder.encode(value).length;
+      for (const edit of edits.values()) bytes += encoder.encode(edit.text).length;
       if (edits.size <= 128 && bytes <= MAX_WRITE_BYTES) { revision++; return; }
       if (previous === undefined) edits.delete(block); else edits.set(block, previous);
       throw new Error('WORKBENCH_LARGE_EDIT_LIMIT');

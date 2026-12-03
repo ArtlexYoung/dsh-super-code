@@ -849,6 +849,38 @@ test('真实磁盘：关闭未保存标签不丢缓冲与历史，重开后仍�
   await controller.save(); assert.equal(await read(), original)
 })
 
+test('关闭当前标签时，相邻文件临时无法读回也可以切到已打开的缓冲区', async t => {
+  const { create, api } = await fixture(t, { 'a.ts': 'a', 'b.ts': 'b' }), view = await create()
+  await view.visit({ file: 'a.ts', keep: true })
+  await view.visit({ file: 'b.ts', keep: true })
+  const read = api.read
+  api.read = (path, signal) => path === 'a.ts' ? Promise.reject(new Error('temporary read failure')) : read(path, signal)
+  await view.closeFile('b.ts')
+  assert.equal(view.snapshot().file, 'a.ts')
+  assert.equal(text(view), 'a')
+  assert.deepEqual(view.snapshot().tabs.map(({ path }: { path: string }) => path), ['a.ts'])
+  await waitFor(() => view.snapshot().diskCheck?.error, '失败的磁盘读回应仍有提示')
+  api.read = read
+  await view.checkCurrentFile()
+  assert.equal(view.snapshot().diskCheck, null)
+})
+
+test('恢复最近关闭标签会跳过已删除的文件，临时失败的标签仍可重试', async t => {
+  const { create, api, root } = await fixture(t, { 'a.ts': 'a', 'b.ts': 'b' }), view = await create()
+  await view.visit({ file: 'a.ts', keep: true }); await view.closeFile('a.ts')
+  await view.visit({ file: 'b.ts', keep: true }); await view.closeFile('b.ts')
+  await rm(join(root, 'b.ts'))
+  const read = api.read
+  api.read = (path, signal) => path === 'a.ts' ? Promise.reject(new Error('temporary read failure')) : read(path, signal)
+  await assert.rejects(view.reopenTab(), /temporary read failure/)
+  assert.equal(view.snapshot().canReopenTab, true)
+  api.read = read
+  await view.reopenTab()
+  assert.equal(view.snapshot().file, 'a.ts')
+  assert.equal(text(view), 'a')
+  assert.equal(view.snapshot().canReopenTab, false)
+})
+
 test('批量关闭遇到草稿逐个确认，取消停止后续关闭，固定标签保留', async t => {
   const { create, read } = await fixture(t, { 'pin.ts': 'p', 'a.ts': 'a', 'b.ts': 'b', 'c.ts': 'c' }), controller = await create()
   await controller.settings({ ...controller.snapshot().preferences, previewTabs: false })
@@ -1349,6 +1381,43 @@ test('切换文件格式后同步另一视图，较旧的读取不能覆盖下�
   assert.equal(second.documents.get('main.ts').original, await read())
   assert.equal(reads, 2, '每次格式转换只由发起视图读取一次')
   assert.equal(held, false, '其他视图直接使用同一份缓冲区')
+})
+
+test('批量转换尊重手动指定的 GBK，撤销及重做恢复字节和两个视图的解码', async t => {
+  const path = 'folder/legacy.txt', other = 'folder/utf8.txt'
+  const { create, files, root } = await fixture(t, { [path]: '', [other]: '¡ other\n' })
+  const initial = Buffer.from('c2a10a20202020776f72640a', 'hex')
+  await writeFile(join(root, path), initial)
+  const api = { openEncodedFile: (file: string, _encoding: 'gbk', signal?: AbortSignal) => files.open('demo', file, signal, 'gbk') }
+  const first = await create(api), second = await create(api)
+  await first.openAsGbk(path); await second.visit({ file: path })
+  assert.equal(text(second), '隆\n    word\n')
+  await first.formatFileProperties('folder', { kind: 'eol', value: 'crlf' }, true)
+  assert.equal(first.snapshot().fileFormat.encoding, 'gbk')
+  assert.equal(second.snapshot().fileFormat.encoding, 'gbk')
+  assert.equal(text(second), '隆\n    word\n')
+  assert.equal((await readFile(join(root, path))).toString('hex'), 'c2a10d0a20202020776f72640d0a')
+  assert.equal(await readFile(join(root, other), 'utf8'), '¡ other\r\n')
+  await first.formatFileProperties(path, { kind: 'indent', value: '2' })
+  assert.equal(text(second), '隆\n  word\n')
+  await first.formatFileProperties('folder', { kind: 'encoding', value: 'utf8' }, true)
+  assert.equal(await readFile(join(root, path), 'utf8'), '隆\r\n  word\r\n')
+  assert.equal(first.snapshot().fileFormat.encoding, 'utf8')
+  await first.undo()
+  assert.equal((await readFile(join(root, path))).toString('hex'), 'c2a10d0a2020776f72640d0a')
+  assert.equal(second.snapshot().fileFormat.encoding, 'gbk')
+  assert.equal(text(second), '隆\n  word\n')
+  await first.undo(); await first.undo()
+  assert.deepEqual(await readFile(join(root, path)), initial)
+  assert.equal(await readFile(join(root, other), 'utf8'), '¡ other\n')
+  await first.undo('redo'); await first.undo('redo'); await first.undo('redo')
+  assert.equal(await readFile(join(root, path), 'utf8'), '隆\r\n  word\r\n')
+  assert.equal(second.snapshot().fileFormat.encoding, 'utf8')
+  await first.undo()
+  await writeFile(join(root, path), '新的 UTF-8 内容\n')
+  await assert.rejects(first.formatFileProperties('folder', { kind: 'eol', value: 'cr' }, true), /WORKBENCH_CONFLICT/)
+  assert.equal(await readFile(join(root, path), 'utf8'), '新的 UTF-8 内容\n')
+  assert.equal(await readFile(join(root, other), 'utf8'), '¡ other\r\n')
 })
 
 test('按 GBK 打开的文件发生保存冲突后，按原编码读取并合并磁盘内容', async t => {

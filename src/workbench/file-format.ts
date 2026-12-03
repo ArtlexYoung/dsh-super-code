@@ -13,8 +13,7 @@ export const fileFormatSchema: z.ZodType<FileFormat> = z.discriminatedUnion('kin
   z.object({ kind: z.literal('indent'), value: z.enum(['tabs', '2', '4', '8']) }).strict(),
 ])
 
-export function transformFile(bytes: Uint8Array, format: FileFormat): Buffer {
-  const decoded = decodeFile(bytes)
+function transformFile(decoded: ReturnType<typeof decodeFile>, format: FileFormat): Buffer {
   const { encoding } = decoded
   // The normal UTF-8 editor keeps the signature in its buffer for exact saves.
   const text = encoding === 'utf8bom' ? decoded.text.slice(1) : decoded.text
@@ -37,7 +36,7 @@ export function transformFile(bytes: Uint8Array, format: FileFormat): Buffer {
   return encodeFile(converted, encoding)
 }
 
-export interface FormatBatchItem { path: string; before: Buffer; after: Buffer; version: string }
+export interface FormatBatchItem { path: string; before: Buffer; after: Buffer; beforeEncoding: FileEncoding; afterEncoding: FileEncoding; version: string }
 const ignored = new Set(['.git', '.svn', '.hg', 'node_modules', 'vendor', '.venv', 'dist', 'build'])
 const maxBatchBytes = 32 * 1024 ** 2
 const maxBatchFiles = 500
@@ -50,7 +49,11 @@ async function resolve(fs: FileSystem, root: WorkbenchRoot, path: string, signal
   return { base, target }
 }
 
-export async function prepareFormatBatch(fs: FileSystem, root: WorkbenchRoot, path: string, format: FileFormat, recursive: boolean, version: string | undefined, signal: AbortSignal): Promise<{ items: FormatBatchItem[]; skipped: number }> {
+interface FormatRequest { path: string; format: FileFormat; recursive: boolean; version?: string; gbkVersions?: Record<string, string> }
+
+export async function prepareFormatBatch(fs: FileSystem, root: WorkbenchRoot, request: FormatRequest, signal: AbortSignal): Promise<{ items: FormatBatchItem[]; skipped: number }> {
+  const { path, format, recursive, version, gbkVersions } = request
+  const sourceVersions = new Map(Object.entries(gbkVersions ?? {}))
   const items: FormatBatchItem[] = []
   const pending = [path]; let skipped = 0, bytes = 0, count = 0
   while (pending.length) {
@@ -65,19 +68,25 @@ export async function prepareFormatBatch(fs: FileSystem, root: WorkbenchRoot, pa
       continue
     }
     if (!info || info.type !== 'file' || version && info.version !== version) throw new Error('WORKBENCH_CONFLICT')
+    const gbkVersion = sourceVersions.get(entry)
+    if (gbkVersion && info.version !== gbkVersion) throw new Error('WORKBENCH_CONFLICT')
     if (++count > maxBatchFiles) throw new Error('WORKBENCH_FORMAT_LIMIT')
     if ((info.size ?? 0) > MAX_FILE_BYTES) {
       if (!recursive) throw new Error('WORKBENCH_FILE_SIZE')
       skipped++; continue
     }
     const before = Buffer.from(await fs.readBytes(target, signal, MAX_FILE_BYTES))
-    let after: Buffer
-    try { after = transformFile(before, format) }
+    let after: Buffer, beforeEncoding: FileEncoding
+    try {
+      const decoded = decodeFile(before, gbkVersion ? 'gbk' : undefined)
+      beforeEncoding = decoded.encoding
+      after = transformFile(decoded, format)
+    }
     catch (error) { if (!recursive || !(error instanceof Error) || error.message !== 'WORKBENCH_NOT_TEXT') throw error; skipped++; continue }
     if (before.equals(after)) continue
     bytes += before.length + after.length
     if (bytes > maxBatchBytes || after.length > MAX_FILE_BYTES) throw new Error('WORKBENCH_FORMAT_LIMIT')
-    items.push({ path: entry, before, after, version: info.version })
+    items.push({ path: entry, before, after, beforeEncoding, afterEncoding: format.kind === 'encoding' ? format.value : beforeEncoding, version: info.version })
   }
   return { items, skipped }
 }

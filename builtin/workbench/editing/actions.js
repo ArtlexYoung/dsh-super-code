@@ -18,10 +18,12 @@ export function operateFiles(editing, input, signal) {
     if (editing.project !== project || editing.binding !== binding) throw new Error('WORKBENCH_PROJECT_CHANGED');
     if (input.action === 'format') {
       const affected = path => path === input.path || input.recursive && (!input.path || path.startsWith(`${input.path}/`));
-      if ([...project.documents].some(([path, doc]) => affected(path) && doc.dirty)) throw new Error('WORKBENCH_FORMAT_SAVE_FIRST');
-      const result = await api.fileOperation({ ...input, version: input.recursive ? undefined : project.documents.get(input.path)?.version }, signal);
+      const opened = [...project.documents.values()].filter(doc => affected(doc.path));
+      if (opened.some(doc => doc.dirty)) throw new Error('WORKBENCH_FORMAT_SAVE_FIRST');
+      const gbkVersions = Object.fromEntries(opened.filter(doc => doc.encoding === 'gbk').map(doc => [doc.path, doc.version]));
+      const result = await api.fileOperation({ ...input, version: input.recursive ? undefined : project.documents.get(input.path)?.version, ...(Object.keys(gbkVersions).length ? { gbkVersions } : {}) }, signal);
       if (result.token) project.history.record(owner, { kind: 'format', path: input.path, paths: result.paths, token: result.token });
-      await editing.formatChanged(result.paths, project);
+      await editing.formatChanged(result.paths, project, result.gbkPaths);
       return result;
     }
     const result = await api.fileOperation(fileRequest(project, input), signal);
@@ -45,7 +47,7 @@ export async function undoEdit(editing, direction) {
       if (entry.paths.some(path => project.documents.get(path)?.dirty)) throw new Error('WORKBENCH_FORMAT_SAVE_FIRST');
       const result = await api.fileOperation({ action: direction, token: entry.token });
       project.history.complete(owner, direction, entry, entry);
-      await editing.formatChanged(result.paths, project);
+      await editing.formatChanged(result.paths, project, result.gbkPaths);
       return entry;
     }
     if (entry.kind === 'file') {

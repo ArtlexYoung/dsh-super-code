@@ -14,15 +14,22 @@ import { pathSchema } from './files.js'
 import { moveToTrash } from './trash.js'
 
 const tokenSchema = z.string().uuid()
+const versionSchema = z.string().min(1).max(4096)
 const schema = z.union([operationSchema,
-  z.object({ action: z.literal('format'), path: pathSchema, format: fileFormatSchema, recursive: z.boolean(), version: z.string().min(1).max(4096).optional() }).strict(),
-  z.object({ action: z.enum(['undo', 'redo']), token: tokenSchema, version: z.string().min(1).max(4096).optional() }).strict(),
+  z.object({ action: z.literal('format'), path: pathSchema, format: fileFormatSchema, recursive: z.boolean(), version: versionSchema.optional(), gbkVersions: z.record(pathSchema.min(1), versionSchema).optional() }).strict(),
+  z.object({ action: z.enum(['undo', 'redo']), token: tokenSchema, version: versionSchema.optional() }).strict(),
   z.object({ action: z.literal('releaseHistory'), tokens: z.array(tokenSchema).max(100) }).strict(),
 ])
 interface FileRecord { root: string; path: string; backup: string; before: string | null; after: string | null; undone: boolean }
 interface FormatRecord { root: string; path: string; items: FormatBatchItem[]; undone: boolean }
 interface MoveRecord { root: string; path: string; destination: string; version: string | undefined; undone: boolean }
-export interface FileOperationResult { path: string; previousPath?: string; version?: string; previousVersion?: string; token?: string; paths?: string[]; skipped?: number }
+export interface FileOperationResult { path: string; previousPath?: string; version?: string; previousVersion?: string; token?: string; paths?: string[]; gbkPaths?: string[]; skipped?: number }
+
+function formattedPaths(items: FormatBatchItem[], undo = false): Pick<FileOperationResult, 'paths' | 'gbkPaths'> {
+  const paths = items.map(item => item.path)
+  const gbkPaths = items.filter(item => (undo ? item.beforeEncoding : item.afterEncoding) === 'gbk').map(item => item.path)
+  return { paths, ...(gbkPaths.length ? { gbkPaths } : {}) }
+}
 
 const FILE_HISTORY_BATCH_SIZE = 6
 const BUFFERED_FINGERPRINT_LIMIT = 64n * 1024n
@@ -139,12 +146,12 @@ export class FileHistory {
       }
       if ('token' in input) return this.restore(root, base.path, input, signal)
       if (input.action === 'format') {
-        const { items, skipped } = await prepareFormatBatch(this.fs, root, input.path, input.format, input.recursive, input.version, signal)
+        const { items, skipped } = await prepareFormatBatch(this.fs, root, input, signal)
         if (!items.length) return { path: input.path, paths: [], skipped }
         await applyFormatBatch(this.fs, root, items, false, signal)
         const token = randomUUID()
         this.records.set(token, { root: base.path, path: input.path, items, undone: false })
-        return { path: input.path, token, skipped, paths: items.map(item => item.path) }
+        return { path: input.path, token, skipped, ...formattedPaths(items) }
       }
       if (input.action === 'absolutePath') return operateFile(this.fs, root, input, signal)
       if (input.action === 'move') {
@@ -203,7 +210,7 @@ export class FileHistory {
     if ('items' in entry) {
       await applyFormatBatch(this.fs, root, entry.items, input.action === 'undo', signal)
       entry.undone = !entry.undone
-      return { path: entry.path, paths: entry.items.map(item => item.path) }
+      return { path: entry.path, ...formattedPaths(entry.items, entry.undone) }
     }
     if ('destination' in entry) {
       const result = await operateFile(this.fs, root, { action: 'move', path: entry.undone ? entry.path : entry.destination, destination: entry.undone ? entry.destination : entry.path, version: input.version || entry.version }, signal)

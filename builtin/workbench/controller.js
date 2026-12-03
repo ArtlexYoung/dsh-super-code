@@ -406,7 +406,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
     if (next) {
       moving = true;
       try {
-        if (!await display({ file: next.path, kind: next.kind })) return false;
+        if (!await display({ file: next.path, kind: next.kind, useOpenBuffer: true })) return false;
         history.splice(at + 1); history.push(position()); at++;
       } finally { moving = false; }
       return true;
@@ -468,19 +468,28 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
     const ready = binding;
     const work = navigation.then(async () => {
       await ready;
-      const entry = closedTabs.peek();
-      if (!entry || disposed || binding !== ready) return;
+      if (!closedTabs.peek() || disposed || binding !== ready) return;
       const previous = position(true); if (at >= 0 && previous) history[at] = previous;
-      const sourceOpen = tabs().some(item => item.path === entry.file && item.kind === 'file');
-      const location = states.has(entry.file) ? undefined : entry.location;
       moving = true;
       try {
-        if (!await display({ ...location, file: entry.file, kind: entry.kind })) return;
-        if (entry.kind === 'markdown' && !sourceOpen) fileTabs.close(entry.file);
-        fileTabs.keep(entry.file); closedTabs.remove(entry);
-        history.splice(at + 1); history.push(position()); at++;
-        await editor.restoreViewport?.(location?.viewport);
-        publish({ tabs: tabs() });
+        while (!disposed && binding === ready) {
+          const entry = closedTabs.peek();
+          if (!entry) return;
+          const sourceOpen = tabs().some(item => item.path === entry.file && item.kind === 'file');
+          const location = states.has(entry.file) ? undefined : entry.location;
+          try { if (!await display({ ...location, file: entry.file, kind: entry.kind })) return; }
+          catch (error) {
+            if (!/\bWORKBENCH_NOT_FILE\b/.test(error.message)) throw error;
+            closedTabs.remove(entry);
+            continue;
+          }
+          if (entry.kind === 'markdown' && !sourceOpen) fileTabs.close(entry.file);
+          fileTabs.keep(entry.file); closedTabs.remove(entry);
+          history.splice(at + 1); history.push(position()); at++;
+          await editor.restoreViewport?.(location?.viewport);
+          publish({ tabs: tabs() });
+          return;
+        }
       } finally { moving = false; cursor(); }
     });
     navigation = work.catch(fail); return work;
@@ -1026,14 +1035,15 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
   const editing = {
     api, owner, documents, get project() { return project; }, get current() { return current; }, get binding() { return binding; },
     applyText, acceptDisk, persist,
-    async formatChanged(paths, target) {
+    async formatChanged(paths, target, gbkPaths = []) {
+      const gbk = new Set(gbkPaths);
       // Read each file once while the project's write queue is locked. All panes share this buffer.
       for (const path of paths) {
         const doc = target.documents.get(path);
         if (!doc || doc.dirty) continue;
         const version = doc.version;
         try {
-          const value = await api.read(path);
+          const value = await readTextFile(api, path, gbk.has(path) ? 'gbk' : undefined);
           if (target.documents.get(path) !== doc || doc.version !== version || doc.dirty) continue;
           acceptDisk(doc, value, target);
           target.publish({ kind: 'fileFormat', path });

@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { gzipSync, gunzipSync } from 'node:zlib'
 import { createHash } from 'node:crypto'
-import { prepareWindowsRuntime, windowsRuntimeEnvironment } from '../../src/core/windows-runtime.js'
+import { prepareWindowsRuntime, waitForBundledBashStartup, windowsRuntimeEnvironment } from '../../src/core/windows-runtime.js'
 
 /** Read PE imports without executing the packaged Windows binaries on the test host. */
 function importedLibraries(bytes: Buffer): string[] {
@@ -248,4 +248,40 @@ test('directory metadata is harmless while executable content remains verified',
   assert.deepEqual(await prepareWindowsRuntime(f.options), runtime)
   await writeFile(runtime.bash, 'tampered binary')
   await assert.rejects(prepareWindowsRuntime(f.options), /failed verification/)
+})
+
+
+test('Bundled Bash startup retries only the busy packaged executable with fixed arguments and environment', async t => {
+  const f = await fixture(t), runtime = await prepareWindowsRuntime(f.options)
+  const calls: { file: string; args: string[] }[] = []
+  const cat = join(runtime.bin, 'cat.exe')
+  await waitForBundledBashStartup(runtime, { async launch(file, args, options) {
+    calls.push({ file, args })
+    assert.equal(options.cwd, runtime.root)
+    assert.equal(options.env.TMP, join(runtime.root, 'tmp'))
+    assert.equal(options.env.BASH_ENV, undefined)
+    assert.ok(options.timeout > 0 && options.timeout <= 1000)
+    if (file === cat && calls.filter(call => call.file === cat).length === 1) {
+      throw Object.assign(new Error('Sharing conflict'), { code: -1073741757 })
+    }
+  } })
+  assert.deepEqual(calls, [
+    { file: runtime.bash, args: ['--noprofile', '--norc', '-c', ':'] },
+    { file: cat, args: ['-'] },
+    { file: join(runtime.bin, 'grep.exe'), args: ['--version'] },
+    { file: cat, args: ['-'] },
+  ])
+})
+
+test('Bundled Bash startup bounds sharing conflicts and does not retry other errors', async t => {
+  const f = await fixture(t), runtime = await prepareWindowsRuntime(f.options)
+  for (const code of ['EBUSY', 'ENOENT']) {
+    let attempts = 0
+    await assert.rejects(waitForBundledBashStartup(runtime, { budgetMs: 110, async launch(file) {
+      if (file !== runtime.bash) return
+      attempts++
+      throw Object.assign(new Error(code), { code })
+    } }), code === 'EBUSY' ? /timed out while bash.exe was in use.*not executed/ : /failed to run bash.exe.*not executed/)
+    assert.ok(code === 'EBUSY' ? attempts >= 1 && attempts <= 3 : attempts === 1)
+  }
 })

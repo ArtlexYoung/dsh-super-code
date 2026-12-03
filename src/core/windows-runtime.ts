@@ -1,5 +1,7 @@
 /** Prepare the packaged Windows shell without an installer or changes to the system PATH. */
+import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
+import { setTimeout as delay } from 'node:timers/promises'
 import { gunzipSync } from 'node:zlib'
 import { homedir } from 'node:os'
 import { join, isAbsolute, win32 } from 'node:path'
@@ -114,6 +116,58 @@ export async function prepareWindowsRuntime(options: { cacheRoot?: string; arch?
   }
   await verify(root, files, manifest.applets)
   return runtime
+}
+
+const startupBudgetMs = 1000
+const sharingViolation = 0xc0000043
+
+type StartupProbe = (file: string, args: string[], options: { cwd: string; env: NodeJS.ProcessEnv; timeout: number }) => Promise<void>
+
+const launchStartupProbe: StartupProbe = (file, args, options) => new Promise((resolve, reject) => {
+  const child = execFile(file, args, { ...options, windowsHide: true, maxBuffer: 16384 }, error => {
+    if (error) reject(error)
+    else resolve()
+  })
+  child.stdin?.end()
+})
+
+function isStartupSharingViolation(error: unknown): boolean {
+  if (!(error instanceof Error) || !('code' in error)) return false
+  return error.code === 'EBUSY' || (typeof error.code === 'number' && (error.code >>> 0) === sharingViolation)
+}
+
+/** Start only fixed packaged programs in the private cache, independently of any user command. */
+export async function waitForBundledBashStartup(runtime: WindowsRuntime,
+  { launch = launchStartupProbe, budgetMs = startupBudgetMs }: { launch?: StartupProbe; budgetMs?: number } = {}): Promise<void> {
+  const deadline = performance.now() + budgetMs
+  const systemRoot = process.env.SystemRoot
+  const temp = join(runtime.root, 'tmp')
+  const env = { SystemRoot: systemRoot, WINDIR: process.env.WINDIR, TEMP: temp, TMP: temp, LC_ALL: 'C',
+    PATH: systemRoot ? `${runtime.bin};${win32.join(systemRoot, 'System32')}` : runtime.bin }
+  const programs = [
+    { name: 'bash.exe', file: runtime.bash, args: ['--noprofile', '--norc', '-c', ':'] },
+    { name: 'cat.exe', file: join(runtime.bin, 'cat.exe'), args: ['-'] },
+    { name: 'grep.exe', file: join(runtime.bin, 'grep.exe'), args: ['--version'] },
+  ]
+  const results = await Promise.allSettled(programs.map(async ({ name, file, args }) => {
+    let sharingError: unknown
+    for (let remaining = deadline - performance.now(); remaining > 0; remaining = deadline - performance.now()) {
+      try {
+        await launch(file, args, { cwd: runtime.root, env, timeout: Math.ceil(remaining) })
+        return
+      } catch (error) {
+        if (!isStartupSharingViolation(error)) {
+          throw new Error(`Bundled Bash startup check failed to run ${name}. The command was not executed.`, { cause: error })
+        }
+        sharingError = error
+      }
+      const retryWindow = deadline - performance.now()
+      if (retryWindow > 0) await delay(Math.min(75, retryWindow))
+    }
+    throw new Error(`Bundled Bash startup check timed out while ${name} was in use. The command was not executed. Retry after the file is available.`, { cause: sharingError })
+  }))
+  const failed = results.find(result => result.status === 'rejected')
+  if (failed) throw failed.reason
 }
 
 /** Supply only shell-specific overrides; the host still scrubs its ambient credentials. */

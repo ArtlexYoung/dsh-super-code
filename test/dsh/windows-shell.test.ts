@@ -45,7 +45,7 @@ test('Windows confinement refuses Bash before execution and accepts only the hos
 })
 
 /** Fake host executors avoid platform binaries; the real scope, tool and prompt engines run. */
-async function fixture(t: test.TestContext, options: { platform?: NodeJS.Platform; customProvider?: boolean; preparationGate?: Promise<void>; profileContext?: boolean; official?: string; brokenTool?: boolean; sharedGeneration?: boolean; modernOwnership?: boolean; gitRuntime?: boolean; bashResults?: Record<string, object>; ptcCommand?: string; terminalVersion?: string } = {}) {
+async function fixture(t: test.TestContext, options: { platform?: NodeJS.Platform; customProvider?: boolean; preparationGate?: Promise<void>; startup?: () => Promise<void>; profileContext?: boolean; official?: string; brokenTool?: boolean; sharedGeneration?: boolean; modernOwnership?: boolean; gitRuntime?: boolean; bashResults?: Record<string, object>; ptcCommand?: string; terminalVersion?: string } = {}) {
   const ctx = new Context(), root = await mkdtemp(join(tmpdir(), 'super-code-shell-test-'))
   t.after(async () => { await ctx.fiber.dispose(); await rm(root, { recursive: true, force: true }) })
   const require = createRequire(import.meta.url)
@@ -106,6 +106,7 @@ async function fixture(t: test.TestContext, options: { platform?: NodeJS.Platfor
   let preparations = 0, broken = false
   const started = Promise.withResolvers<void>()
   ctx.provide('superCodeShell', {
+    ensureStarted: options.startup ?? (async () => {}),
     status: () => ({ platform: 'win32', state: 'pending' as const }),
     prepare: async () => {
       preparations++
@@ -189,8 +190,8 @@ async function fixture(t: test.TestContext, options: { platform?: NodeJS.Platfor
   }
   const names = (agent: Agent) => ctx.systemPrompt.assemble({ agent, scope: agent }).then(value => value.tools.map(tool => tool.name))
   const prompt = (agent: Agent) => ctx.systemPrompt.assemble({ agent, scope: agent }).then(value => value.sections.map(section => section.text).join('\n'))
-  const call = (agent: Agent, name: string, args = { command: 'literal command' } as Record<string, string>) => ctx.tools.execute({ name, arguments: args,
-    callId: ToolCallId('shell-fixture-' + crypto.randomUUID()), agent, signal: new AbortController().signal })
+  const call = (agent: Agent, name: string, args = { command: 'literal command' } as Record<string, string>, signal = new AbortController().signal) => ctx.tools.execute({ name, arguments: args,
+    callId: ToolCallId('shell-fixture-' + crypto.randomUUID()), agent, signal })
   const anotherPreset = async (id: string) => {
     const key = {}, next = createScope(ctx, key)
     ids.set(key, id)
@@ -202,6 +203,31 @@ async function fixture(t: test.TestContext, options: { platform?: NodeJS.Platfor
     activate: (agent: Agent) => { active.add(agent) },
     preparations: () => preparations, broken(value: boolean) { broken = value } }
 }
+
+test('Bundled Bash prevents dispatch on a failed or cancelled startup check and allows a later command', async t => {
+  let attempts = 0
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>()
+  const f = await fixture(t, { async startup() {
+    attempts++
+    if (attempts === 1) throw new Error('Bundled Bash startup check timed out. The command was not executed.')
+    if (attempts === 2) { entered.resolve(); await release.promise }
+  } })
+  const local = f.make('startup-gate')
+  await local.ready()
+  assert.equal(attempts, 0, 'creating the conversation does not launch probes')
+  const refused = await f.call(local.agent, 'bash')
+  assert.equal(refused.isError, true)
+  assert.match(JSON.stringify(refused.content), /command was not executed/)
+  const controller = new AbortController()
+  const pending = f.call(local.agent, 'bash', undefined, controller.signal)
+  await entered.promise
+  controller.abort()
+  release.resolve()
+  assert.equal((await pending).isError, true)
+  const success = await f.call(local.agent, 'bash')
+  assert.equal(success.value, 'verified-bash.exe|--noprofile|--norc|-c|literal command')
+  assert.equal(attempts, 3)
+})
 
 test('Windows tool profiles can switch to the persistent shell and restore the original standard choice', async t => {
   const f = await fixture(t)

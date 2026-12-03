@@ -6,9 +6,9 @@ import { pathToFileURL } from 'node:url'
 import type { Context, Plugin } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import type { ToolExecutionResult } from '@deepseek-ai/dsh-tools'
+import type { ToolExecution, ToolExecutionResult } from '@deepseek-ai/dsh-tools'
 import { configurationOf } from './budgets.js'
-import { prepareWindowsRuntime, windowsRuntimeEnvironment } from '../core/windows-runtime.js'
+import { prepareWindowsRuntime, waitForBundledBashStartup, windowsRuntimeEnvironment } from '../core/windows-runtime.js'
 import { findGitBash } from '../core/windows-git-bash.js'
 import type { WindowsRuntime } from '../core/windows-runtime.js'
 import { openspecProvider } from './openspec-shell.js'
@@ -107,15 +107,24 @@ export interface ShellStatus {
   readonly version?: string
   readonly error?: string
 }
-interface RuntimeService { status(): ShellStatus; prepare(): Promise<WindowsRuntime> }
+interface RuntimeService {
+  status(): ShellStatus
+  prepare(): Promise<WindowsRuntime>
+  ensureStarted(runtime: WindowsRuntime): Promise<void>
+}
 declare module '@deepseek-ai/cordis' { interface Context { superCodeShell: RuntimeService } }
 
 /** One shared preparation result; no installation subprocess or global environment mutation. */
 export function applyWindowsShell(ctx: Context): void {
   let status: ShellStatus = { platform: process.platform, state: process.platform === 'win32' ? 'pending' : 'host' }
   let preparing: Promise<WindowsRuntime> | false = false
+  let startup: Promise<void> | undefined
   ctx.provide('superCodeShell', {
     status: () => ({ ...status }),
+    ensureStarted: runtime => startup ??= waitForBundledBashStartup(runtime).catch(error => {
+      startup = undefined
+      throw error
+    }),
     prepare: () => {
       if (!preparing) {
         status = { platform: process.platform, state: 'pending' }
@@ -182,6 +191,7 @@ export async function mountBundledBash(ctx: Context): Promise<false | (() => Pro
   const Base = provider.default as ShellConstructor
   if (typeof Base !== 'function' || !(host instanceof Base)) return false
   let runtime: WindowsRuntime | false = false
+  let ensureStarted: (() => Promise<void>) | undefined
   const Bundled = bundledBashProvider(openspecProvider(Base, () => configurationOf(ctx).openspecSkills === true), () => {
     if (!runtime) throw new Error('Bundled Bash is not ready for this conversation')
     return runtime
@@ -190,25 +200,36 @@ export async function mountBundledBash(ctx: Context): Promise<false | (() => Pro
   await bash.plugin({ inject: [...Base.inject ?? []], apply(scope: Context) { new Bundled(scope, host.config) } })
   await bash.plugin(await hostTool(ctx, '@deepseek-ai/dsh-tool-bash'))
   const ownerScope = scopeOf(ctx)
-  // Tool executors can have a different Cordis service scope from the isolated shell.
-  // Route by the preset's agent ownership explicitly, and wrap downstream post-execute policy.
-  if (process.platform === 'win32' && ownerScope) ctx.on('tools/post-execute', async (exec, result, next) => {
-    const decision = await next()
-    if (decision.kind !== 'accept' || decision.value !== undefined || exec.name !== 'bash' || !exec.agent || exec.signal.aborted
-      || !scopeChainOf(exec.agent).includes(ownerScope) || !runtime || runtime.source === 'git'
-      || registeredTool(ctx, 'remote_bash', exec.agent)) return decision
-    const recovery = windowsBashRecovery(result)
-    if (!recovery) return decision
-    // PTC forwards sub-call contexts to run_code. Native forwards them beside the original result.
-    // Session format v4 requires the producer's own source kind.
-    const notice = createUserMessage({ source: { kind: 'dsh-super-code/windows-shell' },
-      content: [{ type: 'text', text: recovery }] })
-    return { ...decision, additionalContexts: [...decision.additionalContexts ?? [], notice] }
-  }, { global: true, prepend: true })
+  if (process.platform === 'win32' && ownerScope) {
+    // Tool executors can have a different Cordis service scope from the isolated shell.
+    const isBundledCall = (exec: ToolExecution): boolean => exec.name === 'bash' && !!exec.agent
+      && scopeChainOf(exec.agent).includes(ownerScope) && !!runtime && runtime.source !== 'git'
+      && !registeredTool(ctx, 'remote_bash', exec.agent)
+    ctx.on('tools/execute', async (exec, next) => {
+      if (!ensureStarted || !isBundledCall(exec)) return next()
+      exec.signal.throwIfAborted()
+      try { await ensureStarted() }
+      finally { exec.signal.throwIfAborted() }
+      return next()
+    }, { global: true })
+    ctx.on('tools/post-execute', async (exec, result, next) => {
+      const decision = await next()
+      if (decision.kind !== 'accept' || decision.value !== undefined || exec.signal.aborted || !isBundledCall(exec)) return decision
+      const recovery = windowsBashRecovery(result)
+      if (!recovery) return decision
+      // PTC forwards sub-call contexts to run_code. Native forwards them beside the original result.
+      // Session format v4 requires the producer's own source kind.
+      const notice = createUserMessage({ source: { kind: 'dsh-super-code/windows-shell' },
+        content: [{ type: 'text', text: recovery }] })
+      return { ...decision, additionalContexts: [...decision.additionalContexts ?? [], notice] }
+    }, { global: true, prepend: true })
+  }
   return async () => {
     const service = ctx.get('superCodeShell')
     if (!service) throw new Error('Super Code shell service is unavailable')
-    runtime = await service.prepare()
+    const prepared = await service.prepare()
+    runtime = prepared
+    ensureStarted = () => service.ensureStarted(prepared)
   }
 }
 

@@ -39,7 +39,7 @@ VALIDATION.md
 !/eval/preset-strength/tasks.json
 
 # Local package/build state.
-node_modules/
+node_modules
 /lib/
 dist/
 .DS_Store

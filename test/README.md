@@ -4,7 +4,7 @@
 
 其他入口按实现位置归类：
 
-- `client/`：通过实际构建的 `dist/client.js` 验证前端交互、模块故障、设置自动保存与渲染；修改客户端源码后先运行 `npm run build:client`。
+- `client/`：通过实际构建的 `dist/client.js` 验证前端交互、模块故障、设置自动保存与渲染；统一检查入口会先核对构建收据，修改客户端源码后也可运行 `npm run build`。
 - `scripts/skills/pstack/`：PStack 转换及配套脚本。
 - `package/`：npm 分发资源与公开入口。
 - `workbench/`、`builtin/workbench/`：工作台文件、Git、语言与窗口后端及实际编辑器界面。
@@ -15,15 +15,21 @@
 
 运行全部测试：
 
-首次运行先执行 `npm install`，它会自动构建。`lib` 是本地生成的编译产物，不纳入 Git；`npm pack` 也会自动构建并将运行文件放入 npm 包。
+首次运行先执行 `npm install`，它会自动构建。`lib` 是本地生成的编译产物，不纳入 Git。构建先在独立空目录生成 `lib/dist`，成功后替换本工作区产物；输入与产物摘要未变时沿用构建收据。删除或改名后的旧模块不会留进下一次构建。
 
 ```sh
 npm test
 ```
 
-发布前执行 `npm run build && npm run pack:check`。分发检查验证实际 npm 文件清单，确保全部运行依赖及其传递依赖随包携带，并排除 DSH 模块和开发工具。新增依赖会自动纳入检查；`offline-install.test.ts` 另用真实 tgz、空安装目录和空 npm 缓存执行离线安装，保留默认 peer 解析和安装脚本，防止 DSH peer 被自动补装。实际 DSH 管理器安装、加载和工具运行仍需在已安装 DSH 的隔离环境中验收。
+`npm test` 保留全部 TypeScript 测试覆盖，同时执行已登记的 README、存储工具检查。它先核对构建，再冻结一份候选 tgz；包内容和空缓存离线安装检查使用这一份包。完整日志、输入身份、检查结果和 `Candidate.json` 保存在 `.development/checks/run-*`，终端只显示摘要。
 
-离线安装检查通过全部断言后，移除本轮 `安装 目录/node_modules` 和 `cache/_cacache`，保留 `.tgz`、安装目录的包声明和锁文件、`Pack.log`、`Install.log` 及 `cache/_logs`。安装或断言失败时保留现场。复查旧包可在新的空目录用原 `.tgz` 执行 `npm install <tgz 的绝对路径> --offline --cache <空缓存目录> --no-audit --no-fund --legacy-peer-deps=false --force=false`，不覆盖历史结果。
+日常检查可用 `npm run check:fast`（类型、Skill 清单、源码及 JS 脚本测试，不含分发和浏览器）；分发专项用 `npm run check:package`；51 个独立浏览器脚本由 `npm run check:browser` 执行。`npm run check:plan` 列出全部检查和测试文件。快速检查仍包含源码中原有的大文件等场景，耗时以实际报告为准。Python 存储工具测试使用 `python3`，可通过 `SUPER_CODE_PYTHON` 指定已有解释器。
+
+仅构建候选用 `npm run candidate:build`，它不表示验收通过。复验已有候选时运行 `npm run check:package -- --candidate /绝对路径/Candidate.json`，要求使用与候选输入匹配的工作区。`pack:check` 是分发入口的兼容名称；`npm test` 已包含它的覆盖，不必紧接着重复执行。
+
+分发检查读取 tgz 实际展开的资源和依赖，确保全部运行依赖及其传递依赖随包携带，并排除 DSH 模块和开发工具。`offline-install.test.ts` 用该 tgz、空安装目录和空 npm 缓存执行离线安装，保留默认 peer 解析和安装脚本，防止 DSH peer 被自动补装。实际 DSH 管理器安装、加载和工具运行仍需在已安装 DSH 的隔离环境中验收。
+
+离线安装检查通过全部断言后，移除本轮 `安装 目录/node_modules` 和 `cache/_cacache`；候选 `.tgz`、`Candidate.json`、`Pack.log`、检查日志和摘要保存在运行目录。整组检查成功后回收临时安装与展开目录，任一检查失败时保留现场。复查旧包可在新的空目录用原 `.tgz` 执行 `npm install <tgz 的绝对路径> --offline --cache <空缓存目录> --no-audit --no-fund --legacy-peer-deps=false --force=false`，不覆盖历史结果。
 
 连接模块加载方式变更时，还需在官方 Electron 桌面宿主中冷启动验证：确认 MCP 配置可写，在设置中切换并恢复一个 Skill 开关后，再拒绝和批准中文、空格路径的目录申请，核对服务端授权目录。连接功能入口已由独立子插件延迟加载，内部依赖应随入口一起加载；内部再次动态导入可能触发宿主热加载与 CommonJS 缓存冲突。普通 Node 测试和只检查配置默认值不能代替这项回归。
 

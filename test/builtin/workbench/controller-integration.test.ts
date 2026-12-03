@@ -1500,6 +1500,48 @@ test('工作台可手动以 GBK 重开并保存，且从全局搜索跳到大文
   await assert.rejects(controller.visit({ ...match.matches[0], file: large, version: match.version }), /WORKBENCH_SEARCH_FILE_CHANGED/)
 })
 
+test('大文件搜索跳转读取未返回时，打开新文件会取消旧跳转', async t => {
+  const large = 'search.log', { create, files } = await fixture(t, { [large]: 'needle\n'.repeat(330_000), 'other.txt': 'new file' })
+  const disk = await files.open('demo', large)
+  const started = Promise.withResolvers<AbortSignal | undefined>(), release = Promise.withResolvers<void>()
+  const view = await create({ async openFile(path: string, signal?: AbortSignal) {
+    if (path !== large) return files.open('demo', path, signal)
+    started.resolve(signal); await release.promise
+    return disk
+  } })
+  const old = view.visit({ file: large, version: disk.version, large: { block: 0, line: 0 } })
+  const previousSignal = await started.promise
+  const latest = view.visit({ file: 'other.txt' })
+  try {
+    await waitFor(() => view.snapshot().file === 'other.txt', '新文件应在旧的搜索跳转读取返回前显示')
+    assert.ok(previousSignal?.aborted)
+    assert.equal(await old, false)
+    assert.equal(await latest, true)
+  } finally { release.resolve(); await Promise.allSettled([old, latest]) }
+  assert.equal(view.snapshot().file, 'other.txt')
+  assert.equal(text(view), 'new file')
+  assert.equal(view.snapshot().error, '')
+})
+
+test('替换大文件预览只释放该分栏不再使用的缓冲', async t => {
+  const { create, files } = await fixture(t, {
+    'peer.log': 'peer\n'.repeat(450_000), 'first.log': 'first\n'.repeat(400_000), 'last.log': 'last\n'.repeat(450_000),
+  })
+  const api = {
+    openFile: (path: string, signal?: AbortSignal) => files.open('demo', path, signal),
+    largeBlock: (path: string, input: unknown, signal?: AbortSignal) => files.largeBlock('demo', path, input, signal),
+  }
+  const view = await create(api), peer = await create(api)
+  await peer.visit({ file: 'peer.log' }); await view.visit({ file: 'peer.log' })
+  const shared = peer.snapshot().largeFile.buffer
+  await view.visit({ file: 'first.log' }); await view.readLarge('first.log', 0)
+  await view.visit({ file: 'last.log' })
+  assert.deepEqual([...view.documents.keys()], ['last.log'])
+  assert.deepEqual(view.snapshot().tabs.map(({ path }: { path: string }) => path), ['last.log'])
+  assert.equal(peer.snapshot().largeFile.buffer, shared)
+  assert.match((await peer.readLarge('peer.log', 0)).text, /^peer\n/)
+})
+
 test('切换文件格式后同步另一视图，较旧的读取不能覆盖下一次转换', async t => {
   const { create, api, read } = await fixture(t, { 'main.ts': 'line one\nline two\n' })
   let reads = 0

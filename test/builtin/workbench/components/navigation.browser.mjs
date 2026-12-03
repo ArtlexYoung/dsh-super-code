@@ -52,7 +52,10 @@ api.saveLarge = async (_path, request) => {
 };
 window.largeFixture = { largeReads, largeChanges, holdSave: () => { largeSave = Promise.withResolvers(); }, releaseSave: () => { largeSave?.resolve(); largeSave = null; } };
 const normalRead=api.read;let heldRead;
-api.read=async path=>{if(heldRead?.path===path){const held=heldRead;heldRead=null;await held.promise}return normalRead(path)};
+const readVersions = new Map();
+api.read=async path=>{if(heldRead?.path===path){const held=heldRead;heldRead=null;await held.promise}const file=await normalRead(path);return readVersions.has(path)?{...file,version:readVersions.get(path)}:file};
+api.openEncodedFile = async (path, encoding) => ({ ...(await api.read(path)), ...(path === 'ambiguous.txt' && encoding === 'gbk' ? { text: '隆', encoding } : {}) });
+window.changeDisk = (path, text) => { texts.set(path, text); readVersions.set(path, 'external'); };
 const controller=createWorkbench(api,t),root=createRoot(document.getElementById('root'));
 function Button({children,...props}){return <button type='button' {...props}>{children}</button>}
 function Select({label,value,choices,onChange}){return <select aria-label={label} value={value} onChange={e=>onChange(e.target.value)}>{choices.map(([v,label])=><option key={v} value={v}>{label}</option>)}</select>}
@@ -1379,6 +1382,37 @@ try {
         await peer.locator('.sc-wb-toolbar-fixed').getByRole('button', { name: '返回 DSH', exact: true }).click();
         await page.waitForFunction(() => !window.test.controller.snapshot().window);
       } finally { for (const peer of peers) await peer.close(); await page.close(); }
+    });
+    await t.test('独立窗口的重试读回新磁盘内容，文件菜单可以以 GBK 重开', async () => {
+      const page = await newPage();
+      let peer;
+      try {
+        await page.evaluate(async () => {
+          const { controller, texts } = window.test;
+          texts.set('ambiguous.txt', '¡');
+          for (const file of ['ambiguous.txt', 'b.ts']) { await controller.visit({ file, keep: true }); }
+        });
+        const opened = page.waitForEvent('popup');
+        await page.evaluate(() => { void window.test.controller.openWindow(); });
+        peer = await opened;
+        const first = group(peer, 0);
+        const editor = first.locator('.cm-content');
+        await editor.getByText('export const second = 2;', { exact: true }).waitFor();
+        await page.evaluate(() => { window.retryRead = window.test.holdRead('ambiguous.txt'); });
+        await tab(first, 'b.ts').click({ button: 'right' });
+        await peer.getByRole('menuitem', { name: '关闭文件', exact: true }).click();
+        await editor.getByText('¡', { exact: true }).waitFor();
+        await page.evaluate(() => window.retryRead.reject(new Error('temporary disk failure')));
+        const status = peer.locator('.sc-wb-status');
+        await status.getByText(/temporary disk failure/).waitFor();
+        await page.evaluate(() => window.changeDisk('ambiguous.txt', '¡ disk'));
+        await status.getByRole('button', { name: '重试', exact: true }).click();
+        await editor.getByText('¡ disk', { exact: true }).waitFor();
+        await status.getByText(/temporary disk failure/).waitFor({ state: 'hidden' });
+        await tab(first, 'ambiguous.txt').click({ button: 'right' });
+        await peer.getByRole('menuitem', { name: '以 GBK 打开', exact: true }).click();
+        await editor.getByText('隆', { exact: true }).waitFor();
+      } finally { await peer?.close(); await page.evaluate(() => window.test.dispose()).catch(() => {}); await page.close(); }
     });
     await t.test('独立窗口的分栏保存同一大文件时，两栏同时只读并在结束后恢复', async () => {
       const page = await newPage();

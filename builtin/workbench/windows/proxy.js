@@ -108,8 +108,11 @@ export function createWindowProxy(send, t, { child, initial, canSplit = false } 
   const proxy = {
     ...stores.snapshot, documents, index, assistant, t, external: true, browser: createWindowBrowser(requests),
     locateLargeLine: (path, line, signal) => call('locateLargeLine', [path, line], { signal }),
-    ...Object.fromEntries(['formatJson', 'formatFileProperties', 'readLarge', 'editLarge', 'move', 'list', 'refresh', 'save', 'saveAll', 'recoverDraft', 'discardDraft', 'draftText', 'retryDrafts', 'fileOperation', 'submitFileAction', 'undo', 'closeFile', 'closeTabs', 'reopenTab', 'openConversation', 'pinFile'].map(method => [method, (...args) => call(method, args)])),
+    ...Object.fromEntries(['formatJson', 'formatFileProperties', 'readLarge', 'editLarge', 'move', 'list', 'refresh', 'checkCurrentFile', 'save', 'saveAll', 'recoverDraft', 'discardDraft', 'draftText', 'retryDrafts', 'fileOperation', 'submitFileAction', 'undo', 'closeFile', 'closeTabs', 'reopenTab', 'openConversation', 'pinFile'].map(method => [method, (...args) => call(method, args)])),
     visit: (target, restoring = false, { signal, ...options } = {}) => call('visit', [target, restoring, options], { signal }),
+    get openAsGbk() {
+      if (stores.snapshot.snapshot()?.canOpenAsGbk) return file => call('visit', [{ file, kind: 'file', encoding: 'gbk' }]);
+    },
     definition,
     ...Object.fromEntries(['cancelCloseFile', 'moveTab', 'keepTab', 'menu', 'copyFile'].map(method => [method, (...args) => invoke(method, args)])),
     openFileWindow: ({ file, editorKind, markdownSplit }) => invoke('openFileWindow', [file, editorKind, markdownSplit]),

@@ -67,6 +67,7 @@ export async function ensureBuild(root = projectRoot, { force = false, signal } 
     const commands = [
       ['skills-pstack', [process.execPath, 'scripts/skills/pstack/convert.mjs']],
       ['skills-catalog', [process.execPath, 'scripts/skills/catalog.mjs']],
+      ['skills-resources', [process.execPath, 'scripts/skills/resources.mjs']],
     ];
     for (const [name, argv] of commands) await runCommand(argv, { root, log: join(temporary, `${name}.log`), signal });
     const inputs = await buildIdentity(root);

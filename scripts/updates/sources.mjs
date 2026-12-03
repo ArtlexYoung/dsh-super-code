@@ -6,12 +6,8 @@ import { createHash } from 'node:crypto';
 import yaml from 'js-yaml';
 
 export const execute = promisify(execFile);
-export const sources = [
-  { id: 'mattpocock', repo: 'mattpocock/skills', prefix: '', manifest: '.claude-plugin/plugin.json' },
-  { id: 'pstack', repo: 'cursor/plugins', prefix: 'pstack', manifest: 'pstack/.cursor-plugin/plugin.json' },
-  { id: 'oil-ui', repo: 'oil-oil/oil-ui', prefix: '', manifest: 'SKILL.md' },
-  { id: 'openspec', repo: 'Fission-AI/OpenSpec', prefix: '', manifest: 'package.json' },
-];
+export const sources = JSON.parse(await readFile(new URL('../../builtin/skills/catalog.json', import.meta.url), 'utf8'))
+  .map(({ id, update }) => ({ id, ...update }));
 const reviewedLicenseHashes = {
   // OpenSpec v2.2.0 has the same MIT terms with an updated copyright notice.
   // The release tag, npm tarball and revision d0ee451308f09992e6adbf1693c3d4f4c37424ed match.
@@ -40,6 +36,8 @@ export function safePath(path) {
 
 export async function inspectSource(root, source, get = github) {
   const current = await readJson(join(root, 'builtin/skills', source.id, 'distribution.json'));
+  if (source.policy === 'manual') return { ...source, currentVersion: current.version, currentRevision: current.revision,
+    version: current.version, revision: current.revision, changed: false, updateStatus: 'manual', reason: source.reason };
   const commit = await get(`repos/${source.repo}/commits/HEAD`);
   if (!/^[a-f0-9]{40}$/.test(commit.sha)) throw new Error('Invalid upstream revision');
   const manifest = await get(`repos/${source.repo}/contents/${source.manifest}?ref=${commit.sha}`, true);

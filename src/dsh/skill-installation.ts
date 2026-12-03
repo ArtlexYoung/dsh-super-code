@@ -8,7 +8,7 @@ import { isDirectoryMetadata } from './directory-metadata.js'
 const marker = '.super-code-skill.json'
 const owner = 'dsh-super-code'
 const metadata = z.object({ owner: z.literal(owner), digest: z.string().regex(/^[a-f0-9]{64}$/).optional() }).strict()
-export type SkillCopyError = 'conflict' | 'modified' | 'write-failed'
+export type SkillCopyError = 'conflict' | 'modified' | 'write-failed' | 'resource-missing' | 'resource-invalid'
 
 async function exists(path: string): Promise<boolean> {
   try { await lstat(path); return true }

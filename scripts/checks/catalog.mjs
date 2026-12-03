@@ -5,6 +5,7 @@ export const checkCatalog = [
   { id: 'types', modes: ['fast', 'full'], command: ['typescript', 'bin/tsc', '-p', 'tsconfig.json', '--noEmit'] },
   { id: 'skills-pstack', modes: ['fast', 'full'], command: ['node', 'scripts/skills/pstack/convert.mjs', '--check'] },
   { id: 'skills-catalog', modes: ['fast', 'full'], command: ['node', 'scripts/skills/catalog.mjs', '--check'] },
+  { id: 'skills-resources', modes: ['fast', 'full'], command: ['node', 'scripts/skills/resources.mjs', '--check'] },
   { id: 'source-tests', modes: ['fast', 'full'], suite: 'source', build: true },
   { id: 'script-tests', modes: ['fast', 'full'], suite: 'scripts' },
   { id: 'storage-tests', modes: ['full'], command: ['python', 'runtime/storage/test_stage_evaluation_storage.py'] },

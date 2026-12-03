@@ -1,3 +1,6 @@
+import { locateSkillResource, readResourceInventories } from '../core/skill-resources.js'
+import type { SkillResourceInventory } from '../core/skill-resources.js'
+import { skillCatalog } from '../core/skill-catalog.js'
 /** One global writer; preset scopes reuse the installed library. */
 import type { Context } from '@deepseek-ai/cordis'
 import { homedir } from 'node:os'
@@ -14,15 +17,6 @@ export interface SkillDirectoryStatus {
   readonly canOpen: boolean
   readonly issues: readonly { id: string; error: SkillCopyError }[]
 }
-const packages = {
-  'oil-ui': (config: Configuration) => config.oilUiSkill === true,
-  'ui-ux-pro-max': (config: Configuration) => config.uiUxProMaxSkill === true,
-  'taste-skill': (config: Configuration) => config.tasteSkill === true,
-  impeccable: (config: Configuration) => config.impeccableSkill === true,
-  openspec: (config: Configuration) => config.openspecSkills === true,
-  mattpocock: (config: Configuration) => config.mattpocockSkills === true || config.grillMeSkill === true,
-  pstack: (config: Configuration) => config.pstackSkills === true,
-}
 export function skillDirectoryCommand(directory: string, platform: NodeJS.Platform): { command: string; args: string[] } {
   if (platform === 'darwin') return { command: 'open', args: [directory] }
   if (platform === 'win32') {
@@ -38,12 +32,14 @@ export function skillDirectoryCommand(directory: string, platform: NodeJS.Platfo
 export class SkillDirectory {
   private tail: Promise<void> = Promise.resolve()
   private signature = ''
+  private inventories: Promise<Record<string, SkillResourceInventory>> | undefined
   private request = 0
   private closed = false
   private readonly installed = new Set<string>()
   private readonly listeners = new Set<() => void>()
   private current: SkillDirectoryStatus = { state: 'syncing', canOpen: this.canOpen(), issues: [] }
-  constructor(readonly directory: string, private readonly source: string, private readonly configuration: () => Configuration) {}
+  constructor(readonly directory: string, private readonly source: string, private readonly configuration: () => Configuration,
+    private readonly resourceStore?: string) {}
   status(): SkillDirectoryStatus { return structuredClone(this.current) }
   ready(): Promise<void> { return this.tail }
   available(id: string): boolean { return !this.closed && this.installed.has(id) }
@@ -54,7 +50,7 @@ export class SkillDirectory {
   synchronize(): Promise<void> {
     if (this.closed) return this.tail
     const configuration = this.configuration()
-    const enabled = Object.entries(packages).map(([id, isEnabled]) => [id, isEnabled(configuration)] as const)
+    const enabled = skillCatalog.map(pack => [pack.id, pack.configKeys.some(key => Reflect.get(configuration, key) === true)] as const)
     const signature = JSON.stringify(enabled)
     if (signature === this.signature) return this.tail
     this.signature = signature
@@ -80,7 +76,20 @@ export class SkillDirectory {
       }
       for (const [id, active] of enabled) {
         if (this.closed) return
-        const result = await synchronizeSkillCopy(this.directory, id, join(this.source, id), active)
+        let source = join(this.source, id)
+        if (active && this.resourceStore) {
+          try {
+          this.inventories ??= readResourceInventories(join(this.source, 'resources.json'))
+          const inventory = (await this.inventories)[id]
+          if (!inventory) throw new Error('Skill resource inventory missing: ' + id)
+          const resource = await locateSkillResource(this.source, this.resourceStore, id, inventory)
+          if (resource.state === 'missing') {
+            this.installed.delete(id); issues.push({ id, error: 'resource-missing' }); continue
+          }
+          source = resource.directory
+          } catch { this.installed.delete(id); issues.push({ id, error: 'resource-invalid' }); continue }
+        }
+        const result = await synchronizeSkillCopy(this.directory, id, source, active)
         if (result.available) this.installed.add(id); else this.installed.delete(id)
         if (result.error) issues.push({ id, error: result.error })
       }
@@ -106,7 +115,7 @@ export function applySkillDirectory(ctx: Context): void {
   const configured = process.env.DSH_HOME?.trim() ? process.env.DSH_HOME : join(homedir(), '.dsh')
   const home = configured === '~' ? homedir() : /^~[/\\]/.test(configured) ? join(homedir(), configured.slice(2)) : configured
   const service = new SkillDirectory(join(resolve(home), 'skills/dsh-super-code'),
-    fileURLToPath(new URL('../../builtin/skills/', import.meta.url)), () => configurationOf(ctx))
+    fileURLToPath(new URL('../../builtin/skills/', import.meta.url)), () => configurationOf(ctx), join(resolve(home), 'resources/dsh-super-code'))
   ctx.provide('superCodeSkills', service)
   ctx.effect(() => () => service.close())
   // The settings provider can become ready before our namespace is registered.

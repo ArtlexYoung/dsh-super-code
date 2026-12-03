@@ -7,4 +7,3 @@ export const declarationSchema: yaml.Schema = yaml.JSON_SCHEMA.extend(new yaml.T
     && Object.keys(value).length === 1 && typeof (value as { __jsExpr?: unknown }).__jsExpr === 'string',
   represent: (value: object) => (value as { __jsExpr: string }).__jsExpr,
 }))
-

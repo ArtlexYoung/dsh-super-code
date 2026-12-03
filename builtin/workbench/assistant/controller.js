@@ -78,12 +78,19 @@ export function createSelectionAssistant({ editor, api, changed, t, stores, mode
     catch (error) { thread.note = error.message === 'WORKBENCH_SELECTION_SIZE' ? errorText(error, t) : t('stale'); publish(); return; }
     const abort = new AbortController(), history = thread.messages.map(({ role, text }) => ({ role, text }));
     origin.pending.set(thread.id, abort); owned.add(thread.id); thread.status = 'running'; thread.note = ''; thread.draftMode = selectedMode;
+    thread.startedAt = Date.now(); thread.partial = ''; thread.thinking = false;
+    const progress = event => {
+      if (abort.signal.aborted) return;
+      if (event.kind === 'thinking') thread.thinking = true;
+      if (event.kind === 'delta') thread.partial += event.text;
+      origin.publish();
+    };
     thread.messages.push({ role: 'user', mode: selectedMode, text: instruction }); thread.draft = ''; refresh();
     try {
       const options = modelOptions(selectedMode === 'translate' ? 'translation' : 'quick');
       const result = await untilAborted(() => selectedMode === 'translate'
-        ? api.translate({ instruction, history, ...options }, abort.signal)
-        : api.assist({ file: thread.file, ...source, mode: selectedMode, instruction, history, ...options }, abort.signal), abort.signal);
+        ? api.translate({ instruction, history, ...options }, abort.signal, progress)
+        : api.assist({ file: thread.file, ...source, mode: selectedMode, instruction, history, ...options }, abort.signal, progress), abort.signal);
       abort.signal.throwIfAborted();
       if (selectedMode !== 'translate' && thread.file !== editor.file()) throw new Error(t('stopped'));
       if (result.kind === 'edit') {
@@ -96,7 +103,7 @@ export function createSelectionAssistant({ editor, api, changed, t, stores, mode
       thread.status = abort.signal.aborted ? 'stopped' : 'error';
       thread.note = abort.signal.aborted ? t('stopped') : errorText(error, t);
     }
-    finally { origin.pending.delete(thread.id); owned.delete(thread.id); origin.publish(); }
+    finally { delete thread.partial; delete thread.startedAt; delete thread.thinking; origin.pending.delete(thread.id); owned.delete(thread.id); origin.publish(); }
   }
   function changeProposal(thread, proposal, view, undo) {
     applying = thread.id;

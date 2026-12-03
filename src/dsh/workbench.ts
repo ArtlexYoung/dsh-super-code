@@ -12,13 +12,14 @@ import { WorkbenchFiles, MAX_FILE_BYTES } from '../workbench/files.js'
 import type { JsonFormatResult, WorkbenchEntry, WorkbenchFile, WorkbenchRoot, WorkbenchProject } from '../workbench/files.js'
 import { INDEX_BYTES } from '../workbench/project-index.js'
 import { parseAssistant, assistantRequest, assistantResponse } from '../workbench/assistant.js'
-import type { AssistantResult, WorkbenchModel } from '../workbench/assistant.js'
+import type { AssistantEvent, WorkbenchModel } from '../workbench/assistant.js'
 import type { WorkbenchGit, WorkbenchGitResult } from './workbench-git.js'
 import { generateReading } from '../workbench/reading/generate.js'
 import { parseReadingRequest, MAX_READING_REQUEST_CHARS } from '../workbench/reading/types.js'
 import type { ReadingEvent } from '../workbench/reading/types.js'
 import { WorkbenchDirectory } from './workbench-directory.js'
 import type { DirectoryState } from './workbench-directory.js'
+import { MAX_IMPORT_BYTES } from '../workbench/import-limit.js'
 import { FileHistory } from '../workbench/file-history.js'
 import type { FileOperationResult } from '../workbench/file-history.js'
 import { searchProject } from '../workbench/search.js'
@@ -218,7 +219,7 @@ export class SuperCodeWorkbench extends TypertRemoteService {
   @Remote
   async fileOperation(sessionId: string, content: string, signal: AbortSignal): Promise<FileOperationResult> {
     signal.throwIfAborted()
-    const input: unknown = JSON.parse(z.string().max(32768).parse(content))
+    const input: unknown = JSON.parse(z.string().max(4 * Math.ceil(MAX_IMPORT_BYTES / 3) + 32768).parse(content))
     return this.fileHistory.run(await this.rootOf(sessionId, signal), input, AbortSignal.any([signal, this.lifetime.signal]))
   }
 
@@ -257,7 +258,7 @@ export class SuperCodeWorkbench extends TypertRemoteService {
   }
 
   @Remote({ mode: 'stream' })
-  async *assist(sessionId: string, content: string, signal: AbortSignal): AsyncGenerator<AssistantResult> {
+  async *assist(sessionId: string, content: string, signal: AbortSignal): AsyncGenerator<AssistantEvent> {
     const input = parseAssistant(JSON.parse(requestSchema.parse(content)))
     const session = await this.sessionOf(sessionId, signal)
     const { llm, signal: modelSignal } = this.llmOf()
@@ -265,7 +266,7 @@ export class SuperCodeWorkbench extends TypertRemoteService {
     // 读取原文件确认路径与访问权限；未保存的缓冲区由调用方显式提交。
     await this.files.read(sessionId, input.file, combined)
     const model = await resolveWorkbenchModel(llm, input.model ?? this.modelOf(session), combined, input.reasoningEffort)
-    yield await assistantResponse(llm.stream(assistantRequest(input, model, combined)), input.mode, combined)
+    yield* assistantResponse(llm.stream(assistantRequest(input, model, combined)), input.mode, combined)
   }
 
   @Remote
@@ -351,13 +352,13 @@ export class SuperCodeWorkbench extends TypertRemoteService {
   }
 
   @Remote({ mode: 'stream' })
-  async *translate(sessionId: string, content: string, signal: AbortSignal): AsyncGenerator<AssistantResult> {
+  async *translate(sessionId: string, content: string, signal: AbortSignal): AsyncGenerator<AssistantEvent> {
     const input = parseTranslation(JSON.parse(z.string().max(12 * 1024 * 1024).parse(content)))
     const session = await this.sessionOf(sessionId, signal)
     const { llm, signal: modelSignal } = this.llmOf()
     const combined = AbortSignal.any([signal, this.lifetime.signal, modelSignal, AbortSignal.timeout(ASSISTANT_TIMEOUT_MS)])
     const model = await resolveWorkbenchModel(llm, input.model ?? this.modelOf(session), combined, input.reasoningEffort)
-    yield await assistantResponse(llm.stream(translationRequest(input, model, combined)), 'ask', combined)
+    yield* assistantResponse(llm.stream(translationRequest(input, model, combined)), 'ask', combined)
   }
 }
 

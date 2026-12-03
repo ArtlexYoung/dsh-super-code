@@ -13,9 +13,13 @@ export function workspaceApi(remote, sessionId) {
     if (!result.ok) throw new Error(result.error?.message || 'WORKBENCH_REMOTE');
     return result.value;
   }
-  async function response(method, content, signal) {
+  async function response(method, content, signal, progress) {
     let result;
-    for await (const value of remote[method](sessionId, JSON.stringify(content), signal)) { signal?.throwIfAborted(); result = value; }
+    for await (const value of remote[method](sessionId, JSON.stringify(content), signal)) {
+      signal?.throwIfAborted();
+      if (value.kind === 'delta' || value.kind === 'thinking') progress?.(value);
+      else result = value;
+    }
     signal?.throwIfAborted();
     if (!result) throw new Error('WORKBENCH_MODEL_INCOMPLETE');
     return result;
@@ -83,8 +87,8 @@ export function workspaceApi(remote, sessionId) {
     fileOperation: (content, signal) => call('fileOperation', [JSON.stringify(content)], signal),
     models: signal => call('models', [], signal),
     fonts: signal => call('fonts', [], signal),
-    assist: (content, signal) => response('assist', content, signal),
-    translate: (content, signal) => response('translate', content, signal),
+    assist: (content, signal, progress) => response('assist', content, signal, progress),
+    translate: (content, signal, progress) => response('translate', content, signal, progress),
     async *reading(content, signal) {
       let complete = false;
       for await (const value of remote.reading(sessionId, JSON.stringify(content), signal)) {

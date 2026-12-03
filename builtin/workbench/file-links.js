@@ -82,7 +82,14 @@ export function closingFileMentions(chat, provider, sessionId, openFile) {
 /** 只登记文件查看器和导航桥，保持官方对话组件及其子插槽原样。 */
 export function registerFileNavigation(ctx, { preference, fileContext, t }) {
   const navigation = createFileNavigation();
-  function Navigation({ sessionId, openView }) {
+  const workbenchSessions = new Set();
+  function Navigation({ sessionId, openView, useStore }) {
+    const inWorkbench = useStore(state => state.view === WORKBENCH_VIEW);
+    useEffect(() => {
+      if (!inWorkbench) return;
+      workbenchSessions.add(sessionId);
+      return () => workbenchSessions.delete(sessionId);
+    }, [sessionId, inWorkbench]);
     useEffect(() => navigation.bind(sessionId, openView), [sessionId, openView]);
     return null;
   }
@@ -104,7 +111,7 @@ export function registerFileNavigation(ctx, { preference, fileContext, t }) {
     id: 'super-code-workbench-file', kind: 'super-code-workbench-file', patterns: ['dsh-resource://file/session/**'],
     canOpen: address => {
       const state = preference.snapshot(), target = fileResource(address);
-      return state.enabled && state.openFiles && !!target?.file && navigation.has(target.sessionId);
+      return state.enabled && !!target?.file && navigation.has(target.sessionId) && (state.openFiles || workbenchSessions.has(target.sessionId));
     },
     title: address => fileResource(address)?.file.split('/').at(-1) || t('title'),
   }));

@@ -5,17 +5,19 @@ import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import type { FileSystem } from '@deepseek-ai/dsh-fs'
 import { z } from 'zod'
-import { operateFile, operationSchema } from './operations.js'
+import { entryPath, operateFile, operationSchema } from './operations.js'
 import type { WorkbenchRoot } from './files.js'
 import { containsPath } from './git/filesystem.js'
 import { applyFormatBatch, fileFormatSchema, prepareFormatBatch } from './file-format.js'
 import type { FormatBatchItem } from './file-format.js'
+import { MAX_IMPORT_BYTES } from './import-limit.js'
 import { pathSchema } from './files.js'
 import { moveToTrash } from './trash.js'
 
 const tokenSchema = z.string().uuid()
 const versionSchema = z.string().min(1).max(4096)
-const schema = z.union([operationSchema,
+const importFileSchema = z.object({ action: z.literal('importFile'), path: entryPath, data: z.string().max(4 * Math.ceil(MAX_IMPORT_BYTES / 3)).base64() }).strict()
+const schema = z.union([operationSchema, importFileSchema,
   z.object({ action: z.literal('format'), path: pathSchema, format: fileFormatSchema, recursive: z.boolean(), version: versionSchema.optional(), gbkVersions: z.record(pathSchema.min(1), versionSchema).optional() }).strict(),
   z.object({ action: z.enum(['undo', 'redo']), token: tokenSchema, version: versionSchema.optional() }).strict(),
   z.object({ action: z.literal('releaseHistory'), tokens: z.array(tokenSchema).max(100) }).strict(),
@@ -166,7 +168,7 @@ export class FileHistory {
     return result
   }
 
-  private async record(root: WorkbenchRoot, base: string, input: z.infer<typeof operationSchema> & { action: 'createFile' | 'createDirectory' | 'copy' | 'trash' }, signal: AbortSignal): Promise<FileOperationResult> {
+  private async record(root: WorkbenchRoot, base: string, input: (z.infer<typeof operationSchema> & { action: 'createFile' | 'createDirectory' | 'copy' | 'trash' }) | z.infer<typeof importFileSchema>, signal: AbortSignal): Promise<FileOperationResult> {
     const path = input.action === 'copy' ? input.destination : input.path
     const target = await this.writable(root, base, path, signal)
     const backup = await native.mkdtemp(join(this.storage, 'dsh-workbench-history-'))
@@ -182,6 +184,22 @@ export class FileHistory {
       signal.throwIfAborted()
       // 开始写入后完成操作和撤销记录，避免取消留下已改文件却丢失恢复记录。
       const completed = new AbortController().signal
+      if (input.action === 'importFile') {
+        const bytes = Buffer.from(input.data, 'base64')
+        if (bytes.length > MAX_IMPORT_BYTES) throw new Error('WORKBENCH_IMPORT_SIZE')
+        const content = join(backup, 'content')
+        await native.writeFile(content, bytes)
+        const after = await fingerprint(content, signal)
+        signal.throwIfAborted()
+        try { await native.copyFile(content, target, constants.COPYFILE_EXCL) }
+        catch (error) {
+          if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw new Error('WORKBENCH_FILE_EXISTS', { cause: error })
+          throw error
+        }
+        const token = randomUUID()
+        this.records.set(token, { root: base, path, backup, before: null, after, undone: false })
+        return { path, token }
+      }
       const result = input.action === 'trash'
         ? (await this.trash(target, folder, completed), { path: input.path })
         : await operateFile(this.fs, root, input, completed)

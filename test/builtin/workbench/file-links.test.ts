@@ -101,7 +101,7 @@ test('对话文件链接默认进入工作台，并实时遵守两个开关', as
   const bridge = registrations.find(item => item.options.id === 'super-code-file-navigation'), resource = registrations.find(item => item.options.key === 'super-code-workbench-file')
   assert.equal(bridge.options.store, store); assert.equal(bridge.options.inject, session.inject)
   const opened: any[] = []
-  bridge.component({ sessionId: 's', openView: (...args: any[]) => opened.push(args) })
+  bridge.component({ sessionId: 's', useStore: () => false, openView: (...args: any[]) => opened.push(args) })
   const address = 'dsh-resource://file/session/s/src/a.ts'
   assert.equal(definitions[0].canOpen(address), true)
   preference.save({ openFiles: false }); assert.equal(definitions[0].canOpen(address), false)
@@ -110,6 +110,9 @@ test('对话文件链接默认进入工作台，并实时遵守两个开关', as
   let closed = false
   resource.component({ useTabInfo: () => ({ tab: { visible: true, contentId: address, navigation: { revision: 1, params: { line: 5 } }, actions: { close: () => { closed = true } } } }) })
   assert.equal(JSON.stringify(opened), JSON.stringify([['super-code-workbench', { kind: 'super-code-file', file: 'src/a.ts', line: 4 }]])); assert.equal(closed, true)
+  preference.save({ openFiles: false })
+  bridge.component({ sessionId: 's', useStore: () => true, openView: () => {} })
+  assert.equal(definitions[0].canOpen(address), true)
   assert.equal(registrations.some(item => item.options.id === 'chat'), false)
   for (const dispose of cleanup) dispose?.()
   assert.equal(definitions[0].canOpen(address), false)

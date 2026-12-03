@@ -11,6 +11,7 @@ import { ReadingPanel } from '../reading/Panel.jsx';
 import { ExplorerFiles, PanelSplitter, WorkbenchGrid, usePanelVisibility } from './PanelLayout.jsx';
 import { Outline } from './Outline.jsx';
 import { Files } from './Files.jsx';
+import { acceptFileDrag, dropFiles } from './drop-files.js';
 import { FileActions } from './FileActions.jsx';
 import { CloseFile } from './Tabs.jsx';
 import { EditorGroups, useTabLayout } from './EditorGroups.jsx';
@@ -28,7 +29,7 @@ import { PanelContent } from './PanelContent.jsx';
 import { RecoveryNotice } from './WorkspaceRecovery.jsx';
 
 
-export function Workbench({ workbench: primary, Button, Select, MarkdownText, Conversation, conversationRemote, conversationT, sessionId, useSessions, useSessionStatus, useInput, inputActions, useChat, useConversation, fileContext, fileMentions, openView, viewRequest, completeViewRequest, presentation = { kind: 'workbench' }, t }) {
+export function Workbench({ workbench: primary, Button, Select, MarkdownText, Conversation, conversationRemote, conversationT, sessionId, useSessions, hostChat, useSessionStatus, useInput, inputActions, useChat, useConversation, fileContext, fileMentions, openView, viewRequest, completeViewRequest, presentation = { kind: 'workbench' }, t }) {
   const groups = primary.groups, groupLayout = useSyncExternalStore(groups.subscribe, groups.snapshot), { active } = groupLayout;
   const workbench = useMemo(() => {
     const view = active.workbench;
@@ -219,6 +220,7 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
   const statusText = actionStatus ? t(actionStatus) : statusError || openingText || snapshot.status;
   const action = callback => () => { Promise.resolve().then(callback).catch(workbench.fail); };
   return <WorkspaceFrame focused={focused || Boolean(primary.external)} language={t('languageTag').startsWith('en') ? 'en' : 'zh'}><section ref={container} className="sc-workbench sc-wb-main" lang={t('languageTag')} tabIndex={-1} data-conversation-composer-overlay="" data-palette={snapshot.preferences.palette} data-density={snapshot.preferences.density} data-search-docked={searchDocked} data-tool-names={snapshot.preferences.showToolNames} aria-label={t('title')}
+    onDragOverCapture={acceptFileDrag} onDropCapture={event => dropFiles(event, groups, t, fileContext)}
     onKeyDownCapture={event => {
       if (event.defaultPrevented || event.nativeEvent.isComposing || event.target.closest('.sc-wb-conversation,[data-workbench-dialog],.sc-wb-shortcut [aria-pressed=true]')) return;
       if (event.target.closest('.sc-wb-search-sidebar,.sc-wb-settings-editor,.sc-wb-diff-editor') && matchesShortcut(event, keyOf(snapshot.preferences, 'close'))) {
@@ -302,7 +304,7 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
       workbench={workbench} Button={Button} Select={Select} t={t} layout={primary.layout} persistLayout={persistLayout}
       tools={rightTools} open={rightOpen} toggle={toggleRight} expandedPane={expandedPane} expand={setExpandedTool} items={snapshot.assistant?.conversations}
       learning={<ReadingPanel workbench={workbench} file={snapshot.file} Button={Button} MarkdownText={MarkdownText} t={t} />}
-      conversation={<Conversation key={sessionId} sessionId={sessionId} visible={rightOpen.conversation && (!expandedPane || expandedPane === 'conversation')} useSessions={useSessions} useSessionStatus={useSessionStatus} useInput={useInput} inputActions={inputActions}
+      conversation={hostChat ? (rightOpen.conversation && (!expandedPane || expandedPane === 'conversation') && <div className="sc-wb-conversation sc-wb-host-chat" data-sidebar-chat="">{hostChat}</div>) : <Conversation key={sessionId} sessionId={sessionId} visible={rightOpen.conversation && (!expandedPane || expandedPane === 'conversation')} useSessions={useSessions} useSessionStatus={useSessionStatus} useInput={useInput} inputActions={inputActions}
           remote={conversationRemote} detailT={conversationT} openView={openView} openFile={openFile} useChat={useChat} useConversation={useConversation} fileMentions={fileMentions} t={t} />} />
       <nav className="sc-wb-side-rail sc-wb-side-rail-right" aria-label={t('conversationBar')}>{rightTools.map(item =>
         <Button key={item.key} aria-pressed={rightOpen[item.key]} aria-controls={`${sidebarId}-${item.key}`} title={t(item.label)} onClick={() => toggleRight(item.key)}><Icon name={item.icon} /><span>{t(item.label)}</span></Button>)}</nav></div>}

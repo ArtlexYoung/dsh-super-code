@@ -95,6 +95,11 @@ export function apply(ctx, { Button, Select, MarkdownText, Conversation, prefere
             fileMentions: (chat, openFile) => closingFileMentions(chat, mentions, sessionId, openFile) };
         },
       };
+      const hostFrame = navigation.store && ready.slots.registerFactory && ready.slots.snapshot?.('factory:conversation.content')?.length;
+      if (hostFrame) {
+        const { registerWorkbenchFrame } = require('./components/HostChat.jsx');
+        registerWorkbenchFrame(ready, contribution, Workbench, preference);
+      }
       let dispose = () => {};
       let enabled;
       const update = () => {
@@ -107,7 +112,7 @@ export function apply(ctx, { Button, Select, MarkdownText, Conversation, prefere
           require('./components/Workbench.jsx');
         }
         if (!enabled) for (const workspace of workspaces.values()) workspace.reading.stop();
-        dispose = enabled ? ready.slots.register(contribution, Workbench) : () => {};
+        dispose = enabled ? ready.slots.register(contribution, hostFrame ? () => null : Workbench) : () => {};
       };
       update(); const unsubscribe = preference.subscribe(update);
       return () => { unsubscribe(); dispose(); };

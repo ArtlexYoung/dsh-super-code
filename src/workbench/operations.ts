@@ -9,7 +9,7 @@ import { containsPath } from './git/filesystem.js'
 import { moveToTrash } from './trash.js'
 import { moveFile, sameFileContent } from './file-move.js'
 
-const entryPath = pathSchema.min(1).refine(path => !path.endsWith('/') && !path.includes('//'), 'WORKBENCH_PATH')
+export const entryPath: z.ZodString = pathSchema.min(1).refine(path => !path.endsWith('/') && !path.includes('//'), 'WORKBENCH_PATH')
 export type FileOperation = { action: 'createFile' | 'createDirectory' | 'trash'; path: string } | { action: 'copy'; path: string; destination: string } | { action: 'move'; path: string; destination: string; version?: string } | { action: 'absolutePath'; path: string }
 export const operationSchema: z.ZodType<FileOperation> = z.discriminatedUnion('action', [
   z.object({ action: z.enum(['createFile', 'createDirectory', 'trash']), path: entryPath }).strict(),

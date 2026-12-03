@@ -10,6 +10,19 @@ const input = { file: 'main.ts', text: 'const value = 1;', from: 6, to: 11, mode
 const signal = new AbortController().signal
 async function* stream(...chunks: StreamChunk[]) { yield* chunks }
 
+async function finalResponse(...args: Parameters<typeof assistantResponse>) {
+  let result
+  for await (const event of assistantResponse(...args)) result = event
+  return result
+}
+
+test('快速提问在最终回复前返回思考状态和正文', async () => {
+  const events = assistantResponse(stream({ type: 'reasoning-delta', index: 0, text: 'thinking' }, { type: 'text-delta', index: 1, text: 'hello' }, { type: 'finish', reason: { kind: 'stop' } }), 'ask', signal)
+  assert.deepEqual((await events.next()).value, { kind: 'thinking' })
+  assert.deepEqual((await events.next()).value, { kind: 'delta', text: 'hello' })
+  assert.deepEqual((await events.next()).value, { kind: 'ask', text: 'hello' })
+})
+
 test('宿主把选区助手公开为可取消的逻辑流', async () => {
   const ctx = new Context()
   ctx.provide('fs', {})
@@ -34,16 +47,16 @@ test('选区助手复用给定路由，只传显式源码与消息，不提供�
 })
 
 test('助手仅在完整正常结束时接受修改，空替换允许删除选区', async () => {
-  assert.deepEqual(await assistantResponse(stream({ type: 'finish', reason: { kind: 'stop' } }), 'edit', signal), { kind: 'edit', replacement: '' })
-  assert.deepEqual(await assistantResponse(stream({ type: 'text-delta', index: 0, text: '```ts\ncount\n```' }, { type: 'finish', reason: { kind: 'stop' } }), 'edit', signal), { kind: 'edit', replacement: 'count' })
+  assert.deepEqual(await finalResponse(stream({ type: 'finish', reason: { kind: 'stop' } }), 'edit', signal), { kind: 'edit', replacement: '' })
+  assert.deepEqual(await finalResponse(stream({ type: 'text-delta', index: 0, text: '```ts\ncount\n```' }, { type: 'finish', reason: { kind: 'stop' } }), 'edit', signal), { kind: 'edit', replacement: 'count' })
   for (const tail of [[], [{ type: 'finish', reason: { kind: 'max-tokens' } }]]) {
-    await assert.rejects(assistantResponse(stream({ type: 'text-delta', index: 0, text: 'partial' }, ...tail as StreamChunk[]), 'edit', signal), /WORKBENCH_MODEL_INCOMPLETE/)
+    await assert.rejects(finalResponse(stream({ type: 'text-delta', index: 0, text: 'partial' }, ...tail as StreamChunk[]), 'edit', signal), /WORKBENCH_MODEL_INCOMPLETE/)
   }
-  await assert.rejects(assistantResponse(stream({ type: 'finish', reason: { kind: 'stop' } }), 'ask', signal), /WORKBENCH_MODEL_EMPTY/)
+  await assert.rejects(finalResponse(stream({ type: 'finish', reason: { kind: 'stop' } }), 'ask', signal), /WORKBENCH_MODEL_EMPTY/)
 })
 
 test('取消请求和过长输出均不会成为有效修改', async () => {
   const abort = new AbortController(); abort.abort()
-  await assert.rejects(assistantResponse(stream({ type: 'finish', reason: { kind: 'stop' } }), 'edit', abort.signal))
-  await assert.rejects(assistantResponse(stream({ type: 'text-delta', index: 0, text: 'x'.repeat(256 * 1024 + 1) }), 'edit', signal), /WORKBENCH_OUTPUT_SIZE/)
+  await assert.rejects(finalResponse(stream({ type: 'finish', reason: { kind: 'stop' } }), 'edit', abort.signal))
+  await assert.rejects(finalResponse(stream({ type: 'text-delta', index: 0, text: 'x'.repeat(256 * 1024 + 1) }), 'edit', signal), /WORKBENCH_OUTPUT_SIZE/)
 })

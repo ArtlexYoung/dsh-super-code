@@ -22,6 +22,22 @@ async function fixture(t: any, onTrash: (signal: AbortSignal) => void = () => {}
   return { root, directory, prefix, history, run, signal, fs: ctx.fs }
 }
 
+test('拖入外部文件保留字节，拒绝覆盖，支持撤销和重做', async t => {
+  const { root, run } = await fixture(t)
+  const path = '原始数据.bin', bytes = Buffer.from([0, 13, 10, 255])
+  await assert.rejects(run({ action: 'importFile', path, data: '' }, root, { mode: 'read-only' }), /READONLY/)
+  assert.throws(() => run({ action: 'importFile', path: 'folder//file', data: '' }), /WORKBENCH_PATH/)
+  await run({ action: 'importFile', path: 'empty.txt', data: '' })
+  assert.equal((await stat(join(root, 'empty.txt'))).size, 0)
+  const entry = await run({ action: 'importFile', path, data: bytes.toString('base64') })
+  await assert.rejects(run({ action: 'importFile', path, data: '' }), /FILE_EXISTS/)
+  assert.deepEqual(await readFile(join(root, path)), bytes)
+  await run({ action: 'undo', token: entry.token })
+  await assert.rejects(stat(join(root, path)), { code: 'ENOENT' })
+  await run({ action: 'redo', token: entry.token })
+  assert.deepEqual(await readFile(join(root, path)), bytes)
+})
+
 test('回收已经成功时，随后取消仍完成撤销记录并能恢复与重做', async t => {
   const abort = new AbortController(), { root, history, run } = await fixture(t, () => abort.abort())
   await writeFile(join(root, 'sample.txt'), 'original')

@@ -126,7 +126,7 @@ function Directory({ currentFile, directories, workbench, listDirectory, Button,
         keyboardTarget.current = null;
         node.querySelector('button')?.focus({ preventScroll: true });
       }
-    }} data-tree-path={path} data-depth={entry.depth} style={{ paddingLeft: entry.depth * 16 }}>
+    }} data-tree-path={path} data-tree-type={entry.type} data-depth={entry.depth} style={{ paddingLeft: entry.depth * 16 }}>
       {entry.type === 'directory' ? <Button aria-expanded={expanded} aria-busy={loading || undefined} title={error || path} className="sc-wb-file"
         onContextMenu={event => { event.preventDefault(); event.stopPropagation(); workbench.menu({ path, type: 'directory', x: event.clientX, y: event.clientY }); }} onClick={() => {
           setFocus(null);

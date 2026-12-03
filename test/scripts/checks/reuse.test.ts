@@ -42,3 +42,18 @@ test('only intact successful evidence can be inherited; package checks always ex
   await writeFile(log, 'tampered')
   assert.equal(await inheritedCheck(report, { id: 'types' }, 'key'), undefined)
 })
+
+
+test('a new orchestration call does not invalidate unchanged behavior', () => {
+  const key = () => behaviorKey({ id: 'types' }, { files: [], toolchain: 'fixed' })
+  const previous = process.env.CODEX_TOOL_CALL_ID
+  try {
+    process.env.CODEX_TOOL_CALL_ID = 'first-call'
+    const initial = key()
+    process.env.CODEX_TOOL_CALL_ID = 'next-call'
+    assert.equal(key(), initial)
+  } finally {
+    if (previous === undefined) delete process.env.CODEX_TOOL_CALL_ID
+    else process.env.CODEX_TOOL_CALL_ID = previous
+  }
+})

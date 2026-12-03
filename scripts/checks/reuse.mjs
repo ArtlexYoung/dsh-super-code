@@ -12,7 +12,8 @@ export function behaviorKey(check, inputs, build) {
   const select = selects[check.id] ?? (() => true);
   // Execution code is always part of the key, including newly introduced helpers.
   const files = inputs.files.filter(row => select(row.path) || row.path.startsWith('scripts/checks/'));
-  const environment = digest(JSON.stringify(Object.entries(process.env).filter(([key]) => !['_', 'SHLVL', 'OLDPWD'].includes(key)).sort(([a], [b]) => a.localeCompare(b))));
+  // The orchestration call ID changes on every command without changing test behavior.
+  const environment = digest(JSON.stringify(Object.entries(process.env).filter(([key]) => !['_', 'SHLVL', 'OLDPWD', 'CODEX_TOOL_CALL_ID'].includes(key)).sort(([a], [b]) => a.localeCompare(b))));
   return digest(JSON.stringify({ schema: 2, check, files, environment, toolchain: inputs.toolchain, output: check.build ? build?.outputDigest : undefined }));
 }
 export async function inheritedCheck(previous, check, key, candidate) {

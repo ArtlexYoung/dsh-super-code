@@ -71,9 +71,18 @@ try {
     });
     await t.test('保存期间的新输入仍在未保存列表，重复保存全部不重复启动', async () => {
       await edit('b.ts', '// first\n'); await open(); await page.evaluate(() => window.test.holdSave());
+      await page.evaluate(() => {
+        const controller = window.test.controller, retryDrafts = controller.retryDrafts;
+        window.retryAttempts = 0;
+        controller.retryDrafts = (...args) => { window.retryAttempts++; return retryDrafts(...args); };
+      });
       await panel().getByRole('button', { name: '保存全部', exact: true }).click();
       await page.waitForFunction(() => window.test.saveStarted());
       assert.equal(await panel().getByRole('button', { name: '保存全部', exact: true }).isDisabled(), true);
+      const retry = panel().getByRole('button', { name: '重试', exact: true });
+      await retry.focus(); await page.keyboard.press('Enter'); await page.keyboard.press('Space');
+      assert.equal(await retry.evaluate(node => node === document.activeElement), true);
+      assert.equal(await page.evaluate(() => window.retryAttempts), 0);
       await page.evaluate(() => { window.test.controller.view().dispatch({ changes: { from: 0, insert: '// later\n' } }); window.test.releaseSave(); });
       await page.waitForFunction(() => !window.test.controller.snapshot().saveBatch.busy);
       assert.equal(await page.evaluate(() => window.test.controller.snapshot().unsaved.length), 1);

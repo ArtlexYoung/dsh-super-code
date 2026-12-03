@@ -204,21 +204,23 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
   }
   async function checkCurrentFile() {
     const file = current, doc = documents.get(file);
-    if (!doc || doc.large || diskRequest) return;
+    if (!doc || diskRequest) return;
     const target = project, version = doc.version, request = new AbortController();
     diskRequest = request;
     publish({ diskCheck: { file } });
     const stillCurrent = () => diskRequest === request && current === file && project === target && target.documents.get(file) === doc && doc.version === version;
     try {
-      const result = await untilAborted(() => readTextFile(api, file, doc.encoding, request.signal), request.signal);
+      const encoding = doc.large?.encoding ?? doc.encoding;
+      const result = await untilAborted(() => readForRefresh(file, doc, encoding, request.signal), request.signal);
       if (!stillCurrent() || result.version === version) return;
       // A keystroke or another view can change the buffer while the disk read is in flight.
       // Keep those edits on their original save version so the normal comparison can merge them.
       if (doc.dirty) {
+        if (doc.large) throw new Error('WORKBENCH_LARGE_DRAFT_CHANGED');
         publish({ saveConflict: file, error: errorText(new Error('WORKBENCH_CONFLICT'), t) });
         return;
       }
-      acceptDisk(doc, result);
+      acceptOpenedFile(target, { ...result, path: file });
       reading.changed(file);
       void updateIndex(file).catch(fail);
     } catch (error) {
@@ -330,7 +332,8 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
       if (jump) document.block = jump.block;
       if (target.keep) fileTabs.keep(file);
       limitTabs(file, 'file');
-      publish({ file, recentFiles: [file, ...snapshot.recentFiles.filter(path => path !== file)].slice(0, 50), largeFile: { buffer: document, version: document.version, jump }, editorKind: 'file', markdownMode: undefined, tabs: tabs(), symbols: [], cursor: null, status: t(document.dirty ? 'unsaved' : 'saved'), error: '' });
+      publish({ file, recentFiles: [file, ...snapshot.recentFiles.filter(path => path !== file)].slice(0, 50), largeFile: { buffer: document, version: document.version, jump }, editorKind: 'file', markdownMode: undefined, tabs: tabs(), symbols: [], cursor: null, fileFormat: null, status: t(document.dirty ? 'unsaved' : 'saved'), error: '' });
+      if (useOpenBuffer && !document.dirty) void checkCurrentFile();
       return true;
     }
     const view = editor?.view;
@@ -718,7 +721,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
     return encoding === 'gbk' && api.openEncodedFile ? api.openEncodedFile(path, 'gbk', signal) : (api.openFile || api.read)(path, signal);
   }
   async function readForRefresh(path, doc, encoding, signal) {
-    if (doc?.large) return readOpenFile(path, encoding, signal);
+    if (doc?.large || encoding === 'gbk' && api.openEncodedFile) return readOpenFile(path, encoding, signal);
     try { return await readTextFile(api, path, encoding, signal); }
     catch (error) {
       if (!doc || !api.openFile || !error.message.includes('WORKBENCH_FILE_SIZE')) throw error;
@@ -783,21 +786,29 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
     });
   }
   async function definition() {
-    if (!current) return;
-    const abort = new AbortController();
-    opening?.controller.abort(); opening = { file: current, controller: abort };
-    try { await locateDefinition(current, editor.view.state.doc, abort.signal); }
-    catch (error) { if (!abort.signal.aborted) throw error; }
-  }
-  async function locateDefinition(file, document, signal) {
-    await updateIndex();
-    if (file !== current || document !== editor?.view?.state.doc) return;
-    const view = editor.view, offset = view.state.selection.main.head, { word } = wordAt(view.state.doc, offset);
+    const file = current, view = editor?.view;
+    if (!file || !view) return;
+    const offset = view.state.selection.main.head, { word } = wordAt(view.state.doc, offset);
     if (!word) return;
-    const result = await index.navigate(file, word, offset, signal);
-    if (file !== current || document !== editor?.view?.state.doc) return;
-    if (result.kind === 'definitions' && result.matches.length === 1) await visit(result.matches[0]);
-    else controller.panel({ kind: 'locations', title: `${word} · ${t(result.kind === 'usages' ? 'occurrences' : 'definitions')}`, ...result });
+    const abort = new AbortController(), pending = { file, controller: abort };
+    opening?.controller.abort(); opening = pending;
+    try { await locateDefinition(file, view, { offset, word }, abort.signal); }
+    catch (error) { if (!abort.signal.aborted) throw error; }
+    finally { if (opening === pending) opening = undefined; }
+  }
+  async function locateDefinition(file, view, { offset, word }, signal) {
+    const { doc, selection } = view.state;
+    const stillCurrent = () => !signal.aborted && file === current && editor?.view === view && view.state.doc === doc && view.state.selection.eq(selection);
+    await untilAborted(() => updateIndex(file), signal);
+    if (!stillCurrent()) return;
+    const result = await untilAborted(() => index.navigate(file, word, offset, signal), signal);
+    if (!stillCurrent()) return;
+    if (result.kind === 'definitions' && result.matches.length === 1) {
+      opening = undefined;
+      await visit(result.matches[0]);
+      return;
+    }
+    controller.panel({ kind: 'locations', title: `${word} · ${t(result.kind === 'usages' ? 'occurrences' : 'definitions')}`, ...result });
   }
   function configureSettings(value) {
     preferences = value; editor?.preferences(preferences); autosave.configure(preferences.autoSave);
@@ -1043,7 +1054,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
     if (event.kind === 'text' && current !== event.path && states.has(event.path)) states.set(event.path, states.get(event.path).update({ changes: event.changes }).state);
     if (event.kind === 'text') { reading.changed(event.path); if (event.path !== current) void updateIndex(event.path).catch(fail); }
     const large = current === event.path ? documents.get(current) : null;
-    publish({ tabs: tabs(), ...(large?.large ? { largeFile: { buffer: large, version: large.version, revision: large.editRevision }, cursor: null, fileFormat: null } : {}),
+    publish({ tabs: tabs(), ...(large?.large ? { largeFile: { buffer: large, version: large.version, revision: large.editRevision }, cursor: null, symbols: [], fileFormat: null } : {}),
       ...(event.kind === 'saved' ? { ...(snapshot.saveConflict === event.path ? { error: '' } : {}), ...clearSaveFailure(event.path) } : {}),
       ...(event.kind === 'saved' && event.path === current ? { status: documents.get(current)?.dirty ? t('unsaved') : t('saved') } : {}) });
   }

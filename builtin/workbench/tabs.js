@@ -1,4 +1,5 @@
 export const BROWSER_TAB = 'dsh:browser';
+export const openTabTarget = ({ path, kind }) => ({ file: path, kind, useOpenBuffer: true });
 
 /** 标签只管理显示顺序；关闭后保留项目缓冲和撤销记录。 */
 export function createTabs(documents) {

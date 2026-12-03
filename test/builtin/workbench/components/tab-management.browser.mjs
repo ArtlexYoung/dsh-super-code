@@ -64,6 +64,33 @@ try {
     const waitForFileCheck = path => page.waitForFunction(path => window.test.controller.snapshot().diskCheck?.file === path, path);
     const waitForFileCheckEnd = () => page.waitForFunction(() => !window.test.controller.snapshot().diskCheck);
 
+    await t.test('Ctrl+Tab 和独立窗口命令面板切换现有标签时先显示文件缓冲', async () => {
+      await open(['a.ts', 'b.ts']);
+      await holdFileCheck();
+      try {
+        await page.keyboard.press('Control+Tab');
+        await tab(page, 'a.ts').locator('[aria-current="page"]').waitFor({ timeout: 2000 });
+        await waitForFileCheck('a.ts');
+      } finally { await releaseFileChecks(); }
+      await waitForFileCheckEnd();
+      await selectFileTab('b.ts');
+      const popupEvent = page.waitForEvent('popup');
+      await page.locator('[data-toolbar-action="window"]').click();
+      const popup = await popupEvent;
+      try {
+        await tab(popup, 'b.ts').locator('[aria-current="page"]').waitFor();
+        await popup.locator('[data-toolbar-action="commandPalette"]').click();
+        const input = popup.getByRole('combobox', { name: '快速导航', exact: true });
+        await input.fill('>a.ts');
+        await holdFileCheck();
+        try {
+          await popup.getByRole('option', { name: /a\.ts/ }).click();
+          await tab(popup, 'a.ts').locator('[aria-current="page"]').waitFor({ timeout: 2500 });
+          await popup.locator('.cm-content:visible').getByText('Adds an amount.', { exact: false }).waitFor();
+        } finally { await releaseFileChecks(); }
+      } finally { await popup.close(); }
+    });
+
     await t.test('后台核对时保留新编辑并直接打开磁盘变更比较', async () => {
       await open(['a.ts', 'b.ts']);
       await holdFileCheck();

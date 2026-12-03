@@ -12,7 +12,7 @@ export function workbenchCommandState(snapshot, current = snapshot.tabs?.find(it
   return {
     file: snapshot.file, editorKind: snapshot.editorKind, saveConflict: snapshot.saveConflict,
     canReopenTab: snapshot.canReopenTab, back: snapshot.back, forward: snapshot.forward, indexing: snapshot.indexing,
-    hasFile: Boolean(current), dirty: Boolean(current?.dirty), saving: isSavingCurrentFile(snapshot),
+    hasFile: Boolean(current), largeFile: Boolean(snapshot.largeFile), dirty: Boolean(current?.dirty), saving: isSavingCurrentFile(snapshot),
     canSaveAll: Boolean(snapshot.unsaved?.length && !snapshot.saveBatch?.busy),
   };
 }
@@ -40,7 +40,7 @@ export function commandsForState(workbench, state, t, toggleFocus) {
     replace: { run: withEditor(editingCommands.replace), disabled: !state.hasFile },
     project: { run: () => workbench.panel({ kind: 'search' }) },
     projectReplace: { run: () => workbench.panel({ kind: 'projectReplace' }) },
-    definition: { run: workbench.definition, disabled: !state.hasFile },
+    definition: { run: workbench.definition, disabled: !state.hasFile || state.largeFile },
     complete: { run: withEditor(startCompletion), disabled: !state.hasFile },
     parameters: { run: withEditor(editingCommands.parameters), disabled: !state.hasFile },
     codeHistory: { run: () => openCodeHistory(workbench, t), disabled: !state.hasFile },

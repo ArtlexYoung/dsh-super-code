@@ -64,7 +64,9 @@ export function createWindowProxy(send, t, { child, initial, canSplit = false } 
   }
   const invoke = (method, args) => { void call(method, args).catch(fail); };
   async function definition() {
-    const request = ++navigation, file = current, selection = editor.view.state.selection;
+    const selection = editor?.view?.state.selection;
+    if (!selection) return;
+    const request = ++navigation, file = current;
     await call('definition');
     if (request !== navigation) return;
     const view = editor?.view;

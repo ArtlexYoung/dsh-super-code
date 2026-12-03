@@ -850,18 +850,18 @@ test('反复访问当前文件后，定义查询各自使用有效信号，不�
     await workbench.definition(); assert.equal(workbench.snapshot().panel.kind, 'usages'); assert.deepEqual(workbench.snapshot().panel.matches, []); workbench.panel(null)
   }
   assert.equal(signals.length, 2); assert.notEqual(signals[0], signals[1])
-  assert.equal(signals[0].aborted, true); assert.equal(signals[1].aborted, false)
+  assert.deepEqual(signals.map(signal => signal.aborted), [false, false])
 })
 
 test('定义查询尚未完成时重新导航到当前文件，也取消旧查询且不打开迟到结果', async t => {
-  const { workbench } = await fixture(t), started = Promise.withResolvers<void>(), pending = Promise.withResolvers<void>()
+  const { workbench } = await fixture(t), started = Promise.withResolvers<AbortSignal>(), pending = Promise.withResolvers<void>()
   await workbench.visit({ file: 'current.txt' }); workbench.keepTab('current.txt')
   workbench.index.navigate = async (_file: string, _word: string, _offset: number, signal: AbortSignal) => {
-    started.resolve(); await pending.promise; signal.throwIfAborted(); return { kind: 'usages', matches: [] }
+    started.resolve(signal); await pending.promise; signal.throwIfAborted(); return { kind: 'usages', matches: [] }
   }
   workbench.view().dispatch({ selection: { anchor: 1 } })
   const locating = workbench.definition(), completed = assert.doesNotReject(locating)
-  try { await started.promise; await workbench.visit({ file: 'current.txt' }) }
+  try { const signal = await started.promise; await workbench.visit({ file: 'current.txt' }); assert.equal(signal.aborted, true) }
   finally { pending.resolve(); await completed }
   assert.equal(workbench.snapshot().panel, null); assert.equal(workbench.snapshot().error, '')
   assert.equal(workbench.snapshot().file, 'current.txt')

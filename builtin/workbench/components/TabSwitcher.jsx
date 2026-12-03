@@ -1,5 +1,6 @@
 import React, { useId, useLayoutEffect, useRef, useState } from 'react';
 import { matchesShortcut } from '../editor/preferences.js';
+import { openTabTarget } from '../tabs.js';
 import { FileIcon } from './FileIcon.jsx';
 import { Icon } from './Icon.jsx';
 
@@ -24,7 +25,7 @@ export function useTabSwitcher(snapshot, workbench, enabled, t) {
   const finish = item => {
     setSession(null);
     origin.current?.focus({ preventScroll: true });
-    if (item && workbench.snapshot().tabs.some(tab => tab.id === item.id)) void workbench.visit({ file: item.path, kind: item.kind }).catch(workbench.fail);
+    if (item && workbench.snapshot().tabs.some(tab => tab.id === item.id)) void workbench.visit(openTabTarget(item)).catch(workbench.fail);
   };
   function keydown(event) {
     if (event.defaultPrevented || event.nativeEvent.isComposing || !enabled) return;

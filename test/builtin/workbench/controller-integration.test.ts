@@ -1542,6 +1542,47 @@ test('替换大文件预览只释放该分栏不再使用的缓冲', async t => 
   assert.match((await peer.readLarge('peer.log', 0)).text, /^peer\n/)
 })
 
+test('切回已打开文件时能重新识别磁盘上的大小变化，并同步另一分栏', async t => {
+  const path = 'growing.ts', other = 'other.txt'
+  const { create, files, write } = await fixture(t, { [path]: 'export const small = 1;', [other]: 'other' })
+  const extra = {
+    openFile: (path: string, signal?: AbortSignal) => files.open('demo', path, signal),
+    largeBlock: (path: string, input: unknown, signal?: AbortSignal) => files.largeBlock('demo', path, input, signal),
+  }
+  const first = await create(extra), peer = await create(extra)
+  await first.visit({ file: path, keep: true }); await peer.visit({ file: path, keep: true })
+  await waitFor(() => peer.snapshot().symbols.some((item: { name: string }) => item.name === 'small'), '普通文件应有符号')
+  await first.visit({ file: other, keep: true })
+  await write(path, 'expanded contents\n'.repeat(170_000))
+  await first.visit({ file: path, kind: 'file', useOpenBuffer: true })
+  await waitFor(() => first.snapshot().largeFile && peer.snapshot().largeFile, '磁盘文件变大后两栏应显示分块编辑器')
+  assert.match((await first.readLarge(path, 0)).text, /^expanded contents/)
+  assert.equal(first.snapshot().fileFormat, null)
+  assert.deepEqual(peer.snapshot().symbols, [])
+  await first.visit({ file: other, kind: 'file', useOpenBuffer: true })
+  await write(path, 'small again')
+  await first.visit({ file: path, kind: 'file', useOpenBuffer: true })
+  await waitFor(() => text(first) === 'small again' && text(peer) === 'small again', '磁盘文件变小后两栏应恢复普通编辑器')
+  assert.equal(first.snapshot().largeFile, null); assert.equal(peer.snapshot().largeFile, null)
+  assert.equal(first.snapshot().diskCheck, null)
+})
+
+test('定义搜索在同一文档光标改变后忽略迟到结果', async t => {
+  const { create } = await fixture(t, { 'main.ts': 'first second', 'target.ts': 'first' })
+  const controller = await create()
+  await controller.visit({ file: 'main.ts' })
+  const started = Promise.withResolvers<void>(), resolve = Promise.withResolvers<unknown>()
+  controller.index.navigate = () => { started.resolve(); return resolve.promise }
+  const lookup = controller.definition()
+  await started.promise
+  controller.view().dispatch({ selection: { anchor: 7 } })
+  resolve.resolve({ kind: 'definitions', matches: [{ file: 'target.ts', line: 0, character: 0 }] })
+  await lookup
+  assert.equal(controller.snapshot().file, 'main.ts')
+  assert.equal(controller.view().state.selection.main.head, 7)
+  assert.equal(controller.snapshot().panel, null)
+})
+
 test('切换文件格式后同步另一视图，较旧的读取不能覆盖下一次转换', async t => {
   const { create, api, read } = await fixture(t, { 'main.ts': 'line one\nline two\n' })
   let reads = 0

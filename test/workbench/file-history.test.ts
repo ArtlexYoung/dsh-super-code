@@ -290,3 +290,26 @@ test('换行和编码转换只处理文件签名，保留紧随其后的 U+FEFF 
   await run({ action: 'redo', token: conversion.token })
   assert.equal(await readFile(target, 'utf8'), '\ufeff中文\n')
 })
+
+test('目录批量转为 GBK 后可撤销与重做，无法表示的字符不会被替换', async t => {
+  const { root, run } = await fixture(t)
+  await mkdir(join(root, 'docs'))
+  const path = join(root, 'docs', 'readme.txt')
+  const original = Buffer.from('中文\r\n')
+  const converted = Buffer.from('d6d0cec40d0a', 'hex')
+  await writeFile(path, original)
+  await writeFile(join(root, 'docs', 'sample.txt'), '测试\n')
+  const request = { action: 'format', path: 'docs', format: { kind: 'encoding', value: 'gbk' }, recursive: true }
+  const result = await run(request)
+  assert.ok(result.token)
+  assert.deepEqual(await readFile(path), converted)
+  assert.equal((await readFile(join(root, 'docs', 'sample.txt'))).toString('hex'), 'b2e2cad40a')
+  await run({ action: 'undo', token: result.token })
+  assert.deepEqual(await readFile(path), original)
+  await run({ action: 'redo', token: result.token })
+  assert.deepEqual(await readFile(path), converted)
+  const emoji = 'emoji.txt'
+  await writeFile(join(root, emoji), '中文🧪')
+  await assert.rejects(run({ ...request, path: emoji, recursive: false }), /WORKBENCH_ENCODING_LOSS/)
+  assert.equal(await readFile(join(root, emoji), 'utf8'), '中文🧪')
+})

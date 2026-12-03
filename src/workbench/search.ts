@@ -1,15 +1,17 @@
 import type { FileSystem, FsTarget } from '@deepseek-ai/dsh-fs'
 import { z } from 'zod'
 import type { WorkbenchFiles, WorkbenchRoot } from './files.js'
-import { pathSchema } from './files.js'
+import { MAX_FILE_BYTES, pathSchema } from './files.js'
 import { INDEX_DIRECTORY, type IndexEntry } from './project-index.js'
 import { searchMatches, locationBatches, searchExpression, searchPathFilter, searchText } from './search-query.js'
 import type { SearchLocation } from './search-query.js'
+import { MAX_BLOCK_FILE_BYTES, largeFileVersion } from './large-file.js'
+import { searchLargeText } from './large-search.js'
 import { textFilter, mayContain } from './text-filter.js'
 
 const searchSchema = z.object({ search: z.string().min(1).max(4096), replace: z.string().max(65536), caseSensitive: z.boolean(), wholeWord: z.boolean().optional(), regexp: z.boolean().optional(), directory: pathSchema.optional(), include: z.string().max(4096).optional(), exclude: z.string().max(4096).optional(), locations: z.boolean().optional(), buffers: z.array(pathSchema.min(1)).optional() }).strict()
 export type ProjectMatch = { kind: 'file'; path: string; count: number; version: string; sample: string }
-export type ProjectSearchEvent = ProjectMatch | { kind: 'matches'; path: string; version: string; matches: SearchLocation[] } | { kind: 'done'; skipped: number; scanned: number }
+export type ProjectSearchEvent = ProjectMatch | { kind: 'matches'; path: string; version: string; matches: SearchLocation[]; invalidated?: boolean } | { kind: 'done'; skipped: number; scanned: number; largeSkipped?: number; changedSkipped?: number }
 const READ_BATCH_SIZE = 6
 const DIRECTORY_LOOKAHEAD = 4
 const excluded = new Set(['.git', '.hg', '.svn', 'node_modules', '.env', '.venv', 'vendor', 'dist', 'build', 'coverage', '__pycache__', 'target'])
@@ -21,7 +23,7 @@ export async function* searchProject(fs: FileSystem, files: WorkbenchFiles, root
   const scope = searchPathFilter(input), buffers = new Set(input.buffers)
   const cache = await files.index(root, signal), retained = new Set<string>()
   const base = await fs.resolve(root.cwd, { signal }), queue: { target: FsTarget; path: string }[] = [{ target: base, path: '' }], seen = new Set([base.targetKey])
-  let scanned = 0, skipped = 0
+  let scanned = 0, skipped = 0, largeSkipped = 0, changedSkipped = 0
   const stopReads = new AbortController(), readSignal = AbortSignal.any([signal, stopReads.signal])
   const pendingDirectories = new Map<number, Promise<{ entries: Awaited<ReturnType<FileSystem['listDir']>> } | { error: unknown }>>()
   let scheduled = 0
@@ -39,7 +41,7 @@ export async function* searchProject(fs: FileSystem, files: WorkbenchFiles, root
       if ('error' in result) throw result.error
       const { entries } = result
       if (folder.path && entries.some(entry => entry.name === 'pyvenv.cfg' && entry.type === 'file')) continue
-      const candidates: { path: string; cached: IndexEntry | undefined }[] = []
+      const candidates: { path: string; cached: IndexEntry | undefined; version: string | undefined; size: number }[] = []
       for (const entry of entries) {
         signal.throwIfAborted()
         if (excluded.has(entry.name) || !fs.contains(base, entry.target)) continue
@@ -48,17 +50,42 @@ export async function* searchProject(fs: FileSystem, files: WorkbenchFiles, root
         if (entry.type === 'directory' && scope.directory(path) && !seen.has(entry.target.targetKey)) { seen.add(entry.target.targetKey); queue.push({ target: entry.target, path }); continue }
         if (entry.type !== 'file' || !scope.file(path)) continue
         retained.add(path)
-        candidates.push({ path, cached: cache.get(path, entry.version) })
+        candidates.push({ path, version: entry.version, size: entry.size ?? 0, cached: cache.get(path, entry.version) })
       }
       for (let start = 0; start < candidates.length; start += READ_BATCH_SIZE) {
         const batch = candidates.slice(start, start + READ_BATCH_SIZE)
         // Start the reads together, but stream each result as soon as its turn arrives.
-        const reads = batch.map(({ path, cached }) => {
+        const reads = batch.map(({ path, cached, size }) => {
+          if (size > MAX_FILE_BYTES) return null
           if (cached && !input.regexp && !buffers.has(path) && !mayContain(Uint32Array.from(cached.filter), input.search)) return null
           return files.read(sessionId, path, readSignal, base).then(file => ({ file }), (error: unknown) => ({ error }))
         })
-        for (const [index, { path, cached }] of batch.entries()) {
+        for (const [index, { path, cached, version, size }] of batch.entries()) {
           signal.throwIfAborted()
+          if (size > MAX_FILE_BYTES) {
+            if (!input.locations || input.regexp || size > MAX_BLOCK_FILE_BYTES || buffers.has(path)) { skipped++; largeSkipped++; continue }
+            let searchVersion = version
+            try {
+              const target = await fs.resolve(path, { cwd: fs.processPath(base), signal })
+              if (!fs.contains(base, target)) throw new Error('WORKBENCH_PATH')
+              const checked = await largeFileVersion(fs, target, version, signal)
+              searchVersion = checked.version
+              for await (const matches of searchLargeText(fs, target, searchVersion, checked.size, input, signal)) {
+                yield { kind: 'matches', path, version: searchVersion, matches }
+              }
+              scanned++
+            } catch (error) {
+              signal.throwIfAborted()
+              if (!(error instanceof Error) || !['WORKBENCH_CONFLICT', 'WORKBENCH_NOT_TEXT', 'WORKBENCH_FILE_SIZE'].includes(error.message)) throw error
+              if (error.message === 'WORKBENCH_CONFLICT') {
+                changedSkipped++
+                yield { kind: 'matches', path, version: searchVersion ?? '', matches: [], invalidated: true }
+              }
+              if (error.message === 'WORKBENCH_NOT_TEXT') yield { kind: 'matches', path, version: searchVersion ?? '', matches: [], invalidated: true }
+              skipped++
+            }
+            continue
+          }
           const read = reads[index]!
           if (!read) { scanned++; continue }
           const result = await read
@@ -89,5 +116,5 @@ export async function* searchProject(fs: FileSystem, files: WorkbenchFiles, root
   } finally { stopReads.abort() }
   if (!input.directory && !input.include && !input.exclude) cache.retain(retained)
   await cache.flush(root, signal)
-  yield { kind: 'done', scanned, skipped }
+  yield { kind: 'done', scanned, skipped, ...(largeSkipped ? { largeSkipped } : {}), ...(changedSkipped ? { changedSkipped } : {}) }
 }

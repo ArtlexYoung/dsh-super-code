@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { execFile } from 'node:child_process'
 import { configurationOf } from './budgets.js'
 import type { Configuration } from './budgets.js'
-import { prepareSkillDirectory, synchronizeSkillCopy } from './skill-installation.js'
+import { prepareSkillDirectory, skillCopyError, synchronizeSkillCopy } from './skill-installation.js'
 import type { SkillCopyError } from './skill-installation.js'
 
 export interface SkillDirectoryStatus {
@@ -72,9 +72,9 @@ export class SkillDirectory {
         for (const refresh of this.listeners) refresh()
       }
       try { await prepareSkillDirectory(this.directory) }
-      catch {
+      catch (error) {
         this.installed.clear()
-        issues.push({ id: 'dsh-super-code', error: 'conflict' })
+        issues.push({ id: 'dsh-super-code', error: skillCopyError(error) })
         finish()
         return
       }

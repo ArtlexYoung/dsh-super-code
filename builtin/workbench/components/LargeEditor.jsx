@@ -54,7 +54,8 @@ export function LargeEditor({ buffer, path, version, revision, jump, saving, wor
       position = next + 1;
     }
     element.focus({ preventScroll: true });
-    element.setSelectionRange(position, position);
+    position += jump.character ?? 0;
+    element.setSelectionRange(position, position + (jump.length ?? 0));
     element.scrollTop = jump.line * parseFloat(getComputedStyle(element).lineHeight);
   }, [ready, active, jump]);
   return <section className="sc-wb-large-file">

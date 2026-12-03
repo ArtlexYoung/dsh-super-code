@@ -1256,3 +1256,30 @@ test('真实磁盘：移动二进制文件不把无法索引误报为移动失�
   assert.equal(controller.snapshot().error, '')
   assert.deepEqual(await readFile(join(root, 'moved.bin')), Buffer.from([0, 1, 2, 3]))
 })
+
+test('工作台可手动以 GBK 重开并保存，且从全局搜索跳到大文件分块', async t => {
+  const { create, files, root } = await fixture(t, {})
+  const ambiguous = 'ambiguous.txt', large = 'large.txt'
+  await writeFile(join(root, ambiguous), Buffer.from('c2a1', 'hex'))
+  await writeFile(join(root, large), 'x'.repeat(65_536) + '\r\nneedle here\n' + 'z'.repeat(2 * 1024 ** 2))
+  const controller = await create({
+    openFile: (path: string, signal?: AbortSignal) => files.open('demo', path, signal),
+    openEncodedFile: (path: string, encoding: 'gbk', signal?: AbortSignal) => files.open('demo', path, signal, encoding),
+  })
+  await controller.visit({ file: ambiguous })
+  assert.equal(text(controller), '¡')
+  await controller.openAsGbk(ambiguous)
+  assert.equal(controller.snapshot().fileFormat.encoding, 'gbk')
+  assert.equal(text(controller), '隆')
+  edit(controller, 1, 1, '中')
+  await assert.rejects(controller.openAsGbk(ambiguous), /WORKBENCH_ENCODING_SAVE_FIRST/)
+  await controller.save()
+  assert.deepEqual(await readFile(join(root, ambiguous)), Buffer.from('c2a1d6d0', 'hex'))
+  const events = await Array.fromAsync(controller.searchProject({ search: 'needle', replace: '', caseSensitive: true, locations: true }))
+  const match = events.find(event => event.kind === 'matches' && event.path === large)
+  assert.ok(match && match.kind === 'matches')
+  await controller.visit({ ...match.matches[0], file: large, version: match.version })
+  assert.equal(controller.snapshot().largeFile.jump.block, 1)
+  await writeFile(join(root, large), 'new version')
+  await assert.rejects(controller.visit({ ...match.matches[0], file: large, version: match.version }), /WORKBENCH_SEARCH_FILE_CHANGED/)
+})

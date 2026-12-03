@@ -150,6 +150,11 @@ export class SuperCodeWorkbench extends TypertRemoteService {
   }
 
   @Remote
+  async openEncodedFile(sessionId: string, path: string, encoding: string, signal: AbortSignal): Promise<WorkbenchFile | (Omit<WorkbenchFile, 'text'> & { large: LargeFileInfo })> {
+    return this.files.open(sessionId, path, AbortSignal.any([signal, this.lifetime.signal]), z.literal('gbk').parse(encoding))
+  }
+
+  @Remote
   async largeBlock(sessionId: string, path: string, content: string, signal: AbortSignal): Promise<LargeBlock> {
     return this.files.largeBlock(sessionId, path, JSON.parse(z.string().max(8192).parse(content)), AbortSignal.any([signal, this.lifetime.signal]))
   }

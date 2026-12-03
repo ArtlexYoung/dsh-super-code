@@ -4,33 +4,14 @@ import type { WorkbenchRoot } from './files.js'
 import { pathSchema, MAX_FILE_BYTES } from './files.js'
 import { rewriteLargeFile } from './large-file.js'
 
-export type FileEncoding = 'utf8' | 'utf8bom' | 'utf16le' | 'utf16be'
+import { decodeFile, encodeFile, encodingSchema, type FileEncoding } from './text-encoding.js'
+
 export type FileFormat = { kind: 'eol'; value: 'lf' | 'crlf' | 'cr' } | { kind: 'encoding'; value: FileEncoding } | { kind: 'indent'; value: 'tabs' | '2' | '4' | '8' }
-export const encodingSchema: z.ZodType<FileEncoding> = z.enum(['utf8', 'utf8bom', 'utf16le', 'utf16be'])
 export const fileFormatSchema: z.ZodType<FileFormat> = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('eol'), value: z.enum(['lf', 'crlf', 'cr']) }).strict(),
   z.object({ kind: z.literal('encoding'), value: encodingSchema }).strict(),
   z.object({ kind: z.literal('indent'), value: z.enum(['tabs', '2', '4', '8']) }).strict(),
 ])
-
-export function decodeFile(bytes: Uint8Array): { text: string; encoding: FileEncoding } {
-  const encoding = bytes[0] === 0xff && bytes[1] === 0xfe ? 'utf16le' : bytes[0] === 0xfe && bytes[1] === 0xff ? 'utf16be'
-    : bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? 'utf8bom' : 'utf8'
-  const decoder = new TextDecoder(encoding === 'utf16le' ? 'utf-16le' : encoding === 'utf16be' ? 'utf-16be' : 'utf8', { fatal: true, ignoreBOM: encoding === 'utf8bom' })
-  let text: string
-  try { text = decoder.decode(bytes) } catch (cause) { throw new Error('WORKBENCH_NOT_TEXT', { cause }) }
-  if (text.includes('\0')) throw new Error('WORKBENCH_NOT_TEXT')
-  return { text, encoding }
-}
-
-export function encodeFile(text: string, encoding: FileEncoding): Buffer {
-  if (/[\uD800-\uDFFF]/u.test(text)) throw new Error('WORKBENCH_NOT_TEXT')
-  if (encoding === 'utf8') return Buffer.from(text)
-  const value = '\ufeff' + text
-  if (encoding === 'utf8bom') return Buffer.from(value)
-  const bytes = Buffer.from(value, 'utf16le')
-  return encoding === 'utf16be' ? bytes.swap16() : bytes
-}
 
 export function transformFile(bytes: Uint8Array, format: FileFormat): Buffer {
   const decoded = decodeFile(bytes)

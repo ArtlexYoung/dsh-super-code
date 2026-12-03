@@ -1,6 +1,6 @@
 export const fileFormatChoices = {
   eol: [['lf', 'LF'], ['crlf', 'CRLF'], ['cr', 'CR']],
-  encoding: [['utf8', 'UTF-8'], ['utf8bom', 'UTF-8 BOM'], ['utf16le', 'UTF-16 LE'], ['utf16be', 'UTF-16 BE']],
+  encoding: [['utf8', 'UTF-8'], ['utf8bom', 'UTF-8 BOM'], ['utf16le', 'UTF-16 LE'], ['utf16be', 'UTF-16 BE'], ['gbk', 'GBK']],
   indent: [['tabs', 'indent_tabs'], ['2', 'indent_2'], ['4', 'indent_4'], ['8', 'indent_8']],
 };
 

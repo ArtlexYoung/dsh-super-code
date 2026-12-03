@@ -24,6 +24,7 @@ export function restoreBlockLineEndings(original, edited) {
 export function createLargeBuffer(file, api) {
   const cache = new Map(), requests = new Map(), edits = new Map();
   let source = new AbortController(), saving = false, revision = 0;
+  const encoding = file.large.encoding === 'gbk' ? { encoding: 'gbk' } : {};
   const buffer = {
     path: file.path, version: file.version, large: file.large, block: 0, writers: new Set(),
     get dirty() { return edits.size > 0; },
@@ -42,7 +43,7 @@ export function createLargeBuffer(file, api) {
         offset, breaks: (text.match(/\r\n?|\n/g) || []).length,
         startsWithLF: text.startsWith('\n'), endsWithCR: text.endsWith('\r'), empty: !text,
       }));
-      const result = await api.largeLine(buffer.path, { version: buffer.version, line, edits }, signal);
+      const result = await api.largeLine(buffer.path, { version: buffer.version, line, edits, ...encoding }, signal);
       if (expected !== revision) throw new Error('WORKBENCH_TAB_CHANGED');
       return result;
     },
@@ -56,7 +57,7 @@ export function createLargeBuffer(file, api) {
       }
       if (requests.has(block)) return requests.get(block);
       const signal = source.signal;
-      const request = api.largeBlock(buffer.path, { version: buffer.version, offset }, signal).then(value => {
+      const request = api.largeBlock(buffer.path, { version: buffer.version, offset, ...encoding }, signal).then(value => {
         signal.throwIfAborted();
         cache.set(block, value);
         if (cache.size > CACHE_BLOCKS) cache.delete(cache.keys().next().value);
@@ -83,7 +84,7 @@ export function createLargeBuffer(file, api) {
       if (!edits.size) return;
       saving = true;
       try {
-        buffer.replace(await api.saveLarge(buffer.path, { version: buffer.version, changes: buffer.changes() }));
+        buffer.replace(await api.saveLarge(buffer.path, { version: buffer.version, changes: buffer.changes(), ...encoding }));
       } finally { saving = false; }
     },
     replace(result) {

@@ -120,12 +120,14 @@
   "dependencies": {
     "@fission-ai/openspec": "1.17.0",
     "@modelcontextprotocol/sdk": "1.32.2",
+    "iconv-lite": "0.7.3",
     "js-yaml": "^4.1.0",
     "zod": "^4.6.7"
   },
   "bundleDependencies": [
     "@fission-ai/openspec",
     "@modelcontextprotocol/sdk",
+    "iconv-lite",
     "js-yaml",
     "zod"
   ],

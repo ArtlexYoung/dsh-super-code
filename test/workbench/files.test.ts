@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import { WorkbenchFiles, MAX_FILE_BYTES } from '../../src/workbench/files.js'
+import { decodeFile, encodeFile, type FileEncoding } from '../../src/workbench/text-encoding.js'
 import { validationRoot } from '../validation-root.js'
 
 async function fixture(t: any) {
@@ -48,7 +49,7 @@ test('工作台正确解码跨块字符，拒绝非法 UTF-8 和采样范围之�
   const text = 'a'.repeat(65535) + '中文🧪\n'
   await writeFile(join(root, 'unicode.ts'), text)
   assert.equal((await files.read('session', 'unicode.ts')).text, text)
-  for (const bytes of [Buffer.from([0xff]), Buffer.from([0xe2, 0x82]), Buffer.concat([Buffer.alloc(9000, 65), Buffer.from([0])])]) {
+  for (const bytes of [Buffer.from([0xff]), Buffer.from([0xef, 0xbb, 0xbf, 0xe2, 0x82]), Buffer.concat([Buffer.alloc(9000, 65), Buffer.from([0])])]) {
     await writeFile(join(root, 'invalid.ts'), bytes)
     await assert.rejects(files.read('session', 'invalid.ts'))
     assert.deepEqual(await readFile(join(root, 'invalid.ts')), bytes)
@@ -206,4 +207,80 @@ test('紧凑 JSON 的格式化结果超过普通编辑上限时可流式转换�
   assert.ok('large' in reopened)
   assert.deepEqual(result.large, reopened.large)
   assert.equal((await readFile(disk, 'utf8')).match(/\n  0/g)?.length, 500_001)
+})
+
+for (const encoding of ['utf16le', 'utf16be', 'gbk'] as const) {
+  test(`大文件 ${encoding} 支持跨块字符、换行、跳行和局部保存`, async t => {
+    const { files, root } = await fixture(t)
+    const path = 'large.txt', block = 65_536
+    const prefix = encoding === 'gbk' ? '中文' + 'x'.repeat(block - 5) : 'x'.repeat(block / 2 - 2)
+    const character = encoding === 'gbk' ? '档' : '🧪'
+    const first = prefix + character
+    const firstBytes = encodeFile(first, encoding).length
+    const width = encoding === 'gbk' ? 1 : 2
+    const second = 'y'.repeat((2 * block - width - firstBytes) / width) + '\r\n'
+    const body = first + second + '第三行\r\n' + '其他内容\n'.repeat(350_000)
+    const bytes = encodeFile(body, encoding)
+    await writeFile(join(root, path), bytes)
+    const opened = await files.open('session', path)
+    assert.ok('large' in opened)
+    assert.equal(opened.large.encoding, encoding)
+    const read = (offset: number) => files.largeBlock('session', path, { offset, version: opened.version })
+    const [one, two, three] = await Promise.all([read(0), read(block), read(2 * block)])
+    assert.equal(one.text, first)
+    assert.equal(two.text, second)
+    assert.ok(three.text.startsWith('第三行\r\n'))
+    assert.equal(one.end, two.start)
+    assert.equal(two.end, three.start)
+    assert.deepEqual(await files.largeLine('session', path, { version: opened.version, line: 2, edits: [] }), { block: 1, line: 1 })
+    await files.saveLarge('session', path, { version: opened.version, changes: [{ offset: block, text: '修改\r\n' }] })
+    const saved = await readFile(join(root, path))
+    assert.deepEqual(saved.subarray(0, one.end), bytes.subarray(0, one.end))
+    assert.deepEqual(saved.subarray(one.end), Buffer.concat([encodeFile('修改\r\n', encoding, false), bytes.subarray(two.end)]))
+  })
+}
+
+test('GBK 自动检测、按编码重开和原编码保存均不替换无法表示的字符', async t => {
+  const { files, root } = await fixture(t)
+  const path = '中文.txt', disk = join(root, path)
+  const original = Buffer.from('d6d0cec40d0a', 'hex')
+  await writeFile(disk, original)
+  const opened = await files.read('session', path)
+  assert.equal(opened.encoding, 'gbk')
+  assert.equal(opened.text, '中文\r\n')
+  await assert.rejects(files.save('session', { ...opened, text: '中文🧪' }), /WORKBENCH_ENCODING_LOSS/)
+  assert.deepEqual(await readFile(disk), original)
+  await files.save('session', { ...opened, text: '中文\r\n测试' })
+  assert.deepEqual(await readFile(disk), Buffer.from('d6d0cec40d0ab2e2cad4', 'hex'))
+  await writeFile(disk, Buffer.concat([Buffer.alloc(MAX_FILE_BYTES + 1, 65), original]))
+  const forced = await files.open('session', path, undefined, 'gbk')
+  assert.ok('large' in forced && forced.large.encoding === 'gbk')
+  const result = await files.largeBlock('session', path, { offset: MAX_FILE_BYTES, version: forced.version, encoding: 'gbk' })
+  assert.equal(result.text, 'A中文\r\n')
+})
+
+test('JSON 按原编码判定格式化大小，并以文件模式保留 UTF-16 BOM、GBK 和 CRLF', async t => {
+  const { files, root } = await fixture(t)
+  for (const encoding of ['utf16le', 'utf16be', 'gbk'] satisfies FileEncoding[]) {
+    const path = `${encoding}.json`, disk = join(root, path)
+    const content = '[\r\n' + '"中文",'.repeat(125_000) + '"结束"]\r\n'
+    const bytes = encodeFile(content, encoding)
+    await writeFile(disk, bytes)
+    const opened = await files.open('session', path)
+    assert.ok('text' in opened)
+    if (encoding !== 'gbk') {
+      await assert.rejects(files.formatJson('session', path, { kind: 'buffer', text: content, encoding, style: 'idea' }), /WORKBENCH_FILE_SIZE/)
+      assert.deepEqual(await readFile(disk), bytes)
+    }
+    const abort = new AbortController(); abort.abort()
+    await assert.rejects(files.formatJson('session', path, { kind: 'file', version: opened.version, style: 'idea' }, abort.signal), { name: 'AbortError' })
+    assert.deepEqual(await readFile(disk), bytes)
+    await files.formatJson('session', path, { kind: 'file', version: opened.version, style: 'idea' })
+    const output = decodeFile(await readFile(disk))
+    assert.equal(output.encoding, encoding)
+    assert.ok(output.text.startsWith('[\r\n  "中文",\r\n'))
+    assert.ok(output.text.endsWith('  "结束"\r\n]\r\n'))
+    assert.deepEqual(JSON.parse(output.text), JSON.parse(content))
+    await assert.rejects(files.formatJson('session', path, { kind: 'file', version: opened.version, style: 'idea' }), /WORKBENCH_CONFLICT/)
+  }
 })

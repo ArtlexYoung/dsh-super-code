@@ -1,28 +1,28 @@
 import type { FileSystem, FsTarget } from '@deepseek-ai/dsh-fs'
 import { z } from 'zod'
-import { FILE_BLOCK_BYTES, MAX_BLOCK_FILE_BYTES, largeBlockBounds, largeBlockSchema, largeFileVersion } from './large-file.js'
+import { FILE_BLOCK_BYTES, MAX_BLOCK_FILE_BYTES, largeBlockSchema, largeFileVersion, readLargeBlocks } from './large-file.js'
 
 interface BlockLines { breaks: number; startsWithLF?: boolean; endsWithCR?: boolean; empty?: boolean }
-interface LineRequest { version: string; line: number; edits: (BlockLines & { offset: number })[] }
+interface LineRequest { version: string; encoding?: 'gbk' | undefined; line: number; edits: (BlockLines & { offset: number })[] }
 
-export const largeLineSchema: z.ZodType<LineRequest> = largeBlockSchema.pick({ version: true }).extend({
+export const largeLineSchema: z.ZodType<LineRequest> = largeBlockSchema.pick({ version: true, encoding: true }).extend({
   line: z.int().min(1).max(MAX_BLOCK_FILE_BYTES + 1),
   edits: z.array(largeBlockSchema.pick({ offset: true }).extend({ breaks: z.int().min(0).max(FILE_BLOCK_BYTES * 4),
     startsWithLF: z.boolean().optional(), endsWithCR: z.boolean().optional(), empty: z.boolean().optional(),
   }).strict()).max(128),
 }).strict()
 export interface LargeLineLocation { block: number; line: number }
-interface LineIndex { version: string; blocks: BlockLines[] }
-const READ_BYTES = 2 * 1024 * 1024
+interface LineIndex { version: string; encoding?: 'gbk' | undefined; blocks: BlockLines[] }
+const READ_BLOCKS = 32
 
 export class LargeFileLines {
   private readonly indexes = new Map<string, LineIndex>()
   constructor(private readonly fs: FileSystem) {}
 
-  async locate(target: FsTarget, { version, line, edits }: z.infer<typeof largeLineSchema>, signal?: AbortSignal): Promise<LargeLineLocation> {
+  async locate(target: FsTarget, { version, encoding, line, edits }: z.infer<typeof largeLineSchema>, signal?: AbortSignal): Promise<LargeLineLocation> {
     const { size } = await largeFileVersion(this.fs, target, version, signal)
     const key = target.targetKey, cached = this.indexes.get(key)
-    const index = cached?.version === version ? cached : { version, blocks: [] }
+    const index = cached?.version === version && cached.encoding === encoding ? cached : { version, encoding, blocks: [] }
     this.indexes.delete(key); this.indexes.set(key, index)
     if (this.indexes.size > 4) this.indexes.delete(this.indexes.keys().next().value!)
     const changes = new Map(edits.map(edit => [edit.offset / FILE_BLOCK_BYTES, edit]))
@@ -51,23 +51,16 @@ export class LargeFileLines {
 
   private async extend(target: FsTarget, index: LineIndex, size: number, signal?: AbortSignal): Promise<void> {
     const block = index.blocks.length, offset = block * FILE_BLOCK_BYTES
-    const length = Math.min(size - offset, READ_BYTES)
-    const preceding = offset ? 1 : 0
-    const rangeLength = Math.min(size - offset, length + 3) + preceding
-    const bytes = await this.fs.readByteRange(target, { offset: offset - preceding, length: rangeLength }, signal)
-    signal?.throwIfAborted()
-    if (bytes.length !== rangeLength) throw new Error('WORKBENCH_CONFLICT')
+    const blocks = await readLargeBlocks(this.fs, target, offset, Math.min(READ_BLOCKS, Math.ceil((size - offset) / FILE_BLOCK_BYTES)), index.version, signal, index.encoding)
     if (index.blocks.length !== block) return
-    for (let start = preceding; start < preceding + length; start += FILE_BLOCK_BYTES) {
-      const [first, last] = largeBlockBounds(bytes, start)
-      const end = start + last
+    for (const { text } of blocks) {
       let breaks = 0, previous = -1
-      for (let position = start + first; position < end; position++) {
-        const byte = bytes[position]!
-        if (byte === 13 || byte === 10 && previous !== 13) breaks++
-        previous = byte
+      for (let position = 0; position < text.length; position++) {
+        const character = text.charCodeAt(position)
+        if (character === 13 || character === 10 && previous !== 13) breaks++
+        previous = character
       }
-      index.blocks.push({ breaks, startsWithLF: bytes[start + first] === 10, endsWithCR: previous === 13, empty: first >= last })
+      index.blocks.push({ breaks, startsWithLF: text.startsWith('\n'), endsWithCR: previous === 13, empty: !text.length })
     }
   }
 }

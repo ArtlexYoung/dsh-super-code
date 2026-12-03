@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile, mkdir, rm, readFile, realpath } from 'node:fs/promises';
+import { mkdtemp, writeFile, mkdir, rm, readFile, realpath, access, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { safePath, blobHash, mappings, adaptOil, command, inspectSource, sources } from '../../scripts/updates/sources.mjs';
 import { parseOptions, applyUpdates } from '../../scripts/updates/run.mjs';
 import { acquireLock, updateCheckout } from '../../scripts/updates/checkout.mjs';
@@ -115,4 +116,31 @@ test('update worktrees preserve dirty work, reuse clean branches and block concu
   assert.equal(await command('git', ['rev-parse', 'HEAD'], root), await command('git', ['rev-parse', 'HEAD'], candidate));
   await writeFile(join(candidate, 'owned.txt'), 'preserve candidate');
   await assert.rejects(updateCheckout(root, { branch: 'chore/test-updates' }, run), /uncommitted/);
+});
+
+test('every bundled Skill is checked and release-pinned distributions report revision and license', async () => {
+  const root = fileURLToPath(new URL('../../', import.meta.url));
+  const bundled = await readdir(join(root, 'builtin/skills'));
+  const distributed = (await Promise.all(bundled.map(async id => {
+    try { await access(join(root, 'builtin/skills', id, 'distribution.json')); return id; }
+    catch (error) { if (['ENOENT', 'ENOTDIR'].includes(error.code)) return null; throw error; }
+  }))).filter(Boolean).sort();
+  assert.deepEqual(parseOptions([]).only.filter(id => id !== 'dependencies').sort(), distributed);
+  for (const id of ['impeccable', 'taste-skill', 'ui-ux-pro-max']) {
+    const source = sources.find(item => item.id === id)!;
+    const license = await readFile(join(root, 'builtin/skills', id, 'LICENSE'), 'utf8');
+    const tag = id === 'impeccable' ? 'skill-v9.8.7' : 'v9.8.7';
+    const inspect = (text: string) => inspectSource(root, source, async (path: string) => {
+      if (path.includes('/releases?')) return [{ tag_name: 'engine-v9.9.9' }, { tag_name: 'v10.0.0', prerelease: true }, { tag_name: tag }];
+      if (path.endsWith(`/commits/${tag}`)) return { sha: 'a'.repeat(40) };
+      assert.ok(path.endsWith(`/LICENSE?ref=${'a'.repeat(40)}`), path);
+      return text;
+    });
+    const candidate = await inspect(license);
+    assert.equal(candidate.version, '9.8.7');
+    assert.equal(candidate.changed, true);
+    assert.equal(candidate.license, source.license);
+    assert.equal(candidate.blocked, source.pinned);
+    assert.equal((await inspect(`${license}\nChanged terms`)).license, 'unreviewed');
+  }
 });

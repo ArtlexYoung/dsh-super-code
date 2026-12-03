@@ -10,7 +10,8 @@ export function useProjectMatches(workbench, query, enabled) {
   const request = useMemo(() => ({ query, workbench }), [active, attempt, key, workbench]);
   useEffect(() => {
     if (!active) return;
-    const abort = new AbortController(), matches = [];
+    const abort = new AbortController();
+    let matches = [], sequence = 0;
     const publish = (status, extra) => setResult({ request, status, matches: matches.slice(), ...extra });
     const timer = setTimeout(async () => {
       let completion, published = 0, yielding = performance.now();
@@ -18,7 +19,8 @@ export function useProjectMatches(workbench, query, enabled) {
         for await (const event of request.workbench.searchProject({ ...request.query, locations: true }, abort.signal)) {
           if (abort.signal.aborted) return;
           if (event.kind === 'matches') {
-            for (const item of event.matches) matches.push({ ...item, file: event.path, key: `location:${matches.length}` });
+            if (event.invalidated) matches = matches.filter(item => item.file !== event.path);
+            else for (const item of event.matches) matches.push({ ...item, file: event.path, version: event.version, key: `location:${sequence++}` });
             if (!published || performance.now() - published >= 100) { published = performance.now(); publish('searching'); }
           }
           if (event.kind === 'done') completion = event;

@@ -1,11 +1,12 @@
 /** 工作台只操作会话工作目录，通过宿主文件系统保留沙箱和版本检查。 */
+import { addAbortListener } from 'node:events'
 import { z } from 'zod'
 import type { FileSystem, FsTarget } from '@deepseek-ai/dsh-fs'
 import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
 import { INDEX_DIRECTORY, ProjectIndex, indexEntries } from './project-index.js'
-import { describeLargeFile, FILE_BLOCK_BYTES, largeBlockSchema, largeChangesSchema, readLargeBlock, rewriteLargeFile, saveLargeBlocks } from './large-file.js'
-import { decodeFile, encodeFile, encodingSchema } from './file-format.js'
-import type { FileEncoding } from './file-format.js'
+import { describeLargeFile, FILE_BLOCK_BYTES, largeBlockSchema, largeChangesSchema, largeFileVersion, largeText, readLargeBlock, rewriteLargeFile, saveLargeBlocks } from './large-file.js'
+import { decodeFile, encodeFile, encodingSchema, signature, textDecoder } from './text-encoding.js'
+import type { FileEncoding } from './text-encoding.js'
 import { LargeFileLines, largeLineSchema } from './large-lines.js'
 import type { LargeLineLocation } from './large-lines.js'
 import { formatJson, jsonStyleSchema } from './json-format.js'
@@ -31,24 +32,33 @@ export class WorkbenchFiles {
   constructor(private readonly fs: FileSystem, private readonly rootOf: (sessionId: string, signal?: AbortSignal) => Promise<WorkbenchRoot>) { this.lines = new LargeFileLines(fs) }
 
   async index(root: WorkbenchRoot, signal: AbortSignal): Promise<ProjectIndex> {
-    const { targetKey } = await this.fs.resolve(root.cwd, { signal })
+    const { targetKey } = await this.fs.resolve(root.cwd, { signal }).catch((error: unknown) => { signal.throwIfAborted(); throw error })
     signal.throwIfAborted()
     let work = this.indexes.get(targetKey)
-    if (!work) {
-      work = { result: ProjectIndex.open(this.fs, root, signal), signal }
+    if (!work || work.signal.aborted) {
+      const result = ProjectIndex.open(this.fs, root, signal)
+      work = { result, signal }
+      const entry = work
+      void result.catch(() => { if (this.indexes.get(targetKey) === entry) this.indexes.delete(targetKey) })
       this.indexes.set(targetKey, work)
       // 只限制可复用缓存的项目数，项目扫描不受影响。
       if (this.indexes.size > 4) this.indexes.delete(this.indexes.keys().next().value!)
     }
-    const index = await work.result.catch((error: unknown) => {
-      if (this.indexes.get(targetKey) === work) this.indexes.delete(targetKey)
+    let listener: ReturnType<typeof addAbortListener> | undefined
+    const cancelled = new Promise<never>((_resolve, reject) => {
+      listener = addAbortListener(signal, () => reject(signal.reason))
+    })
+    try {
+      const index = await Promise.race([work.result, cancelled])
       signal.throwIfAborted()
-      // 发起读取的请求取消后，仍在等待的请求共用下一次读取。
+      return index
+    } catch (error) {
+      signal.throwIfAborted()
+      if (this.indexes.get(targetKey) === work) this.indexes.delete(targetKey)
+      // A remaining caller can restart a read owned by a cancelled request.
       if (work.signal.aborted) return this.index(root, signal)
       throw error
-    })
-    signal.throwIfAborted()
-    return index
+    } finally { listener?.[Symbol.dispose]() }
   }
 
   async storeIndex(sessionId: string, value: unknown, signal: AbortSignal): Promise<{ persisted: boolean }> {
@@ -93,18 +103,18 @@ export class WorkbenchFiles {
     return { entries, truncated: false }
   }
 
-  async open(sessionId: string, path: string, signal?: AbortSignal): Promise<WorkbenchFile | (Omit<WorkbenchFile, 'text'> & { large: LargeFileInfo })> {
+  async open(sessionId: string, path: string, signal?: AbortSignal, encoding?: 'gbk'): Promise<WorkbenchFile | (Omit<WorkbenchFile, 'text'> & { large: LargeFileInfo })> {
     const { root, target, policy } = await this.locate(sessionId, pathSchema.min(1).parse(path), signal)
     const info = await this.fs.stat(target, signal)
     if (!info || info.type !== 'file') throw new Error('WORKBENCH_NOT_FILE')
-    if ((info.size ?? 0) <= MAX_FILE_BYTES) return this.read(sessionId, path, signal)
-    return { path, version: info.version, large: await describeLargeFile(this.fs, root, target, policy, info.version, signal) }
+    if ((info.size ?? 0) <= MAX_FILE_BYTES) return this.read(sessionId, path, signal, root, encoding)
+    return { path, version: info.version, large: await describeLargeFile(this.fs, root, target, policy, info.version, signal, encoding) }
   }
 
   async largeBlock(sessionId: string, path: string, input: unknown, signal?: AbortSignal): Promise<LargeBlock> {
     const block = largeBlockSchema.parse(input)
     const { target } = await this.locate(sessionId, pathSchema.min(1).parse(path), signal)
-    return readLargeBlock(this.fs, target, block.offset, block.version, signal)
+    return readLargeBlock(this.fs, target, block.offset, block.version, signal, block.encoding)
   }
 
   async largeLine(sessionId: string, path: string, input: unknown, signal?: AbortSignal): Promise<LargeLineLocation> {
@@ -120,33 +130,45 @@ export class WorkbenchFiles {
   }
 
   async formatJson(sessionId: string, path: string, input: unknown, signal?: AbortSignal): Promise<JsonFormatResult> {
+    signal?.throwIfAborted()
     const request = z.discriminatedUnion('kind', [
-      z.object({ kind: z.literal('buffer'), text: z.string().max(MAX_FILE_BYTES), style: jsonStyleSchema }).strict(),
-      z.object({ kind: z.literal('file'), version: z.string().min(1).max(4096), style: jsonStyleSchema }).strict(),
+      z.object({ kind: z.literal('buffer'), text: z.string().max(MAX_FILE_BYTES), style: jsonStyleSchema, encoding: encodingSchema.optional() }).strict(),
+      z.object({ kind: z.literal('file'), version: z.string().min(1).max(4096), style: jsonStyleSchema, encoding: z.literal('gbk').optional() }).strict(),
     ]).parse(input)
     if (!/\.json$/i.test(path)) throw new Error('WORKBENCH_JSON_INVALID')
     if (request.kind === 'buffer') {
       const output: string[] = []
-      let length = 0
+      const encoding = request.encoding ?? 'utf8'
+      let length = encoding === 'utf8bom' ? 0 : signature(encoding).length
       for await (const chunk of formatJson([request.text], request.style, signal, request.style === 'idea' ? jsonLineEnding(request.text) : undefined)) {
-        length += Buffer.byteLength(chunk)
+        length += encodeFile(chunk, encoding, false).length
         if (length > MAX_FILE_BYTES) throw new Error('WORKBENCH_FILE_SIZE')
         output.push(chunk)
       }
       return { text: output.join('') }
     }
     const { root, target, policy } = await this.locate(sessionId, pathSchema.min(1).parse(path), signal)
+    const { size } = await largeFileVersion(this.fs, target, request.version, signal)
+    const { encoding } = await largeText(this.fs, target, request.version, size, signal, request.encoding)
     const result = await rewriteLargeFile(this.fs, root, target, policy, request.version, async function* (source) {
-      if (request.style !== 'idea') { yield* formatJson(source(), request.style, signal); return }
-      let head = ''
-      for await (const chunk of source(0, FILE_BLOCK_BYTES + 1)) head += chunk.toString()
-      const lineEnding = jsonLineEnding(head)
-      yield* formatJson(source(), request.style, signal, lineEnding)
+      const decode = textDecoder(encoding)
+      const text = async function* (): AsyncGenerator<string> {
+        for await (const chunk of source()) yield decode(chunk)
+        yield decode()
+      }
+      let lineEnding = '\n'
+      if (request.style === 'idea' && size) {
+        const head = textDecoder(encoding)
+        let preview = ''
+        for await (const chunk of source(0, Math.min(size, FILE_BLOCK_BYTES + 4))) preview += head(chunk)
+        lineEnding = jsonLineEnding(preview)
+      }
+      for await (const chunk of formatJson(text(), request.style, signal, lineEnding)) yield encodeFile(chunk, encoding, false)
     }, signal)
-    return result.size > MAX_FILE_BYTES ? { ...result, large: { size: result.size, blockBytes: FILE_BLOCK_BYTES, writable: true } } : result
+    return result.size > MAX_FILE_BYTES ? { ...result, large: { size: result.size, blockBytes: FILE_BLOCK_BYTES, writable: true, ...(encoding === 'utf8' ? {} : { encoding }) } } : result
   }
 
-  async read(sessionId: string, path: string, signal?: AbortSignal, projectRoot?: FsTarget): Promise<WorkbenchFile> {
+  async read(sessionId: string, path: string, signal?: AbortSignal, projectRoot?: FsTarget, encodingOverride?: 'gbk'): Promise<WorkbenchFile> {
     pathSchema.min(1).parse(path)
     const target = projectRoot ? await this.resolveTarget(projectRoot, path, signal) : (await this.locate(sessionId, path, signal)).target
     const info = await this.fs.stat(target, signal)
@@ -158,23 +180,23 @@ export class WorkbenchFiles {
       if (error instanceof Error && 'code' in error && error.code === 'FS_TOO_LARGE') throw new Error('WORKBENCH_FILE_SIZE', { cause: error })
       throw error
     }
-    const { text, encoding } = decodeFile(bytes)
+    const { text, encoding } = decodeFile(bytes, encodingOverride)
     if ((await this.fs.stat(target, signal))?.version !== info.version) throw new Error('WORKBENCH_CONFLICT')
     return { path, text, version: info.version, ...(encoding === 'utf8' ? {} : { encoding }) }
   }
 
   async save(sessionId: string, content: unknown, signal?: AbortSignal): Promise<WorkbenchFile> {
     const input = saveSchema.parse(content)
-    if (Buffer.byteLength(input.text) > MAX_FILE_BYTES) throw new Error('WORKBENCH_FILE_SIZE')
     const { root, target, policy } = await this.locate(sessionId, input.path, signal)
     const info = await this.fs.stat(target, signal)
     if (!info || info.type !== 'file' || info.version !== input.version) throw new Error('WORKBENCH_CONFLICT')
-    if (input.encoding === 'utf16le' || input.encoding === 'utf16be') {
+    if (input.encoding === 'utf16le' || input.encoding === 'utf16be' || input.encoding === 'gbk') {
       const bytes = encodeFile(input.text, input.encoding)
       if (bytes.length > MAX_FILE_BYTES) throw new Error('WORKBENCH_FILE_SIZE')
       const result = await rewriteLargeFile(this.fs, root, target, policy, input.version, async function* () { yield bytes }, signal)
       return { path: input.path, text: input.text, version: result.version, encoding: input.encoding }
     }
+    if (Buffer.byteLength(input.text) > MAX_FILE_BYTES) throw new Error('WORKBENCH_FILE_SIZE')
     const result = await this.fs.writeText(target, input.text, { kind: 'replaceIfVersion', version: info.version }, signal, policy)
     return { path: input.path, text: input.text, version: result.version }
   }

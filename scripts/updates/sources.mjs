@@ -11,6 +11,9 @@ export const sources = [
   { id: 'pstack', repo: 'cursor/plugins', prefix: 'pstack', manifest: 'pstack/.cursor-plugin/plugin.json' },
   { id: 'oil-ui', repo: 'oil-oil/oil-ui', prefix: '', manifest: 'SKILL.md' },
   { id: 'openspec', repo: 'Fission-AI/OpenSpec', prefix: '', manifest: 'package.json' },
+  { id: 'impeccable', repo: 'pbakaus/impeccable', release: /^skill-v(\d+\.\d+\.\d+)$/, license: 'Apache-2.0', pinned: 'Review the DSH launcher, engine references and third-party notices before upgrading' },
+  { id: 'taste-skill', repo: 'Leonxlnx/taste-skill', release: /^v(\d+\.\d+\.\d+)$/, license: 'MIT', pinned: 'Review the bundled Skill selection and local adaptations before upgrading' },
+  { id: 'ui-ux-pro-max', repo: 'nextlevelbuilder/ui-ux-pro-max-skill', release: /^v(\d+\.\d+\.\d+)$/, license: 'MIT', pinned: 'Review the bundled data, font licenses and local scripts before upgrading' },
 ];
 const reviewedLicenseHashes = {
   // OpenSpec v2.2.0 has the same MIT terms with an updated copyright notice.
@@ -40,6 +43,19 @@ export function safePath(path) {
 
 export async function inspectSource(root, source, get = github) {
   const current = await readJson(join(root, 'builtin/skills', source.id, 'distribution.json'));
+  if (source.release) {
+    const releases = await get(`repos/${source.repo}/releases?per_page=30`);
+    const release = releases.find(item => !item.draft && !item.prerelease && source.release.test(item.tag_name));
+    if (!release) throw new Error(`No recognized Skill release: ${source.id}`);
+    const version = source.release.exec(release.tag_name)[1];
+    const { sha: revision } = await get(`repos/${source.repo}/commits/${encodeURIComponent(release.tag_name)}`);
+    if (!/^[a-f0-9]{40}$/.test(revision)) throw new Error('Invalid upstream revision');
+    const localLicense = (await readFile(join(root, 'builtin/skills', source.id, 'LICENSE'), 'utf8')).trim();
+    const remoteLicense = (await get(`repos/${source.repo}/contents/LICENSE?ref=${revision}`, true)).trim();
+    const license = localLicense === remoteLicense ? source.license : 'unreviewed';
+    return { ...source, currentVersion: current.version, currentRevision: current.revision, version, revision, license,
+      changed: current.revision !== revision, blocked: license === 'unreviewed' ? `License text changed; ${source.pinned}` : source.pinned };
+  }
   const commit = await get(`repos/${source.repo}/commits/HEAD`);
   if (!/^[a-f0-9]{40}$/.test(commit.sha)) throw new Error('Invalid upstream revision');
   const manifest = await get(`repos/${source.repo}/contents/${source.manifest}?ref=${commit.sha}`, true);

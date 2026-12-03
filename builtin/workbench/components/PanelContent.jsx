@@ -93,7 +93,7 @@ export const Locations = memo(function Locations({ data, search, workbench, Butt
       <span className="sc-wb-result-path">{item.file}<small>{item.line + 1}</small></span><code>{search ? <MatchText item={item} /> : item.lineText || item.declaration || item.name}</code>
     </Button>}</FileList>}{!rows.length && !busy && !error && !stopped && <div className="sc-wb-location-empty" role="status"><span>{t(hits.length ? 'searchFilesFolded' : 'noResults')}</span>{!search && <small>{t('definitionEnvironmentHint')}</small>}</div>}</div>
     </div>{search && context && <SearchContext item={active} workbench={workbench} Button={Button} t={t} />}
-    <footer>{search ? result.scanned === undefined ? null : message(t, 'replaceScope', { count: result.scanned, skipped: result.skipped }) : `${hits.length} · ${t('usageNote')}`}{result.truncated && <span>{t('searchLimit')}</span>}
+    <footer>{search ? result.scanned === undefined ? null : message(t, 'searchScopeSummary', { count: result.scanned, skipped: result.skipped }) : `${hits.length} · ${t('usageNote')}`}{result.largeSkipped > 0 && <span>{t('searchLargeSkipped')}</span>}{result.changedSkipped > 0 && <span>{t('searchChangedSkipped')}</span>}{result.truncated && <span>{t('searchLimit')}</span>}
       {!!rows.length && <div className="sc-wb-location-keys">
         {visitState?.failure ? <span role="alert">{message(t, 'searchOpenFailed', { file: visitState.item.file, error: errorText(visitState.failure, t) })}</span>
           : visitState ? <span role="status" className="sc-action-wait">{message(t, 'openingFile', { file: visitState.item.file })}</span> : t('locationKeys')}

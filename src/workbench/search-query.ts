@@ -72,7 +72,7 @@ export function searchPathFilter(scope: SearchScope): { file: (path: string) => 
   }
 }
 
-export interface SearchLocation { line: number; character: number; length: number; lineText: string; sampleStart?: number }
+export interface SearchLocation { line: number; character: number; length: number; lineText: string; sampleStart?: number; large?: { block: number; line: number; character: number; length: number } }
 const LOCATION_BATCH_SIZE = 256, LOCATION_CONTEXT_BEFORE = 80, LOCATION_SAMPLE_CHARS = 240
 
 /** 返回编辑器的行列与选区长度，CRLF在编辑器中只占一个换行。 */

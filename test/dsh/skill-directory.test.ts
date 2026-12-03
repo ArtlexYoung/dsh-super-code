@@ -320,3 +320,31 @@ test('metadata-named links cannot disguise user resources during Skill removal',
   assert.deepEqual(f.service.status().issues, [{ id: 'oil-ui', error: 'modified' }])
   assert.equal(await readFile(join(outside, 'keep.txt'), 'utf8'), 'user content')
 })
+
+test('Skill 同步区分父路径不可用、同名冲突和写入失败，并支持修正后重试', async t => {
+  await mkdir(validationRoot, { recursive: true })
+  const root = await mkdtemp(join(validationRoot, 'skill-directory-errors-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const parent = join(root, 'skills'), managed = join(parent, 'dsh-super-code')
+  await writeFile(parent, 'user file')
+  const service = new SkillDirectory(managed, resources, () => ({}))
+  t.after(() => service.close())
+  const check = async (error: string) => {
+    await service.synchronize()
+    assert.deepEqual(service.status().issues, [{ id: 'dsh-super-code', error }])
+  }
+  await check('path-unavailable')
+  assert.equal(await readFile(parent, 'utf8'), 'user file')
+  await rm(parent); await mkdir(parent); await writeFile(managed, 'occupied')
+  await check('conflict')
+  assert.equal(await readFile(managed, 'utf8'), 'occupied')
+  await rm(managed)
+  if (process.platform !== 'win32' && process.getuid?.() !== 0) {
+    const { chmod } = await import('node:fs/promises')
+    await chmod(parent, 0o555)
+    try { await check('write-failed') } finally { await chmod(parent, 0o755) }
+  }
+  await service.synchronize()
+  assert.equal(service.status().state, 'ready')
+  assert.deepEqual(service.status().issues, [])
+})

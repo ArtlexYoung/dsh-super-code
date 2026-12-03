@@ -279,7 +279,9 @@ function BudgetSettings({ api, t, active, section = 'context', presetStatus, onS
         { ref: syncButton, className: 'dsh-super-code-primary-button', 'aria-disabled': syncing || undefined, 'aria-busy': syncing || undefined }) },
       React.createElement('p', { key: syncMessage, className: 'sc-action-result', role: syncPending ? 'status' : undefined,
         ...(syncMessage === 'synced' ? { ref: syncResult, tabIndex: -1 } : {}) },
-        actionLabel(syncing ? 'skills.syncingHint' : `skills.${syncMessage}`, !!automaticPending))),
+        actionLabel(syncing ? 'skills.syncingHint' : `skills.${syncMessage}`, !!automaticPending)),
+      syncMessage === 'directoryError' && !!snapshot?.skills?.issues?.length && React.createElement('ul', null,
+        snapshot.skills.issues.map(({ id, error }) => React.createElement('li', { key: id }, `${id} — ${t(`skills.issue.${error}`)}`)))),
     ...skillGroups.map((group, index) => React.createElement(SettingsSection, { key: group.id, id: `super-code-skills-${group.id}`, title: t(`skills.${group.id}`), description: index === 0 ? t('skills.scope') : undefined },
       ...group.keys.map(key => React.createElement(SettingRow, { key, id: `super-code-skill-${key}`,
         label: React.createElement(React.Fragment, null, t(`skills.${key}`), snapshot?.skillPackages?.[key]?.version &&

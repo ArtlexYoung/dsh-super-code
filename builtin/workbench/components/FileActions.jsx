@@ -5,7 +5,7 @@ import { uniqueId } from '../id.js';
 import { Icon } from './Icon.jsx';
 import { tabsToClose } from '../tabs.js';
 
-const menuIcons = { revealFile: 'locate', closeFile: 'close', closeOtherTabs: 'close', closeRightTabs: 'close', closeSavedTabs: 'close', reopenTab: 'back', splitRight: 'splitRight', splitDown: 'splitDown', tabWindow: 'window', fileNew: 'newFile', fileNewDirectory: 'folder', fileCopy: 'copy', filePaste: 'paste', fileRename: 'edit', fileMove: 'folder', filePin: 'pin', fileUnpin: 'unpin', fileCompare: 'diff', fileRelativePath: 'link', fileAbsolutePath: 'link', fileTrash: 'trash' };
+const menuIcons = { revealFile: 'locate', closeFile: 'close', closeOtherTabs: 'close', closeRightTabs: 'close', closeSavedTabs: 'close', reopenTab: 'back', splitRight: 'splitRight', splitDown: 'splitDown', tabWindow: 'window', fileNew: 'newFile', fileNewDirectory: 'folder', fileCopy: 'copy', filePaste: 'paste', fileRename: 'edit', fileMove: 'folder', filePin: 'pin', fileUnpin: 'unpin', fileCompare: 'diff', openAsGbk: 'files', fileRelativePath: 'link', fileAbsolutePath: 'link', fileTrash: 'trash' };
 
 function Menu({ target, entries, close, palette, Button, t }) {
   const menu = useRef(null), [position, setPosition] = useState({ left: target.x, top: target.y });
@@ -119,6 +119,7 @@ function fileEntries({ target, snapshot, workbench, closeMenu, show, copyPath, a
     { id: 'filePaste', disabled: !snapshot.fileClipboard, run: () => show('copy') },
     { id: 'fileRename', disabled: target.type !== 'file', run: () => show('rename') },
     { id: 'fileMove', disabled: target.type !== 'file', run: () => show('move') },
+    ...(target.type === 'file' && workbench.openAsGbk ? [{ id: 'openAsGbk', run: act(() => { closeMenu(); return workbench.openAsGbk(target.path); }) }] : []),
     { id: 'fileCompare', disabled: target.type !== 'file', run: () => { workbench.panel({ kind: 'fileCompare', path: target.path, title: t('fileCompare') }); closeMenu(); } },
     { id: 'fileRelativePath', run: act(() => copyPath(false)) }, { id: 'fileAbsolutePath', run: act(() => copyPath(true)) },
     { id: 'fileTrash', disabled: !target.path, run: () => show('trash') }

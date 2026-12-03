@@ -28,7 +28,7 @@ test('全局替换遍历超过2000个文本文件，不借有限索引，明确�
   const signal = new AbortController().signal, matches = []
   for await (const event of searchProject(ctx.fs, files, { cwd: root }, 'session', { search: 'HELLO', replace: '你好', caseSensitive: false }, signal)) matches.push(event)
   assert.equal(matches.filter(event => event.kind === 'file').length, 2005)
-  assert.deepEqual(matches.at(-1), { kind: 'done', scanned: 2005, skipped: 2 })
+  assert.deepEqual(matches.at(-1), { kind: 'done', scanned: 2005, skipped: 2, largeSkipped: 1 })
   const abort = new AbortController(); abort.abort()
   await assert.rejects(async () => { for await (const _event of searchProject(ctx.fs, files, { cwd: root }, 'session', { search: 'hello', replace: '', caseSensitive: true }, abort.signal)) {} })
   await assert.rejects(async () => { for await (const _event of searchProject(ctx.fs, files, { cwd: root }, 'session', { search: '', replace: '', caseSensitive: true }, signal)) {} })
@@ -158,7 +158,7 @@ test('位置查询不能用缓冲清单绕过排除或文本校验，失败与�
   const files = new WorkbenchFiles(ctx.fs, async () => ({ cwd: root })), query = { search: 'needle', replace: '', caseSensitive: true, locations: true, buffers: ['notes.txt', 'node_modules/hidden.txt', 'binary', 'large'] }, events: any[] = []
   for await (const event of searchProject(ctx.fs, files, { cwd: root }, 'demo', query, new AbortController().signal)) events.push(event)
   assert.deepEqual(events.filter(event => event.kind === 'matches' && !event.matches.length).map(event => event.path), ['notes.txt'])
-  assert.deepEqual(events.at(-1), { kind: 'done', scanned: 2, skipped: 2 })
+  assert.deepEqual(events.at(-1), { kind: 'done', scanned: 2, skipped: 2, largeSkipped: 1 })
   for (const invalid of [{ ...query, locations: 'yes' }, { ...query, buffers: ['../outside'] }, { ...query, unknown: true }]) {
     await assert.rejects(async () => { for await (const _event of searchProject(ctx.fs, files, { cwd: root }, 'demo', invalid, new AbortController().signal)) {} })
   }
@@ -293,4 +293,70 @@ test('项目搜索限量列出目录，保留顺序，关闭流时停止预读�
   }))
   assert.deepEqual(firstRetry, paths.map(path => `${path}/file.txt`))
   assert.deepEqual(secondRetry, firstRetry)
+})
+
+test('大文件项目搜索能跨分块匹配并返回整文件及块内位置', async t => {
+  await mkdir(validationRoot, { recursive: true }); const root = await mkdtemp(join(validationRoot, 'search-large-'))
+  const ctx = new Context(); await ctx.plugin(LocalFileSystem, { cwd: root })
+  t.after(async () => { await ctx.fiber.dispose(); await rm(root, { recursive: true, force: true }) })
+  const files = new WorkbenchFiles(ctx.fs, async () => ({ cwd: root }))
+  const prefix = 'top\r\n' + 'x'.repeat(65_529)
+  await writeFile(join(root, 'large.txt'), prefix + ' needle\r\nneedle\n' + 'x'.repeat(MAX_FILE_BYTES))
+  const query = { search: 'needle', replace: '', caseSensitive: true, wholeWord: true, locations: true }
+  const search = (signal: AbortSignal, regexp = false) => searchProject(ctx.fs, files, { cwd: root }, 'demo', { ...query, regexp }, signal)
+  const events = await Array.fromAsync(search(new AbortController().signal))
+  const matches = events.flatMap(event => event.kind === 'matches' ? event.matches : [])
+  assert.deepEqual(matches.map(({ line, character, large }) => ({ line, character, large })), [
+    { line: 1, character: 65_530, large: { block: 0, line: 1, character: 65_530, length: 1 } },
+    { line: 2, character: 0, large: { block: 1, line: 1, character: 0, length: 6 } },
+  ])
+  assert.deepEqual(events.at(-1), { kind: 'done', scanned: 1, skipped: 0 })
+  assert.deepEqual((await Array.fromAsync(search(new AbortController().signal, true))).at(-1), { kind: 'done', scanned: 0, skipped: 1, largeSkipped: 1 })
+  const controller = new AbortController()
+  const stream = search(controller.signal)
+  assert.equal((await stream.next()).value?.kind, 'matches')
+  controller.abort()
+  await assert.rejects(stream.next(), { name: 'AbortError' })
+  const changing = search(new AbortController().signal)
+  assert.equal((await changing.next()).value?.kind, 'matches')
+  await writeFile(join(root, 'large.txt'), 'changed')
+  assert.equal((await changing.next()).value?.invalidated, true)
+  assert.deepEqual((await changing.next()).value, { kind: 'done', scanned: 0, skipped: 1, changedSkipped: 1 })
+})
+
+test('取消等待共享索引的搜索会立即返回，其余搜索复用现有读取', async t => {
+  await mkdir(validationRoot, { recursive: true }); const root = await mkdtemp(join(validationRoot, 'search-shared-index-'))
+  const ctx = new Context(); await ctx.plugin(LocalFileSystem, { cwd: root })
+  t.after(async () => { await ctx.fiber.dispose(); await rm(root, { recursive: true, force: true }) })
+  await mkdir(join(root, '.dsh-super-code/index'), { recursive: true })
+  await writeFile(join(root, '.dsh-super-code/index/workbench-v3.json'), '{}')
+  await writeFile(join(root, 'entry.txt'), 'needle')
+  const start = Promise.withResolvers(), release = Promise.withResolvers(), waiting = Promise.withResolvers()
+  const abort = new AbortController()
+  const resolve = ctx.fs.resolve.bind(ctx.fs)
+  t.mock.method(ctx.fs, 'resolve', async (...args: Parameters<typeof resolve>) => {
+    const result = await resolve(...args)
+    if (args[1]?.signal === abort.signal) waiting.resolve(undefined)
+    return result
+  })
+  const read = ctx.fs.readBytes.bind(ctx.fs)
+  let reads = 0
+  t.mock.method(ctx.fs, 'readBytes', async (...args: Parameters<typeof read>) => {
+    if (ctx.fs.processPath(args[0]).endsWith('workbench-v3.json')) { reads++; start.resolve(undefined); await release.promise }
+    return read(...args)
+  })
+  const files = new WorkbenchFiles(ctx.fs, async () => ({ cwd: root }))
+  const execute = (signal: AbortSignal) => Array.fromAsync(searchProject(ctx.fs, files, { cwd: root }, 'demo', { search: 'needle', replace: '', caseSensitive: true }, signal))
+  const continuing = execute(AbortSignal.timeout(3000))
+  try {
+    await Promise.race([start.promise, continuing])
+    const cancelled = execute(abort.signal)
+    await waiting.promise
+    await setImmediate()
+    abort.abort()
+    const timed = AbortSignal.timeout(250)
+    await assert.rejects(Promise.race([cancelled, new Promise((_, reject) => timed.addEventListener('abort', () => reject(timed.reason), { once: true }))]), { name: 'AbortError' })
+  } finally { release.resolve(undefined) }
+  assert.equal((await continuing).find(event => event.kind === 'file')?.path, 'entry.txt')
+  assert.equal(reads, 1)
 })

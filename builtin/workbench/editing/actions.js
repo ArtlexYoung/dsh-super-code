@@ -89,7 +89,7 @@ export function replaceFiles(editing, matches, query, progress, signal) {
       const separator = loaded.text.includes('\r\n') ? '\r\n' : loaded.text.includes('\r') ? '\r' : '\n';
       signal.throwIfAborted();
       // 写入开始后等到结果再记账，停止只取消后续文件，避免已落盘修改丢失撤销入口。
-      const result = await api.save({ path, text: after.sliceString(0, after.length, separator), version: loaded.version });
+      const result = await api.save({ path, text: after.sliceString(0, after.length, separator), version: loaded.version, ...(loaded.encoding ? { encoding: loaded.encoding } : {}) });
       doc.original = result.text; doc.version = result.version;
     },
     applyText(path, loaded, changes) {

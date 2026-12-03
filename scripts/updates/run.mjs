@@ -9,7 +9,7 @@ import { acquireLock, updateCheckout } from './checkout.mjs';
 import { developmentInstall } from './install.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
-const usage = 'npm run updates:check [-- --only oil-ui,mattpocock,pstack,openspec,dependencies]\n'
+const usage = 'npm run updates:check [-- --only oil-ui,mattpocock,pstack,openspec,impeccable,taste-skill,ui-ux-pro-max,dependencies]\n'
   + 'npm run updates:apply -- --branch chore/bundled-updates [--only oil-ui]\n'
   + 'Creates an isolated local branch, validates it and commits successful updates. Never pushes or publishes.';
 

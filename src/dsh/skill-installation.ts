@@ -8,7 +8,7 @@ import { isDirectoryMetadata } from './directory-metadata.js'
 const marker = '.super-code-skill.json'
 const owner = 'dsh-super-code'
 const metadata = z.object({ owner: z.literal(owner), digest: z.string().regex(/^[a-f0-9]{64}$/).optional() }).strict()
-export type SkillCopyError = 'conflict' | 'modified' | 'write-failed'
+export type SkillCopyError = 'conflict' | 'modified' | 'write-failed' | 'path-unavailable'
 
 async function exists(path: string): Promise<boolean> {
   try { await lstat(path); return true }
@@ -46,13 +46,21 @@ async function readMarker(directory: string): Promise<z.infer<typeof metadata> |
   } catch (error) { if (error instanceof SyntaxError) return false; throw error }
 }
 
+export class SkillDirectoryConflict extends Error {}
+
+export function skillCopyError(error: unknown): SkillCopyError {
+  if (error instanceof SkillDirectoryConflict) return 'conflict'
+  const code = (error as NodeJS.ErrnoException | undefined)?.code
+  return code && ['ENOENT', 'ENOTDIR', 'ELOOP', 'ENAMETOOLONG', 'EINVAL'].includes(code) ? 'path-unavailable' : 'write-failed'
+}
+
 /** An unmarked root is never adopted, even if its name matches ours. */
 export async function prepareSkillDirectory(directory: string): Promise<void> {
   if (!await exists(directory)) {
     await mkdir(directory, { recursive: true })
     await writeFile(join(directory, marker), JSON.stringify({ owner }), { flag: 'wx' })
   }
-  if (!await readMarker(directory)) throw new Error('Skill directory conflict')
+  if (!await readMarker(directory)) throw new SkillDirectoryConflict('Skill directory conflict')
 }
 
 async function replaceCopy(target: string, source: string, directory: string, present: boolean): Promise<void> {
@@ -85,5 +93,5 @@ export async function synchronizeSkillCopy(directory: string, id: string, source
     } else if (!enabled) return { available: false }
     await replaceCopy(target, source, directory, present)
     return { available: true }
-  } catch { return { available: false, error: 'write-failed' } }
+  } catch (error) { return { available: false, error: skillCopyError(error) } }
 }

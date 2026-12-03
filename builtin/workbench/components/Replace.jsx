@@ -34,7 +34,7 @@ export function Replace({ workbench, Button, t, palette }) {
     </form>
     {busy && <p role="status">{t(`replaceBusy_${phase}`)}</p>}
     {status?.stopped && <p role="status">{t(status.kind === 'apply' ? 'replaceWriteStopped' : 'replaceReadStopped')}</p>}
-    {preview && <p role="status">{message(t, 'replaceScope', { count: preview.scanned, skipped: preview.skipped })}</p>}
+    {preview && <p role="status">{message(t, 'replaceScope', { count: preview.scanned, skipped: preview.skipped })}{preview.largeSkipped > 0 && ` ${t('replaceLargeSkipped')}`}</p>}
     {applied && <div role="status">{message(t, 'replaceResult', { count: applied.changed.length, failed: applied.failed.length })}{applied.failed.map(item => <p key={item.path}>{item.path} · {errorText(item.error, t)}</p>)}</div>}
     {status?.failure && <p role="alert">{status.failure}{status.kind === 'apply' && !!preview?.rows.length && ` ${t('replaceRecheckHint')}`}</p>}
     {status?.failure && status.kind !== 'apply' && <Button disabled={busy} onClick={() => { void scan(status.kind === 'recheck'); }}>{t('retryOperation')}</Button>}

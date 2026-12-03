@@ -1,3 +1,4 @@
+import { behaviorKey, inheritedCheck } from './reuse.mjs';
 import { mkdir, mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -49,7 +50,7 @@ async function finishRun(report, unpacked, signal) {
   await saveJson(report.reportPath, report);
 }
 
-export async function runChecks({ root, mode = 'full', output, candidatePath, signal }) {
+export async function runChecks({ root, mode = 'full', output, candidatePath, signal, previous, force = false, shadow = false }) {
   if (!root) throw new Error('An explicit workspace is required');
   root = resolve(root);
   if (!['fast', 'full', 'package', 'browser', 'plan', 'candidate'].includes(mode)) throw new Error(`Unknown check mode: ${mode}`);
@@ -79,7 +80,13 @@ export async function runChecks({ root, mode = 'full', output, candidatePath, si
     }
     const env = { ...process.env, SUPER_CODE_TEST_ROOT: testRoot,
       ...(report.candidate ? { SUPER_CODE_CANDIDATE: report.candidate.manifest, SUPER_CODE_PACKAGE_ROOT: unpacked } : {}) };
-    for (const check of checks) await executeCheck(check, report, env, signal);
+    for (const check of checks) {
+      const key = behaviorKey(check, report.inputs, report.build);
+      const inherited = !force && await inheritedCheck(previous, check, key, report.candidate);
+      if (inherited && !shadow) { report.checks.push(inherited); await saveJson(reportPath, report); continue; }
+      await executeCheck(check, report, env, signal);
+      Object.assign(report.checks.at(-1), { behaviorKey: key, execution: 'fresh', testedCandidate: report.candidate?.sha256, ...(shadow ? { shadowReuse: { eligible: Boolean(inherited), originalRun: inherited?.originalRun } } : {}) });
+    }
     if ((await buildIdentity(root, { distribution: true, tests: true })).digest !== report.inputs.digest) throw new Error('Inputs changed during checks');
     if (report.build && (await outputIdentity(root)).digest !== report.build.outputDigest) throw new Error('Build outputs changed during checks');
     if (report.candidate) await readCandidate(report.candidate.manifest);
@@ -93,14 +100,14 @@ export async function runChecks({ root, mode = 'full', output, candidatePath, si
 export function summarize(report) {
   if (report.suites && !report.reportPath) return report;
   return { outcome: report.outcome, report: report.reportPath, candidate: report.candidate?.manifest,
-    checks: report.checks.map(({ id, status, elapsedMs }) => ({ id, status, elapsedMs })), error: report.error, cleanupError: report.cleanupError };
+    checks: report.checks.map(({ id, status, elapsedMs, execution }) => ({ id, status, elapsedMs, execution })), error: report.error, cleanupError: report.cleanupError };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const { values } = parseArgs({ options: { workspace: { type: 'string' }, mode: { type: 'string', default: 'full' }, output: { type: 'string' }, candidate: { type: 'string' } } });
+  const { values } = parseArgs({ options: { workspace: { type: 'string' }, mode: { type: 'string', default: 'full' }, output: { type: 'string' }, candidate: { type: 'string' }, previous: { type: 'string' }, force: { type: 'boolean' }, shadow: { type: 'boolean' } } });
   const controller = new AbortController();
   process.once('SIGINT', () => controller.abort());
-  const report = await runChecks({ root: values.workspace, mode: values.mode, output: values.output, candidatePath: values.candidate, signal: controller.signal });
+  const report = await runChecks({ root: values.workspace, mode: values.mode, output: values.output, candidatePath: values.candidate, previous: values.previous, force: values.force, shadow: values.shadow, signal: controller.signal });
   console.log(JSON.stringify(summarize(report), null, 2));
   if (report.outcome === 'failed') process.exitCode = 1;
 }

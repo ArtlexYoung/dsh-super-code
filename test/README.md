@@ -23,7 +23,9 @@ npm test
 
 `npm test` 保留全部 TypeScript 测试覆盖，同时执行已登记的 README、存储工具检查。它先核对构建，再冻结一份候选 tgz；包内容和空缓存离线安装检查使用这一份包。完整日志、输入身份、检查结果和 `Candidate.json` 保存在 `.development/checks/run-*`，终端只显示摘要。
 
-日常检查可用 `npm run check:fast`（类型、Skill 清单、源码及 JS 脚本测试，不含分发和浏览器）；分发专项用 `npm run check:package`；51 个独立浏览器脚本由 `npm run check:browser` 执行。`npm run check:plan` 列出全部检查和测试文件。快速检查仍包含源码中原有的大文件等场景，耗时以实际报告为准。Python 存储工具测试使用 `python3`，可通过 `SUPER_CODE_PYTHON` 指定已有解释器。
+日常检查可用 `npm run check:fast`（架构、类型、Skill 清单、`test/core` 及独立 JS 脚本测试，不含其他 TS、分发和浏览器）；分发专项用 `npm run check:package`；51 个独立浏览器脚本由 `npm run check:browser` 执行。`npm run check:plan` 列出全部检查和测试文件。快速检查只用于开发反馈，全部 TypeScript 覆盖仍由 `npm test` 执行，不能将两种不同范围的耗时当作同覆盖提速。Python 存储工具测试使用 `python3`，可通过 `SUPER_CODE_PYTHON` 指定已有解释器。
+
+需要沿用已有检查时传 `--previous /原Report.json`；只有行为输入、环境摘要和日志内容一致的成功项可沿用，包检查始终实跑。`--shadow` 会记录原本可沿用的项但仍执行全部选择项，用于对照选择器；`--force` 强制执行。新检查、未知输入或损坏证据保守重跑。
 
 仅构建候选用 `npm run candidate:build`，它不表示验收通过。复验已有候选时运行 `npm run check:package -- --candidate /绝对路径/Candidate.json`，要求使用与候选输入匹配的工作区。`pack:check` 是分发入口的兼容名称；`npm test` 已包含它的覆盖，不必紧接着重复执行。
 

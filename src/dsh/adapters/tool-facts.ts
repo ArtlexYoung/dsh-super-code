@@ -1,6 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
+import type { ToolModeDecision } from '../../core/tool-policy.js'
 import { toolModePolicy } from '../../core/tool-policy.js'
 import { toolAllowed, registeredTool } from '../tool-access.js'
 import { toolGroups } from '../tool-profiles.js'
@@ -33,7 +34,7 @@ export function windowsLongDirectory(agent: Agent): boolean {
   return process.platform === 'win32' && (agent.session.header.cwd?.length ?? 0) >= windowsWorkingDirectoryLimit
 }
 
-export function toolExecution(ctx: Context, agent: Agent, requested: 'native' | 'ptc'): { execution: 'native' | 'ptc'; reason?: string } {
+export function toolExecution(ctx: Context, agent: Agent, requested: 'native' | 'ptc'): ToolModeDecision {
   return toolModePolicy({ requested, remote: !!registeredTool(ctx, 'remote_bash', agent),
     windowsLongDirectory: windowsLongDirectory(agent), enhanced: usesEnhancedTurn(agent) })
 }

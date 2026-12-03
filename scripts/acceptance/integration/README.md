@@ -9,7 +9,7 @@ node scripts/acceptance/integration/apply.mjs --bundle skill --root /技能目�
 
 默认只核对并输出 `ready` 或 `already-applied`。需要写入时加 `--apply`。任一文件与前后基线均不符时停止，手工合并该文件，不覆盖其他会话修改。当前本机两个目标已应用；不要重复安装另一份。
 
-`acceptance.patch` 保存统一候选、复验终态、版本独占、Linux/手机持久池及回归测试。`skill.patch` 保存入口说明与按需读取规则。只有默认完整包用于正常分发，外层与 Skill 改动不进入 npm 包。
+`acceptance.patch` 保存统一候选、复验终态、版本独占、Linux/手机持久池、官方 Desktop 内置 Harness 共用及回归测试。`skill.patch` 保存入口说明与按需读取规则。只有默认完整包用于正常分发，外层与 Skill 改动不进入 npm 包。
 
 已将外层补丁应用到保存的修改前快照，并逐文件核对应用后 SHA；本机目标也按摘要核对。`mobile/queue.mjs` 的快照晚于最初两处 lease 改动，因此 Manifest 明确标注该文件的基线由快照反向恢复；如果目标前摘要不同，应人工审阅这一段，应用脚本不会强行覆盖。其余文件使用原始快照。
 

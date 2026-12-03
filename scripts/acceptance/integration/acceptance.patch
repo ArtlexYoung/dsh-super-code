@@ -4,9 +4,11 @@ diff --git a/acceptance.test.mjs b/acceptance.test.mjs
 @@ -13 +13 @@
 -  writeFileSync(join(directory,'package/package.json'),JSON.stringify({name:'dsh-super-code',version:'test'}));
 +  writeFileSync(join(directory,'package/package.json'),JSON.stringify({name:'dsh-super-code',version:'0.0.0-test'}));
-@@ -100 +100 @@
+@@ -100,2 +100,2 @@
 -    for(const name of ['run.mjs','run-batch.mjs','linux-storage.mjs','export-volume.py','preflight.mjs','workflow.mjs','scheduler.mjs','reports.mjs','catalog.mjs','worker.mjs','desktop-package.mjs','ConsoleChild.cs','ConsoleChild.ps1','cleanup-success.mjs','windows-queue.mjs','queue.mjs','events.mjs','timing.mjs','lifecycle-fixture.mjs','lifecycle-fixture-windows.mjs','windows'])cpSync(new URL(name,import.meta.url),join(root,name),{recursive:true,filter:path=>!path.includes('/windows/')||/\.(mjs|py)$/.test(path)});
-+    for(const name of ['host-leases.mjs','linux-pool.mjs','summary.mjs','run.mjs','run-batch.mjs','linux-storage.mjs','export-volume.py','preflight.mjs','workflow.mjs','scheduler.mjs','reports.mjs','catalog.mjs','worker.mjs','desktop-package.mjs','ConsoleChild.cs','ConsoleChild.ps1','cleanup-success.mjs','windows-queue.mjs','queue.mjs','events.mjs','timing.mjs','lifecycle-fixture.mjs','lifecycle-fixture-windows.mjs','windows'])cpSync(new URL(name,import.meta.url),join(root,name),{recursive:true,filter:path=>!path.includes('/windows/')||/\.(mjs|py)$/.test(path)});
+-    mkdirSync(join(root,'mobile'),{recursive:true});for(const name of ['ports.mjs','leases.mjs','queue.mjs','case-modules.mjs','phases.mjs'])cpSync(new URL('./mobile/'+name,import.meta.url),join(root,'mobile',name));
++    for(const name of ['host-leases.mjs','linux-pool.mjs','summary.mjs','run.mjs','run-batch.mjs','linux-storage.mjs','export-volume.py','preflight.mjs','workflow.mjs','scheduler.mjs','reports.mjs','catalog.mjs','worker.mjs','desktop-package.mjs','desktop-host.mjs','ConsoleChild.cs','ConsoleChild.ps1','cleanup-success.mjs','windows-queue.mjs','queue.mjs','events.mjs','timing.mjs','lifecycle-fixture.mjs','lifecycle-fixture-windows.mjs','windows'])cpSync(new URL(name,import.meta.url),join(root,name),{recursive:true,filter:path=>!path.includes('/windows/')||/\.(mjs|py)$/.test(path)});
++    mkdirSync(join(root,'mobile'),{recursive:true});for(const name of ['ports.mjs','leases.mjs','queue.mjs','case-modules.mjs','phases.mjs','host-identity.mjs'])cpSync(new URL('./mobile/'+name,import.meta.url),join(root,'mobile',name));
 @@ -105 +105 @@
 -      writeFileSync(join(packageRoot,'package.json'),JSON.stringify({name:'@deepseek-ai/'+name,version:'test'}));writeFileSync(join(packageRoot,'lib/bin.js'),'');
 +      writeFileSync(join(packageRoot,'package.json'),JSON.stringify({name:'@deepseek-ai/'+name,version:'0.0.0-test'}));writeFileSync(join(packageRoot,'lib/bin.js'),'');
@@ -22,7 +24,11 @@ diff --git a/acceptance.test.mjs b/acceptance.test.mjs
 @@ -116 +117 @@
 -      const child=spawn(process.execPath,[join(root,'run.mjs'),mode,'--platform='+process.platform,'--output='+output],{stdio:['ignore','pipe','pipe']});
 +      const child=spawn(process.execPath,[join(root,'run.mjs'),mode,'--candidate='+candidate,'--source-evidence='+sourceEvidence,'--platform='+process.platform,'--output='+output],{stdio:['ignore','pipe','pipe']});
-@@ -143,7 +144,4 @@
+@@ -120 +121,2 @@
+-    assert.equal((await launch('probe').done).code,0);
++    const probe=await launch('probe').done;
++    assert.equal(probe.code,0,probe.log);
+@@ -143,7 +145,4 @@
 -test('Linux export failure preserves storage and blocks replay; successful export retires only its resources', async () => {
 -  const {cpSync,mkdirSync,existsSync}=await import('node:fs');
 -  const {execFile}=await import('node:child_process');
@@ -34,7 +40,7 @@ diff --git a/acceptance.test.mjs b/acceptance.test.mjs
 +  const {exportVolume}=await import('./linux-storage.mjs');
 +  const {existsSync}=await import('node:fs');
 +  const directory=realpathSync(mkdtempSync(join(tmpdir(),'acceptance-export-')));
-@@ -151,9 +149,2 @@
+@@ -151,9 +150,2 @@
 -    mkdirSync(root);
 -    for(const name of ['run.mjs','run-batch.mjs','linux-storage.mjs','export-volume.py','preflight.mjs','workflow.mjs','scheduler.mjs','reports.mjs','catalog.mjs','worker.mjs','desktop-package.mjs','ConsoleChild.cs','ConsoleChild.ps1','cleanup-success.mjs','windows-queue.mjs','queue.mjs','events.mjs','timing.mjs','lifecycle-fixture.mjs','lifecycle-fixture-windows.mjs','windows'])cpSync(new URL(name,import.meta.url),join(root,name),{recursive:true,filter:path=>!path.includes('/windows/')||/\.(mjs|py)$/.test(path)});
 -    mkdirSync(join(root,'mobile'),{recursive:true});for(const name of ['ports.mjs','leases.mjs','queue.mjs','case-modules.mjs','phases.mjs'])cpSync(new URL('./mobile/'+name,import.meta.url),join(root,'mobile',name));
@@ -46,7 +52,7 @@ diff --git a/acceptance.test.mjs b/acceptance.test.mjs
 -    for(const name of ['Mac','Linux','Windows'])writeFileSync(join(root,name+'-hosts.json'),JSON.stringify({test:directory}));
 +    const out=join(directory,'out'),fault=join(directory,'fault'),calls=join(directory,'calls');mkdirSync(out);
 +    writeFileSync(join(out,'case.started.json'),'{}');writeFileSync(fault,'fail');
-@@ -162,9 +153,2 @@
+@@ -162,9 +154,2 @@
 -const fs=require('node:fs'),p=require('node:path');const args=process.argv.slice(2);fs.appendFileSync(${JSON.stringify(calls)},JSON.stringify(args)+'\\n');
 -if(args[0]==='image')console.log('test-image');
 -const failed=fs.existsSync(${JSON.stringify(caseFailure)});
@@ -58,7 +64,7 @@ diff --git a/acceptance.test.mjs b/acceptance.test.mjs
 -if(args[0]==='cp'){if(fs.existsSync(${JSON.stringify(fault)}))process.exit(23);const target=p.join(${JSON.stringify(directory)},'archive-case');fs.mkdirSync(target,{recursive:true});fs.writeFileSync(p.join(target,'Result.json'),JSON.stringify({passed:!failed,archiveSha256:${JSON.stringify(sha256)}}));require('node:child_process').execFileSync('tar',['-cf','-','-C',${JSON.stringify(directory)},'archive-case'],{stdio:['ignore',1,2],env:{...process.env,COPYFILE_DISABLE:'1'}});}
 +const fs=require('node:fs'),p=require('node:path'),args=process.argv.slice(2);fs.appendFileSync(${JSON.stringify(calls)},JSON.stringify(args)+'\\n');
 +if(args[0]==='cp'){if(fs.existsSync(${JSON.stringify(fault)}))process.exit(23);const target=p.join(${JSON.stringify(directory)},'case');fs.mkdirSync(target,{recursive:true});fs.writeFileSync(p.join(target,'Result.json'),'{}');require('node:child_process').execFileSync('tar',['-cf','-','-C',${JSON.stringify(directory)},'case'],{stdio:['ignore',1,2],env:{...process.env,COPYFILE_DISABLE:'1'}});}
-@@ -172,23 +156,18 @@
+@@ -172,23 +157,18 @@
 -    writeFileSync(join(root,'Resources.json'),JSON.stringify({docker,linuxImage:'test-image',pnpm:docker,product:directory}));
 -    const launch=async output=>{
 -      try{return {code:0,...await promisify(execFile)(process.execPath,[join(root,'run.mjs'),'run','--platform=linux','--output='+output])}}
@@ -226,7 +232,7 @@ diff --git a/maintainability.test.mjs b/maintainability.test.mjs
 new file mode 100644
 --- /dev/null
 +++ b/maintainability.test.mjs
-@@ -0,0 +1,89 @@
+@@ -0,0 +1,156 @@
 +import test from 'node:test';
 +import assert from 'node:assert/strict';
 +import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
@@ -315,6 +321,73 @@ new file mode 100644
 + const before=JSON.stringify(suite);
 + assert.deepEqual(catalogFor(suite).map(row=>row.id),['web','desktop','official-desktop']);
 + assert.equal(JSON.stringify(suite),before);
++});
++
++test('bundled host resolves ESM exports and rejects a mismatched release', async t => {
++ const {inspectDesktopHost,driverHost}=await import('./desktop-host.mjs');
++ const {mkdir,realpath}=await import('node:fs/promises');
++ const archive=await realpath(await mkdtemp(join(tmpdir(),'official-desktop-fixture-')));
++ t.after(()=>rm(archive,{recursive:true,force:true}));
++ const host=join(archive,'dsh'),version='0.2.2-rc.5';
++ async function createPackage(name, manifest, files){
++  const directory=join(host,'node_modules',name);
++  await mkdir(directory,{recursive:true});
++  await writeFile(join(directory,'package.json'),JSON.stringify({name,version,...manifest}));
++  for(const [path,content] of Object.entries(files)){
++   if(path.includes('/'))await mkdir(join(directory,'lib'),{recursive:true});
++   await writeFile(join(directory,path),content);
++  }
++ }
++ await createPackage('@deepseek-ai/dsh',{}, {'lib/bin.js':''});
++ for(const name of ['dsh-session','dsh-llm','dsh-scope','dsh-tools'])await createPackage('@deepseek-ai/'+name,{main:'index.cjs'},{'index.cjs':''});
++ await createPackage('ws',{exports:{'.':{import:'./esm.mjs',require:'./cjs.cjs'}}},{'esm.mjs':'export const socket = true','cjs.cjs':'module.exports = {}'});
++ const bound=inspectDesktopHost(process.execPath,archive,version);
++ const runtime=driverHost(undefined,{SC_DESKTOP_HOST:JSON.stringify(bound)});
++ assert.equal(runtime.runtime,process.execPath);
++ assert.deepEqual(runtime.versions,[version,version]);
++ assert.equal(runtime.resolve('ws'),join(host,'node_modules','ws','esm.mjs'));
++ assert.throws(()=>inspectDesktopHost(process.execPath,archive,'0.2.2-rc.4'),/different Harness version/);
++});
++
++test('Windows Electron shutdown preload preserves the official CLI main entry', {timeout:10000}, async t => {
++ const {fork}=await import('node:child_process');
++ const {once}=await import('node:events');
++ const root=await mkdtemp(join(tmpdir(),'official-web-cli-'));
++ t.after(()=>rm(root,{recursive:true,force:true}));
++ const cli=join(root,'cli.mjs');
++ await writeFile(cli,`if (import.meta.main) {
++  process.once('SIGINT',()=>process.exit(130));
++  process.send(process.argv.slice(2));
++ }`);
++ const args=['--profile','web','--no-open','--port','27484'];
++ const proc=fork(cli,args,{execArgv:['--import',new URL('./windows/electron-web.mjs',import.meta.url).href],silent:true});
++ t.after(()=>{if(proc.exitCode===null&&proc.signalCode===null)proc.kill();});
++ const exited=once(proc,'exit');
++ const [observed]=await once(proc,'message');
++ assert.deepEqual(observed,args);
++ proc.send('shutdown');
++ assert.deepEqual(await exited,[130,null]);
++});
++
++test('lifecycle fingerprints retain platform helpers, the selected driver and unknown inputs', async () => {
++ const {executionFiles}=await import('./workflow.mjs');
++ const files=['drivers/web-unix.mjs','drivers/web-windows.mjs','drivers/desktop-macos.mjs','drivers/desktop-windows.mjs','windows/offline.sb','windows/electron-web.mjs','linux-pool.mjs','worker.mjs','desktop-host.mjs','new-helper.mjs'];
++ const hashes=Object.fromEntries(files.map(file=>[file,'hash']));
++ const forHost=(platform,driver)=>executionFiles({platform,driver,execution:'lifecycle'},hashes).map(([name])=>name);
++ assert.deepEqual(forHost('darwin',files[2]),[files[2],'worker.mjs','desktop-host.mjs','new-helper.mjs']);
++ assert.deepEqual(forHost('linux',files[0]),[files[0],'linux-pool.mjs','worker.mjs','desktop-host.mjs','new-helper.mjs']);
++ assert.deepEqual(forHost('win32',files[1]),[files[1],'windows/offline.sb','windows/electron-web.mjs','desktop-host.mjs','new-helper.mjs']);
++ assert(forHost('win32','custom.mjs').includes('drivers/desktop-windows.mjs'));
++});
++
++test('Mac foreground cases share one worker, their Web cases keep the same version lock',async()=>{
++ const {unixCaseLanes}=await import('./workflow.mjs');
++ const cases=[{version:'a',channel:'web'},{version:'b',channel:'web'},{version:'c',channel:'web'},{version:'a',channel:'desktop-old'},{version:'b',channel:'desktop-latest'}];
++ const lanes=unixCaseLanes('darwin',cases,4);
++ assert.deepEqual(lanes,[[cases[0],cases[1],cases[3],cases[4]],[cases[2]]]);
++ const dependent=[...cases,{version:'d',dependsOn:['other']}];
++ assert.deepEqual(unixCaseLanes('darwin',dependent,4),[dependent]);
++ assert.deepEqual(unixCaseLanes('linux',cases,1),[cases]);
 +});
 diff --git a/mobile/environment.mjs b/mobile/environment.mjs
 --- a/mobile/environment.mjs
@@ -474,24 +547,31 @@ diff --git a/mobile/queue.mjs b/mobile/queue.mjs
 diff --git a/run.mjs b/run.mjs
 --- a/run.mjs
 +++ b/run.mjs
-@@ -0,0 +1,3 @@
+@@ -0,0 +1,4 @@
 +import {withHostLeases,assertHostsIdle} from './host-leases.mjs';
++import {checkReleased,macDesktopExecutable,prepareDesktopHost} from './desktop-package.mjs';
 +import {ensureLinuxPool,exportPoolEvidence} from './linux-pool.mjs';
 +import {compactSummary,runOutcome} from './summary.mjs';
-@@ -2 +4,0 @@
+@@ -2 +5,0 @@
 -import {exportVolume} from './linux-storage.mjs';
-@@ -11,0 +14 @@
+@@ -4 +7 @@
+-import {executionFiles,caseBudget,createWorkflowExecution,dependencyOrder,expandSessionSelection} from './workflow.mjs';
++import {unixCaseLanes,executionFiles,caseBudget,createWorkflowExecution,dependencyOrder,expandSessionSelection} from './workflow.mjs';
+@@ -11,0 +15 @@
 +import {mobileHostVersion} from './mobile/host-identity.mjs';
-@@ -30,0 +34,2 @@
+@@ -28,0 +33,2 @@
++const windowsDesktopReleases=Object.fromEntries(suite.cases.filter(row=>row.platform==='win32'&&row.channel?.startsWith('desktop-')&&row.executable).map(row=>[row.version,row.executable]));
++const macDesktopReleases=Object.fromEntries(suite.cases.filter(row=>row.platform==='darwin'&&row.desktopArchiveSha256).map(row=>[row.version,{version:row.version,sha256:row.desktopArchiveSha256}]));
+@@ -30,0 +37,2 @@
 +if(['run','probe','plan'].includes(mode))assert(option('candidate')||option('build-workspace'),'Specify --candidate=<tgz> or --build-workspace=<registered id> before preparing environments');
 +if(mode==='status'){const directory=option('output');assert(directory,'status requires --output');const path=resolve(directory,'Report.json');console.log(JSON.stringify(existsSync(path)?compactSummary(read(path),path):{state:'not-started',report:path}));process.exit(0);}
-@@ -55 +60 @@
+@@ -55 +63 @@
 -assert(['shared','isolated','parallel'].includes(windowsMode),'Windows mode must be shared, isolated or parallel');
 +assert(windowsMode==='shared','Unique-host acceptance requires --windows-mode=shared');
-@@ -85,0 +91,2 @@
+@@ -85,0 +94,2 @@
 +const hostLeaseDirectory=join(root,'host-leases');
-+const leaseHosts=(platform,versions,operation)=>withHostLeases(hostLeaseDirectory,[...new Set(versions)].map(version=>({system:platform,version})),{run:explicitOutput??'acceptance'},operation,{before:()=>assertHostsIdle(platform,versions,{resources,maps})});
-@@ -155,4 +162,3 @@
++const leaseHosts=(platform,versions,operation)=>withHostLeases(hostLeaseDirectory,[...new Set(versions)].map(version=>({system:platform,version})),{run:explicitOutput??'acceptance'},operation,{before:()=>{assertHostsIdle(platform,versions,{resources,maps});if(platform==='darwin')for(const version of versions.filter(version=>macDesktopReleases[version])){const executable=macDesktopExecutable(version);if(existsSync(executable))checkReleased(resolve(executable,'../../..'));}}});
+@@ -155,4 +165,3 @@
 -const windowsResumeBase=option('windows-resume-base');
 -const windowsBase=!needsWindows?undefined:windowsResumeBase
 - ?(await import('./windows/resume.mjs')).readWindowsResumeBase(windowsResumeBase)
@@ -499,71 +579,93 @@ diff --git a/run.mjs b/run.mjs
 +assert(!option('windows-resume-base'),'Unique-host acceptance reuses the canonical Windows disks; resume clones are not a second installation');
 +// The canonical mutable disks are already registered under windows/. Do not clone per candidate.
 +const windowsBase=undefined;
-@@ -212,3 +218,3 @@
+@@ -195 +204 @@
+-function sourceFiles(directory){return readdirSync(directory,{withFileTypes:true}).flatMap(entry=>entry.isFile()&&/\.(mjs|py|cs|ps1|java)$/.test(entry.name)?[join(directory,entry.name)]:[])}
++function sourceFiles(directory){return readdirSync(directory,{withFileTypes:true}).flatMap(entry=>entry.isFile()&&/\.(mjs|py|cs|ps1|java|sb)$/.test(entry.name)?[join(directory,entry.name)]:[])}
+@@ -212,3 +221,3 @@
 -if(linuxMobileChannels.length&&resources.mobile?.linuxHosts){
 - const versions=Object.fromEntries(linuxMobileChannels.map(channel=>[channel,channel==='aa'?'0.2.2-rc.3':'0.2.2-rc.5']));
 - const hosts=Object.fromEntries(linuxMobileChannels.map(channel=>[versions[channel],channel==='aa'?mobileChannels.aa.host:maps.linux[versions[channel]]]));
 +if(linuxMobileChannels.length&&resources.linuxHosts){
 + const versions=Object.fromEntries(linuxMobileChannels.map(channel=>[channel,mobileHostVersion(channel,resources)]));
 + const hosts=Object.fromEntries(linuxMobileChannels.map(channel=>[versions[channel],maps.linux[versions[channel]]]));
-@@ -216 +222 @@
+@@ -216 +225 @@
 - const layer=readLinuxHostLayer(resolve(root,resources.mobile.linuxHosts),resources.linuxImage,hosts);
 + const layer=readLinuxHostLayer(resolve(root,resources.linuxHosts),resources.linuxImage,hosts);
-@@ -272 +278,2 @@
+@@ -246 +255 @@
+- const inputs={...(row.platform==='win32'||row.channel==='next'?{windowsExecution}:{}),...(row.platform==='linux'&&row.execution==='lifecycle'&&linuxHostLayer?{linuxHostLayer:{image:linuxHostLayer.image,volume:linuxHostLayer.volume,volumeIdentity:linuxHostLayer.volumeIdentity,host:linuxHostLayer.hosts[row.version]}}:{}),budget:caseBudget(row,budget),candidate:identity.sha256,version:candidateVersion,definition,files,environment:row.execution==='mobile'?mobileIdentity[row.channel??'go-ssh']:row.execution==='remote'?{resources,maps,remoteIdentity,node:process.version}:{resources,maps,windowsJobs,linuxJobs,darwinJobs,linuxStorage,node:process.version}};
++ const inputs={...(row.platform==='win32'&&windowsDesktopReleases[row.version]?{desktopExecutable:windowsDesktopReleases[row.version]}:{}),...(row.platform==='darwin'&&macDesktopReleases[row.version]?{desktopRelease:macDesktopReleases[row.version]}:{}),...(row.platform==='win32'||row.channel==='next'?{windowsExecution}:{}),...(row.platform==='linux'&&row.execution==='lifecycle'&&linuxHostLayer?{linuxHostLayer:{image:linuxHostLayer.image,volume:linuxHostLayer.volume,volumeIdentity:linuxHostLayer.volumeIdentity,host:linuxHostLayer.hosts[row.version]}}:{}),budget:caseBudget(row,budget),candidate:identity.sha256,version:candidateVersion,definition,files,environment:row.execution==='mobile'?mobileIdentity[row.channel??'go-ssh']:row.execution==='remote'?{resources,maps,remoteIdentity,node:process.version}:{resources,maps,windowsJobs,linuxJobs,darwinJobs,linuxStorage,node:process.version}};
+@@ -272 +281,2 @@
 - const directory=claim&&existsSync(claim)?read(claim).output:batch?.directory;
 + const assigned=active?readShared(join(batch.directory,'Lanes.json'))?.[row.id]:undefined;
 + const directory=claim&&existsSync(claim)?read(claim).output:assigned??batch?.directory;
-@@ -310,0 +318,3 @@
+@@ -310,0 +321,3 @@
 +}else if(mode==='run'&&prior?.state==='finished'&&!prior.executionComplete&&!retry.length&&!option('resume-condition')){
 + assert.equal(prior.fingerprint,fingerprint,'Inputs changed; use a new output directory and inherit intact evidence');
 + console.log(JSON.stringify(compactSummary(prior,reportFile)));process.exitCode=prior.outcome==='passed'?0:1;
-@@ -317 +327 @@
+@@ -317 +330 @@
 - console.log(JSON.stringify(prior,null,2));process.exitCode=prior.complete?0:1;
 + console.log(JSON.stringify(compactSummary(prior,reportFile)));process.exitCode=prior.outcome==='passed'?0:1;
-@@ -325,0 +336,2 @@
+@@ -325,0 +339,2 @@
 + const condition=option('resume-condition')?hash(resolve(option('resume-condition'))):undefined;
 + if(condition&&prior)assert.notEqual(condition,prior.resumeCondition,'Resume condition has not changed; inspect the previous blocker');
-@@ -327 +339 @@
+@@ -327 +342 @@
 - const report={workflow,executionContext:{budget,linuxJobs,darwinJobs,windowsJobs,linuxStorage,windowsExecution,linuxHostLayer,mobileFixedHosts,mobileDeviceAdmission,mobileAndroid},reportVersion:sourceHashes['reports.mjs'],activeAttempt:{id:attemptRecord.id,evidence:attemptRecord.evidence},attempts:attemptRecord.previous,fingerprint,caseFingerprints,mode,candidate:identity,startedAt:new Date().toISOString(),environment:[],rows:[],cleanup:[],complete:false,executionComplete:false,scope:'Selected requirements; blocked historical scenarios remain visible and are not passes.'};
 + const report={resumeCondition:condition,workflow,executionContext:{budget,linuxJobs,darwinJobs,windowsJobs,linuxStorage,windowsExecution,linuxHostLayer,mobileFixedHosts,mobileDeviceAdmission,mobileAndroid},reportVersion:sourceHashes['reports.mjs'],activeAttempt:{id:attemptRecord.id,evidence:attemptRecord.evidence},attempts:attemptRecord.previous,fingerprint,caseFingerprints,mode,candidate:identity,startedAt:new Date().toISOString(),environment:[],rows:[],cleanup:[],complete:false,executionComplete:false,scope:'Selected requirements; blocked historical scenarios remain visible and are not passes.'};
-@@ -383 +395 @@
--  const runUnix = ({lane,directory,cases,report}) => unix(lane,directory,cases,report);
-+  const runUnix = ({lane,directory,cases,report}) => leaseHosts(lane,cases.map(row=>row.version),()=>unix(lane,directory,cases,report));
-@@ -386,2 +398,2 @@
+@@ -386,2 +401,2 @@
 -   remote:({directory,cases,report,check})=>mode==='probe'?report.environment.push({platform:'remote',...check}):scheduler.run('remote',{memory:2,cpu:1},()=>remote(directory,cases,report)),
 -   win32:({directory,cases,report,persist},{taskIds,executeTask})=>runWindows({root,resources,suite,candidate,candidateVersion,fingerprint,mode,read,save,hash,stopped:()=>cancelled,persist,windowsJobs,scheduler,session:sessionFor('win32'),prepareWindows:taskIds.includes('windows/prepare')?operation=>executeTask('windows/prepare',operation):operation=>operation()},directory,cases,report),
-+   remote:({directory,cases,report,check})=>mode==='probe'?report.environment.push({platform:'remote',...check}):scheduler.run('remote',{memory:2,cpu:1},()=>leaseHosts('darwin',cases.map(row=>row.version).filter(Boolean),()=>remote(directory,cases,report))),
-+   win32:({directory,cases,report,persist},{taskIds,executeTask})=>leaseHosts('win32',cases.map(row=>row.version),()=>runWindows({root,resources,suite,candidate,candidateVersion,fingerprint,mode,read,save,hash,stopped:()=>cancelled,persist,windowsJobs,scheduler,session:sessionFor('win32'),prepareWindows:taskIds.includes('windows/prepare')?operation=>executeTask('windows/prepare',operation):operation=>operation()},directory,cases,report)),
-@@ -391 +403 @@
++   remote:({directory,cases,report,check})=>mode==='probe'?report.environment.push({platform:'remote',...check}):leaseHosts('darwin',cases.map(row=>row.version).filter(Boolean),()=>scheduler.run('remote',{memory:2,cpu:1},()=>remote(directory,cases,report))),
++   win32:({directory,cases,report,persist},{taskIds,executeTask})=>leaseHosts('win32',cases.map(row=>row.version),()=>runWindows({root,windowsDesktopReleases,resources,suite,candidate,candidateVersion,fingerprint,mode,read,save,hash,stopped:()=>cancelled,persist,windowsJobs,scheduler,session:sessionFor('win32'),prepareWindows:taskIds.includes('windows/prepare')?operation=>executeTask('windows/prepare',operation):operation=>operation()},directory,cases,report)),
+@@ -391 +406 @@
 -    return runMobile({root,output,identity,resources,aaWeb,webInputs,nextPayload,apkSha256,mobileFixedHosts,read,save,command,scheduler,session:sessionFor('mobile'),isolatedWindows,parallelWindows,attemptId:attemptRecord.id,executeTask,stopped:()=>cancelled},{out:directory,selected:cases,report,persist});
 +    return runMobile({root,output,identity,resources,aaWeb,webInputs,nextPayload,apkSha256,mobileFixedHosts,read,save,command,scheduler,session:sessionFor('mobile'),isolatedWindows,parallelWindows,attemptId:attemptRecord.id,executeTask,leaseHosts,bridgeIdentity:createHash('sha256').update(JSON.stringify(channelInputs.aa??null)).digest('hex'),stopped:()=>cancelled},{out:directory,selected:cases,report,persist});
-@@ -402 +414 @@
+@@ -402 +417 @@
 -  };let result;try{result=await (lane==='mobile'?perform():executeTask(lane,perform));return result;}catch(error){const blocked={environment:[{platform:lane,passed:false,reason:error.message}],rows:[],cleanup:[{platform:lane,passed:true,notStarted:true}]};const out=join(output,lane);mkdirSync(out,{recursive:true});save(join(out,'Platform-report.json'),blocked);report.environment.push(...blocked.environment);report.cleanup.push(...blocked.cleanup);}finally{
 +  };let result;try{result=await (lane==='mobile'?perform():executeTask(lane,perform));return result;}catch(error){const blocked={environment:[{platform:lane,passed:false,reason:error.message}],rows:[],cleanup:[{platform:lane,passed:false,reason:'Lane failed; inspect the retained host lease and owned resources'}]};const out=join(output,lane);mkdirSync(out,{recursive:true});save(join(out,'Platform-report.json'),blocked);report.environment.push(...blocked.environment);report.cleanup.push(...blocked.cleanup);}finally{
-@@ -422,2 +434,2 @@
+@@ -422,2 +437,2 @@
 -  finishAttempt(report,attemptRecord);delete report.activeAttempt;save(reportFile,report);
 -  console.log(JSON.stringify({output,status:report.status,counts:report.counts,durationMs:report.durationMs,complete:report.complete,executionComplete:report.executionComplete,problems:[...report.environment,...report.cleanup].filter(row=>!row.passed)},null,2));process.exitCode=report.complete?0:1;
 +  finishAttempt(report,attemptRecord);delete report.activeAttempt;Object.assign(report,runOutcome(report));save(reportFile,report);
 +  console.log(JSON.stringify(compactSummary(report,reportFile)));process.exitCode=(mode==='probe'?report.executionComplete:report.outcome==='passed')?0:1;
-@@ -443,4 +455,7 @@
+@@ -431,0 +447,2 @@
++  const release=macDesktopReleases[row.version];
++  const desktop=release?prepareDesktopHost(root,release):undefined;
+@@ -433 +450,2 @@
+-  const exit=await command([process.execPath,join(root,row.driver),row.version],root,{SC_ROOT:root,SC_PRODUCT:resources.product,SC_OUTPUT:task,SC_PACKAGE:candidate,SC_PACKAGE_VERSION:candidateVersion},join(out,row.id+'.log'));
++  const exit=await command([process.execPath,join(root,row.driver),row.version],root,{SC_ROOT:root,SC_PRODUCT:resources.product,SC_OUTPUT:task,SC_PACKAGE:candidate,SC_PACKAGE_VERSION:candidateVersion,...(desktop?{SC_DESKTOP_HOST:JSON.stringify(desktop)}:{})},join(out,row.id+'.log'));
++  if(desktop)checkReleased(desktop.directory);
+@@ -441,10 +459,11 @@
+- const jobs=platform==='linux'?linuxJobs:selected.every(row=>row.channel==='web')?darwinJobs:1;
+- if(mode==='run'&&jobs>1&&selected.length>1&&!selected.some(row=>row.dependsOn?.length)){
 -  const queue=join(out,'claims');mkdirSync(queue,{recursive:true});
 -  const count=Math.min(jobs,selected.length);
 -  const ports=platform==='darwin'?await allocateLocalPorts(count):[];
 -  const settled=await Promise.allSettled(Array.from({length:count},async (_,index)=>{const lane=join(out,'lane-'+(index+1));mkdirSync(lane,{recursive:true});await unixWorker(platform,lane,selected,report,queue,ports[index])}));
-+  const versions=[...new Set(selected.map(row=>row.version))],count=Math.min(jobs,versions.length);
-+  const ports=await allocateLocalPorts(count);
-+  save(join(out,'Lanes.json'),Object.fromEntries(selected.map(row=>[row.id,join(out,'lane-'+(versions.indexOf(row.version)%count+1))])));
-+  const settled=await Promise.allSettled(Array.from({length:count},async (_,index)=>{
-+   const assigned=versions.filter((version,offset)=>offset%count===index),lane=join(out,'lane-'+(index+1));mkdirSync(lane,{recursive:true});
-+   await unixWorker(platform,lane,selected.filter(row=>assigned.includes(row.version)),report,undefined,ports[index]);
-+  }));
-@@ -460,0 +476 @@
+-  const failure=settled.find(r=>r.status==='rejected');if(failure)throw failure.reason;
+-  return;
+- }
+- await unixWorker(platform,out,selected,report);
++ const jobs=platform==='linux'?linuxJobs:darwinJobs;
++ const lanes=unixCaseLanes(platform,selected,mode==='run'?jobs:1);
++ if(lanes.length===1)return leaseHosts(platform,selected.map(row=>row.version),()=>unixWorker(platform,out,selected,report));
++ const ports=await allocateLocalPorts(lanes.length);
++ const folders=lanes.map((_,index)=>join(out,'lane-'+(index+1)));
++ save(join(out,'Lanes.json'),Object.fromEntries(lanes.flatMap((rows,index)=>rows.map(row=>[row.id,folders[index]]))));
++ const settled=await Promise.allSettled(lanes.map((rows,index)=>{
++  const directory=folders[index];mkdirSync(directory,{recursive:true});
++  return leaseHosts(platform,rows.map(row=>row.version),()=>unixWorker(platform,directory,rows,report,undefined,ports[index]));
++ }));
++ const failure=settled.find(result=>result.status==='rejected');if(failure)throw failure.reason;
+@@ -460,0 +480 @@
 + assert(!existsSync(join(out,'Storage.json'))||read(join(out,'Storage.json')).status!=='retained-export-failed','Inspect retained Linux storage before replay');
-@@ -466 +482,2 @@
+@@ -465,2 +485,3 @@
+- save(join(out,'Jobs.json'),{platform,queue,port,hosts,hostManifests,mode,candidate,candidateVersion,cases:selected,allowForeground,product:resources.product,cancelFile:join(output,'Cancel.request'),webNodeOverrides:resources.webNodeOverrides?.[platform]});
 - const worker=join(root,'worker.mjs');let volume,container;let argv=[process.execPath,worker,root,out];
++ save(join(out,'Jobs.json'),{platform,queue,port,hosts,hostManifests,desktopReleases:platform==='darwin'?macDesktopReleases:undefined,mode,candidate,candidateVersion,cases:selected,allowForeground,product:resources.product,cancelFile:join(output,'Cancel.request'),webNodeOverrides:resources.webNodeOverrides?.[platform]});
 + const worker=join(root,'worker.mjs');let pool,work;
 + let argv=[process.execPath,worker,root,out];
-@@ -468,13 +485,5 @@
+@@ -468,13 +489,5 @@
 -  assert.equal(execFileSync(resources.docker,['image','inspect',image,'--format','{{.Id}}'],{encoding:'utf8'}).trim(),image);
 -  const storage=queue?['--mount',`type=bind,source=${queue},target=${queue}`]:[];
 -  if(fixed?.kind==='volume')storage.push('--mount',`type=volume,source=${fixed.volume},target=/dsh-acceptance-hosts,readonly`);
@@ -582,16 +684,16 @@ diff --git a/run.mjs b/run.mjs
 +  work='/acceptance-work/'+createHash('sha256').update(out).digest('hex').slice(0,24);
 +  argv=[resources.docker,'exec','--env','SC_WORK_ROOT='+work,pool.name,'node',worker,root,out];
 +  save(join(out,'Storage.json'),{...pool,work,output:out,status:'reused-persistent-environment'});
-@@ -482 +490,0 @@
+@@ -482 +494,0 @@
 - if(volume)save(join(out,'Storage.json'),{volume,container,output:out,status:'running'});
-@@ -484 +491,0 @@
+@@ -484 +495,0 @@
 - if(volume)save(join(out,'Storage.json'),{volume,container,output:out,status:'awaiting-export'});
-@@ -486 +493,3 @@
+@@ -486 +497,3 @@
 - if(volume)try{exportVolume({root,resources,save,volume,container,out,selected,rows:r.rows})}catch(error){report.cleanup.push({platform,passed:false,reason:'Inspect retained Linux storage: '+join(out,'Storage.json')});throw error}
 + if(pool){
 +  exportPoolEvidence({pool,work,out,rows:r.rows,save,copy:args=>execFileSync(resources.docker,args,{stdio:'pipe'})});
 + }
-@@ -490 +499,3 @@
+@@ -490 +503,3 @@
 - report.cleanup.push({platform,passed:(exit.code===0||interrupted||completedWithFailedCase)&&!exit.signal,interrupted,exit});
 + const cleaned=(exit.code===0||interrupted||completedWithFailedCase)&&!exit.signal;
 + report.cleanup.push({platform,passed:cleaned,interrupted,exit});
@@ -625,7 +727,7 @@ diff --git a/unified.test.mjs b/unified.test.mjs
 +++ b/unified.test.mjs
 @@ -12 +12 @@
 - for(const name of ['run.mjs','run-batch.mjs','linux-storage.mjs','build-candidate.mjs','preflight.mjs','workflow.mjs','scheduler.mjs','reports.mjs','catalog.mjs','worker.mjs','desktop-package.mjs','cleanup-success.mjs','windows-queue.mjs','queue.mjs','events.mjs','timing.mjs'])cpSync(new URL(name,import.meta.url),join(root,name));
-+ for(const name of ['host-leases.mjs','linux-pool.mjs','summary.mjs','run.mjs','run-batch.mjs','linux-storage.mjs','build-candidate.mjs','preflight.mjs','workflow.mjs','scheduler.mjs','reports.mjs','catalog.mjs','worker.mjs','desktop-package.mjs','cleanup-success.mjs','windows-queue.mjs','queue.mjs','events.mjs','timing.mjs'])cpSync(new URL(name,import.meta.url),join(root,name));
++ for(const name of ['host-leases.mjs','linux-pool.mjs','summary.mjs','run.mjs','run-batch.mjs','linux-storage.mjs','build-candidate.mjs','preflight.mjs','workflow.mjs','scheduler.mjs','reports.mjs','catalog.mjs','worker.mjs','desktop-package.mjs','desktop-host.mjs','cleanup-success.mjs','windows-queue.mjs','queue.mjs','events.mjs','timing.mjs'])cpSync(new URL(name,import.meta.url),join(root,name));
 @@ -14 +14 @@
 - for(const name of ['ports.mjs','leases.mjs','queue.mjs','case-modules.mjs','phases.mjs'])cpSync(new URL('./mobile/'+name,import.meta.url),join(root,'mobile',name));
 + for(const name of ['host-identity.mjs','ports.mjs','leases.mjs','queue.mjs','case-modules.mjs','phases.mjs'])cpSync(new URL('./mobile/'+name,import.meta.url),join(root,'mobile',name));
@@ -777,7 +879,34 @@ diff --git a/windows-queue.mjs b/windows-queue.mjs
 -  await runQueue(selected.filter(row => row.channel === 'web'), windowsJobs, execute, stopped);
 +  const web=selected.filter(row=>row.channel==='web');
 +  await runQueue([...new Set(web.map(row=>row.version))],windowsJobs,async(version,lane)=>{for(const row of web.filter(row=>row.version===version)){if(stopped())break;await execute(row,lane);}},stopped);
-@@ -125,0 +127 @@
+@@ -37,0 +39 @@
++  const desktops = Object.fromEntries(versions.filter(version=>context.windowsDesktopReleases?.[version]).map(version=>[version,context.windowsDesktopReleases[version]]));
+@@ -41 +43 @@
+-  const probeFiles = ['probe.mjs', 'Windows-hosts.json'].map(name => upload(name, join(root, name === 'probe.mjs' ? 'windows/probe.mjs' : name), 'C:/DSHAcceptance/' + name));
++  const probeFiles = ['probe.mjs', 'Windows-hosts.json', 'desktop-host.mjs'].map(name => upload(name, join(root, name === 'probe.mjs' ? 'windows/probe.mjs' : name), 'C:/DSHAcceptance/' + name));
+@@ -43 +45 @@
+-    const result = await dispatch({id, cwd: 'C:/DSHAcceptance', argv: [resources.windows.node, 'C:/DSHAcceptance/probe.mjs',JSON.stringify(versions),JSON.stringify(archives)], files: probeFiles, artifacts: [{name: 'Probe.json', path: 'C:/DSHAcceptance/Probe.json'}]});
++    const result = await dispatch({id, cwd: 'C:/DSHAcceptance', argv: [resources.windows.node, 'C:/DSHAcceptance/probe.mjs',JSON.stringify(versions),JSON.stringify(archives),JSON.stringify(desktops)], files: probeFiles, artifacts: [{name: 'Probe.json', path: 'C:/DSHAcceptance/Probe.json'}]});
+@@ -53 +55 @@
+-    if (!archive || stopped()) continue;
++    if (!archive || desktops[version] || stopped()) continue;
+@@ -79,2 +81,2 @@
+-  const hosts = new Map(probe.rows.filter(row => !row.missing).map(row => [row.version, row.path]));
+-  const missing = probe.rows.filter(row => row.missing).map(row => ({version: row.version, reason: preparationFailures.get(row.version) ?? 'Installed Windows host was not found'}));
++  const hosts = new Map(probe.rows.filter(row => !row.missing).map(row => [row.version, row]));
++  const missing = probe.rows.filter(row => row.missing).map(row => ({version: row.version, reason: row.reason ?? preparationFailures.get(row.version) ?? 'Installed Windows host was not found'}));
+@@ -93 +95 @@
+-  const common = ['Windows-hosts.json', 'lifecycle-fixture-windows.mjs', 'ConsoleChild.cs', 'ConsoleChild.ps1', 'continue-next-directory-r2.ps1', 'cleanup-success.mjs', 'events.mjs', 'timing.mjs', 'workbench-release.mjs'];
++  const common = ['desktop-host.mjs','Windows-hosts.json', 'lifecycle-fixture-windows.mjs', 'ConsoleChild.cs', 'ConsoleChild.ps1', 'continue-next-directory-r2.ps1', 'cleanup-success.mjs', 'events.mjs', 'timing.mjs', 'workbench-release.mjs'];
+@@ -95,0 +98 @@
++  if (Object.keys(desktops).length) uploads.push(upload('electron-web.mjs',join(root,'windows/electron-web.mjs'),winRoot+'/electron-web.mjs'));
+@@ -106 +109,2 @@
+-  const {context, out, vmOut, winRoot, host, dispatch, report} = state;
++  const {context, out, vmOut, winRoot, host: installation, dispatch, report} = state;
++  const host = installation.path;
+@@ -118,0 +123 @@
++    if (installation.desktop) env.SC_DESKTOP_HOST = JSON.stringify(installation.desktop);
+@@ -125,0 +131 @@
 +  assert(final.passed,'Stop and inspect the failed Windows case before reusing its host: '+row.id);
 diff --git a/workflow.mjs b/workflow.mjs
 --- a/workflow.mjs
@@ -794,9 +923,42 @@ diff --git a/workflow.mjs b/workflow.mjs
 +    assert(manifest.build?.inputDigest&&manifest.build?.outputDigest,'Missing build identity');
 +    return {status:'passed',path,sha256:createHash('sha256').update(readFileSync(path)).digest('hex'),checks:manifest.checks};
 +  }
-@@ -109 +120 @@
+@@ -106,0 +118,21 @@
++/** Keep a version on one worker. Native macOS cases also share one foreground desktop. */
++export function unixCaseLanes(platform, cases, jobs) {
++  if (jobs === 1 || cases.some(row => row.dependsOn?.length)) return [cases];
++  const foreground = new Set(cases.filter(row => platform === 'darwin' && row.channel !== 'web').map(row => row.version));
++  const groups = new Map();
++  for (const row of cases) {
++    const key = foreground.has(row.version) ? 'foreground' : row.version;
++    if (!groups.has(key)) groups.set(key, []);
++    groups.get(key).push(row);
++  }
++  const lanes = Array.from({length: Math.min(jobs, groups.size)}, () => []);
++  for (const group of [...groups.values()].sort((a,b) => b.length - a.length)) {
++    const lane = lanes.reduce((least, next) => next.length < least.length ? next : least);
++    lane.push(...group);
++  }
++  return lanes;
++}
++
++const lifecycleDrivers = new Set(['drivers/web-unix.mjs', 'drivers/desktop-macos.mjs', 'drivers/web-windows.mjs', 'drivers/desktop-windows.mjs', 'drivers/next-windows.mjs']);
++const windowsLifecycleFiles = new Set(['windows-queue.mjs', 'ConsoleChild.cs', 'ConsoleChild.ps1', 'continue-next-directory-r2.ps1', 'lifecycle-fixture-windows.mjs']);
++
+@@ -109 +141 @@
 -  const shared = new Set(['run.mjs','run-batch.mjs','catalog.mjs','events.mjs','timing.mjs','scheduler.mjs','workflow.mjs','preflight.mjs']);
 +  const shared = new Set(['run.mjs','run-batch.mjs','host-leases.mjs','summary.mjs','catalog.mjs','events.mjs','timing.mjs','scheduler.mjs','workflow.mjs','preflight.mjs']);
+@@ -117 +149,9 @@
+-    if (row.execution === 'remote') return name.startsWith('remote/') || name === 'cleanup-success.mjs';
++    if (row.execution === 'remote') return name.startsWith('remote/') || ['cleanup-success.mjs','desktop-host.mjs','desktop-package.mjs'].includes(name);
++    if (row.execution === 'lifecycle') {
++      if (name === row.driver) return true;
++      // Only these entry points are known to run independently. Keep unknown helpers.
++      if (lifecycleDrivers.has(row.driver) && lifecycleDrivers.has(name)) return false;
++      if (name.startsWith('windows/') || windowsLifecycleFiles.has(name)) return row.platform === 'win32';
++      if (name === 'worker.mjs' || name === 'lifecycle-fixture.mjs') return row.platform !== 'win32';
++      if (name === 'linux-pool.mjs' || name === 'export-volume.py') return row.platform === 'linux';
++    }
 diff --git a/catalog.mjs b/catalog.mjs
 --- a/catalog.mjs
 +++ b/catalog.mjs
@@ -865,3 +1027,383 @@ new file mode 100644
 + await visit(source);
 + return [...copied.values()];
 +}
+diff --git a/desktop-host.mjs b/desktop-host.mjs
+new file mode 100644
+--- /dev/null
++++ b/desktop-host.mjs
+@@ -0,0 +1,62 @@
++import assert from 'node:assert/strict';
++import {execFileSync} from 'node:child_process';
++import {createRequire} from 'node:module';
++import {isAbsolute, join, relative, sep} from 'node:path';
++
++const readBundle = String.raw`
++  import { createRequire } from 'node:module';
++  import { join } from 'node:path';
++  import { pathToFileURL, fileURLToPath } from 'node:url';
++  const [host] = process.argv.slice(1);
++  const parent = pathToFileURL(join(host, 'package.json'));
++  const load = createRequire(parent);
++  const packages = ['dsh', 'dsh-session', 'dsh-llm'];
++  const versions = packages.map(name => load('@deepseek-ai/' + name + '/package.json').version);
++  const specifiers = ['@deepseek-ai/dsh/lib/bin.js', '@deepseek-ai/dsh-llm', '@deepseek-ai/dsh-scope', '@deepseek-ai/dsh-tools'];
++  const entries = Object.fromEntries(specifiers.map(name => [name, load.resolve(name)]));
++  for (const name of ['ws', 'yaml']) {
++    try { entries[name] = fileURLToPath(import.meta.resolve(name, parent.href)); }
++    catch (error) { if (error.code !== 'ERR_MODULE_NOT_FOUND') throw error; }
++  }
++  console.log(JSON.stringify({versions, entries}));
++`;
++
++export function inspectDesktopHost(executable, archive, version) {
++  const host = join(archive, 'dsh');
++  const {versions, entries} = JSON.parse(execFileSync(executable, ['--experimental-import-meta-resolve', '--input-type=module', '-e', readBundle, host], {
++    env: {...process.env, ELECTRON_RUN_AS_NODE: '1'}, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 30000, windowsHide: true,
++  }));
++  assert.deepEqual(versions, [version, version, version], 'Official Desktop contains a different Harness version');
++  for (const file of Object.values(entries)) {
++    const fromHost = relative(host, file);
++    assert(fromHost && fromHost !== '..' && !fromHost.startsWith('..' + sep) && !isAbsolute(fromHost), 'Desktop module resolved outside the bundled Harness');
++  }
++  return {executable, archive, host, versions, entries};
++}
++
++/** The harness can be a normal Node install or the runtime inside an official Desktop release. */
++export function driverHost(installation, env = process.env) {
++  if (env.SC_DESKTOP_HOST) {
++    const host = JSON.parse(env.SC_DESKTOP_HOST);
++    return {
++      path: host.host,
++      versions: host.versions.slice(1),
++      resolve: name => {
++        assert(host.entries[name], 'Desktop host did not resolve ' + name);
++        return host.entries[name];
++      },
++      runtime: host.executable,
++      cliEnvironment: {ELECTRON_RUN_AS_NODE: '1'},
++      desktop: host.executable,
++      archive: host.archive,
++    };
++  }
++  const load = createRequire(join(installation, 'package.json'));
++  return {
++    path: installation,
++    versions: ['dsh-session', 'dsh-llm'].map(name => load(`@deepseek-ai/${name}/package.json`).version),
++    resolve: name => load.resolve(name),
++    runtime: process.execPath,
++    cliEnvironment: {},
++  };
++}
+diff --git a/desktop-package.mjs b/desktop-package.mjs
+--- a/desktop-package.mjs
++++ b/desktop-package.mjs
+@@ -4 +4 @@
+-import {closeSync, lstatSync, mkdtempSync, openSync, readSync, realpathSync, rmSync} from 'node:fs';
++import {closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, realpathSync, renameSync, rmSync, writeFileSync} from 'node:fs';
+@@ -6 +6,2 @@
+-import {tmpdir} from 'node:os';
++import {homedir} from 'node:os';
++import {inspectDesktopHost} from './desktop-host.mjs';
+@@ -30 +31 @@
+-  assert([0, 1].includes(result.status), 'Could not check the temporary desktop directory');
++  assert([0, 1].includes(result.status), 'Could not check the canonical desktop directory');
+@@ -39 +40,14 @@
+-export function stageDesktop(root, desktop) {
++function desktopLocation(cache, version) {
++  assert.match(version, /^\d+\.\d+\.\d+-rc\.\d+$/);
++  const directory = join(cache, version);
++  const app = join(directory, applicationName);
++  return {directory, app, executable: join(app, 'Contents', 'MacOS', executableName), archive: join(app, 'Contents', 'Resources', 'app.asar')};
++}
++
++export const macDesktopCache = join(homedir(), 'Library', 'Caches', 'dsh-super-code-acceptance', 'desktop');
++
++export function macDesktopExecutable(version, cache = macDesktopCache) {
++  return desktopLocation(cache, version).executable;
++}
++
++export function prepareDesktopHost(root, desktop, cache = macDesktopCache) {
+@@ -41 +54,0 @@
+-  assert.match(desktop.version, /^\d+\.\d+\.\d+-rc\.\d+$/);
+@@ -43,21 +56,22 @@
+-  const name = `deepseek-harness-${desktop.version}-mac-arm64.zip`;
+-  const archive = resolve(root, '../../desktop', desktop.version, 'mac-arm64', name);
+-  assert.equal(archiveHash(archive), desktop.sha256, 'Canonical desktop archive changed');
+-  // The project is mounted in the Windows VM. Stage native apps outside that mount so it never owns their file handles.
+-  const temporary = mkdtempSync(join(realpathSync(tmpdir()), 'dsh-acceptance-desktop-'));
+-  const dispose = () => rmSync(temporary, {recursive:true});
+-  try {
+-    execFileSync('/usr/bin/ditto', ['-x', '-k', archive, temporary]);
+-    const app = join(temporary, applicationName);
+-    const executable = join(app, 'Contents', 'MacOS', executableName);
+-    assert(lstatSync(executable).isFile() && (lstatSync(executable).mode & 0o111));
+-    execFileSync('/usr/bin/codesign', ['--verify', '--deep', '--strict', app]);
+-    assert.equal(archiveHash(archive), desktop.sha256, 'Canonical desktop archive changed during staging');
+-    const disposeAfterDriver = () => {
+-      checkReleased(temporary);
+-      dispose();
+-    };
+-    return {executable, dispose, disposeAfterDriver};
+-  } catch (error) {
+-    dispose();
+-    throw error;
++  const location = desktopLocation(cache, desktop.version);
++  const receipt = join(location.directory, 'Desktop-installation.json');
++  const reused = existsSync(location.directory);
++  if (!reused) {
++    const name = `deepseek-harness-${desktop.version}-mac-arm64.zip`;
++    const source = resolve(root, '../../desktop', desktop.version, 'mac-arm64', name);
++    assert.equal(archiveHash(source), desktop.sha256, 'Canonical desktop archive changed');
++    mkdirSync(cache, {recursive:true});
++    // Keep the installation outside the project mounted by the Windows guest.
++    const temporary = mkdtempSync(join(cache, '.' + desktop.version + '-'));
++    try {
++      const staged = desktopLocation(temporary, desktop.version);
++      mkdirSync(staged.directory);
++      execFileSync('/usr/bin/ditto', ['-x', '-k', source, staged.directory]);
++      execFileSync('/usr/bin/codesign', ['--verify', '--deep', '--strict', staged.app]);
++      assert.equal(archiveHash(source), desktop.sha256, 'Canonical desktop archive changed during staging');
++      inspectDesktopHost(staged.executable, staged.archive, desktop.version);
++      writeFileSync(join(staged.directory, 'Desktop-installation.json'), JSON.stringify({source:desktop.sha256, asar:archiveHash(staged.archive)}), {flag:'wx'});
++      renameSync(staged.directory, location.directory);
++    } finally {
++      rmSync(temporary, {recursive:true});
++    }
+@@ -64,0 +79,7 @@
++  const identity = JSON.parse(readFileSync(receipt));
++  assert.equal(identity.source, desktop.sha256, 'Desktop release differs from the registered installation');
++  assert.equal(archiveHash(location.archive), identity.asar, 'Installed Desktop Harness archive changed');
++  const mode = lstatSync(location.executable).mode;
++  assert(mode & 0o111, 'Desktop executable cannot be started');
++  execFileSync('/usr/bin/codesign', ['--verify', '--deep', '--strict', location.app]);
++  return {...inspectDesktopHost(location.executable, location.archive, desktop.version), directory:location.directory, sha256:identity.asar, reused};
+diff --git a/worker.mjs b/worker.mjs
+--- a/worker.mjs
++++ b/worker.mjs
+@@ -7 +7 @@
+-import {stageDesktop} from './desktop-package.mjs';
++import {checkReleased,prepareDesktopHost} from './desktop-package.mjs';
+@@ -13 +13 @@
+-const missingHosts = new Map(), resolvedHosts=[];
++const missingHosts = new Map(), desktopHosts=new Map(), resolvedHosts=[];
+@@ -15,0 +16,7 @@
++  const desktop=jobs.desktopReleases?.[version];
++  if(desktop){
++   const installation=prepareDesktopHost(root,desktop);
++   desktopHosts.set(version,installation);
++   resolvedHosts.push({version,host:installation.host,...installation});
++   continue;
++  }
+@@ -46 +53,3 @@
+- let staged,exit,cleanupError;
++ const desktop=desktopHosts.get(row.version);
++ if(desktop)env.SC_DESKTOP_HOST=JSON.stringify(desktop);
++ let exit,cleanupError;
+@@ -49,2 +58,2 @@
+-     staged=stageDesktop(root,{version:row.version,sha256:row.desktopArchiveSha256});
+-     env.SC_EXECUTABLE=staged.executable;
++     assert(desktop,'Official Desktop installation was not prepared');
++     env.SC_EXECUTABLE=desktop.executable;
+@@ -62 +71 @@
+-   try { staged?.disposeAfterDriver(); } catch (error) { cleanupError=error.message; }
++   try { if(desktop)checkReleased(desktop.directory); } catch (error) { cleanupError=error.message; }
+diff --git a/drivers/web-unix.mjs b/drivers/web-unix.mjs
+--- a/drivers/web-unix.mjs
++++ b/drivers/web-unix.mjs
+@@ -2 +2 @@
+-import {createRequire} from 'node:module';
++import {driverHost} from '../desktop-host.mjs';
+@@ -23 +23 @@
+-const task=process.env.SC_OUTPUT,home=join(task,'home'),profile=join(home,'profiles',profileName),host=process.env.SC_HOST||def.host,req=createRequire(join(host,'package.json'));
++const task=process.env.SC_OUTPUT,home=join(task,'home'),profile=join(home,'profiles',profileName),runtime=driverHost(process.env.SC_HOST||def.host),host=runtime.path;
+@@ -27 +27 @@
+-const resolvedVersions=['dsh-session','dsh-llm'].map(name=>req(req.resolve('@deepseek-ai/'+name+'/package.json')).version);
++const resolvedVersions=runtime.versions;
+@@ -32 +32 @@
+-const result={version,resolvedVersions,platform:process.platform,arch:process.arch,node:process.version,packageVersion:process.env.SC_PACKAGE_VERSION,archiveSha256:createHash('sha256').update(await readFile(archive)).digest('hex'),checks:[],issues:[],errors:[]};let child,browser,page,nativeApi,boot=0;
++const result={version,resolvedVersions,platform:process.platform,arch:process.arch,node:process.version,packageVersion:process.env.SC_PACKAGE_VERSION,host:{path:host,desktop:runtime.desktop},archiveSha256:createHash('sha256').update(await readFile(archive)).digest('hex'),checks:[],issues:[],errors:[]};let child,browser,page,nativeApi,boot=0;
+@@ -63 +63,2 @@
+- child=spawn(native?process.env.SC_EXECUTABLE:process.execPath,native?['--user-data-dir='+join(task,'electron-data'),'--remote-debugging-port=27485']:[req.resolve('@deepseek-ai/dsh/lib/bin.js'),'--profile','web','--no-open','--port',String(hostPort)],{cwd:task,env,detached:true,stdio:['ignore',log.fd,log.fd]});await log.close();
++ if(!native)Object.assign(env,runtime.cliEnvironment);
++ child=spawn(native?process.env.SC_EXECUTABLE:runtime.runtime,native?['--user-data-dir='+join(task,'electron-data'),'--remote-debugging-port=27485']:[runtime.resolve('@deepseek-ai/dsh/lib/bin.js'),'--profile','web','--no-open','--port',String(hostPort)],{cwd:task,env,detached:true,stdio:['ignore',log.fd,log.fd]});await log.close();
+@@ -157 +158 @@
+- const cli=req.resolve('@deepseek-ai/dsh/lib/bin.js');
++ const cli=runtime.resolve('@deepseek-ai/dsh/lib/bin.js');
+@@ -159 +160 @@
+- const install=await timer.measure('install',()=>run(process.execPath,[cli,'plugin','--profile','web','add','--offline',archive],{cwd:task,env:{...process.env,DSH_HOME:home,DSH_DESKTOP_NEXT_HOME:home,CI:'1',npm_config_update_notifier:'false'},timeout:90000,maxBuffer:2e6}));await writeFile(join(task,'Install.log'),install.stdout+'\n'+install.stderr);
++ const install=await timer.measure('install',()=>run(runtime.runtime,[cli,'plugin','--profile','web','add','--offline',archive],{cwd:task,env:{...process.env,...runtime.cliEnvironment,DSH_HOME:home,DSH_DESKTOP_NEXT_HOME:home,CI:'1',npm_config_update_notifier:'false'},timeout:90000,maxBuffer:2e6}));await writeFile(join(task,'Install.log'),install.stdout+'\n'+install.stderr);
+@@ -161 +162 @@
+- const fixture=join(profile,'Fixture.mjs');await writeFile(fixture,(await readFile(join(root,process.env.SC_FIXTURE||'lifecycle-fixture.mjs'),'utf8')).replaceAll('@@EVENTS@@',pathToFileURL(join(root,'events.mjs')).href).replaceAll('@@LLM@@',pathToFileURL(req.resolve('@deepseek-ai/dsh-llm')).href).replaceAll('@@SCOPE@@',pathToFileURL(req.resolve('@deepseek-ai/dsh-scope')).href).replaceAll('@@TOOLS@@',pathToFileURL(req.resolve('@deepseek-ai/dsh-tools')).href).replaceAll('@@TASK@@',task.replaceAll('\\','/')))
++ const fixture=join(profile,'Fixture.mjs');await writeFile(fixture,(await readFile(join(root,process.env.SC_FIXTURE||'lifecycle-fixture.mjs'),'utf8')).replaceAll('@@EVENTS@@',pathToFileURL(join(root,'events.mjs')).href).replaceAll('@@LLM@@',pathToFileURL(runtime.resolve('@deepseek-ai/dsh-llm')).href).replaceAll('@@SCOPE@@',pathToFileURL(runtime.resolve('@deepseek-ai/dsh-scope')).href).replaceAll('@@TOOLS@@',pathToFileURL(runtime.resolve('@deepseek-ai/dsh-tools')).href).replaceAll('@@TASK@@',task.replaceAll('\\','/')))
+@@ -306 +307 @@
+- let removal;try{removal=await rpc('pluginManager/removeBundle',{name:'dsh-super-code'})}catch(error){if(!String(error).includes('HTTP 404'))throw error;await stop();const cli=await run(process.execPath,[req.resolve('@deepseek-ai/dsh/lib/bin.js'),'plugin','--profile','web','remove','dsh-super-code'],{cwd:profile,env:{...process.env,DSH_HOME:home,CI:'1',npm_config_offline:'true'},timeout:90000,maxBuffer:2e6});removal={via:'official-cli',...cli}};await writeFile(join(task,'Removal.json'),JSON.stringify(removal));
++ let removal;try{removal=await rpc('pluginManager/removeBundle',{name:'dsh-super-code'})}catch(error){if(!String(error).includes('HTTP 404'))throw error;await stop();const cli=await run(runtime.runtime,[runtime.resolve('@deepseek-ai/dsh/lib/bin.js'),'plugin','--profile','web','remove','dsh-super-code'],{cwd:profile,env:{...process.env,...runtime.cliEnvironment,DSH_HOME:home,CI:'1',npm_config_offline:'true'},timeout:90000,maxBuffer:2e6});removal={via:'official-cli',...cli}};await writeFile(join(task,'Removal.json'),JSON.stringify(removal));
+diff --git a/drivers/desktop-macos.mjs b/drivers/desktop-macos.mjs
+--- a/drivers/desktop-macos.mjs
++++ b/drivers/desktop-macos.mjs
+@@ -1,0 +2 @@
++import {driverHost} from '../desktop-host.mjs';
+@@ -21 +22 @@
+-const task=process.env.SC_OUTPUT,home=join(task,'home'),profile=join(home,'profiles',profileName),host=process.env.SC_HOST||def.host,req=createRequire(join(host,'package.json'));
++const task=process.env.SC_OUTPUT,home=join(task,'home'),profile=join(home,'profiles',profileName),runtime=driverHost(process.env.SC_HOST||def.host),host=runtime.path;
+@@ -25 +26 @@
+-const resolvedVersions=['dsh-session','dsh-llm'].map(name=>req(req.resolve('@deepseek-ai/'+name+'/package.json')).version);
++const resolvedVersions=runtime.versions;
+@@ -30 +31 @@
+-const result={version,resolvedVersions,platform:process.platform,arch:process.arch,node:process.version,packageVersion:process.env.SC_PACKAGE_VERSION,archiveSha256:createHash('sha256').update(await readFile(archive)).digest('hex'),checks:[],issues:[],errors:[]};let child,browser,page,nativeApi,boot=0;
++const result={version,resolvedVersions,platform:process.platform,arch:process.arch,node:process.version,packageVersion:process.env.SC_PACKAGE_VERSION,host:{path:host,desktop:runtime.desktop},archiveSha256:createHash('sha256').update(await readFile(archive)).digest('hex'),checks:[],issues:[],errors:[]};let child,browser,page,nativeApi,boot=0;
+@@ -156 +157 @@
+- const fixture=join(profile,'Fixture.mjs');await writeFile(fixture,(await readFile(join(root,process.env.SC_FIXTURE||'lifecycle-fixture.mjs'),'utf8')).replaceAll('@@EVENTS@@',pathToFileURL(join(root,'events.mjs')).href).replaceAll('@@LLM@@',pathToFileURL(req.resolve('@deepseek-ai/dsh-llm')).href).replaceAll('@@SCOPE@@',pathToFileURL(req.resolve('@deepseek-ai/dsh-scope')).href).replaceAll('@@TOOLS@@',pathToFileURL(req.resolve('@deepseek-ai/dsh-tools')).href).replaceAll('@@TASK@@',task.replaceAll('\\','/')))
++ const fixture=join(profile,'Fixture.mjs');await writeFile(fixture,(await readFile(join(root,process.env.SC_FIXTURE||'lifecycle-fixture.mjs'),'utf8')).replaceAll('@@EVENTS@@',pathToFileURL(join(root,'events.mjs')).href).replaceAll('@@LLM@@',pathToFileURL(runtime.resolve('@deepseek-ai/dsh-llm')).href).replaceAll('@@SCOPE@@',pathToFileURL(runtime.resolve('@deepseek-ai/dsh-scope')).href).replaceAll('@@TOOLS@@',pathToFileURL(runtime.resolve('@deepseek-ai/dsh-tools')).href).replaceAll('@@TASK@@',task.replaceAll('\\','/')))
+@@ -324 +325 @@
+- let removal;try{removal=await rpc('pluginManager/removeBundle',{name:'dsh-super-code'})}catch(error){if(!String(error).includes('HTTP 404'))throw error;await stop();const cli=await run(process.execPath,[req.resolve('@deepseek-ai/dsh/lib/bin.js'),'plugin','--profile','web','remove','dsh-super-code'],{cwd:profile,env:{...process.env,DSH_HOME:home,CI:'1',npm_config_offline:'true'},timeout:90000,maxBuffer:2e6});removal={via:'official-cli',...cli}};await writeFile(join(task,'Removal.json'),JSON.stringify(removal));
++ let removal;try{removal=await rpc('pluginManager/removeBundle',{name:'dsh-super-code'})}catch(error){if(!String(error).includes('HTTP 404'))throw error;await stop();const cli=await run(runtime.runtime,[runtime.resolve('@deepseek-ai/dsh/lib/bin.js'),'plugin','--profile',profileName,'remove','dsh-super-code'],{cwd:profile,env:{...process.env,...runtime.cliEnvironment,DSH_HOME:home,CI:'1',npm_config_offline:'true'},timeout:90000,maxBuffer:2e6});removal={via:'official-cli',...cli}};await writeFile(join(task,'Removal.json'),JSON.stringify(removal));
+diff --git a/remote/ssh.mjs b/remote/ssh.mjs
+--- a/remote/ssh.mjs
++++ b/remote/ssh.mjs
+@@ -1,0 +2 @@
++import {driverHost} from '../desktop-host.mjs';
+@@ -18 +19 @@
+-const task=process.env.SC_OUTPUT,home=join(task,'home'),profile=join(home,'profiles/web'),host=hosts[version],req=createRequire(join(host,'package.json'));
++const task=process.env.SC_OUTPUT,home=join(task,'home'),profile=join(home,'profiles/web'),runtime=driverHost(hosts[version]),host=runtime.path;
+@@ -22 +23 @@
+-const resolvedVersions=['dsh-session','dsh-llm'].map(name=>req(req.resolve('@deepseek-ai/'+name+'/package.json')).version);
++const resolvedVersions=runtime.versions;
+@@ -26 +27 @@
+-const result={version,resolvedVersions,platform:process.platform,arch:process.arch,node:process.version,packageVersion:process.env.SC_PACKAGE_VERSION,archiveSha256:createHash('sha256').update(await readFile(archive)).digest('hex'),checks:[],issues:[],errors:[]};let child,nativeApi,boot=0,containerId;const containerName='sc-main-network-'+process.pid;
++const result={version,resolvedVersions,platform:process.platform,arch:process.arch,node:process.version,packageVersion:process.env.SC_PACKAGE_VERSION,host:{path:host,desktop:runtime.desktop},archiveSha256:createHash('sha256').update(await readFile(archive)).digest('hex'),checks:[],issues:[],errors:[]};let child,nativeApi,boot=0,containerId;const containerName='sc-main-network-'+process.pid;
+@@ -43,2 +44,2 @@
+- const env={...process.env,DSH_HOME:home,DSH_DESKTOP_NEXT_HOME:home,DSH_AGENTS_HOME:join(task,'agents'),NODE_PATH:join(host,'node_modules'),SSH_CONNECTION:'127.0.0.1 1 127.0.0.1 2'};delete env.ELECTRON_RUN_AS_NODE;
+- child=spawn(process.execPath,[req.resolve('@deepseek-ai/dsh/lib/bin.js'),'--profile','web','--no-open','--port','26484'],{cwd:task,env,detached:true,stdio:['ignore',log.fd,log.fd]});await log.close();
++ const env={...process.env,DSH_HOME:home,DSH_DESKTOP_NEXT_HOME:home,DSH_AGENTS_HOME:join(task,'agents'),NODE_PATH:join(host,'node_modules'),SSH_CONNECTION:'127.0.0.1 1 127.0.0.1 2'};delete env.ELECTRON_RUN_AS_NODE;Object.assign(env,runtime.cliEnvironment);
++ child=spawn(runtime.runtime,[runtime.resolve('@deepseek-ai/dsh/lib/bin.js'),'--profile','web','--no-open','--port','26484'],{cwd:task,env,detached:true,stdio:['ignore',log.fd,log.fd]});await log.close();
+@@ -56 +57 @@
+- const data=await response.json();assert(data.result?.ok,'RPC failed: '+method);return data.result.value;
++ assert.equal(response.status,200,'RPC HTTP '+method);const data=await response.json();assert(data.result?.ok,'RPC failed: '+method);return data.result.value;
+@@ -62 +63 @@
+- for(const name of await readdir(join(host,'node_modules'))){
++ if(!runtime.desktop)for(const name of await readdir(join(host,'node_modules'))){
+@@ -70 +71 @@
+- const cli=req.resolve('@deepseek-ai/dsh/lib/bin.js');
++ const cli=runtime.resolve('@deepseek-ai/dsh/lib/bin.js');
+@@ -72,2 +73,2 @@
+- const install=await timer.measure('install',()=>run(process.execPath,[cli,'plugin','--profile','web','add','--offline',archive],{cwd:task,env:{...process.env,DSH_HOME:home,CI:'1'},timeout:90000,maxBuffer:2e6}));await writeFile(join(task,'Install.log'),install.stdout+'\n'+install.stderr);
+- const fixture=join(profile,'Fixture.mjs');await writeFile(fixture,(await readFile(join(root,'remote/fixture.mjs'),'utf8')).replaceAll('@@EVENTS@@',pathToFileURL(join(root,'events.mjs')).href).replaceAll('@@LLM@@',process.env.SC_LLM||pathToFileURL(req.resolve('@deepseek-ai/dsh-llm')).href).replaceAll('@@SCOPE@@',pathToFileURL(req.resolve('@deepseek-ai/dsh-scope')).href).replaceAll('@@TOOLS@@',pathToFileURL(req.resolve('@deepseek-ai/dsh-tools')).href).replaceAll('@@TASK@@',task.replaceAll('\\','/')))
++ const install=await timer.measure('install',()=>run(runtime.runtime,[cli,'plugin','--profile','web','add','--offline',archive],{cwd:task,env:{...process.env,...runtime.cliEnvironment,DSH_HOME:home,CI:'1'},timeout:90000,maxBuffer:2e6}));await writeFile(join(task,'Install.log'),install.stdout+'\n'+install.stderr);
++ const fixture=join(profile,'Fixture.mjs');await writeFile(fixture,(await readFile(join(root,'remote/fixture.mjs'),'utf8')).replaceAll('@@EVENTS@@',pathToFileURL(join(root,'events.mjs')).href).replaceAll('@@LLM@@',process.env.SC_LLM||pathToFileURL(runtime.resolve('@deepseek-ai/dsh-llm')).href).replaceAll('@@SCOPE@@',pathToFileURL(runtime.resolve('@deepseek-ai/dsh-scope')).href).replaceAll('@@TOOLS@@',pathToFileURL(runtime.resolve('@deepseek-ai/dsh-tools')).href).replaceAll('@@TASK@@',task.replaceAll('\\','/')))
+@@ -79 +80 @@
+- await esbuild.build({entryPoints:[join(remoteSource,'src/index.ts')],outfile:join(remoteInstalled,'lib/index.js'),bundle:true,platform:'node',target:'node24',format:'esm',packages:'external',metafile:true}).then(async build=>{
++ await esbuild.build({entryPoints:[join(remoteSource,'src/index.ts')],outfile:join(remoteInstalled,'lib/index.js'),bundle:true,platform:'node',target:'node24',format:'esm',packages:'external',metafile:true,plugins:runtime.desktop?[{name:'use-bundled-host-dependencies',setup(build){build.onResolve({filter:/^(ws|yaml)$/},({path})=>({path:pathToFileURL(runtime.resolve(path)).href,external:true}));}}]:[]}).then(async build=>{
+@@ -84 +85 @@
+- for(const dependency of ['ws','yaml'])assert.ok(existsSync(join(profile,'node_modules',dependency)),dependency+' not available from the actual host');
++ if(!runtime.desktop)for(const dependency of ['ws','yaml'])assert.ok(existsSync(join(profile,'node_modules',dependency)),dependency+' not available from the actual host');
+diff --git a/windows/probe.mjs b/windows/probe.mjs
+--- a/windows/probe.mjs
++++ b/windows/probe.mjs
+@@ -4 +4,2 @@
+-import {join} from 'node:path';
++import {dirname, join, win32} from 'node:path';
++import {inspectDesktopHost} from './desktop-host.mjs';
+@@ -15,0 +17,5 @@
++const desktops = process.argv[4] ? JSON.parse(process.argv[4]) : {};
++const normalize = file => win32.normalize(file).toLowerCase();
++const occupied = Object.keys(desktops).length ? execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
++  'Get-CimInstance Win32_Process | ForEach-Object { if ($_.ExecutablePath) { $_.ExecutablePath } }'],
++  {encoding:'utf8',timeout:30000,windowsHide:true}).split(/\r?\n/).filter(Boolean).map(normalize) : [];
+@@ -17,0 +24,11 @@
++  if (desktops[version]) {
++    const executable = desktops[version];
++    try {
++      if (occupied.includes(normalize(executable))) throw Error('Official Desktop process already running');
++      const desktop = inspectDesktopHost(executable, join(dirname(executable), 'resources', 'app.asar'), version);
++      rows.push({version, path:desktop.host, actual:desktop.versions.slice(1), desktop});
++    } catch (error) {
++      rows.push({version, missing:true, reason:error.message});
++    }
++    continue;
++  }
+diff --git a/drivers/web-windows.mjs b/drivers/web-windows.mjs
+--- a/drivers/web-windows.mjs
++++ b/drivers/web-windows.mjs
+@@ -2 +1,0 @@
+-import {createRequire} from 'node:module';
+@@ -15 +14 @@
+- const env = {...process.env, DSH_HOME: home, DSH_DESKTOP_NEXT_HOME: home, CI: '1', npm_config_update_notifier: 'false'};
++ const env = {...process.env, ...runtime.cliEnvironment, DSH_HOME: home, DSH_DESKTOP_NEXT_HOME: home, CI: '1', npm_config_update_notifier: 'false'};
+@@ -17 +16 @@
+-  const child = execFile(process.execPath, [cli, 'plugin', '--profile', 'web', 'add', '--offline', archive],
++  const child = execFile(runtime.runtime, [cli, 'plugin', '--profile', 'web', 'add', '--offline', archive],
+@@ -38,0 +38 @@
++const {driverHost}=await import(pathToFileURL(join(root,'desktop-host.mjs')).href);
+@@ -48 +48 @@
+-const task=process.env.SC_OUTPUT,home=join(task,'home'),profile=join(home,'profiles',profileName),host=process.env.SC_HOST||def.host,req=createRequire(join(host,'package.json'));
++const task=process.env.SC_OUTPUT,home=join(task,'home'),profile=join(home,'profiles',profileName),runtime=driverHost(process.env.SC_HOST||def.host),host=runtime.path;
+@@ -52 +52 @@
+-const resolvedVersions=['dsh-session','dsh-llm'].map(name=>req(req.resolve('@deepseek-ai/'+name+'/package.json')).version);
++const resolvedVersions=runtime.versions;
+@@ -57 +57 @@
+-const result={version,resolvedVersions,platform:process.platform,arch:process.arch,node:process.version,packageVersion:process.env.SC_PACKAGE_VERSION,archiveSha256:createHash('sha256').update(await readFile(archive)).digest('hex'),checks:[],issues:[],errors:[]};let child,browser,page,nativeApi,boot=0;
++const result={version,resolvedVersions,platform:process.platform,arch:process.arch,node:process.version,packageVersion:process.env.SC_PACKAGE_VERSION,host:{path:host,desktop:runtime.desktop},archiveSha256:createHash('sha256').update(await readFile(archive)).digest('hex'),checks:[],issues:[],errors:[]};let child,browser,page,nativeApi,boot=0;
+@@ -77 +77,2 @@
+-   if(c.hostPid){await run(powershell,['-NoLogo','-NoProfile','-File',join(root,'ConsoleChild.ps1'),'interrupt',String(c.hostPid)],{timeout:15000,windowsHide:true});interrupted=true}
++   if(runtime.desktop && c.connected){await new Promise((resolve,reject)=>c.send('shutdown',error=>error?reject(error):resolve()));interrupted=true}
++   if(!runtime.desktop&&c.hostPid){await run(powershell,['-NoLogo','-NoProfile','-File',join(root,'ConsoleChild.ps1'),'interrupt',String(c.hostPid)],{timeout:15000,windowsHide:true});interrupted=true}
+@@ -95,0 +97 @@
++ Object.assign(env,runtime.cliEnvironment);
+@@ -97,2 +99,5 @@
+- const proc=spawn(powershell,['-NoLogo','-NoProfile','-File',join(root,'ConsoleChild.ps1'),'start',String(hostPort),process.execPath,req.resolve('@deepseek-ai/dsh/lib/bin.js')],{cwd:task,env,windowsHide:true,stdio:['pipe','pipe','pipe']});
+- child=proc;let hostPid,lines='';child.hostLog=log;child.exited=new Promise(r=>proc.once('exit',r));
++ const cli=runtime.resolve('@deepseek-ai/dsh/lib/bin.js');
++ const proc=runtime.desktop
++  ? spawn(runtime.runtime,['--import',pathToFileURL(join(root,'electron-web.mjs')).href,cli,'--profile','web','--no-open','--port',String(hostPort)],{cwd:task,env,windowsHide:true,stdio:['ignore','pipe','pipe','ipc']})
++  : spawn(powershell,['-NoLogo','-NoProfile','-File',join(root,'ConsoleChild.ps1'),'start',String(hostPort),runtime.runtime,cli],{cwd:task,env,windowsHide:true,stdio:['pipe','pipe','pipe']});
++ child=proc;let hostPid=runtime.desktop?proc.pid:undefined,lines='';child.hostPid=hostPid;child.hostLog=log;child.exited=new Promise(r=>proc.once('exit',r));
+@@ -169 +174 @@
+- const cli=req.resolve('@deepseek-ai/dsh/lib/bin.js');
++ const cli=runtime.resolve('@deepseek-ai/dsh/lib/bin.js');
+@@ -173 +178 @@
+- const fixture=join(profile,'Fixture.mjs');await writeFile(fixture,(await readFile(join(root,process.env.SC_FIXTURE||'lifecycle-fixture.mjs'),'utf8')).replaceAll('@@EVENTS@@',pathToFileURL(join(root,'events.mjs')).href).replaceAll('@@LLM@@',pathToFileURL(req.resolve('@deepseek-ai/dsh-llm')).href).replaceAll('@@SCOPE@@',pathToFileURL(req.resolve('@deepseek-ai/dsh-scope')).href).replaceAll('@@TOOLS@@',pathToFileURL(req.resolve('@deepseek-ai/dsh-tools')).href).replaceAll('@@TASK@@',task.replaceAll('\\','/')))
++ const fixture=join(profile,'Fixture.mjs');await writeFile(fixture,(await readFile(join(root,process.env.SC_FIXTURE||'lifecycle-fixture.mjs'),'utf8')).replaceAll('@@EVENTS@@',pathToFileURL(join(root,'events.mjs')).href).replaceAll('@@LLM@@',pathToFileURL(runtime.resolve('@deepseek-ai/dsh-llm')).href).replaceAll('@@SCOPE@@',pathToFileURL(runtime.resolve('@deepseek-ai/dsh-scope')).href).replaceAll('@@TOOLS@@',pathToFileURL(runtime.resolve('@deepseek-ai/dsh-tools')).href).replaceAll('@@TASK@@',task.replaceAll('\\','/')))
+@@ -311 +316 @@
+- let removal;try{removal=await rpc('pluginManager/removeBundle',{name:'dsh-super-code'})}catch(error){if(!String(error).includes('HTTP 404'))throw error;await stop();const cli=await run(process.execPath,[req.resolve('@deepseek-ai/dsh/lib/bin.js'),'plugin','--profile','web','remove','dsh-super-code'],{cwd:profile,env:{...process.env,DSH_HOME:home,CI:'1',npm_config_offline:'true'},timeout:90000,maxBuffer:2e6});removal={via:'official-cli',...cli}};await writeFile(join(task,'Removal.json'),JSON.stringify(removal));
++ let removal;try{removal=await rpc('pluginManager/removeBundle',{name:'dsh-super-code'})}catch(error){if(!String(error).includes('HTTP 404'))throw error;await stop();const cli=await run(runtime.runtime,[runtime.resolve('@deepseek-ai/dsh/lib/bin.js'),'plugin','--profile','web','remove','dsh-super-code'],{cwd:profile,env:{...process.env,...runtime.cliEnvironment,DSH_HOME:home,CI:'1',npm_config_offline:'true'},timeout:90000,maxBuffer:2e6});removal={via:'official-cli',...cli}};await writeFile(join(task,'Removal.json'),JSON.stringify(removal));
+diff --git a/drivers/desktop-windows.mjs b/drivers/desktop-windows.mjs
+--- a/drivers/desktop-windows.mjs
++++ b/drivers/desktop-windows.mjs
+@@ -15,0 +16 @@
++const {driverHost}=await import(pathToFileURL(join(root,'desktop-host.mjs')).href);
+@@ -22 +23 @@
+-const task=process.env.SC_OUTPUT,home=join(task,'home'),profile=join(home,'profiles',profileName),host=process.env.SC_HOST||def.host,req=createRequire(join(host,'package.json'));
++const task=process.env.SC_OUTPUT,home=join(task,'home'),profile=join(home,'profiles',profileName),runtime=driverHost(process.env.SC_HOST||def.host),host=runtime.path;
+@@ -26 +27 @@
+-const resolvedVersions=['dsh-session','dsh-llm'].map(name=>req(req.resolve('@deepseek-ai/'+name+'/package.json')).version);
++const resolvedVersions=runtime.versions;
+@@ -31 +32 @@
+-const result={version,resolvedVersions,platform:process.platform,arch:process.arch,node:process.version,packageVersion:process.env.SC_PACKAGE_VERSION,archiveSha256:createHash('sha256').update(await readFile(archive)).digest('hex'),checks:[],issues:[],errors:[]};let child,browser,page,nativeApi,boot=0;
++const result={version,resolvedVersions,platform:process.platform,arch:process.arch,node:process.version,packageVersion:process.env.SC_PACKAGE_VERSION,host:{path:host,desktop:runtime.desktop},archiveSha256:createHash('sha256').update(await readFile(archive)).digest('hex'),checks:[],issues:[],errors:[]};let child,browser,page,nativeApi,boot=0;
+@@ -163 +164 @@
+- const fixture=join(profile,'Fixture.mjs');await writeFile(fixture,(await readFile(join(root,process.env.SC_FIXTURE||'lifecycle-fixture.mjs'),'utf8')).replaceAll('@@EVENTS@@',pathToFileURL(join(root,'events.mjs')).href).replaceAll('@@LLM@@',pathToFileURL(req.resolve('@deepseek-ai/dsh-llm')).href).replaceAll('@@SCOPE@@',pathToFileURL(req.resolve('@deepseek-ai/dsh-scope')).href).replaceAll('@@TOOLS@@',pathToFileURL(req.resolve('@deepseek-ai/dsh-tools')).href).replaceAll('@@TASK@@',task.replaceAll('\\','/')))
++ const fixture=join(profile,'Fixture.mjs');await writeFile(fixture,(await readFile(join(root,process.env.SC_FIXTURE||'lifecycle-fixture.mjs'),'utf8')).replaceAll('@@EVENTS@@',pathToFileURL(join(root,'events.mjs')).href).replaceAll('@@LLM@@',pathToFileURL(runtime.resolve('@deepseek-ai/dsh-llm')).href).replaceAll('@@SCOPE@@',pathToFileURL(runtime.resolve('@deepseek-ai/dsh-scope')).href).replaceAll('@@TOOLS@@',pathToFileURL(runtime.resolve('@deepseek-ai/dsh-tools')).href).replaceAll('@@TASK@@',task.replaceAll('\\','/')))
+@@ -348 +349 @@
+- let removal;try{removal=await rpc('pluginManager/removeBundle',{name:'dsh-super-code'})}catch(error){if(!String(error).includes('HTTP 404'))throw error;await stop();const cli=await run(process.execPath,[req.resolve('@deepseek-ai/dsh/lib/bin.js'),'plugin','--profile','web','remove','dsh-super-code'],{cwd:profile,env:{...process.env,DSH_HOME:home,CI:'1',npm_config_offline:'true'},timeout:90000,maxBuffer:2e6});removal={via:'official-cli',...cli}};await writeFile(join(task,'Removal.json'),JSON.stringify(removal));
++ let removal;try{removal=await rpc('pluginManager/removeBundle',{name:'dsh-super-code'})}catch(error){if(!String(error).includes('HTTP 404'))throw error;await stop();const cli=await run(runtime.runtime,[runtime.resolve('@deepseek-ai/dsh/lib/bin.js'),'plugin','--profile',profileName,'remove','dsh-super-code'],{cwd:profile,env:{...process.env,...runtime.cliEnvironment,DSH_HOME:home,CI:'1',npm_config_offline:'true'},timeout:90000,maxBuffer:2e6});removal={via:'official-cli',...cli}};await writeFile(join(task,'Removal.json'),JSON.stringify(removal));
+diff --git a/windows/electron-web.mjs b/windows/electron-web.mjs
+new file mode 100644
+--- /dev/null
++++ b/windows/electron-web.mjs
+@@ -0,0 +1,9 @@
++import assert from 'node:assert/strict';
++
++// Preload this listener so the official CLI still runs as the main module.
++// Windows Electron has no attachable console. Its acceptance parent owns this IPC.
++assert(process.send, 'Bundled Web CLI requires its acceptance IPC parent');
++process.once('message', message => {
++  assert.equal(message, 'shutdown');
++  assert(process.emit('SIGINT', 'SIGINT'), 'Official Web CLI did not register a shutdown handler');
++});
+diff --git a/workflow.test.mjs b/workflow.test.mjs
+--- a/workflow.test.mjs
++++ b/workflow.test.mjs
+@@ -164 +164 @@
+-    for (const name of ['worker.mjs', 'desktop-package.mjs', 'reports.mjs']) cpSync(new URL(name, import.meta.url), join(root, name));
++    for (const name of ['worker.mjs', 'desktop-package.mjs', 'desktop-host.mjs', 'reports.mjs']) cpSync(new URL(name, import.meta.url), join(root, name));

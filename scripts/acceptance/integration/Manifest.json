@@ -5,9 +5,9 @@
     {
       "path": "acceptance.test.mjs",
       "before": "5ebc343648ae5c67851704996d129c2938c542a07af94b366fd2b4fd8078cf12",
-      "after": "eba3f2b5e09f12e689b2f9688571e5e2bd56aa968f158673e81c3c18f5db9d96",
+      "after": "27b7675ba2c22345845c3e06be27aea6f97c9a5479d844f389c663bbbbafa850",
       "beforeLines": 196,
-      "afterLines": 175
+      "afterLines": 176
     },
     {
       "path": "build-candidate.mjs",
@@ -33,9 +33,9 @@
     {
       "path": "maintainability.test.mjs",
       "before": null,
-      "after": "b96bb0f15489ea09392fbf8052949d96d4ac9fcfd80a8088b3c377fdf31fec06",
+      "after": "f2fc328bc40b50ff5c6ee94d0dee915150d1d9ac02b8960a7889725def3124a0",
       "beforeLines": 0,
-      "afterLines": 89
+      "afterLines": 156
     },
     {
       "path": "mobile/environment.mjs",
@@ -75,9 +75,9 @@
     {
       "path": "run.mjs",
       "before": "d497a78716fb0d6a6b2b7006774b65b750bb854ee1f289fece2b52800ef92e46",
-      "after": "a467230873f44ed4764f92cb03f0ad6fd4beaf0e69c408d84e38cc9ada35dcbd",
+      "after": "219faa45ef0b41086100dd97faceba750a4316cb31cb131a9001c1fcd555c4bc",
       "beforeLines": 491,
-      "afterLines": 502
+      "afterLines": 506
     },
     {
       "path": "summary.mjs",
@@ -89,23 +89,23 @@
     {
       "path": "unified.test.mjs",
       "before": "268193e9c25d7b502e7e25745733b1b2c371ac30a41c2b6a5547d679d9e02286",
-      "after": "277af0414db4fcc313d45d5faae00e8af3f5dcdea289eb4ee821036e62dd7850",
+      "after": "c228c3e0651d0d75d0e4b287323eadd6940a7866331f24b4f7de917fe5aa77e6",
       "beforeLines": 595,
       "afterLines": 632
     },
     {
       "path": "windows-queue.mjs",
       "before": "6e1c91e5e07393ceb0712ab41efaf3d32f0f9521ab4ecd2e23cce106c69887e1",
-      "after": "8cfb4271e030e7f7e7c4fd0e7a36c7fd22cb37c46793b22da26cfb6c28f11cfe",
+      "after": "999d68be46d0fb194f577c8a722bbc45faa96e9740224424194402a6d09ad53f",
       "beforeLines": 136,
-      "afterLines": 138
+      "afterLines": 142
     },
     {
       "path": "workflow.mjs",
       "before": "8f3960938f59f8991a8955f17fe494f4c6e94e5fde825f450ed6be0bd64ed50d",
-      "after": "1772b5106a85442fb6d135ac2bb4c7426e0667aecd2fa69305c91978cafa513d",
+      "after": "85900b51ed8df994337c503d940e2684066cc3d15ded2f62b15fa39e921882e4",
       "beforeLines": 130,
-      "afterLines": 141
+      "afterLines": 170
     },
     {
       "path": "catalog.mjs",
@@ -127,6 +127,83 @@
       "after": "03106588ab1df05bdc4d729eb845197ae56ec575263c2b95da3b911352d58354",
       "beforeLines": 0,
       "afterLines": 39
+    },
+    {
+      "path": "desktop-host.mjs",
+      "before": null,
+      "after": "a32f307e39563319658e62f20518a4ea7fe3bcb633b7d496969b42bfec5dcb4b",
+      "beforeLines": 0,
+      "afterLines": 62
+    },
+    {
+      "path": "desktop-package.mjs",
+      "before": "61be98aa43e524f0cd141b7e9c27f930c0a983d43744071a3433a48fbd7e2d52",
+      "after": "039d1c0acf5b1a1f4261e323206c9f3b73114854031a0c2f4bbee03453f77125",
+      "beforeLines": 65,
+      "afterLines": 86
+    },
+    {
+      "path": "worker.mjs",
+      "before": "512057dad83c76b67132c2b46b00b7c058832adea4837023782c4c9b44b82c5d",
+      "after": "f5babc3dce0288748b136df751f0f45148865beafc9797fec8ba8a6adc72fa6f",
+      "beforeLines": 70,
+      "afterLines": 79
+    },
+    {
+      "path": "drivers/web-unix.mjs",
+      "before": "52dd2ffd477f110c5e13b5968ba71efe1043f751af284d86df6b4dbeb52c0900",
+      "after": "6e0fa70fd3dfd4d2b81026486a5ba82d30df3eded71252c0a04a09487d9126f5",
+      "beforeLines": 323,
+      "afterLines": 324
+    },
+    {
+      "path": "drivers/desktop-macos.mjs",
+      "before": "f7e6b5ce8e07f00cd8a2b0abb052df69a3e57a7b2ab83b9d8332a07288144cd2",
+      "after": "10517e971668dd9f13ca9cc957d7074487768f8dee66e046d8651426fc75b699",
+      "beforeLines": 341,
+      "afterLines": 342
+    },
+    {
+      "path": "remote/ssh.mjs",
+      "before": "9e4dc48d7d590c05b9236afe6be89a52f1737c51dea370b5d0e49ce4732c6b0b",
+      "after": "5198919e03be1a95686bf32122dd83a91662cb5a937fc4a5fa80d7e42e12461c",
+      "beforeLines": 140,
+      "afterLines": 141
+    },
+    {
+      "path": "windows/probe.mjs",
+      "before": "f72100dbd79677cb4f6916b5635b320c25b71a7991f86388aeffe62c0a10ceb6",
+      "after": "86f9dba65cd7c745dd8206df7a11082eae887e28a7c5af60395fcab18cfc81fe",
+      "beforeLines": 51,
+      "afterLines": 68
+    },
+    {
+      "path": "drivers/web-windows.mjs",
+      "before": "520d2f80d2bf4d25d39d52a95232e7d107f509eb08d01d9f523086ff2016c185",
+      "after": "9466b7391d73b25cdc422c391086d7a777528f0370565491cfeb0fdd70055dc6",
+      "beforeLines": 328,
+      "afterLines": 333
+    },
+    {
+      "path": "drivers/desktop-windows.mjs",
+      "before": "0c7807172d7e8ef8f52818c46c01e5e9933f7b482f45e09fd213feb479d2cc6f",
+      "after": "fc113a253880739ede30564d492f94cfdb31674d02edd25aed13cd93c7ad7a5f",
+      "beforeLines": 365,
+      "afterLines": 366
+    },
+    {
+      "path": "windows/electron-web.mjs",
+      "before": null,
+      "beforeLines": 0,
+      "after": "e3e8c2e94a864a314bed62d7b66d97b5dd2819e8c139fc3ae3df7d256a0fc899",
+      "afterLines": 9
+    },
+    {
+      "path": "workflow.test.mjs",
+      "before": "70c223d3d9ea2e81f42ed15c6721bba2caa5fad4c9143256f772c933c019595c",
+      "beforeLines": 464,
+      "after": "4db7aef5bbc78c551e239eb2c85a7aa1bd17e77381d37da7440d82e17971b915",
+      "afterLines": 464
     }
   ],
   "baseNote": "mobile/queue.mjs base reconstructed from saved snapshot by reversing the documented initial lease hook"

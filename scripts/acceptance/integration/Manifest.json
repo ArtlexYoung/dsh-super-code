@@ -33,9 +33,9 @@
     {
       "path": "maintainability.test.mjs",
       "before": null,
-      "after": "ff166a45a59995e9dba625389d7c2c05538959d6bce809dad1cc177987bc159f",
+      "after": "070bae12a7f32a53526e58aaa85444acc0df6cc78ba92fb65e775004e00b1680",
       "beforeLines": 0,
-      "afterLines": 57
+      "afterLines": 79
     },
     {
       "path": "mobile/environment.mjs",
@@ -54,9 +54,9 @@
     {
       "path": "mobile/host-service-linux.mjs",
       "before": "1588ccf1516578ac8253d50cbed790acc8a4d6e9d20c4445cdd94bfdf42c9f90",
-      "after": "82af9764bb8b6497af0c30941df2cbda89c564d09467bdd73b8adcc6d99d8578",
+      "after": "52f37f7f4a4e661edab2218c84b87a7df78962577ec99a01dc69afff495f87af",
       "beforeLines": 101,
-      "afterLines": 102
+      "afterLines": 105
     },
     {
       "path": "mobile/host-service.mjs",
@@ -68,16 +68,16 @@
     {
       "path": "mobile/queue.mjs",
       "before": "d54e3d5b488b9e6528165cb9d8fb20bd52cf706e58c5539a9e9edd78146ace83",
-      "after": "6030900ceebcdc75980334fe5fb535a267a84ec68d336f32156c792ee54aa756",
+      "after": "bae20ae463269a2035c44b8f317031c50fa3061b49dd72de3ee18cc0ab15097e",
       "beforeLines": 97,
-      "afterLines": 108
+      "afterLines": 111
     },
     {
       "path": "run.mjs",
       "before": "d497a78716fb0d6a6b2b7006774b65b750bb854ee1f289fece2b52800ef92e46",
-      "after": "3f048853cbe207a0b6a6751fda29983bddaeec317cf8cd5c1b014e4a7b582166",
+      "after": "a467230873f44ed4764f92cb03f0ad6fd4beaf0e69c408d84e38cc9ada35dcbd",
       "beforeLines": 491,
-      "afterLines": 499
+      "afterLines": 502
     },
     {
       "path": "summary.mjs",
@@ -89,9 +89,9 @@
     {
       "path": "unified.test.mjs",
       "before": "268193e9c25d7b502e7e25745733b1b2c371ac30a41c2b6a5547d679d9e02286",
-      "after": "63df9b40516f9380c3b3ad46f85f9682898c923851abcbcf24d9fc79de68025f",
+      "after": "277af0414db4fcc313d45d5faae00e8af3f5dcdea289eb4ee821036e62dd7850",
       "beforeLines": 595,
-      "afterLines": 607
+      "afterLines": 632
     },
     {
       "path": "windows-queue.mjs",
@@ -113,6 +113,20 @@
       "after": "174ca51b2d891c0bd40f3a212991d893579e54782e78b7789abf01fcc88c40a1",
       "beforeLines": 24,
       "afterLines": 27
+    },
+    {
+      "path": "mobile/host-identity.mjs",
+      "before": null,
+      "after": "72896a9ce5c8233d026c2510ace444f99314552a08b8892ae662c26ecbf2ff50",
+      "beforeLines": 0,
+      "afterLines": 8
+    },
+    {
+      "path": "mobile/plugin-dependencies.mjs",
+      "before": null,
+      "after": "03106588ab1df05bdc4d729eb845197ae56ec575263c2b95da3b911352d58354",
+      "beforeLines": 0,
+      "afterLines": 39
     }
   ],
   "baseNote": "mobile/queue.mjs base reconstructed from saved snapshot by reversing the documented initial lease hook"

@@ -16,6 +16,9 @@ import { ToolSettings } from './builtin/settings/tools.js';
 import { DirectoryRecovery } from './client/workbench/directory.js';
 import { BrowserPanel } from './builtin/workbench/browser/Browser.jsx';
 import { FileCompare } from './builtin/workbench/components/FileCompare.jsx';
+import { Locations } from './builtin/workbench/components/PanelContent.jsx';
+import { Replace } from './builtin/workbench/components/Replace.jsx';
+import { Navigator } from './builtin/workbench/components/Navigator.jsx';
 const root = createRoot(document.querySelector('#root'));
 const t = id => id, ok = value => ({ok:true,value}), fail = {ok:false};
 const Button = props => <button {...props} />;
@@ -94,20 +97,55 @@ const routes = {
     const probe={calls:0,permit:false}; window.probe=probe;
     const workbench={subscribe:fn=>{listeners.add(fn); return ()=>listeners.delete(fn)},snapshot:()=>snapshot,
       panel(value){snapshot={panel:value}; for(const listener of listeners) listener()},
-      async list(path){probe.calls++; if (!path) return {entries:[{type:'directory',path:'restricted'}]};
+      async list(path){probe.calls++; if (!path) return location.hash === '#truncated' ? {entries:[],truncated:true} : {entries:[{type:'directory',path:'restricted'}]};
         if (!probe.permit) throw Error('Permission denied by fixture'); return {entries:[{type:'file',path:'restricted/restored.txt'}]};}};
     return <FileCompare panel={snapshot.panel} workbench={workbench} t={t} Button={Button} />;
   },
+  navigator() {
+    const probe = { permit: false }; window.probe = probe;
+    const controller = createWorkbench({ async list() {
+      if (!probe.permit) throw Error('Directory unavailable');
+      return { entries: [{ type:'file',path:'recovered.txt' }] };
+    } }, t);
+    controller.panel({ kind: 'navigate' });
+    function Navigation() {
+      const { panel } = useSyncExternalStore(controller.subscribe, controller.snapshot);
+      return <Navigator panel={panel} workbench={controller} Button={Button} t={t} />;
+    }
+    return <Navigation />;
+  },
+  project() {
+    const listeners = new Set();
+    const replacing = location.hash === '#replace';
+    const probe = { scans: 0 }; window.probe = probe;
+    let snapshot = { panel:{kind:'projectReplace',id:'replace'}, searchQuery:{search:'needle',replace:'new',directory:'',include:'',exclude:'',regexp:false,caseSensitive:false,wholeWord:false}, localSearchIndex:[] };
+    const update = value => { snapshot = {...snapshot,...value}; for (const listener of listeners) listener() };
+    const workbench = { snapshot:()=>snapshot, subscribe:fn=>{listeners.add(fn); return ()=>listeners.delete(fn)}, panel:panel=>update({panel}),
+      setSearchQuery:patch=>update({searchQuery:{...snapshot.searchQuery,...patch}}),
+      async *searchProject() { const skipped = ++probe.scans === 1; yield {kind:'done',scanned:1,skipped:Number(skipped),largeSkipped:replacing ? Number(skipped) : 0,changedSkipped:replacing ? 0 : Number(skipped)}; } };
+    return replacing ? <Replace workbench={workbench} Button={Button} t={t} /> : <Locations data={{id:'search'}} search workbench={workbench} Button={Button} t={t} />;
+  },
   browser() {
     const queue=[];
-    let wake, stopped=false;
-    const probe={calls:0, actions:[]}; window.probe=probe;
+    let wake;
+    const probe={calls:0, connections:0, actions:[]}; window.probe=probe;
+    if (location.hash === '#painting') {
+      window.Image = class extends Image {
+        set onload(callback) {
+          super.onload = callback && (() => {
+            if (probe.blockPaint) probe.finishPaint = callback;
+            else callback();
+          });
+        }
+      };
+    }
     const canvas=document.createElement('canvas'); canvas.width=320; canvas.height=240;
     const jpeg=canvas.toDataURL('image/jpeg').split(',')[1];
     probe.frame=url=>{queue.push({url,kind:'frame',width:320,height:240,data:jpeg}); wake?.()};
+    probe.disconnect=()=>{queue.push({kind:'closed',error:'WORKBENCH_BROWSER_CLOSED'}); wake?.()};
     const api={enabled:location.hash !== '#check', appendDraft:async value=>{probe.sent=value},
       async availability(){probe.calls++; if (location.hash === '#check' && probe.calls===1) throw Error('Capability check failed'); return {available:true}},
-      async connect(){return {async *frames(){while (!stopped) { if(queue.length) yield queue.shift(); else await new Promise(resolve=>{wake=resolve})}},
+      async connect(){probe.connections++; let stopped=false; return {async *frames(){while (!stopped) { if(queue.length) yield queue.shift(); else await new Promise(resolve=>{wake=resolve})}},
         async command(action){probe.actions.push(action.action); if(action.action === 'select') return await new Promise(resolve=>{probe.finish=(url,text)=>{probe.finished=true;resolve({element:{url,text,selector:'#'+text,tag:'button',rect:{x:0,y:0,width:10,height:10}}})}})},
         close:async()=>{stopped=true; wake?.()}, activate:async()=>{}}}};
       return <BrowserPanel api={api} Button={Button} t={t} resizing={false} />;
@@ -118,7 +156,7 @@ root.render(routes[location.pathname.slice(1)]());
 const compiled = await build({ stdin: { contents: entry, resolveDir: repo, loader: 'jsx' }, bundle: true, write: false })
 const server = createServer((req, res) => {
   if (req.url === '/app.js') { res.setHeader('content-type', 'text/javascript'); res.end(compiled.outputFiles[0].contents); return }
-  res.end('<!doctype html><meta charset="utf-8"><style>.sc-browser-viewport{width:320px;height:240px}.sc-browser-screen{position:relative}.sc-browser-screen canvas{width:100%;height:100%}.sc-wb-compare-files,.sc-wb-file-tree{height:240px}</style><main id="root"></main><script src="/app.js"></script>')
+  res.end('<!doctype html><meta charset="utf-8"><style>.sc-browser-viewport{width:320px;height:240px}.sc-browser-screen{position:relative}.sc-browser-screen canvas{width:100%;height:100%}.sc-wb-compare-files,.sc-wb-file-tree,.sc-wb-navigator-list .sc-wb-git-file-list{height:240px;position:relative}</style><main id="root"></main><script src="/app.js"></script>')
 })
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
 const browser = await chromium.launch()
@@ -239,11 +277,44 @@ try {
     run('file comparison can scan again after directory permissions change', 'compare', async page => {
       const error = page.getByRole('alert')
       await error.waitFor()
+      const target = page.getByRole('textbox', { name: 'fileCompareTarget' })
+      await target.fill('restored.txt')
+      assert.equal(await page.getByText('noResults', { exact: true }).count(), 0)
       await page.evaluate(() => { window.probe.permit = true })
-      await page.getByRole('textbox').fill('restored.txt')
       await page.getByRole('button', { name: 'fileSearchRetry' }).click()
       await page.getByRole('button', { name: 'restricted/restored.txt' }).waitFor()
       await error.waitFor({ state: 'hidden' })
+      assert.equal(await target.inputValue(), 'restored.txt')
+    }),
+    run('a truncated file comparison does not claim that the whole project was searched', 'compare#truncated', async page => {
+      await page.getByText('fileSearchLimit').waitFor()
+      assert.equal(await page.getByText('noResults', { exact: true }).count(), 0)
+    }),
+    run('quick open preserves the file query after an incomplete scan', 'navigator', async page => {
+      const field = page.getByRole('combobox', { name: 'navigate' })
+      await field.fill('recovered')
+      await page.getByRole('alert').waitFor()
+      assert.equal(await page.getByText('noResults', { exact: true }).count(), 0)
+      await page.evaluate(() => { window.probe.permit = true })
+      await page.getByRole('button', { name: 'fileSearchRetry' }).click()
+      await page.getByRole('option', { name: /recovered.txt/ }).waitFor()
+      assert.equal(await field.inputValue(), 'recovered')
+    }),
+    run('project search can retry files changed during the scan with the same query', 'project#search', async page => {
+      await page.getByText('searchChangedSkipped', { exact: true }).waitFor()
+      assert.equal(await page.getByText('noResultsInCheckedFiles', { exact: true }).count(), 1)
+      await page.getByRole('button', { name: 'retryOperation' }).click()
+      await page.getByText('noResults', { exact: true }).waitFor()
+      assert.equal(await page.getByRole('combobox', { name: 'search' }).inputValue(), 'needle')
+    }),
+    run('project replacement previews distinguish skipped files from a complete empty result', 'project#replace', async page => {
+      const scan = page.getByRole('button', { name: 'replacePreview' })
+      await scan.click()
+      await page.getByText(/replaceLargeSkipped/).waitFor()
+      assert.equal(await page.getByText('noResultsInCheckedFiles', { exact: true }).count(), 1)
+      await scan.click()
+      await page.getByText('noResults', { exact: true }).waitFor()
+      assert.equal(await page.getByRole('textbox', { name: 'replaceWith' }).inputValue(), 'new')
     }),
     run('browser capability checks offer a retry after a failed read', 'browser#check', async page => {
       const error = page.getByRole('alert')
@@ -254,6 +325,50 @@ try {
       await page.getByRole('button', { name: 'retryOperation' }).click()
       await page.waitForFunction(() => !document.querySelector('[aria-label="browserEnable"]').disabled)
       await error.waitFor({ state: 'hidden' })
+    }),
+    run('a browser disconnect clears element notes and allows reconnect in place', 'browser', async page => {
+      const url = 'https://example.test/'
+      await page.evaluate(url => window.probe.frame(url), url)
+      await selectBrowserElement(page, url, 'old element')
+      await page.getByRole('textbox', { name: 'browserNote' }).fill('old note')
+      await page.evaluate(() => window.probe.disconnect())
+      await page.getByRole('alert').waitFor()
+      assert.equal(await page.getByRole('textbox', { name: 'browserNote' }).count(), 0)
+      assert.equal(await page.getByRole('checkbox', { name: 'browserEnable' }).isChecked(), true)
+      await page.getByRole('button', { name: 'browserReconnect' }).click()
+      await page.waitForFunction(() => window.probe.connections === 2)
+      await page.evaluate(url => window.probe.frame(url), url)
+      await selectBrowserElement(page, url, 'new element')
+      assert.equal(await page.getByRole('textbox', { name: 'browserNote' }).inputValue(), '')
+    }),
+    run('browser commands on a new connection do not wait for a stalled old one', 'browser', async page => {
+      const url = 'https://example.test/'
+      await page.evaluate(url => window.probe.frame(url), url)
+      await startBrowserSelection(page)
+      const finishOld = () => window.probe.finish('https://example.test/', 'late element')
+      await page.evaluate(() => window.probe.disconnect())
+      await page.getByRole('alert').waitFor()
+      await page.getByRole('button', { name: 'browserReconnect' }).click()
+      await page.waitForFunction(() => window.probe.connections === 2)
+      await page.evaluate(url => window.probe.frame(url), url)
+      await page.getByRole('button', { name: 'browserReload' }).click()
+      await page.waitForFunction(() => window.probe.actions.includes('reload'))
+      await page.evaluate(finishOld)
+      assert.equal(await page.getByText('late element', { exact: true }).count(), 0)
+    }),
+    run('the displayed browser frame still accepts clicks while the next frame is decoding', 'browser#painting', async page => {
+      const url = 'https://example.test/'
+      await page.evaluate(url => window.probe.frame(url), url)
+      await page.locator('[data-ready="true"]').waitFor()
+      await page.evaluate(url => { window.probe.blockPaint = true; window.probe.frame(url) }, url)
+      await page.waitForFunction(() => !!window.probe.finishPaint)
+      await page.getByRole('img', { name: 'browserViewport' }).click()
+      await page.waitForFunction(() => window.probe.actions.includes('click'), null, { timeout: 1500 })
+      await page.evaluate(() => { window.probe.finishPaint(); window.probe.finishPaint = null; window.probe.frame('https://another.example.test/') })
+      await page.waitForFunction(() => !!window.probe.finishPaint)
+      await page.locator('[data-ready="false"]').waitFor()
+      await page.getByRole('img', { name: 'browserViewport' }).click()
+      assert.equal(await page.evaluate(() => window.probe.actions.filter(action => action === 'click').length), 1)
     }),
     run('a browser note only belongs to one selected element', 'browser#note', async page => {
       const note = page.getByRole('textbox', { name: 'browserNote' })

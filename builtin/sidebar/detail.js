@@ -12,14 +12,18 @@ import { conversationQuestions, questionAtPosition, QuestionNavigation } from '.
 // The host journal owns decoding, cursor validation and reconnects. This view
 // keeps a bounded display window and never stages or sends to another session.
 function createAgentInspector(createStream, address, readPage, initial, t = key => zh[key] || key) {
-  let snapshot = initial || { status: 'loading', items: [], hasMore: false, earlier: false, truncated: false, projections: {}, error: '', firstSeq: 0, cursor: -1 }
+  let snapshot = { status: 'loading', items: [], hasMore: false, earlier: false, truncated: false, projections: {}, firstSeq: 0, cursor: -1, ...initial,
+    conversationLoading: !initial || initial.status === 'loading', conversationError: initial?.conversationError || '' }
   let cursor = snapshot.cursor
   let disposed = false, paging = false, stream
   const listeners = new Set()
   const publish = patch => {
     if (disposed) return
     if (patch.cursor !== undefined) cursor = patch.cursor
-    snapshot = { ...snapshot, cursor, ...patch }
+    const next = { ...snapshot, cursor, ...patch }
+    const status = next.conversationLoading ? 'loading' : paging ? 'paging'
+      : next.conversationError === 'detail.loadError' || next.historyRetry ? 'error' : 'ready'
+    snapshot = { ...next, status }
     listeners.forEach(listener => listener())
   }
   const itemsOf = entries => entries.map(entry => detailRecord(entry, t)).filter(item => item.kind !== 'skip' && (item.text || item.callId))
@@ -27,10 +31,9 @@ function createAgentInspector(createStream, address, readPage, initial, t = key 
     publish: change => {
       if (disposed) return
       if (change.type === 'replace') {
-        const status = paging ? 'paging' : snapshot.historyRetry ? 'error' : 'ready'
-        const error = snapshot.historyRetry ? 'detail.historyError' : ''
+        const live = { conversationLoading: false, conversationError: '', projections: change.page.projections?.values || {} }
         if (snapshot.earlier) {
-          publish({ status, projections: change.page.projections?.values || {}, error })
+          publish(live)
           return
         }
         const fresh = itemsOf(change.entries)
@@ -39,10 +42,9 @@ function createAgentInspector(createStream, address, readPage, initial, t = key 
         // A resumed tail page can start later than the user's reading window.
         // Immutable journal records can be merged without moving that window.
         const items = overlaps ? [...new Map([...snapshot.items, ...fresh].map(item => [item.seq, item])).values()].sort((a, b) => a.seq - b.seq) : fresh
-        publish({ status, items: items.slice(-200), hasMore: (overlaps ? snapshot.hasMore : change.hasMore) || items.length > 200, earlier: false, truncated: items.length > 200,
+        publish({ ...live, items: items.slice(-200), hasMore: (overlaps ? snapshot.hasMore : change.hasMore) || items.length > 200, earlier: false, truncated: items.length > 200,
           firstSeq: items.length > 200 ? items.at(-200).seq : overlaps ? snapshot.firstSeq : change.entries[0]?.event.seq ?? 0,
-          cursor: change.entries.at(-1)?.event.seq ?? -1,
-          projections: change.page.projections?.values || {}, error })
+          cursor: change.entries.at(-1)?.event.seq ?? -1 })
       } else if (change.type === 'append' && !snapshot.earlier) {
         const item = detailRecord(change.entry, t)
         cursor = change.entry.event.seq
@@ -53,28 +55,29 @@ function createAgentInspector(createStream, address, readPage, initial, t = key 
         }
       }
     },
-    carrierFailed: () => publish({ error: 'detail.connection' }),
-    failed: () => publish({ status: 'error', error: 'detail.loadError' }),
+    carrierFailed: () => publish({ conversationError: 'detail.connection' }),
+    failed: () => publish({ conversationLoading: false, conversationError: 'detail.loadError' }),
   })
   return {
     getSnapshot: () => snapshot,
     subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener) },
-    start: () => { stream.open({ maxMessages: 40 }).catch(() => publish({ status: 'error', error: 'detail.loadError' })) },
+    start: () => { stream.open({ maxMessages: 40 }).catch(() => publish({ conversationLoading: false, conversationError: 'detail.loadError' })) },
     older: async () => {
       if (disposed || paging || !snapshot.hasMore && !snapshot.historyRetry) return
       paging = true
       const boundary = snapshot.historyRetry || { throughSeq: cursor, beforeSeq: snapshot.firstSeq }
-      publish({ status: 'paging', error: '', historyRetry: undefined })
+      publish({ historyRetry: undefined })
+      let page
       try {
         const result = await readPage({ address: agentDetailTarget(address), ...boundary, maxMessages: 40 }, stream.signal)
         if (!result.ok) throw new Error('History unavailable')
         const items = itemsOf(result.value.records), visible = items.slice(-200)
-        publish({ status: 'ready', items: visible, earlier: true, cursor: boundary.throughSeq, truncated: items.length > 200, error: '',
+        page = { items: visible, earlier: true, cursor: boundary.throughSeq, truncated: items.length > 200,
           firstSeq: items.length > 200 ? visible[0].seq : result.value.records[0]?.event.seq ?? 0,
-          hasMore: result.value.hasMore || items.length > 200 })
-      }
-      catch { publish({ status: 'error', error: 'detail.historyError', historyRetry: boundary }) }
-      finally { paging = false }
+          hasMore: result.value.hasMore || items.length > 200 }
+      } catch { page = { historyRetry: boundary } }
+      paging = false
+      publish(page)
     },
     dispose: () => { disposed = true; listeners.clear(); void stream.dispose() },
   }
@@ -128,7 +131,7 @@ function AgentDetail({ useTabInfo, useSessions, useSessionStatus, sessionId, cre
   const snapshot = useSyncExternalStore(inspector.subscribe, inspector.getSnapshot, inspector.getSnapshot)
   const loading = snapshot.status === 'loading', readingHistory = snapshot.status === 'paging'
   const historyFailed = Boolean(snapshot.historyRetry)
-  const conversationFailed = snapshot.error === 'detail.loadError'
+  const conversationFailed = snapshot.conversationError === 'detail.loadError'
   const rows = useMemo(() => compact ? workbenchConversationRows(snapshot.items) : snapshot.items.map(record => ({ kind: 'message', key: record.seq, record })), [snapshot.items, compact])
   const questions = useMemo(() => conversationQuestions(snapshot.items), [snapshot.items])
   const jump = (seq, questionSeq) => {
@@ -168,7 +171,7 @@ function AgentDetail({ useTabInfo, useSessions, useSessionStatus, sessionId, cre
   }
   const refreshConversation = () => {
     if (loading) return
-    saved.snapshot = { ...snapshot, status: 'loading', error: '' }
+    saved.snapshot = { ...snapshot, status: 'loading', conversationError: '' }
     setRevision(value => value + 1)
   }
   useLayoutEffect(() => {
@@ -239,15 +242,16 @@ function AgentDetail({ useTabInfo, useSessions, useSessionStatus, sessionId, cre
           featureView(MemoryActivity, { usage: projections.superCodeMemoryUsage, sessionId: id, openMemory, t })))),
     compact && React.createElement(QuestionNavigation, { questions, selected: question, jump, t }),
     React.createElement('div', { ref: log, className: 'dsh-super-code-detail-log', 'aria-label': text(t, 'tree.title'), tabIndex: -1, onScroll: handleScroll },
-      snapshot.error && (!loading || snapshot.error === 'detail.connection') && React.createElement('p', { role: 'alert' }, text(t, snapshot.error)),
+      snapshot.conversationError && React.createElement('p', { role: 'alert' }, text(t, snapshot.conversationError)),
+      historyFailed && React.createElement('p', { role: 'alert' }, text(t, 'detail.historyError')),
       React.createElement('div', { role: 'status', className: loading ? 'dsh-super-code-detail-read-state' : 'sc-action-announcement' },
         loading ? React.createElement('span', { className: tab.visible ? 'sc-action-wait' : undefined }, text(t, 'detail.reading'))
           : readingHistory ? text(t, 'detail.readingHistory') : ''),
       conversationFailed && React.createElement(ActionButton, { type: 'button', className: 'dsh-super-code-detail-retry sc-action-result', onClick: () => { log.current?.focus({ preventScroll: true }); refreshConversation() } }, text(t, 'detail.retryConversation')),
       (snapshot.hasMore || historyFailed || readingHistory) && React.createElement(ActionButton, {
         type: 'button', className: historyFailed ? 'dsh-super-code-detail-retry' : undefined,
-        'aria-busy': readingHistory, 'aria-disabled': loading || readingHistory || conversationFailed,
-        onClick: () => { if (!loading && !readingHistory && !conversationFailed) void inspector.older() },
+        'aria-busy': readingHistory, 'aria-disabled': loading || readingHistory,
+        onClick: () => { if (!loading && !readingHistory) void inspector.older() },
       }, readingHistory ? React.createElement('span', { className: tab.visible ? 'sc-action-wait' : undefined }, text(t, 'detail.read'))
         : text(t, historyFailed ? 'detail.retryHistory' : 'detail.older')),
       (snapshot.earlier || snapshot.truncated) && React.createElement(ActionButton, { type: 'button', onClick: latest }, text(t, 'detail.latest')),

@@ -17,7 +17,9 @@ export function createSharedBrowser(api) {
         for await (const frame of connection.frames(run.abort.signal)) { run.frame = frame; notify(); }
       } catch (error) { if (!run.abort.signal.aborted) run.error = error; }
       finally {
-        run.ended = true; notify();
+        run.ended = true;
+        if (current === run) { current = null; closing = run.task; }
+        notify();
         await run.connection?.close().catch(() => {});
       }
     })();
@@ -30,16 +32,17 @@ export function createSharedBrowser(api) {
       signal?.throwIfAborted();
       const run = current ||= createRun(), viewer = { wake: null };
       run.viewers.add(viewer); run.owner = viewer;
-      let closed = false;
+      let closed = false, stopped = Promise.resolve();
       const close = () => {
-        if (closed) return closing;
+        if (closed) return stopped;
         closed = true; signal?.removeEventListener('abort', close); run.viewers.delete(viewer); viewer.wake?.();
         if (run.owner === viewer) run.owner = [...run.viewers].at(-1);
         if (!run.viewers.size) {
-          if (current === run) current = null;
-          run.abort.abort(); closing = run.task;
+          if (current === run) { current = null; closing = run.task; }
+          run.abort.abort();
+          stopped = run.task;
         }
-        return closing;
+        return stopped;
       };
       signal?.addEventListener('abort', close, { once: true });
       try { await run.ready; signal?.throwIfAborted(); }

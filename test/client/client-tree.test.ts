@@ -633,7 +633,7 @@ test('detail history failures can retry and late pages cannot revive a closed in
   callbacks.publish({ type: 'replace', entries: [], hasMore: true, page: {} })
   await inspector.older()
   assert.equal(inspector.getSnapshot().status, 'error')
-  assert.equal(inspector.getSnapshot().error, 'detail.historyError')
+  assert.ok(inspector.getSnapshot().historyRetry)
   const pending = inspector.older()
   await inspector.older()
   assert.equal(reads, 2, 'concurrent pagination is deduplicated')
@@ -643,6 +643,36 @@ test('detail history failures can retry and late pages cannot revive a closed in
   await pending
   assert.equal(controller.signal.aborted, true)
   assert.equal(inspector.getSnapshot(), snapshot)
+})
+
+test('reading older history and live conversation failures stay independent', async () => {
+  type StreamCallbacks = { publish: (change: object) => void; carrierFailed: () => void; failed: () => void }
+  let callbacks!: StreamCallbacks, finishPage!: (value: object) => void
+  const inspector = plugin.createAgentInspector((_address, next) => {
+    callbacks = next
+    return { open: async () => {}, signal: new AbortController().signal, dispose: async () => {} }
+  }, plugin.agentDetailAddress({ id: 'root' }), async () => new Promise(resolve => { finishPage = resolve }))
+  const livePage = { type: 'replace', entries: [], hasMore: true, page: {} }
+  callbacks.publish(livePage)
+  const pending = inspector.older()
+  callbacks.failed()
+  finishPage({ ok: false })
+  await pending
+  assert.equal(inspector.getSnapshot().conversationError, 'detail.loadError')
+  assert.ok(inspector.getSnapshot().historyRetry)
+  callbacks.carrierFailed()
+  assert.equal(inspector.getSnapshot().conversationError, 'detail.connection')
+  assert.ok(inspector.getSnapshot().historyRetry)
+  callbacks.publish(livePage)
+  assert.equal(inspector.getSnapshot().conversationError, '')
+  assert.ok(inspector.getSnapshot().historyRetry)
+  const retry = inspector.older()
+  callbacks.carrierFailed()
+  finishPage({ ok: true, value: { records: [], hasMore: false } })
+  await retry
+  assert.equal(inspector.getSnapshot().conversationError, 'detail.connection')
+  assert.equal(inspector.getSnapshot().historyRetry, undefined)
+  inspector.dispose()
 })
 
 test('a reconnect during history paging keeps one request and the original history boundary', async () => {

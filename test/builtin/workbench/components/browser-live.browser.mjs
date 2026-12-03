@@ -16,7 +16,7 @@ const { WorkbenchWindows } = await tsImport('../../../../src/workbench/window.ts
 const windows = new WorkbenchWindows(undefined, () => readFile(join(repo, 'dist/window.js')));
 const repo = fileURLToPath(new URL('../../../../', import.meta.url));
 const browser = await chromium.launch({ headless: true, ...(process.env.SC_TEST_EXECUTABLE ? { executablePath: process.env.SC_TEST_EXECUTABLE } : {}) });
-const target = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+let target = await browser.newPage({ viewport: { width: 1280, height: 720 } });
 const ctx = new Context(), agent = { id: 'demo' };
 ctx.provide('browserUse', { providerName: 'playwright-mcp' });
 ctx.provide('agents', { get: id => id === 'demo' ? agent : undefined });
@@ -232,7 +232,11 @@ try {
       await target.waitForFunction(() => document.querySelector('#name').value === '');
       await target.close();
       await page.getByRole('alert').filter({ hasText: '浏览器连接已断开' }).waitFor();
-      assert.equal(await page.getByRole('checkbox', { name: '开启浏览器操作', exact: true }).isChecked(), false);
+      assert.equal(await page.getByRole('checkbox', { name: '开启浏览器操作', exact: true }).isChecked(), true);
+      target = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+      await target.goto(base + '/target');
+      await page.getByRole('button', { name: '重新连接浏览器', exact: true }).click();
+      await page.locator('.sc-browser-viewport[data-ready=true]').waitFor();
       await page.close();
     });
     await t.test('不兼容版本的开关禁用，显示最低版本', async () => {

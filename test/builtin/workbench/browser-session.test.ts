@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { createSharedBrowser } from '../../../builtin/workbench/browser/session.js'
 
 function fixture() {
-  let opened = 0, closed = 0, active = 0, maximum = 0, emit: ((value: { sequence: number }) => void) | undefined
+  let opened = 0, closed = 0, active = 0, maximum = 0
+  let emit: ((value: { sequence: number }) => void) | undefined, end: (() => void) | undefined
   const api = {
     availability: async () => ({ available: true }),
     async connect(signal: AbortSignal) {
@@ -12,11 +13,13 @@ function fixture() {
         command: async (action: { action: string }) => action,
         async *frames(signal: AbortSignal) {
           let latest: { sequence: number } | undefined, wake: (() => void) | undefined
+          let ended = false
           const stop = () => wake?.()
           emit = value => { latest = value; wake?.() }
+          end = () => { ended = true; wake?.() }
           signal.addEventListener('abort', stop, { once: true })
           try {
-            while (!signal.aborted) {
+            while (!ended && !signal.aborted) {
               if (latest) { const value = latest; latest = undefined; yield value; continue }
               await new Promise<void>(resolve => { wake = resolve })
             }
@@ -26,7 +29,7 @@ function fixture() {
       }
     },
   }
-  return { browser: createSharedBrowser(api), publish: (sequence: number) => emit?.({ sequence }), stats: () => ({ opened, closed, active, maximum }) }
+  return { browser: createSharedBrowser(api), publish: (sequence: number) => emit?.({ sequence }), end: () => end?.(), stats: () => ({ opened, closed, active, maximum }) }
 }
 
 test('两个浏览器标签共享连接，慢视图只接收最新帧，关闭一个不影响另一个', async () => {
@@ -65,4 +68,19 @@ test('两个视图尺寸不同时，只有当前操作视图能调整同一网�
   assert.deepEqual(await second.command({ action: 'resize', width: 700, height: 500 }), {})
   assert.deepEqual(await first.command({ action: 'resize', width: 500, height: 400 }), { action: 'resize', width: 500, height: 400 })
   await first.close(); await second.close()
+})
+
+test('一个旧视图仍挂着时，重连也会打开新画面流', async () => {
+  const f = fixture(), first = await f.browser.connect(), idle = await f.browser.connect()
+  const frames = first.frames()
+  f.publish(1)
+  assert.equal((await frames.next()).value.sequence, 1)
+  f.end()
+  assert.equal((await frames.next()).done, true)
+  const retry = await f.browser.connect()
+  try {
+    assert.deepEqual(f.stats(), { opened: 2, closed: 1, active: 1, maximum: 1 })
+    await idle.close()
+    assert.deepEqual(await retry.command({ action: 'reload' }), { action: 'reload' })
+  } finally { await idle.close(); await retry.close() }
 })

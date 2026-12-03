@@ -12,7 +12,8 @@ export function BrowserPanel({ api, Button, t, revealConversation = () => {}, ac
   const selectionVersion = useRef(0);
   function clearSelection() { selectionVersion.current++; setSelection(null); setPicking(false); }
   const [visible, setVisible] = useState(!document.hidden), [notes, setNotes] = useState(0);
-  const commands = useRef(Promise.resolve());
+  const [connectionError, setConnectionError] = useState(''), [connectionAttempt, retryConnection] = useState(0);
+  function changeEnabled(value) { api.enabled = value; setEnabled(value); setConnectionError(''); setError(''); }
   const navigationOwner = useRef(null), [navigation, setNavigation] = useState(null);
   const [focusEpoch, setFocusEpoch] = useState(0);
   const activate = () => { void Promise.resolve(lifetime.current?.connection?.activate()).catch(() => {}); setFocusEpoch(value => value + 1); };
@@ -38,13 +39,16 @@ export function BrowserPanel({ api, Button, t, revealConversation = () => {}, ac
   }, []);
   useEffect(() => {
     if (!enabled || !availability?.available || !visible || !active) return;
-    const abort = new AbortController(); let connection; lifetime.current = { abort, connection: null };
-    setPhase('connecting'); setError(''); setFrame(null);
+    const abort = new AbortController();
+    const owner = { abort, connection: null, commands: Promise.resolve() };
+    lifetime.current = owner;
+    lastUrl.current = ''; clearSelection();
+    setPhase('connecting'); setConnectionError(''); setError(''); setFrame(null);
     void (async () => {
       try {
-        connection = await api.connect(abort.signal);
+        const connection = await api.connect(abort.signal);
         if (abort.signal.aborted) { await connection.close(); return; }
-        lifetime.current.connection = connection;
+        owner.connection = connection;
         setPhase('live');
         for await (const event of connection.frames(abort.signal)) {
           if (abort.signal.aborted) return;
@@ -53,16 +57,21 @@ export function BrowserPanel({ api, Button, t, revealConversation = () => {}, ac
           if (lastUrl.current !== event.url) { lastUrl.current = event.url; setAddress(event.url === 'about:blank' ? '' : event.url); clearSelection(); }
         }
         if (!abort.signal.aborted) throw new Error('WORKBENCH_BROWSER_CLOSED');
-      } catch (error) { if (!abort.signal.aborted) { setError(errorText(error, t)); setEnabled(false); setPhase('off'); } }
+      } catch (failure) {
+        if (abort.signal.aborted) return;
+        abort.abort(); clearSelection(); setFrame(null); setError('');
+        void owner.connection?.close().catch(() => {});
+        setConnectionError(errorText(failure, t)); setPhase('failed');
+      }
     })();
-    return () => { abort.abort(); lifetime.current = null; selectionVersion.current++; setPhase('off'); void connection?.close().catch(() => {}); };
-  }, [api, enabled, availability?.available, visible, active, t]);
+    return () => { abort.abort(); lifetime.current = null; selectionVersion.current++; setPhase('off'); void owner.connection?.close().catch(() => {}); };
+  }, [api, enabled, availability?.available, visible, active, t, connectionAttempt]);
   async function command(action) {
     if (!lifetime.current || phase !== 'live') return;
     const owner = lifetime.current;
-    const work = commands.current.then(() => { owner.abort.signal.throwIfAborted(); return owner.connection?.command(action, owner.abort.signal); });
-    commands.current = work.catch(() => {});
-    try { setError(''); return await work; }
+    const work = owner.commands.then(() => { owner.abort.signal.throwIfAborted(); return owner.connection?.command(action, owner.abort.signal); });
+    owner.commands = work.catch(() => {});
+    try { if (action.action !== 'resize') setError(''); return await work; }
     catch (error) { if (!owner.abort.signal.aborted) setError(errorText(error, t)); }
   }
   async function navigate(action) {
@@ -91,13 +100,15 @@ export function BrowserPanel({ api, Button, t, revealConversation = () => {}, ac
   const live = phase === 'live';
   const navigating = live && navigation !== null && navigation === lifetime.current;
   return <section ref={host} className="sc-wb-browser" aria-label={t('browserTitle')}>
-    <BrowserHeading phase={phase} navigating={navigating} enabled={enabled} paused={!visible || !active} availability={availability} change={value => { api.enabled = value; setEnabled(value); }} t={t} />
+    <BrowserHeading phase={phase} navigating={navigating} enabled={enabled} paused={!visible || !active} availability={availability} change={changeEnabled} t={t} />
     <BrowserNavigation address={address} change={setAddress} live={live} navigating={navigating} frame={frame} picking={picking} pick={togglePicking} command={navigate} Button={Button} t={t} />
+    {connectionError && <div className="sc-browser-error"><span role="alert">{connectionError}</span>{' '}
+      <Button onClick={() => retryConnection(value => value + 1)}>{t('browserReconnect')}</Button></div>}
     {error && <p className="sc-browser-error" role="alert">{error}</p>}
     {availabilityError ? <div className="sc-browser-error"><span role="alert">{availabilityError}</span>{' '}
       <Button onClick={() => retryAvailability(value => value + 1)}>{t('retryOperation')}</Button></div> :
-      <BrowserAvailability availability={availability} enabled={enabled} enable={() => { api.enabled = true; setEnabled(true); }} Button={Button} t={t} />}
-    {enabled && <BrowserScreen frame={frame} live={live} resizing={resizing && active} focusEpoch={focusEpoch} picking={picking} element={element} command={command} select={select} t={t} />}
+      <BrowserAvailability availability={availability} enabled={enabled} enable={() => changeEnabled(true)} Button={Button} t={t} />}
+    {enabled && !connectionError && <BrowserScreen frame={frame} live={live} resizing={resizing && active} focusEpoch={focusEpoch} picking={picking} element={element} command={command} select={select} t={t} />}
     {element && <BrowserNote key={selection.version} api={api} element={element} close={closeNote} added={addNote} Button={Button} t={t} />}
     <BrowserFooter picking={picking} notes={notes} t={t} />
   </section>;

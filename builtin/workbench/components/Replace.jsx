@@ -40,6 +40,6 @@ export function Replace({ workbench, Button, t, palette }) {
     {status?.failure && status.kind !== 'apply' && <Button disabled={busy} onClick={() => { void scan(status.kind === 'recheck'); }}>{t('retryOperation')}</Button>}
     {preview && !!preview.rows.length && <><div className="sc-wb-replace-help"><small>{t('replaceReviewHint')}</small><Button disabled={busy} onClick={() => { void scan(true); }}>{t('replaceRecheck')}</Button></div>
       <ReplaceFiles review={review} workbench={workbench} palette={palette} Button={Button} t={t} /></>}
-    {preview && !preview.rows.length && <p>{t('noResults')}</p>}
+    {preview && !preview.rows.length && <p>{t(preview.skipped > 0 ? 'noResultsInCheckedFiles' : 'noResults')}</p>}
   </div>;
 }

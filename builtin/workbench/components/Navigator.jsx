@@ -26,9 +26,9 @@ function NavigationStatus({ mode, catalog, snapshot, error, opening, waiting, co
   </>;
 }
 
-function NavigationResults({ id, rows, index, active, mode, busy, searching, openingKey, setVisible, open, query, Button, t }) {
+function NavigationResults({ id, rows, index, active, mode, busy, showEmpty, openingKey, setVisible, open, query, Button, t }) {
   return <div id={id} role="listbox" aria-label={t('navigate')} aria-busy={busy} className="sc-wb-navigator-list">
-    {!rows.length && !searching && <p>{t(mode === 'symbols' ? 'outlineEmpty' : 'noResults')}</p>}
+    {!rows.length && showEmpty && <p>{t(mode === 'symbols' ? 'outlineEmpty' : 'noResults')}</p>}
     <FileList key={query} items={rows} rowHeight={46} focusKey={active?.key} visible={setVisible}>{(item, row) =>
       <Button id={`${id}-${row}`} role="option" aria-selected={row === index} aria-disabled={!!item.disabled || item.key === openingKey} aria-posinset={row + 1} aria-setsize={rows.length} tabIndex={-1}
         title={item.detail} onClick={() => { void open(item); }}><span>{item.label}</span><small>{item.detail}</small></Button>}
@@ -121,13 +121,16 @@ export function Navigator({ panel, workbench, Button, t, toggleFocus }) {
   const activeOpening = opening?.text === text ? opening : null;
   const navigationError = error?.text === text ? message(t, 'navigateOpenFailed', { file: error.file, error: errorText(error.failure, t) }) : '';
   const symbolError = mode === 'projectSymbols' && !waiting ? project.error : null;
+  const incomplete = mode === 'files' && (catalog.error || catalog.truncated)
+    || mode === 'projectSymbols' && (snapshot.indexing || snapshot.indexPartial || symbolError || project.truncated);
+  const showEmpty = !searching && !waiting && !incomplete;
   return <div className="sc-wb-navigator">
     <nav aria-label={t('navigate')} className="sc-wb-navigator-modes">{[['files', '', 'navigateFiles'], ['symbols', '@', 'navigateSymbols'], ['projectSymbols', '#', 'navigateProjectSymbols'], ['commands', '>', 'commandPalette']].map(([key, prefix, label]) =>
       <Button key={key} aria-pressed={mode === key} onClick={() => change(prefix)}>{t(label)}</Button>)}</nav>
     <input ref={input} autoFocus role="combobox" aria-label={t('navigate')} placeholder={t('navigateHint')} value={text} autoComplete="off" spellCheck={false}
       aria-autocomplete="list" aria-expanded={true} aria-controls={id} aria-activedescendant={activeId} onChange={event => change(event.target.value)} onKeyDown={keydown} />
     <NavigationStatus mode={mode} catalog={catalog} snapshot={snapshot} error={navigationError || (symbolError ? errorText(symbolError, t) : '')} opening={activeOpening?.target.file} retrySymbols={!navigationError && symbolError ? () => { project.retry(); input.current?.focus(); } : null} waiting={searching || waiting} count={rows.length} truncated={mode === 'projectSymbols' && project.truncated} workbench={workbench} Button={Button} t={t} />
-    <NavigationResults id={id} rows={rows} index={index} active={active} mode={mode} busy={Boolean(activeOpening) || waiting || searching} searching={searching || waiting} openingKey={activeOpening?.key} setVisible={setVisible} open={open} query={query} Button={Button} t={t} />
+    <NavigationResults id={id} rows={rows} index={index} active={active} mode={mode} busy={Boolean(activeOpening) || waiting || searching} showEmpty={showEmpty} openingKey={activeOpening?.key} setVisible={setVisible} open={open} query={query} Button={Button} t={t} />
     <footer>{t('locationKeys')} · {t('navigateClose')}</footer>
   </div>;
 }

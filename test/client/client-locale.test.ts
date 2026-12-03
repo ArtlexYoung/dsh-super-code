@@ -241,7 +241,7 @@ test('existing and appended detail events retranslate labels and image placehold
     assert.equal(rendered.label, dictionaries[language]['detail.task'])
     assert.equal(rendered.text, `保留原文\n\n${dictionaries[language].image}`)
     callbacks.failed()
-    assert.equal(t(inspector.getSnapshot().error), dictionaries[language]['detail.loadError'])
+    assert.equal(t(inspector.getSnapshot().conversationError), dictionaries[language]['detail.loadError'])
   }
   inspector.dispose()
 })

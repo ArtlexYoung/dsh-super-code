@@ -28,6 +28,7 @@ export const Locations = memo(function Locations({ data, search, workbench, Butt
   const project = useProjectMatches(workbench, searchQuery, search);
   const result = search ? project.result : data;
   const busy = search && result.status === 'searching', stopped = search && result.status === 'stopped';
+  const incomplete = search && result.status === 'done' && (result.skipped > 0 || result.truncated);
   const error = search && result.status === 'failed' ? errorText(result.failure, t) : '';
   const id = useId(), input = useRef(null), list = useRef(null);
   const [selection, setSelection] = useState(null), [visible, setVisible] = useState([]);
@@ -83,7 +84,7 @@ export const Locations = memo(function Locations({ data, search, workbench, Butt
       <SearchOptions query={searchQuery} change={workbench.setSearchQuery} workbench={workbench} Button={Button} t={t} />
       <div className="sc-wb-search-actions"><span role="status" className={busy ? 'sc-action-wait' : undefined}>{busy && `${t('projectSearching')} · `}{stopped && `${t('projectSearchStopped')} · `}{error && `${t(hits.length ? 'projectSearchPartialFailure' : 'projectSearchFailed')} · `}{hits.length} {t('searchMatches')}</span>
         {busy && <Button onClick={() => { project.stop(); input.current.focus(); }}>{t('stop')}</Button>}
-        {(stopped || error) && <Button onClick={() => { project.retry(); input.current.focus(); }}>{t('retryOperation')}</Button>}
+        {(stopped || error || result.changedSkipped > 0) && <Button onClick={() => { project.retry(); input.current.focus(); }}>{t('retryOperation')}</Button>}
         <Button aria-pressed={context} onClick={() => setContext(!context)}>{t('searchContext')}</Button></div></div>}
     {error && <p className="sc-wb-search-error" role="alert">{error}</p>}
     <div className="sc-wb-result-body">{search && !sidebar && grouped.groups.length > 0 && <ResultFiles {...grouped} active={active?.file} jump={jump} Button={Button} t={t} />}
@@ -91,7 +92,7 @@ export const Locations = memo(function Locations({ data, search, workbench, Butt
     {!!rows.length && <FileList key={scope} className="sc-wb-results" items={rows} rowHeight={sidebar ? 46 : 36} focusKey={active?.key} visible={setVisible}>{(item, row) => <Button id={`${id}-${row}`} role="option" aria-selected={row === index} aria-posinset={row + 1} aria-setsize={rows.length} tabIndex={-1}
       aria-disabled={visitState?.item === item && !visitState.failure || undefined} onClick={() => { choose(row); void visit(item); }} title={`${item.file}:${item.line + 1}`}>
       <span className="sc-wb-result-path">{item.file}<small>{item.line + 1}</small></span><code>{search ? <MatchText item={item} /> : item.lineText || item.declaration || item.name}</code>
-    </Button>}</FileList>}{!rows.length && !busy && !error && !stopped && <div className="sc-wb-location-empty" role="status"><span>{t(hits.length ? 'searchFilesFolded' : 'noResults')}</span>{!search && <small>{t('definitionEnvironmentHint')}</small>}</div>}</div>
+    </Button>}</FileList>}{!rows.length && !busy && !error && !stopped && <div className="sc-wb-location-empty" role="status"><span>{t(hits.length ? 'searchFilesFolded' : incomplete ? 'noResultsInCheckedFiles' : 'noResults')}</span>{!search && <small>{t('definitionEnvironmentHint')}</small>}</div>}</div>
     </div>{search && context && <SearchContext item={active} workbench={workbench} Button={Button} t={t} />}
     <footer>{search ? result.scanned === undefined ? null : message(t, 'searchScopeSummary', { count: result.scanned, skipped: result.skipped }) : `${hits.length} · ${t('usageNote')}`}{result.largeSkipped > 0 && <span>{t('searchLargeSkipped')}</span>}{result.changedSkipped > 0 && <span>{t('searchChangedSkipped')}</span>}{result.truncated && <span>{t('searchLimit')}</span>}
       {!!rows.length && <div className="sc-wb-location-keys">

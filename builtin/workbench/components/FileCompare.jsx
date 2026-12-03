@@ -55,7 +55,7 @@ export function FileCompare({ panel, workbench, Button, t, palette }) {
     {diff ? <GitDiff diff={diff} labels={[panel.path, diff.target]} palette={palette} t={t} Button={Button} /> : <>
       <p className="sc-wb-setting-note" role="status">{busy ? <span className="sc-action-wait sc-wb-diff-wait"><span title={target}>{message(t, 'fileCompareReading', { path: target })}</span></span> : t(catalog.searching ? 'loading' : 'fileCompareHint')}</p>
       {catalog.truncated && <small>{t('fileSearchLimit')}</small>}
-      {!catalog.searching && !rows.length && <p>{t('noResults')}</p>}
+      {!catalog.searching && !catalog.error && !catalog.truncated && !rows.length && <p>{t('noResults')}</p>}
       <FileList items={rows} rowHeight={30} className="sc-wb-compare-files">{({ path }) => <Button title={path} disabled={busy && target === path} onClick={() => { void compare(path); }}>{path}</Button>}</FileList>
     </>}
   </div>;

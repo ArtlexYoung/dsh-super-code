@@ -5,6 +5,8 @@ export function BrowserScreen({ frame, live, resizing, focusEpoch, picking, elem
   dispatch.current = command;
   const [size, setSize] = useState({ width: 0, height: 0 }), [viewport, setViewport] = useState(null), [painted, setPainted] = useState(null);
   const ready = frameIsReady({ frame, painted, live, resizing, viewport });
+  const inputFrame = useRef(null);
+  inputFrame.current = ready ? painted : null;
   current.current = frame;
   useEffect(() => {
     const measure = () => {
@@ -33,7 +35,7 @@ export function BrowserScreen({ frame, live, resizing, focusEpoch, picking, elem
     return () => { active = false; image.onload = null; };
   }, [frame]);
   const point = event => {
-    const box = canvas.current.getBoundingClientRect();
+    const frame = painted, box = canvas.current.getBoundingClientRect();
     return { x: Math.max(0, Math.min(frame.width - 1, (event.clientX - box.left) * frame.width / box.width)),
       y: Math.max(0, Math.min(frame.height - 1, (event.clientY - box.top) * frame.height / box.height)), viewport: { width: frame.width, height: frame.height } };
   };
@@ -47,8 +49,9 @@ export function BrowserScreen({ frame, live, resizing, focusEpoch, picking, elem
       finally { sending = false; if (pending) timer = setTimeout(flush, 40); }
     };
     const wheel = event => {
-      if (!current.current || !live || picking) return;
-      event.preventDefault(); const box = canvas.current.getBoundingClientRect(), frame = current.current;
+      const frame = inputFrame.current;
+      if (!frame || picking) return;
+      event.preventDefault(); const box = canvas.current.getBoundingClientRect();
       const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? frame.height : 1;
       pending = { action: 'scroll', viewport: { width: frame.width, height: frame.height }, x: Math.max(0, Math.min(frame.width - 1, (event.clientX - box.left) * frame.width / box.width)),
         y: Math.max(0, Math.min(frame.height - 1, (event.clientY - box.top) * frame.height / box.height)),
@@ -94,5 +97,7 @@ function browserKey(event) {
 }
 
 function frameIsReady({ frame, painted, live, resizing, viewport }) {
-  return Boolean(live && frame && painted === frame && (!resizing || viewport && frame.width === viewport.width && frame.height === viewport.height));
+  // 新画面仍在解码时，鼠标应继续作用于正在显示的同一网页和视口。
+  return Boolean(live && frame && painted && painted.url === frame.url && painted.width === frame.width && painted.height === frame.height
+    && (!resizing || viewport && painted.width === viewport.width && painted.height === viewport.height));
 }

@@ -43,7 +43,7 @@ function guardReadOnlyPersistentPowerShell(ctx: Context): void {
     const registry = owner.get('agentPresets') as Registry
     try {
       const manifest = hostRequire(owner)('@deepseek-ai/dsh-terminal-bash/package.json') as { version?: string }
-      if (manifest.version !== '0.2.3-alpha.2') return
+      if (manifest.version !== '0.2.3-alpha.2' && manifest.version !== '0.2.3-alpha.3') return
     } catch { return }
     owner.tools.guard(({ name, agent }) => {
       if (name !== 'pwsh' || !agent?.session || registeredTool(owner, 'remote_bash', agent)) return

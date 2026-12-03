@@ -542,7 +542,7 @@ test('official presets opt in independently, freeze each conversation and preser
   }
 })
 
-test('Windows alpha.2 blocks only local read-only persistent PowerShell and releases the guard on unload', async t => {
+test('affected Windows terminal releases block only local read-only persistent PowerShell and releases the guard on unload', async t => {
   const fixtureOptions = { official: 'minimal', terminalVersion: '0.2.3-alpha.2' }
   const f = await fixture(t, fixtureOptions)
   const minimal = f.make('minimal-read-only')
@@ -565,7 +565,9 @@ test('Windows alpha.2 blocks only local read-only persistent PowerShell and rele
 
   await f.stopOfficial()
   assert.equal((await f.call(minimal.agent, 'pwsh')).isError, false)
-  const otherRelease = await fixture(t, { ...fixtureOptions, terminalVersion: '0.2.3-alpha.3' })
+  const alpha3 = await fixture(t, { ...fixtureOptions, terminalVersion: '0.2.3-alpha.3' })
+  assert.equal((await alpha3.call(alpha3.make('alpha3-read-only').agent, 'pwsh')).isError, true)
+  const otherRelease = await fixture(t, { ...fixtureOptions, terminalVersion: '0.2.3-alpha.4' })
   assert.equal((await otherRelease.call(otherRelease.make('other-release').agent, 'pwsh')).isError, false)
   const otherPlatform = await fixture(t, { ...fixtureOptions, platform: 'linux' })
   assert.equal((await otherPlatform.call(otherPlatform.make('other-platform').agent, 'pwsh')).isError, false)

@@ -137,28 +137,40 @@ export const name = 'super-code-shell'
 export const inject: string[] = ['tools', 'systemPrompt', 'shell']
 
 const windowsBashPathRecovery = 'Bundled Windows Bash could not use a path in this command. '
-  + 'For a read-only operation, use native read on the same intended path. Before continuing a command that may have changed files, '
-  + 'inspect the affected paths with native read-only tools. Use native write or edit only for work that still needs to be done. '
-  + 'Do not replay the original command. If the file is also missing in native tools, report it as missing.'
+  + 'For a read-only operation, use native read on the same intended path. '
+  + 'For a command that may have changed files, inspect each affected path using native read-only file tools before writing. '
+  + 'For a copy or redirection, use native read separately on the source and on the destination, even if you expect the destination to be empty. '
+  + 'Use native write or edit only for work that still needs to be done. '
+  + 'Do not replay the original command or use Bash to inspect, stage, or write the affected files. '
+  + 'If a required file tool is unavailable or you cannot establish what already changed, report the limitation.'
 
-function isWindowsBashPathFailure(result: ToolExecutionResult): boolean {
+const windowsBashSharingRecovery = 'Windows reported that a file needed by bundled Bash was temporarily in use. '
+  + 'The command may already have changed files. Use native read-only file tools to inspect the affected paths before writing. '
+  + 'Never replay a compound command or a command with side effects. You may retry a separately verified read-only step once. '
+  + 'Use available native file tools to finish the remaining work.'
+
+function windowsBashRecovery(result: ToolExecutionResult): string | undefined {
   const value = result.value
   if (result.isError || !value || typeof value !== 'object' || Array.isArray(value) || value.kind !== 'foreground'
-    || typeof value.exitCode !== 'number' || value.exitCode === 0 || value.signal || value.aborted || value.timedOut || value.stopped) return false
+    || typeof value.exitCode !== 'number' || value.exitCode === 0 || value.signal || value.aborted || value.timedOut || value.stopped) return
   const sandbox = value.sandbox
-  if (sandbox && typeof sandbox === 'object' && !Array.isArray(sandbox) && (sandbox.denied || sandbox.runnerFailed)) return false
+  if (sandbox && typeof sandbox === 'object' && !Array.isArray(sandbox) && (sandbox.denied || sandbox.runnerFailed)) return
   const stderr = value.stderr
-  if (!stderr || typeof stderr !== 'object' || Array.isArray(stderr) || typeof stderr.text !== 'string') return false
-  if (/permission denied|access is denied|operation not permitted|remote.*(?:disconnect|closed)|super_code_bash_sandbox/i.test(stderr.text)) return false
-  if (/(?:^|: )(?:file ?name too long|the filename or extension is too long)\.?\s*$/im.test(stderr.text)) return true
+  const text = stderr && typeof stderr === 'object' && !Array.isArray(stderr) && typeof stderr.text === 'string' ? stderr.text : ''
+  if (/permission denied|access is denied|operation not permitted|remote.*(?:disconnect|closed)|super_code_bash_sandbox/i.test(text)) return
+  // Windows can return STATUS_SHARING_VIOLATION directly before Bash produces stderr.
+  if ((value.exitCode >>> 0) === 0xc0000043 || /(?:^|[\s:])\/usr\/bin\/[^:\r\n]+: Device or resource busy\r?$/im.test(text)) {
+    return windowsBashSharingRecovery
+  }
+  if (/(?:^|: )(?:file ?name too long|the filename or extension is too long)\.?\s*$/im.test(text)) return windowsBashPathRecovery
 
   // BusyBox ash reports a long cd target as missing. The same error for a short path is ordinary ENOENT.
-  const failedDirectory = /(?:^|: )cd: line \d+: can't cd to ([^\r\n]+): No such file or directory\r?$/im.exec(stderr.text)?.[1]
-  if (!failedDirectory) return false
+  const failedDirectory = /(?:^|: )cd: line \d+: can't cd to ([^\r\n]+): No such file or directory\r?$/im.exec(text)?.[1]
+  if (!failedDirectory) return
   const cwd = typeof value.cwd === 'string' ? value.cwd : ''
   const directory = win32.isAbsolute(failedDirectory) || !win32.isAbsolute(cwd)
     ? win32.normalize(failedDirectory) : win32.resolve(cwd, failedDirectory)
-  return directory.length >= 259
+  if (directory.length >= 259) return windowsBashPathRecovery
 }
 
 /** Contribute an inherited tool without changing the host provider or session policy. */
@@ -182,11 +194,13 @@ export async function mountBundledBash(ctx: Context): Promise<false | (() => Pro
     const decision = await next()
     if (decision.kind !== 'accept' || decision.value !== undefined || exec.name !== 'bash' || !exec.agent || exec.signal.aborted
       || !scopeChainOf(exec.agent).includes(ownerScope) || !runtime || runtime.source === 'git'
-      || !isWindowsBashPathFailure(result) || registeredTool(ctx, 'remote_bash', exec.agent)) return decision
+      || registeredTool(ctx, 'remote_bash', exec.agent)) return decision
+    const recovery = windowsBashRecovery(result)
+    if (!recovery) return decision
     // PTC forwards sub-call contexts to run_code. Native forwards them beside the original result.
     // Session format v4 requires the producer's own source kind.
     const notice = createUserMessage({ source: { kind: 'dsh-super-code/windows-shell' },
-      content: [{ type: 'text', text: windowsBashPathRecovery }] })
+      content: [{ type: 'text', text: recovery }] })
     return { ...decision, additionalContexts: [...decision.additionalContexts ?? [], notice] }
   }, { global: true, prepend: true })
   return async () => {

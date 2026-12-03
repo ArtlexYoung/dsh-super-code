@@ -318,8 +318,36 @@ test('Windows bundled Bash attaches scoped path recovery to failed native result
         const block = result.additionalContexts?.[0]?.content[0]
         assert.equal(block?.type, 'text', command)
         assert.match(block.text, /native read.*same intended path.*inspect.*native write or edit.*Do not replay/i)
+        assert.match(block.text, /native read separately on the source and on the destination.*even if.*empty/i)
+        assert.match(block.text, /Do not replay.*or use Bash to inspect, stage, or write/i)
       } else assert.equal(result.additionalContexts, undefined, command)
     }
+  }
+})
+
+test('Windows bundled Bash reports sharing conflicts without replacing the tool result', async t => {
+  const cases = {
+    lockedApplet: { ...foreground, exitCode: 1, stderr: { text: '/usr/bin/cat: Device or resource busy\r\n' } },
+    startupStatus: { ...foreground, exitCode: 3221225539, stderr: { text: '' } },
+    signedStartupStatus: { ...foreground, exitCode: -1073741757, stderr: { text: '' } },
+    busyUserFile: { ...foreground, exitCode: 1, stderr: { text: 'cat: project/input.txt: Device or resource busy' } },
+    denied: { ...foreground, exitCode: 3221225539, stderr: { text: '' }, sandbox: { denied: true } },
+  }
+  const f = await fixture(t, { bashResults: cases })
+  const local = f.make('sharing-recovery')
+  await local.ready()
+  for (const [command, expected] of Object.entries(cases)) {
+    const result = await f.call(local.agent, 'bash', { command })
+    assert.deepEqual(result.value, expected, command)
+    assert.deepEqual(result.content, [{ type: 'text', text: expected.stderr.text }], command)
+    if (command === 'busyUserFile' || command === 'denied') {
+      assert.equal(result.additionalContexts, undefined, command)
+      continue
+    }
+    assert.equal(result.additionalContexts?.length, 1, command)
+    const block = result.additionalContexts?.[0]?.content[0]
+    assert.equal(block?.type, 'text')
+    assert.match(block.text, /temporarily in use.*inspect the affected paths.*Never replay a compound command or a command with side effects.*retry a separately verified read-only step once/i)
   }
 })
 

@@ -1,0 +1,37 @@
+import { readFile, access } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { dirname, resolve, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+
+const { values } = parseArgs({ options: { root: { type: 'string' }, bundle: { type: 'string', default: 'acceptance' }, apply: { type: 'boolean' } } });
+if (!values.root || !['acceptance', 'skill'].includes(values.bundle)) throw new Error('Specify --root and --bundle acceptance|skill; --apply is optional');
+const directory = fileURLToPath(new URL('.', import.meta.url)), root = resolve(values.root);
+const manifest = JSON.parse(await readFile(join(directory, values.bundle === 'acceptance' ? 'Manifest.json' : 'Skill-manifest.json'), 'utf8'));
+const rows = [];
+for (const row of manifest.files) {
+  if (!row.path || row.path.startsWith('/') || row.path.split('/').includes('..')) throw new Error('Invalid integration path');
+  const path = join(root, row.path);
+  let digest = null;
+  try { await access(path); digest = createHash('sha256').update(await readFile(path)).digest('hex'); }
+  catch (error) { if (error.code !== 'ENOENT') throw error; }
+  rows.push({ ...row, digest });
+}
+if (rows.every(row => row.digest === row.after)) {
+  console.log(JSON.stringify({ status: 'already-applied', files: rows.length }));
+} else {
+  const mismatched = rows.filter(row => row.digest !== row.before);
+  if (mismatched.length) throw new Error('Preserve changed files; manually merge: ' + mismatched.map(row => row.path).join(', '));
+  const patch = join(directory, values.bundle + '.patch');
+  const options = { cwd: root, stdio: 'pipe', env: { ...process.env, GIT_CEILING_DIRECTORIES: dirname(root) } };
+  execFileSync('git', ['apply', '--unidiff-zero', '--check', patch], options);
+  if (values.apply) {
+    execFileSync('git', ['apply', '--unidiff-zero', patch], options);
+    for (const row of rows) {
+      const after = createHash('sha256').update(await readFile(join(root, row.path))).digest('hex');
+      if (after !== row.after) throw new Error('Patch result differs: ' + row.path);
+    }
+  }
+  console.log(JSON.stringify({ status: values.apply ? 'applied' : 'ready', files: rows.length }));
+}

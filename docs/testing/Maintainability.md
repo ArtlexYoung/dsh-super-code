@@ -1,0 +1,56 @@
+# 构建、适配器与验收维护
+
+本分支从 `7aceee3a` 改造构建和验收。默认 npm 分发仍包含全部离线运行依赖、七组 Skill、Windows 资源及对应源码；资源拆分只提供内部原型，不改变用户安装方式。
+
+## 选择检查并固定候选
+
+| 命令 | 实际范围 |
+| --- | --- |
+| `npm run check:plan` | 列出检查 ID 和全部测试文件，不执行 |
+| `npm run check:fast` | 架构、类型、Skill 清单、`test/core`、独立 JS |
+| `npm test` | 上述检查、全部 TS、Python 存储、冻结包内容及空缓存离线安装 |
+| `npm run check:browser` | 递归登记的独立浏览器脚本，先核对构建 |
+| `npm run candidate:build` | 生成完整候选及身份，不表示验收通过 |
+| `npm run check:package -- --candidate /路径/Candidate.json` | 使用该冻结包检查分发，要求工作区输入相符 |
+
+构建在专用空目录完成，发布输出失败时恢复上一份输出；改名不会遗留旧 JS。源码、资源、配置、锁文件、实际工具版本和输出分别记录摘要。`Candidate.json` 绑定唯一 tgz；包与离线安装读取它实际展开的内容，不能用工作区内容代替。
+
+所有日志和机器报告写入 `.development/checks/run-*`，终端只返回摘要。`npm test` 已含分发检查，后面不用再紧接一次 `pack:check`。CI 的 push/PR 只运行 fast，手动选择 full 才运行完整源码与分发；真实 DSH、浏览器和外部设备另行记录。该 workflow 在本地准备，不代表已经在远端运行。
+
+## 复用检查结果
+
+在相同入口添加 `--previous /原Report.json`。已明确输入范围的类型、架构、Skill 检查按组匹配；其他组保守纳入全部登记输入。所有组都纳入 runner、命令、工具链和环境摘要，日志必须保持原 SHA。包检查始终实跑。收据保留 `execution=fresh/reused`、`testedCandidate`、`currentCandidate` 和 `originalRun`。
+
+新选择规则先添加 `--shadow`：输出是否可沿用，但实际仍执行完整选择范围。`--force` 禁用沿用。新增动态依赖必须登记；不确定时保留整组依赖。复用只降低重复执行，不减少 `npm test` 的覆盖。类型与资源改动以外的跨候选真实宿主跳过没有默认启用。
+
+## DSH 更新应修改哪里
+
+纯工具选择规则位于 `src/core/tool-policy.ts`。`src/dsh/adapters` 负责加载宿主模块、获取能力、注册工具、调用执行器以及旧版注入兼容；服务初始化和重新注册时更新适配。DSH 新协议从已有三个能力分支扩展，业务不接收官方 `Agent`、`ScopeKey` 或 `ToolDefinition`。
+
+会话证据通过 `core/session-evidence.ts` 的事件与来源接口进入 `core/evidence-reader.ts`，按页读取和关联。`core/tool-evidence.ts`、`core/host-messages.ts` 保留公开兼容门面，内部调用不再依赖门面。预设共享定义位于 `dsh/preset-schema.ts`，文件规则位于 `workbench/file-rules.ts`，已解除两组运行时循环。
+
+`scripts/checks/architecture.mjs` 检查四个已迁移纯模块的宿主导入边界，并检查全部源码运行时循环。它不是“所有 core 都已无宿主依赖”的证明。新增适配器优先使用已有策略、工具注册和事件测试，按实际影响补真实宿主协议族；单元替身不能代替平台验收。
+
+## 增加或更新 Skill
+
+七包唯一登记表是 `builtin/skills/catalog.json`：设置键、运行目录、许可证、上游与更新政策在此维护。版本和 revision 继续取各包的 `distribution.json`。人工固定包仍显示检查状态，但不会被自动联网升级。
+
+运行 `npm run skills:build` 更新转换资源、工作流目录和 `resources.json`。资源摘要与 npm 实际分发一致；PStack 按已有 `.npmignore` 排除未适配上游副本，完整 DSH 适配内容保留。分发检查逐包校验文件集合、内容与可执行位，新增忽略规则不能静默遗漏资源。
+
+本地资源导入使用 `node scripts/skills/import-resources.mjs --store /专用资源库 --directory /已解包资源目录 --package <catalog中的ID>`。它校验受信清单、拒绝链接和路径越界、暂存后原子发布；重复导入幂等。用户修改过的已同步 Skill 保留原保护规则。正常入口使用 DSH 专用目录下的资源库，已有启用开关保持；导入后重新启动以发现资源。
+
+`scripts/skills/split-prototype.mjs --candidate /路径/Candidate.json --output /新目录` 从已验完整包生成精简主包与独立资源归档，保存不同 SHA 和大小，并验证元数据、缺资源及本地导入。它只用于内部验证，不发布、不改默认渠道。精简渠道的官方管理器新装、旧完整包升级和用户资源迁移尚需独立验收，不能用该原型报告替代。
+
+## 外层验收与唯一宿主
+
+外层脚本在 `source/compatibility_package/dsh-super-code/acceptance`，不属于本仓库 Git。改造补丁和前后摘要保存在 `scripts/acceptance/integration/`，按其中说明核对基线后应用。项目入口接收显式 `--candidate=/包.tgz` 和 `--source-evidence=/源码Report.json`，或显式 `--build-workspace=/插件仓库`。选择场景使用 `Suite.json`。当前支持范围调整为 16 版；`retiredVersions` 排除已退役版本的当前与历史派发，原历史证据保留。配置变更通过 integration 中的 `support-scope.mjs` 重放，不把本机宿主路径写进代码补丁。
+
+`status --output=/运行目录` 只读短摘要。`finished + incomplete` 表示就绪任务已结束而验收有缺口；相同条件继续请求不再重开环境。恢复前先记录条件变化，使用 `--resume-condition=/条件.json`；明确失败用 `--retry=ID,...`。行为输入变化使用新目录，保留旧证据。`Recovery.json` 和导出暂存目录要求先核对副作用，不能盲目删除。
+
+以“系统 + DSH 版本”取得独占锁；同版本不同通道串行，不同版本按资源按需并行。Linux 离线池与手机网络池复用同一份只读官方宿主卷，各自持久复用容器。候选与脚本外置，不进入镜像。宿主操作失败且清理未知时保留锁。Windows 只允许 shared 模式并直接使用登记的规范可写磁盘，不按轮次创建 overlay；进入旧版或外部人工入口前仍须核对进程冲突，统一锁不能控制未接入入口。
+
+## 低 token 执行与回退
+
+程序完成等待和汇总。正常路径启动一次、等待原句柄、读一次摘要；失败才按 ID 读取有限日志。`scripts/checks/usage.mjs` 从显式清单收集每响应用量，以 provider 和响应 ID 去重，不累加继承的 thread 总量。验收代理、诊断和被测模型分账；缺日志或价格写未知，不能把日志字节当 token 或美元。
+
+遇到选择器漏选时用 `--force`，恢复保守范围；遇到资源导入问题继续使用默认完整包；遇到复用环境异常保留现场和恢复收据，不能复制第二份同版本宿主绕过锁。所有失败、阻塞、未测和原受测候选保留在报告中。

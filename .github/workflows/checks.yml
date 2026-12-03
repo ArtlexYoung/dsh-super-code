@@ -1,0 +1,50 @@
+name: Quality checks
+
+on:
+  pull_request:
+  push:
+  workflow_dispatch:
+    inputs:
+      full:
+        description: Run all source and package checks
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm run updates:install
+      - name: Run registered checks
+        env:
+          FULL_CHECKS: ${{ inputs.full == true }}
+        run: |
+          if [ "$FULL_CHECKS" = true ]; then
+            npm test
+          else
+            npm run check:fast
+          fi
+      - name: Keep check receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: check-receipts
+          path: |
+            .development/checks/run-*/Report.json
+            .development/checks/run-*/*.log
+            .development/checks/run-*/Candidate.json
+          include-hidden-files: true
+          retention-days: 14

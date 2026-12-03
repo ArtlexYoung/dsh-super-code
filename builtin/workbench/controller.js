@@ -25,7 +25,7 @@ import { readSaveConflict, applySaveConflict } from './editing/save-conflict.js'
 import { createWorkspaceRecovery } from './recovery.js';
 import { createDraftRecovery } from './draft-recovery.js';
 import { connectStudy } from './study-store.js';
-import { restoreDraft } from './editing/drafts.js';
+import { captureDraft, restoreDraft } from './editing/drafts.js';
 import { readTextFile } from './editing/file-format.js';
 import { BROWSER_TAB, createTabs, createClosedTabs, tabsToClose } from './tabs.js';
 import { createEditorGroups } from './editor/groups.js';
@@ -41,6 +41,7 @@ import { createSharedBrowser } from './browser/session.js';
 import { createEnvironmentPreference } from './environment-preference.js';
 
 const projectViews = new WeakMap();
+const isSaveConflict = error => /\b(?:WORKBENCH_CONFLICT|FS_STALE_VERSION)\b/.test(error.message);
 
 function collectBuffers(project, paths) {
   for (const path of paths) {
@@ -76,7 +77,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
   const owner = historyOwner || Symbol('workbench'), origin = Symbol('workbench-view');
   let project, unsubscribeProject = () => {}, synchronizing = false, receiving = false;
   let snapshot = { searchQuery: { ...projectSearchDefaults }, file: null, openingFile: null, diskCheck: null, editorKind: 'file', tabs: [], canReopenTab: Boolean(closedTabs.peek()), recentFiles: [], saveConflict: null, directories, rootListingError: '', symbols: [], cursor: null, status: t('ready'), error: '', preferences, environmentPaths: {}, panel: null, assistant: null, indexing: false, indexed: 0, back: false, forward: false, fileMenu: null, fileClipboard: null, closingFile: null };
-  const publish = patch => { if (disposed) return; snapshot = { ...snapshot, unsaved: [...(project?.documents.values() || [])].filter(doc => doc.dirty).map(doc => ({ path: doc.path, review: doc.saveReview })), ...patch }; for (const listener of subscribers) listener(); };
+  const publish = patch => { if (disposed) return; snapshot = { ...snapshot, unsaved: [...(project?.documents.values() || [])].filter(doc => doc.dirty).map(doc => ({ path: doc.path, review: doc.saveReview, large: Boolean(doc.large) })), ...patch }; for (const listener of subscribers) listener(); };
   const unsubscribeIndex = index.subscribe(() => publish(index.snapshot()));
   snapshot = { ...snapshot, ...index.snapshot() };
   const fail = error => { if (error.name !== 'AbortError') publish({ error: errorText(error, t) }); };
@@ -534,9 +535,9 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
         abort.signal.throwIfAborted();
         while (!target.locked && reads.size < 8 && nextRead < scanPaths.length) {
           const path = scanPaths[nextRead++], doc = project.documents.get(path);
-          if (doc ? doc.large || doc.dirty : cached[path]) continue;
-          const version = doc?.version, encoding = doc?.encoding;
-          const result = Promise.resolve().then(() => readTextFile(api, path, encoding, abort.signal)).then(file => ({ file }), error => ({ error }));
+          if (doc ? doc.dirty : cached[path]) continue;
+          const version = doc?.version, encoding = doc?.large?.encoding ?? doc?.encoding;
+          const result = Promise.resolve().then(() => readForRefresh(path, doc, encoding, abort.signal)).then(file => ({ file }), error => ({ error }));
           reads.set(path, { doc, version, encoding, result });
         }
       }
@@ -545,7 +546,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
         if (target.locked) { await waitForFileChanges(); queueReads(); }
         abort.signal.throwIfAborted();
         let doc = project.documents.get(path), text;
-        const opened = doc, version = doc?.version, encoding = doc?.encoding;
+        const opened = doc, version = doc?.version, encoding = doc?.large?.encoding ?? doc?.encoding;
         const queued = reads.get(path);
         try {
           if (!doc && cached[path]) {
@@ -553,9 +554,11 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
             if (performance.now() - yielding >= 12) { publish({ indexed: index.files.size }); await new Promise(resolve => setTimeout(resolve, 0)); yielding = performance.now(); }
             continue;
           }
-          if (doc?.large) continue;
           let disk;
-          if (doc?.dirty) text = doc.text;
+          if (doc?.dirty) {
+            if (doc.large) continue;
+            text = doc.text;
+          }
           else {
             let loaded;
             if (queued && queued.doc === opened && queued.version === version && queued.encoding === encoding) {
@@ -565,19 +568,21 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
             } else {
               if (queued) await queued.result;
               abort.signal.throwIfAborted();
-              loaded = await readTextFile(api, path, encoding, abort.signal);
+              loaded = await readForRefresh(path, doc, encoding, abort.signal);
             }
             abort.signal.throwIfAborted();
             if (reads.delete(path)) queueReads();
             disk = loaded;
-            doc = project.documents.get(path);
-            if (doc?.large) continue;
-            const sameBuffer = doc === opened && doc?.version === version && doc?.encoding === encoding;
-            text = doc && (!sameBuffer || doc.dirty) ? doc.text : loaded.text;
+            doc = target.documents.get(path);
+            const sameBuffer = doc === opened && doc?.version === version && (doc?.large?.encoding ?? doc?.encoding) === encoding;
             if (doc && sameBuffer && !doc.dirty && doc.version !== loaded.version) {
-              acceptDisk(doc, loaded);
+              acceptOpenedFile(target, { ...loaded, path });
+              doc = target.documents.get(path);
               reading.changed(path);
             }
+            if (doc?.large) continue;
+            text = doc && (!sameBuffer || doc.dirty) ? doc.text : loaded.text;
+            if (loaded.large) continue;
           }
           await index.change(path, text);
           retained.add(path);
@@ -589,7 +594,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
         } catch (error) {
           if (abort.signal.aborted) throw error;
           doc = target.documents.get(path);
-          if (error.message.includes('WORKBENCH_NOT_FILE') && doc && doc === opened && !doc.large && !doc.dirty && doc.version === version && doc.encoding === encoding) {
+          if (error.message.includes('WORKBENCH_NOT_FILE') && doc && doc === opened && !doc.dirty && doc.version === version && (doc.large?.encoding ?? doc.encoding) === encoding) {
             project.documents.delete(path); project.publish({ kind: 'files', path, source: origin }); forgetFiles(path);
           } else partial = true;
         } finally {
@@ -638,14 +643,14 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
     let result;
     try { if (doc.large) await doc.save(); else result = await api.save({ path, text: doc.text, version: doc.version, ...(doc.encoding !== 'utf8' ? { encoding: doc.encoding } : {}) }); }
     catch (error) {
-      if (project === target) publish({ savingPath: null, ...(!doc.large && error.message.includes('WORKBENCH_CONFLICT') ? { saveConflict: path } : {}) });
+      if (project === target) publish({ savingPath: null, ...(!doc.large && isSaveConflict(error) ? { saveConflict: path } : {}) });
       throw error;
     }
     if (result) { doc.original = result.text; doc.version = result.version; doc.saveReview = false; }
     if (!doc.dirty) doc.writers.clear();
     target.publish({ kind: 'saved', path, source: origin });
     if (project === target) {
-      publish({ savingPath: null, ...(doc.large && current === path ? { largeFile: { buffer: doc, version: doc.version } } : {}), tabs: tabs(), status: doc.dirty ? t('unsaved') : t('saved'), error: '', saveConflict: snapshot.saveConflict === path ? null : snapshot.saveConflict });
+      publish({ savingPath: null, ...(doc.large && current === path ? { largeFile: { buffer: doc, version: doc.version } } : {}), tabs: tabs(), status: doc.dirty ? t('unsaved') : t('saved'), error: '', ...clearSaveFailure(path) });
       changes.invalidate();
     }
   }
@@ -661,26 +666,51 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
     }); saving = result;
     try { await result; } finally { if (saving === result) saving = null; }
   }
+  function clearSaveFailure(path) {
+    const { saveBatch, saveConflict } = snapshot;
+    return {
+      ...(saveConflict === path ? { saveConflict: null } : {}),
+      ...(saveBatch?.failures.some(item => item.path === path) ? { saveBatch: { ...saveBatch, failures: saveBatch.failures.filter(item => item.path !== path) } } : {}),
+    };
+  }
   async function saveAll() {
     if (!project || snapshot.saveBatch?.busy) return;
-    const target = project, ready = binding, paths = [...target.documents.values()].filter(doc => doc.dirty).map(doc => doc.path), failures = [];
+    const target = project, ready = binding, paths = [...target.documents.values()].filter(doc => doc.dirty).map(doc => doc.path);
     const active = () => project === target && binding === ready;
-    publish({ saveBatch: { busy: true, completed: 0, total: paths.length, failures } });
+    publish({ saveBatch: { busy: true, completed: 0, total: paths.length, failures: [] } });
     try {
       for (const [index, path] of paths.entries()) {
         if (!active()) throw new Error('WORKBENCH_PROJECT_CHANGED');
-        try { await save(path); } catch (error) { failures.push({ path, error: errorText(error, t), conflict: error.message.includes('WORKBENCH_CONFLICT') }); }
-        if (active()) publish({ saveBatch: { busy: true, completed: index + 1, total: paths.length, failures: [...failures] } });
+        let failure;
+        try { await save(path); }
+        catch (error) {
+          const conflict = isSaveConflict(error), large = target.documents.get(path)?.large;
+          failure = { path, error: conflict && large ? t('WORKBENCH_LARGE_DRAFT_CHANGED') : errorText(error, t), conflict: conflict && !large };
+        }
+        if (active()) {
+          const batch = snapshot.saveBatch;
+          publish({ saveBatch: { ...batch, completed: index + 1, failures: failure ? [...batch.failures, failure] : batch.failures } });
+        }
       }
     } finally { if (active()) publish({ saveBatch: { ...snapshot.saveBatch, busy: false } }); }
+  }
+  function readOpenFile(path, encoding, signal) {
+    return encoding === 'gbk' && api.openEncodedFile ? api.openEncodedFile(path, 'gbk', signal) : (api.openFile || api.read)(path, signal);
+  }
+  async function readForRefresh(path, doc, encoding, signal) {
+    if (doc?.large) return readOpenFile(path, encoding, signal);
+    try { return await readTextFile(api, path, encoding, signal); }
+    catch (error) {
+      if (!doc || !api.openFile || !error.message.includes('WORKBENCH_FILE_SIZE')) throw error;
+      return readOpenFile(path, encoding, signal);
+    }
   }
   async function syncGitFile(target, path) {
     const ready = binding;
     try {
       const doc = target.documents.get(path);
       const encoding = doc?.large?.encoding ?? doc?.encoding;
-      const loaded = encoding === 'gbk' && api.openEncodedFile
-        ? await api.openEncodedFile(path, 'gbk') : await (api.openFile || api.read)(path);
+      const loaded = await readOpenFile(path, encoding);
       if (doc) {
         acceptOpenedFile(target, { ...loaded, path });
         target.publish({ kind: 'saved', path });
@@ -695,16 +725,19 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
     }
   }
   async function syncGitFiles(target, paths) {
-    const ready = binding;
+    const ready = binding, failures = [];
     for (const path of paths) {
       if (project !== target || binding !== ready) return;
-      await syncGitFile(target, path);
+      try { await syncGitFile(target, path); }
+      catch (error) { failures.push(`${path} · ${errorText(error, t)}`); }
     }
     for (const path of new Set(paths.map(path => path.split('/').slice(0, -1).join('/')))) {
       if (project !== target || binding !== ready) return;
-      await list(path);
+      try { await list(path); }
+      catch (error) { failures.push(`${path || '.'}/ · ${errorText(error, t)}`); }
     }
-    if (project === target && binding === ready) publish({ tabs: tabs(), status: t('saved') });
+    if (project !== target || binding !== ready) return;
+    publish({ tabs: tabs(), ...(failures.length ? { error: message(t, 'gitSyncFailed', { error: failures.join(' / ') }) } : { status: t('saved') }) });
   }
   async function git(input, signal) {
     const fileEdit = input.action === 'resolveConflict' || input.action === 'restoreHunk' && input.side !== 'staged';
@@ -717,6 +750,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
       if (project !== target || binding !== ready) throw new Error('WORKBENCH_PROJECT_CHANGED');
       signal?.throwIfAborted();
       if (fileEdit ? target.documents.get(input.path)?.dirty : [...target.documents.values()].some(doc => doc.dirty)) throw new Error('WORKBENCH_GIT_UNSAVED');
+      publish({ error: '' });
       try { return await changes.run(input, signal); }
       finally {
         if (project === target && binding === ready) {
@@ -970,7 +1004,6 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
         if (!buffer.large && current === event.path) void showTextBuffer(event.path, buffer).catch(fail);
       }
     }
-    if (event.kind === 'saved' && snapshot.saveConflict === event.path) publish({ saveConflict: null, error: '' });
     if (event.kind === 'files') { forgetFiles(event.path); files.reset(); }
     if (event.kind === 'directory') {
       if (directories.has(event.path) || listings.has(event.path)) void list(event.path).catch(fail);
@@ -987,6 +1020,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
     if (event.kind === 'text') { reading.changed(event.path); if (event.path !== current) void updateIndex(event.path).catch(fail); }
     const large = current === event.path ? documents.get(current) : null;
     publish({ tabs: tabs(), ...(large?.large ? { largeFile: { buffer: large, version: large.version, revision: large.editRevision }, cursor: null, fileFormat: null } : {}),
+      ...(event.kind === 'saved' ? { ...(snapshot.saveConflict === event.path ? { error: '' } : {}), ...clearSaveFailure(event.path) } : {}),
       ...(event.kind === 'saved' && event.path === current ? { status: documents.get(current)?.dirty ? t('unsaved') : t('saved') } : {}) });
   }
   const editing = {
@@ -1180,8 +1214,9 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
       if (!entry) throw new Error('WORKBENCH_RECOVERY_CHANGED');
       await drafts.consume(projectPath, path, entry);
     },
-    draftText(path) {
-      const entry = drafts?.entry(projectPath, path);
+    draftText(path, currentDraft = false) {
+      const doc = currentDraft && project?.documents.get(path);
+      const entry = currentDraft ? (doc?.dirty ? captureDraft(doc) : null) : drafts?.entry(projectPath, path);
       if (!entry) throw new Error('WORKBENCH_RECOVERY_CHANGED');
       return entry.kind === 'large' ? { text: JSON.stringify(entry, null, 2), extension: '.super-code-draft.json' } : entry.text;
     },

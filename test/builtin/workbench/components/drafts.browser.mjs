@@ -193,6 +193,36 @@ try {
       assert.equal(record.diskVersion, 'v1');
       assert.equal(await page.evaluate(() => sessionStorage.getItem('large-changes')), null);
     });
+    await t.test('保存全部遇到大文件冲突可直接下载当前分块改动，重试成功后清除旧报错', async () => {
+      await start('&large-drafts=1'); await ready();
+      await page.locator('[data-tree-path="large.log"] button').click();
+      await page.getByRole('textbox', { name: '大文件正文', exact: true }).fill('本次分块编辑');
+      await page.evaluate(() => sessionStorage.setItem('large-version', 'external-change'));
+      await page.locator('[data-toolbar-action="save"]').first().click();
+      await page.getByText('磁盘内容已变化，已保留编辑；请核对后重新保存', { exact: true }).waitFor();
+      await open();
+      const downloadBlocks = panel().getByRole('button', { name: '下载分块改动', exact: true });
+      assert.ok(await downloadBlocks.isEnabled());
+      await panel().getByRole('button', { name: '保存全部', exact: true }).click();
+      const failure = panel().getByRole('alert').filter({ hasText: 'large.log' });
+      await failure.waitFor();
+      assert.equal(await failure.getByRole('button', { name: '比较并合并', exact: true }).count(), 0);
+      const downloaded = page.waitForEvent('download');
+      await downloadBlocks.click();
+      const download = await downloaded;
+      assert.equal(download.suggestedFilename(), 'large.log.super-code-draft.json');
+      const record = JSON.parse(await readFile(await download.path(), 'utf8'));
+      assert.equal(record.diskVersion, 'v1');
+      assert.deepEqual(record.changes, [{ offset: 0, text: '本次分块编辑' }]);
+      assert.equal(await page.evaluate(() => sessionStorage.getItem('large-changes')), null);
+      await panel().getByText('已开始下载副本', { exact: true }).waitFor();
+      await capture(page, 'batch-large-conflict');
+      await page.evaluate(() => sessionStorage.removeItem('large-version'));
+      await panel().getByRole('button', { name: '保存', exact: true }).click();
+      await panel().getByText('项目中没有未保存文件', { exact: true }).waitFor();
+      assert.equal(await failure.count(), 0);
+      assert.equal(await page.evaluate(() => JSON.parse(sessionStorage.getItem('large-changes'))[0]), '本次分块编辑');
+    });
     await t.test('当前新草稿不能被旧副本覆盖，旧副本仍可下载', async () => {
       await edit('b.ts', '// earlier\n'); await backup('// earlier'); const before = (await record()).entries[0].text;
       await page.reload(); await ready(); await edit('b.ts', '// current\n'); await open();

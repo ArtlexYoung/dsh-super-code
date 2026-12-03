@@ -1,4 +1,5 @@
 import { errorText } from './locales.js';
+import { captureDraft } from './editing/drafts.js';
 
 /** 每个会话一份协调器；分栏和独立窗口订阅它，已离开的项目仍能备份未保存内容。 */
 export function createDraftRecovery(store, t) {
@@ -47,10 +48,7 @@ export function createDraftRecovery(store, t) {
     }
     for (const [path, doc] of tracker.project.documents) {
       if (entries.has(path) || !doc.dirty || !doc.writers.has(tracker.owner)) continue;
-      const encoding = doc.large?.encoding ?? doc.encoding;
-      const common = { path, diskVersion: doc.version, ...(encoding === 'gbk' ? { encoding } : {}) };
-      entries.set(path, doc.large ? { kind: 'large', ...common, block: doc.block, changes: doc.changes() }
-        : { ...common, text: doc.text, original: doc.original });
+      entries.set(path, captureDraft(doc));
     }
     return [...entries.values()];
   }

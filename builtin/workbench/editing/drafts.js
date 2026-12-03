@@ -3,6 +3,13 @@ import { createLargeBuffer } from './large-buffer.js';
 import { asText, textChanges } from './history.js';
 import { readTextFile } from './file-format.js';
 
+export function captureDraft(doc) {
+  const encoding = doc.large?.encoding ?? doc.encoding;
+  const common = { path: doc.path, diskVersion: doc.version, ...(encoding === 'gbk' ? { encoding } : {}) };
+  return doc.large ? { kind: 'large', ...common, block: doc.block, changes: doc.changes() }
+    : { ...common, text: doc.text, original: doc.original };
+}
+
 /** 恢复只进入编辑缓冲，保留原磁盘基线供现有保存冲突流程核对。 */
 export function restoreDraft(editing, entry) {
   const { project, binding, owner } = editing;

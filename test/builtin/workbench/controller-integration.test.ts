@@ -592,6 +592,40 @@ test('真实Git整仓写入同步40个已打开文件时，每个目录只补读
   assert.deepEqual(listings, ['folder'], '共享文件同步不应按文件数反复读取同一目录')
 })
 
+test('Git 切换分支后单个读回或目录列表失败，其余文件和目录仍继续同步', async t => {
+  const paths = ['first/a.ts', 'second/b.ts']
+  const { create, api, write, root, read } = await fixture(t, Object.fromEntries(paths.map(path => [path, 'old\n'])))
+  const controller = await create()
+  const run = async (input: { action: string } & Record<string, unknown>) => {
+    const current = await controller.git({ action: 'status' })
+    return controller.git({ ...input, version: current.state.version })
+  }
+  const author = { name: '测试', email: 'test@example.invalid' }
+  await controller.git({ action: 'init', branch: 'main' })
+  await run({ action: 'stage', paths }); await run({ action: 'commit', message: '基线', author })
+  await run({ action: 'branch', branch: 'alternate' }); await run({ action: 'checkout', branch: 'alternate' })
+  for (const path of paths) await write(path, 'new\n')
+  await writeFile(join(root, 'second/added.ts'), 'added\n')
+  await run({ action: 'stage', paths: [...paths, 'second/added.ts'] }); await run({ action: 'commit', message: '分支修改', author })
+  await run({ action: 'checkout', branch: 'main' })
+  for (const path of paths) { await controller.visit({ file: path }); controller.keepTab(path) }
+  await controller.list('second')
+  const readFile = api.read, list = api.list
+  api.read = (path, signal) => path === paths[0] ? Promise.reject(new Error('read failed')) : readFile(path, signal)
+  api.list = (path, signal) => path === 'first' ? Promise.reject(new Error('list failed')) : list(path, signal)
+  const result = await run({ action: 'checkout', branch: 'alternate' })
+  assert.equal(result.kind, 'state')
+  assert.equal(await read(paths[0]), 'new\n')
+  assert.equal(controller.documents.get(paths[0]).text, 'old\n')
+  assert.equal(controller.documents.get(paths[1]).text, 'new\n')
+  assert.ok(controller.snapshot().directories.get('second').entries.some((entry: { path: string }) => entry.path === 'second/added.ts'))
+  assert.equal(controller.snapshot().error, 'gitSyncFailed')
+  api.read = readFile; api.list = list
+  await controller.refresh()
+  assert.equal(controller.documents.get(paths[0]).text, 'new\n')
+  assert.equal(controller.snapshot().error, '')
+})
+
 test('真实磁盘与两个控制器：共享未保存缓冲在磁盘文件移除后仍能打开', async t => {
   const { create, root } = await fixture(t), first = await create(), second = await create()
   await first.visit({ file: 'main.ts' }); edit(first, 0, 0, '// retained\n')
@@ -1369,6 +1403,28 @@ test('磁盘文件已移除后，刷新目录仍保留两个视图中未保存�
     assert.ok(view.snapshot().tabs.some((tab: { path: string; dirty: boolean }) => tab.path === path && tab.dirty))
     assert.ok((await view.readLarge(path, 0)).text.startsWith('未保存\n'))
   }
+})
+
+test('刷新会重新读取干净的大文件并在跨越分块阈值时切换编辑器', async t => {
+  const path = 'large.txt', original = 'part\n'.repeat(440_000)
+  const { create, files, write } = await fixture(t, { [path]: original })
+  const view = await create({
+    openFile: (file: string, signal?: AbortSignal) => files.open('demo', file, signal),
+    largeBlock: (file: string, input: unknown, signal?: AbortSignal) => files.largeBlock('demo', file, input, signal),
+  })
+  await view.visit({ file: path })
+  const version = view.snapshot().largeFile.version
+  await write(path, '更新\n' + original)
+  await view.refresh()
+  assert.notEqual(view.snapshot().largeFile.version, version)
+  assert.ok((await view.readLarge(path, 0)).text.startsWith('更新\n'))
+  await write(path, 'small\n')
+  await view.refresh()
+  await waitFor(() => text(view) === 'small\n' && !view.snapshot().largeFile, '大文件缩小后应显示普通编辑器')
+  await write(path, original)
+  await view.refresh()
+  assert.equal(view.snapshot().largeFile.buffer.large.size, Buffer.byteLength(original))
+  assert.ok((await view.readLarge(path, 0)).text.startsWith('part\n'))
 })
 
 test('换工作区后可以立即格式化同名文件，旧请求结束不清除新请求的进度', async t => {

@@ -53,7 +53,8 @@ function SaveResult({ result, unsaved, workbench, busy, Button, t }) {
 
 function RecoveryCopies({ state, unsaved, workbench, busy, run, download, Button, t }) {
   const status = state.loading ? 'loading' : state.busy ? 'draftBackingUp' : state.updatedAt ? 'draftBackedUp' : 'draftNoBackup';
-  return <section className="sc-wb-draft-backups"><header><strong>{t('draftRecovery')}</strong><Button disabled={busy || state.busy || state.loading} onClick={() => { void run('draftCheckingBackups', workbench.retryDrafts); }}>{t('resumeRetry')}</Button></header>
+  const retryingBlocked = busy || state.busy || state.loading;
+  return <section className="sc-wb-draft-backups"><header><strong>{t('draftRecovery')}</strong><Button aria-disabled={retryingBlocked} onClick={() => { if (!retryingBlocked) void run('draftCheckingBackups', workbench.retryDrafts); }}>{t('resumeRetry')}</Button></header>
     <p role={state.error ? 'alert' : 'status'}>{state.error || t(status)}</p>
     {state.candidates.some(path => unsaved.some(item => item.path === path)) && <p role="alert">{t('draftPendingCollision')}</p>}
     <ul>{state.candidates.map(path => <RecoveryCopy key={path} path={path} blocked={state.blocked} workbench={workbench} busy={busy} run={run} download={download} Button={Button} t={t} />)}</ul>

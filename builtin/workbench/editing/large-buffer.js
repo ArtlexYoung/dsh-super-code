@@ -28,6 +28,7 @@ export function createLargeBuffer(file, api) {
   const buffer = {
     path: file.path, version: file.version, large: file.large, block: 0, writers: new Set(),
     get dirty() { return edits.size > 0; },
+    get saving() { return saving; },
     get editRevision() { return revision; },
     get text() { return ''; }, get original() { return ''; },
     changes() { return [...edits].map(([block, edit]) => ({ offset: block * buffer.large.blockBytes, text: edit.text })); },

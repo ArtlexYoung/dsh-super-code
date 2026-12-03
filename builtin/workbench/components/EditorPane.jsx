@@ -14,6 +14,7 @@ import { LargeEditor } from './LargeEditor.jsx';
 import { MarkdownPreview } from './MarkdownPreview.jsx';
 import { EmptyWorkspace } from './WorkspaceRecovery.jsx';
 import { groupRect } from '../editor/groups.js';
+import { isSavingCurrentFile } from '../commands.js';
 
 export async function openGroupTab(pane, item) {
   const workbench = pane.workbench;
@@ -115,7 +116,7 @@ export function EditorPane({ pane, rect, groups, active, hidden, drop, drag, spl
       {snapshot.tabs.some(tab => tab.kind === 'browser') && <div className="sc-wb-browser-host" hidden={!browser || hidden}>
         <BrowserPanel api={workbench.browser} active={browser && !hidden && !children} resizing={active} Button={Button} t={t} revealConversation={revealConversation} />
       </div>}
-      {snapshot.largeFile && <LargeEditor key={file} path={file} {...snapshot.largeFile} saving={snapshot.savingPath === file} workbench={workbench} Button={Button} t={t} />}
+      {snapshot.largeFile && <LargeEditor key={file} path={file} {...snapshot.largeFile} saving={isSavingCurrentFile(snapshot)} workbench={workbench} Button={Button} t={t} />}
       {preview}
       {snapshot.openingFile && <div aria-hidden="true" className="sc-wb-file-opening"><span className="sc-action-wait">
         <span>{message(t, 'openingFile', { file: snapshot.openingFile.split('/').at(-1) })}</span>

@@ -529,7 +529,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
       for (const path of [...directories.keys()].filter(Boolean)) {
         if (target.locked) await waitForFileChanges();
         try { await list(path, abort.signal); }
-        catch (error) { if (abort.signal.aborted) throw error; directories.delete(path); partial = true; }
+        catch (error) { if (abort.signal.aborted) throw error; partial = true; }
       }
       const paths = new Set(listing.files);
       for (const path of [...index.files.keys()]) if (!paths.has(path) && !documents.has(path)) index.remove(path);
@@ -647,8 +647,15 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
     if (!doc || !doc.dirty) return;
     publish({ savingPath: path, error: '' });
     let result;
-    try { if (doc.large) await doc.save(); else result = await api.save({ path, text: doc.text, version: doc.version, ...(doc.encoding !== 'utf8' ? { encoding: doc.encoding } : {}) }); }
+    try {
+      if (doc.large) {
+        const writing = doc.save();
+        target.publish({ kind: 'largeSaving', path, source: origin });
+        await writing;
+      } else result = await api.save({ path, text: doc.text, version: doc.version, ...(doc.encoding !== 'utf8' ? { encoding: doc.encoding } : {}) });
+    }
     catch (error) {
+      if (doc.large) target.publish({ kind: 'largeSaving', path, source: origin });
       if (project === target) publish({ savingPath: null, ...(!doc.large && isSaveConflict(error) ? { saveConflict: path } : {}) });
       throw error;
     }
@@ -656,7 +663,9 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
     if (!doc.dirty) doc.writers.clear();
     target.publish({ kind: 'saved', path, source: origin });
     if (project === target) {
-      publish({ savingPath: null, ...(doc.large && current === path ? { largeFile: { buffer: doc, version: doc.version } } : {}), tabs: tabs(), status: doc.dirty ? t('unsaved') : t('saved'), error: '', ...clearSaveFailure(path) });
+      publish({ savingPath: null, ...(current === path ? {
+        ...(doc.large ? { largeFile: { buffer: doc, version: doc.version } } : {}), status: t(doc.dirty ? 'unsaved' : 'saved'),
+      } : {}), tabs: tabs(), error: '', ...clearSaveFailure(path) });
       changes.invalidate();
     }
   }
@@ -1004,6 +1013,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
     }
     if (event.kind === 'lock') { if (event.locked) assistant.switchFile(); editor?.readonly(event.locked); return; }
     if (event.source === origin) return;
+    if (event.kind === 'largeSaving' && event.path !== current) return;
     if (event.kind === 'largeEdit' && documents.has(event.path)) {
       const buffer = project.documents.get(event.path);
       if (buffer && buffer !== documents.get(event.path)) {

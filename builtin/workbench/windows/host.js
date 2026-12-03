@@ -86,7 +86,7 @@ function createHost(workbench, transmit, close, metadata, onReady) {
       patch.snapshot = { ...patch.snapshot, window: null };
       if (patch.snapshot.largeFile) {
         const { buffer, version, revision, jump } = patch.snapshot.largeFile;
-        patch.snapshot.largeFile = { version, revision, jump, buffer: { large: buffer.large, block: buffer.block, dirty: buffer.dirty } };
+        patch.snapshot.largeFile = { version, revision, jump, buffer: { large: buffer.large, block: buffer.block, dirty: buffer.dirty, saving: buffer.saving } };
       }
       patch.threads = workbench.assistant.threads();
       patch.documents = [...workbench.documents].map(([path, doc]) => [path, { dirty: doc.dirty }]);

@@ -176,6 +176,7 @@ const FileExplorer = memo(function FileExplorer({ currentFile, directories, foll
     if (!action) return;
     event.preventDefault(); event.stopPropagation(); action();
   }
+  const incomplete = Boolean(search.error || search.truncated);
   return <div className="sc-wb-files" lang={lang} onContextMenu={event => {
     if (event.target.closest('input')) return;
     event.preventDefault(); event.stopPropagation(); workbench.menu({ path: '', type: 'directory', x: event.clientX, y: event.clientY });
@@ -199,10 +200,10 @@ const FileExplorer = memo(function FileExplorer({ currentFile, directories, foll
     </div>
     </Directory>
     {filtering && <>
-      <div className="sc-wb-file-search-status sc-wb-file-search-info"><span role="status" className={searching ? 'sc-action-wait' : undefined}>{searching ? t('fileSearching') : message(t, 'fileSearchCount', { count: matches.length })}</span><small>{t('locationKeys')}</small></div>
+      <div className="sc-wb-file-search-status sc-wb-file-search-info"><span role="status" className={searching ? 'sc-action-wait' : undefined}>{searching ? t('fileSearching') : message(t, incomplete ? 'fileSearchPartialCount' : 'fileSearchCount', { count: matches.length })}</span><small>{t('locationKeys')}</small></div>
       {search.error && <div className="sc-wb-file-search-status" role="alert" title={errorText(search.error, t)}>{t('fileSearchFailed')}<Button title={t('fileSearchRetry')} onClick={() => workbench.files.reset()}>{t('fileSearchRetry')}</Button></div>}
       {search.truncated && <div className="sc-wb-file-search-status">{t('fileSearchLimit')}</div>}
-      {!searching && !matches.length && <p className="sc-wb-file-search-status">{t('noResults')}</p>}
+      {!searching && !incomplete && !matches.length && <p className="sc-wb-file-search-status">{t('noResults')}</p>}
       <div ref={list} id={id} role="listbox" aria-label={t('fileSearch')} aria-busy={searching} aria-activedescendant={activeId} tabIndex={0} className="sc-wb-file-results" onKeyDown={keydown}>
       <FileList key={query} className="sc-wb-file-matches" items={matches} rowHeight={42} focusKey={active?.path} visible={setRendered}>{({ path }, row) => <File path={path} current={currentFile} workbench={workbench} Button={Button}
         id={`${id}-${row}`} role="option" aria-selected={active?.path === path} aria-posinset={row + 1} aria-setsize={matches.length} tabIndex={-1} onFocus={() => choose(row)}>

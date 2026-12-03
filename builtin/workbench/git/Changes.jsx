@@ -80,6 +80,7 @@ export function Comparison({ comparison, workbench, Button, t, palette }) {
 export function FileChanges({ workbench, Button, Select, t, revision, expanded, toggle, standalone = false }) {
   const state = useSyncExternalStore(workbench.subscribe, workbench.snapshot), { preferences } = state, { palette } = preferences;
   const store = workbench.changes, snapshot = useSyncExternalStore(store.subscribe, store.snapshot);
+  const readError = snapshot.error || snapshot.statsError;
   const [source, setSource] = useState('all');
   const comparison = state.panel?.kind === 'diff' && state.panel.origin === 'sidebar' ? state.panel : null;
   const [localOpen, setOpen] = useState(false), [text, setText] = useState('');
@@ -135,7 +136,7 @@ export function FileChanges({ workbench, Button, Select, t, revision, expanded, 
       <Button title={t('changesRefresh')} disabled={snapshot.busy} aria-busy={snapshot.busy} data-action-refresh="" onClick={() => { void store.refresh(); }}><Icon name="refresh" /></Button></div>
     {snapshot.sources.length > 0 && <div className="sc-wb-changes-filter"><Select label={t('gitSource')} value={source} onChange={setSource}
       choices={[["all", t('gitAll')], ['unknown', t('gitUnknown')], ...snapshot.sources.map(item => [item.id, item.name])]} /></div>}
-    {snapshot.error && <p className="sc-wb-error" role="alert">{snapshot.error}</p>}
+    {readError && <p className="sc-wb-error" role="alert">{readError}</p>}
     {open && <FileList items={rows} rowHeight={38} visible={visible} className="sc-wb-changes-list">{file => {
       const stat = snapshot.stats.get(file.path), sources = associated.get(file.path) || [];
       const status = file.conflict ? 'U' : !file.worktree ? 'D' : !file.head ? 'A' : 'M';

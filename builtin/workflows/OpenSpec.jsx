@@ -1,5 +1,5 @@
 import { useContentMotion, useSlidingSelection } from '../ui/motion.js';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Compose } from './Compose.jsx';
 import { readChange, readChanges } from './spec-files.js';
 import { skillAvailability } from './model.js';
@@ -73,27 +73,27 @@ function TaskSummary({ tasks, openTasks, text }) {
 }
 
 function useChangeDocuments(api, path, revision) {
-  const [state, setState] = useState({ status: 'loading' });
+  const [state, setState] = useState(null), [attempt, setAttempt] = useState(0);
+  const request = useMemo(() => ({ path, api, revision }), [api, path, revision, attempt]);
+  const belongsToChange = previous => previous && previous.request.path === path && previous.request.api === api;
   useEffect(() => {
     if (!path) return;
     const abort = new AbortController();
-    const request = { path, api, revision };
     const showDocuments = documents => {
-      if (!abort.signal.aborted) setState({ ...request, status: 'loading-tasks', documents });
+      if (!abort.signal.aborted) setState({ request, status: 'loading-tasks', documents });
     };
     void readChange(api, path, abort.signal, showDocuments)
-      .then(value => { if (!abort.signal.aborted) setState({ ...request, status: 'ready', ...value }); })
+      .then(value => { if (!abort.signal.aborted) setState({ request, status: 'ready', ...value }); })
       .catch(() => {
         if (abort.signal.aborted) return;
-        setState(previous => {
-          if (previous.path !== path || previous.api !== api) return { ...request, status: 'error' };
-          return { ...previous, ...request, status: previous.revision === revision && previous.status === 'loading-tasks' ? 'tasks-error' : 'error' };
-        });
+        setState(previous => ({ ...(belongsToChange(previous) ? previous : null), request,
+          status: previous?.request === request && previous.status === 'loading-tasks' ? 'tasks-error' : 'error' }));
       });
     return () => abort.abort();
-  }, [api, path, revision]);
-  if (state.path !== path || state.api !== api) return { status: 'loading' };
-  return state.revision === revision ? state : { ...state, status: 'loading' };
+  }, [request]);
+  const current = belongsToChange(state) ? state : null;
+  const visible = current?.request === request ? current : { ...current, status: 'loading' };
+  return { ...visible, revision, retry: () => setAttempt(value => value + 1) };
 }
 
 function ChangeDocuments({ state, memory, api, change, openFile, text, MarkdownText }) {
@@ -104,20 +104,20 @@ function ChangeDocuments({ state, memory, api, change, openFile, text, MarkdownT
     || state.documents?.find(file => file.name === 'proposal.md') || state.documents?.[0];
   useSlidingSelection(tabs, document?.path, undefined, state.documents);
   const feedback = state.status === 'loading' ? <p className="sc-action-wait" role="status">{text('正在读取变更文档…', 'Reading change documents…')}</p>
-    : state.status === 'error' ? <p role="alert">{text('未能读取变更文档，请刷新重试。', 'Could not read change documents. Refresh to retry.')}</p> : null;
+    : state.status === 'error' ? <p><span role="alert">{text('未能读取变更文档。', 'Could not read change documents.')}</span>{' '}<button type="button" onClick={state.retry}>{text('重试变更文档', 'Retry change documents')}</button></p> : null;
   if (!state.documents) return feedback;
   return <>
     {feedback}
     <nav ref={tabs} className="sc-spec-document-tabs sc-sliding-selection" aria-label={text('变更文档', 'Change documents')}>{state.documents.map(file => <button key={file.path} type="button" aria-pressed={document?.path === file.path} onClick={() => { select(file.path); setHistory([]); }}>{file.path.slice(change.path.length + 1)}</button>)}</nav>
     {state.tasks !== undefined && <TaskSummary tasks={state.tasks} openTasks={() => openFile(`${change.path}/tasks.md`)} text={text} />}
     {state.status === 'loading-tasks' && <p className="sc-action-wait" role="status">{text('正在读取任务进度…', 'Reading task progress…')}</p>}
-    {state.status === 'tasks-error' && <p role="alert">{text('未能读取任务进度，请刷新重试。', 'Could not read task progress. Refresh to retry.')}</p>}
+    {state.status === 'tasks-error' && <p><span role="alert">{text('未能读取任务进度。', 'Could not read task progress.')}</span>{' '}<button type="button" onClick={state.retry}>{text('重试任务进度', 'Retry task progress')}</button></p>}
     {document ? <Document api={api} path={document.path} revision={state.revision} openFile={openFile} text={text} MarkdownText={MarkdownText} follow={path => {
       if (!state.documents.some(file => file.path === path)) { openFile(path); return false; }
       setHistory(previous => [...previous.slice(-31), document.path]); select(path); return true;
     }} back={history.length ? () => {
       select(history.at(-1)); setHistory(history.slice(0, -1));
-    } : undefined} /> : <p>{text('这个变更还没有 Markdown 文档。', 'This change has no Markdown documents yet.')}</p>}
+    } : undefined} /> : state.status === 'ready' && <p>{text('这个变更还没有 Markdown 文档。', 'This change has no Markdown documents yet.')}</p>}
   </>;
 }
 
@@ -126,10 +126,11 @@ function ChangeIndex({ state, changes, change, archived, showArchived, select, t
   useSlidingSelection(scope, archived);
   const messages = {
     error: text('未能读取当前项目，请刷新重试。', 'Could not read the workspace. Refresh to retry.'),
+    archiveError: text('未能读取已归档的变更，请刷新重试。', 'Could not read archived changes. Refresh to retry.'),
     ready: state.kind === 'missing' ? text('当前项目还没有 OpenSpec 目录。', 'This workspace has no OpenSpec directory yet.') : text('这里还没有变更记录。', 'No changes recorded here yet.'),
   };
   return (<aside className="sc-spec-index"><h3>{text('项目中的变更', 'Project changes')}</h3><div ref={scope} className="sc-spec-scope sc-sliding-selection">{[false, true].map(value => <button key={String(value)} type="button" aria-pressed={archived === value} onClick={() => showArchived(value)}>{text(value ? '已归档' : '进行中', value ? 'Archived' : 'Active')}</button>)}</div>
-      {(state.status === 'error' || !changes.length && state.status === 'ready') && <p role={state.status === 'error' ? 'alert' : 'status'}>{messages[state.status]}</p>}
+      {(state.status === 'error' || state.status === 'archiveError' || !changes.length && state.status === 'ready') && <p role={state.status === 'ready' ? 'status' : 'alert'}>{messages[state.status]}</p>}
       <nav aria-label={text('选择变更', 'Select a change')}>{changes.map(item => <button key={item.path} type="button" aria-pressed={change?.path === item.path} onClick={() => select(item.path)}><span>{item.name}</span></button>)}</nav>
       <details className="sc-spec-local-note"><summary>{text('找不到变更？', 'Missing a change?')}</summary><p>{text('这里只显示当前项目 openspec/changes 中的变更。若项目把变更存放在外部 store，请回到对话中使用 OpenSpec。', 'Only changes under this workspace’s openspec/changes appear here. If the project uses an external store, use OpenSpec in the conversation.')}</p></details>
     </aside>);
@@ -179,10 +180,11 @@ export function OpenSpec({ memory, filesApi, sessionId, revision, goal, facts, r
     void readChanges(filesApi, abort.signal).then(value => { if (!abort.signal.aborted) setState({ ...request, status: 'ready', documentVersion: version, ...value }); }).catch(failed);
     return () => abort.abort();
   }, [filesApi, sessionId, version]);
+  const catalogStatus = status === 'ready' && archived && catalog.archiveFailed ? 'archiveError' : status;
   const documents = useChangeDocuments(filesApi, change?.path, documentVersion);
   return <section className="sc-spec-desk" aria-label={text('变更与文档', 'Changes and documents')}>
     <header className="sc-spec-heading"><p><span>{text('当前项目', 'Workspace')}</span>{facts.cwd || text('当前会话的项目目录', 'Current conversation workspace')}</p><button type="button" disabled={status === 'loading'} aria-busy={status === 'loading'} onClick={() => setRefresh(value => value + 1)}>{status === 'loading' ? <span className="sc-action-wait">{text('正在刷新变更文件…', 'Refreshing change files…')}</span> : text('刷新变更文件', 'Refresh change files') + ' ↻'}</button></header>
-    <div className="sc-spec-workspace"><ChangeIndex state={{ status, kind: catalog?.kind }} changes={changes} change={change} archived={archived} showArchived={showArchived} select={select} text={text} /><main className="sc-spec-content">
+    <div className="sc-spec-workspace"><ChangeIndex state={{ status: catalogStatus, kind: catalog?.kind }} changes={changes} change={change} archived={archived} showArchived={showArchived} select={select} text={text} /><main className="sc-spec-content">
       <ChangeActions onUsed={onUsed} change={change} tasks={documents.tasks} goal={goal} run={run} openFile={openFile} t={t} text={text} skills={skills} native={native} api={api} sessionId={sessionId} useInput={useInput} inputActions={inputActions} openView={openView} refreshing={status !== 'ready' || Boolean(change && documents.status !== 'ready')} />
       {change ? <ChangeDocuments state={documents} memory={memory} api={filesApi} change={change} openFile={openFile} text={text} MarkdownText={MarkdownText} /> : status === 'ready' && <div className="sc-spec-empty"><p>{text('选择一个变更，查看它的需求、方案和任务清单。还没有变更时，可以先梳理想法，或从更多操作中创建方案。', 'Select a change to read its requirements, proposal and tasks. Explore an idea first, or create a proposal from More actions.')}</p></div>}</main></div>
   </section>;

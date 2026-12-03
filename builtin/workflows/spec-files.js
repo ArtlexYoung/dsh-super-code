@@ -20,9 +20,15 @@ export async function readChanges(api, signal) {
   if (listed.truncated) throw new Error('SPEC_DIRECTORY_LIMIT');
   const changes = listed.entries.filter(entry => entry.type === 'directory' && entry.name !== 'archive').map(entry => ({ ...entry, archived: false }));
   if (listed.entries.some(entry => entry.type === 'directory' && entry.name === 'archive')) {
-    const archive = await api.list('openspec/changes/archive', signal);
-    if (archive.truncated) throw new Error('SPEC_DIRECTORY_LIMIT');
-    changes.push(...archive.entries.filter(entry => entry.type === 'directory').map(entry => ({ ...entry, archived: true })));
+    try {
+      const archive = await api.list('openspec/changes/archive', signal);
+      if (archive.truncated) throw new Error('SPEC_DIRECTORY_LIMIT');
+      changes.push(...archive.entries.filter(entry => entry.type === 'directory').map(entry => ({ ...entry, archived: true })));
+    } catch (error) {
+      signal?.throwIfAborted();
+      if (error?.name === 'AbortError') throw error;
+      return { kind: 'ready', changes, archiveFailed: true };
+    }
   }
   return { kind: 'ready', changes };
 }

@@ -66,6 +66,20 @@ try {
       assert.equal(await folder.getByText('重试', { exact: true }).count(), 0);
       assert.equal(await folder.getAttribute('aria-busy'), null);
     });
+    await t.test('目录扫描失败时不显示无结果，恢复后保留原关键词', async () => {
+      await page.evaluate(() => { window.test.holdFolder(); window.test.releaseFolder(true); });
+      await input('a').fill('account/config.ts');
+      await page.getByRole('alert').filter({ hasText: '部分目录未能读取，结果不完整。' }).waitFor();
+      await page.getByRole('status').filter({ hasText: '已找到 0 个文件' }).waitFor();
+      assert.equal(await page.getByText('没有找到结果', { exact: true }).count(), 0);
+      await page.evaluate(() => window.test.releaseFolder());
+      await page.getByRole('button', { name: '重新搜索' }).click();
+      await chosen('a').waitFor();
+      assert.equal(await chosen('a').getAttribute('title'), 'account/config.ts');
+      assert.equal(await input('a').inputValue(), 'account/config.ts');
+      assert.equal(await page.getByRole('alert').count(), 0);
+    });
+
     await t.test('方向键选择第二项并用 Enter 打开，查询框保留焦点直到定位', async () => {
       await input('a').fill('item-'); await tree('a').locator('.sc-wb-file-matches button').first().waitFor(); await ready('a');
       await input('a').press('ArrowDown');

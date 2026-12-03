@@ -20,11 +20,21 @@ let specGate;
 const listSpecFiles=filesApi.list;
 filesApi.list=async(...args)=>{if(specGate)await specGate;return listSpecFiles(...args)};
 window.holdSpec=()=>{let release;specGate=new Promise(resolve=>{release=resolve});window.releaseSpec=()=>{specGate=null;release()}};
+const listWorkingSpec = filesApi.list;
+window.specLists = [];
+const specFailures = new Set();
+window.failSpecPath = (path, fail) => fail ? specFailures.add(path) : specFailures.delete(path);
+filesApi.list = async (path, signal) => {
+  window.specLists.push(path);
+  if (specFailures.has(path)) throw new Error('offline');
+  return listWorkingSpec(path, signal);
+};
 const readSpecDocument = filesApi.read;
 let documentGate;
 window.specDocumentReads = [];
 filesApi.read = async (path, signal) => {
   window.specDocumentReads.push({ path, signal });
+  if (specFailures.has(path)) throw new Error('offline');
   if (documentGate?.path === path) await documentGate.promise;
   return readSpecDocument(path, signal);
 };
@@ -198,6 +208,42 @@ try {
       await page.evaluate(() => window.agentRefreshes().slice(2).forEach(operation => operation.resolve()));
       await section.getByText('Agent 列表已更新。', { exact: true }).waitFor();
       assert.equal(await refresh.textContent(), '✓');
+    } finally { await page.close(); }
+  });
+
+  await test('归档读取失败时 OpenSpec 仍可查看进行中的变更', async () => {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(4000);
+    try {
+      await page.goto(`http://127.0.0.1:${server.address().port}`);
+      await page.evaluate(() => { window.failSpecPath('openspec/changes/archive', true); window.fixture.page('openspec'); });
+      const index = page.locator('.sc-spec-index');
+      await page.getByRole('heading', { name: '保存项目搜索条件', exact: true }).waitFor();
+      assert.equal(await index.getByRole('alert').count(), 0);
+      await index.getByRole('button', { name: '已归档', exact: true }).click();
+      await index.getByRole('alert').filter({ hasText: '未能读取已归档的变更' }).waitFor();
+      await page.evaluate(() => window.failSpecPath('openspec/changes/archive', false));
+      await page.getByRole('button', { name: /刷新变更文件/ }).click();
+      await page.getByRole('heading', { name: '金额排序', exact: true }).waitFor();
+      assert.equal(await index.getByRole('alert').count(), 0);
+    } finally { await page.close(); }
+  });
+
+  await test('OpenSpec 任务读取失败时可原地重试并保留当前文档', async () => {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(4000);
+    try {
+      await page.goto(`http://127.0.0.1:${server.address().port}`);
+      await page.evaluate(() => { window.failSpecPath('openspec/changes/saved-search/tasks.md', true); window.fixture.page('openspec'); });
+      await page.getByRole('button', { name: 'design.md', exact: true }).click();
+      await page.getByRole('heading', { name: '设计', exact: true }).waitFor();
+      await page.getByRole('alert').filter({ hasText: '未能读取任务进度' }).waitFor();
+      const roots = await page.evaluate(() => window.specLists.filter(path => path === '').length);
+      await page.evaluate(() => window.failSpecPath('openspec/changes/saved-search/tasks.md', false));
+      await page.getByRole('button', { name: '重试任务进度', exact: true }).click();
+      await page.getByText('2 / 4 已勾选', { exact: true }).waitFor();
+      assert.equal(await page.getByRole('heading', { name: '设计', exact: true }).isVisible(), true);
+      assert.equal(await page.evaluate(() => window.specLists.filter(path => path === '').length), roots);
     } finally { await page.close(); }
   });
 

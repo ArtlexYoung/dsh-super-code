@@ -118,6 +118,43 @@ test('旧刷新晚到不覆盖较新的写入状态，失败的前台操作也�
   release(); store.dispose()
 })
 
+test('过期的 Git 状态请求失败时保留较新写入的有效状态', async () => {
+  const pending = Promise.withResolvers<never>()
+  const latest = { kind: 'state', state: { version: 'latest', exists: true, changes: [] } }
+  const store = createChanges(async ({ action }: { action: string }) => action === 'status' ? pending.promise : latest,
+    (error: Error) => error.message)
+  try {
+    const refreshing = store.refresh()
+    await store.run({ action: 'stage' })
+    pending.reject(new Error('obsolete status failure'))
+    await refreshing
+    assert.equal(store.snapshot().state?.version, 'latest')
+    assert.equal(store.snapshot().error, '')
+  } finally { store.dispose() }
+})
+
+test('Git 文件行统计自行恢复后清除旧错误，并保留当前仓库状态', async () => {
+  let fail = true
+  const current = { kind: 'state', state: { version: 'current', exists: true, changes: [{ path: 'file' }] } }
+  const store = createChanges(async ({ action }: { action: string }) => {
+    if (action === 'status') return current
+    if (fail) throw new Error('statistics temporarily unavailable')
+    return { kind: 'stats', version: 'current', stats: [{ path: 'file', added: 2 }] }
+  }, (error: Error) => error.message)
+  const release = store.subscribe(() => {})
+  try {
+    await store.refresh()
+    store.visible(['file'])
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(store.snapshot().error || store.snapshot().statsError, 'statistics temporarily unavailable')
+    fail = false
+    store.visible(['file'])
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(store.snapshot().stats.get('file').added, 2)
+    assert.equal(store.snapshot().error || store.snapshot().statsError, '')
+  } finally { release(); store.dispose() }
+})
+
 test('状态读取期间发生保存，即使过了合并窗口也会在读取完成后再次刷新', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const pending = Promise.withResolvers<any>()

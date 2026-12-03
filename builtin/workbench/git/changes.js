@@ -4,7 +4,7 @@ export function isGitRead(action) {
 
 /** 两个侧栏共享仓库快照；只为可见行计算增删数量。 */
 export function createChanges(git, describe) {
-  let snapshot = { state: null, sources: [], stats: new Map(), busy: false, error: '' };
+  let snapshot = { state: null, sources: [], stats: new Map(), busy: false, error: '', statsError: '' };
   let loading, statistics, timer, disposed = false, foreground = 0, stateRequest = 0;
   const subscribers = new Set(), wanted = new Set(), windows = new Map();
   const publish = patch => { if (disposed) return; snapshot = { ...snapshot, ...patch }; for (const listener of subscribers) listener(); };
@@ -16,14 +16,14 @@ export function createChanges(git, describe) {
     if (result.kind !== 'state') return;
     const changed = snapshot.state?.version !== result.state.version;
     if (changed) { statistics?.abort(); statistics = null; wanted.clear(); }
-    publish({ state: result.state, sources: result.sources || [], stats: changed ? new Map() : snapshot.stats, error: '' });
+    publish({ state: result.state, sources: result.sources || [], stats: changed ? new Map() : snapshot.stats, error: '', statsError: changed ? '' : snapshot.statsError });
   }
   async function refresh() {
     if (loading) return loading.work;
     const abort = new AbortController(); publish({ busy: true });
     const work = (async () => {
       try { await run({ action: 'status' }, abort.signal); }
-      catch (error) { if (!abort.signal.aborted) publish({ error: describe(error) }); }
+      catch { /* The current status request reports its own failure. */ }
       finally { if (loading?.abort === abort) { loading = null; publish({ busy: false }); } }
     })();
     loading = { abort, work }; return work;
@@ -35,6 +35,9 @@ export function createChanges(git, describe) {
       const result = await git(input, signal);
       if (!signal?.aborted && sequence === stateRequest) accept(result);
       return result;
+    } catch (error) {
+      if (input.action === 'status' && !signal?.aborted && sequence === stateRequest) publish({ error: describe(error) });
+      throw error;
     } finally { foreground--; updateWanted(); void collect(); }
   }
   function invalidate() {
@@ -60,9 +63,10 @@ export function createChanges(git, describe) {
         for (const value of result.stats) stats.set(value.path, value);
         publish({ stats });
       }
+      if (!abort.signal.aborted && snapshot.statsError) publish({ statsError: '' });
     } catch (error) {
       if (!abort.signal.aborted) {
-        wanted.clear(); publish({ error: describe(error) });
+        wanted.clear(); publish({ statsError: describe(error) });
         if (error.message.includes('WORKBENCH_GIT_STALE')) invalidate();
       }
     } finally { if (statistics === abort) statistics = null; }
@@ -83,7 +87,7 @@ export function createChanges(git, describe) {
     reset() {
       stateRequest++; loading?.abort.abort(); loading = null; statistics?.abort(); statistics = null;
       clearTimeout(timer); timer = null; wanted.clear(); windows.clear();
-      publish({ state: null, sources: [], stats: new Map(), busy: false, error: '' });
+      publish({ state: null, sources: [], stats: new Map(), busy: false, error: '', statsError: '' });
       invalidate();
     },
     visible(paths, owner = 'default') {

@@ -59,7 +59,7 @@ diff --git a/references/implemented-runner.md b/references/implemented-runner.md
 new file mode 100644
 --- /dev/null
 +++ b/references/implemented-runner.md
-@@ -0,0 +1,59 @@
+@@ -0,0 +1,61 @@
 +# 已实现的统一入口
 +
 +适用：目标工作区含 `scripts/checks/run.mjs`，外层含 `acceptance/run.mjs`、`summary.mjs`、`host-leases.mjs`。先核对文件和当前分支，旧分支仍按已有入口执行。下例 `repo` 是插件仓库，`project` 是包含 `source/compatibility_package` 的外层目录；均使用实际绝对路径。
@@ -76,6 +76,8 @@ new file mode 100644
 +node "$project/source/compatibility_package/dsh-super-code/acceptance/run.mjs" run \
 +  --candidate="$candidate_tgz" --source-evidence="$source_report" --output="$run_directory"
 +```
++
++只验本版登记的官方场景时，先用 `plan --scope=current --compact` 看数量和历史缺口数，再用 `run --scope=current` 执行。两条命令都传入同一候选及源码证据。需要操作 macOS 原生桌面时，按已有授权加 `--allow-foreground`。默认 `--scope=all` 会同时登记缺执行器的历史用例。
 +
 +先核对 Suite 的 `versions`、`retiredVersions` 与当前 peer 声明。退役版本保留历史记录，但不能从历史映射回到当前队列。
 +

@@ -37,6 +37,10 @@ function git(input){
 async function request(path,body,signal){const response=await fetch(path,{method:'POST',body:JSON.stringify(body),signal});if(!response.ok)throw new Error('transport unavailable');return response.json()}
 const windows={open:async(native,signal)=>{windowRequests++;await windowGate;if(blocked)throw new Error('WORKBENCH_WINDOW_COMPONENT');return request('/open',{native},signal)},close:id=>request('/close',{id}),send:(id,content,signal)=>request('/send',{id,content},signal),async *events(id,signal){const response=await fetch('/host-events?id='+id,{signal}),reader=response.body.getReader(),decoder=new TextDecoder();let buffer='';for(;;){const result=await reader.read();if(result.done)return;buffer+=decoder.decode(result.value,{stream:true});let at;while((at=buffer.indexOf('\\n'))>=0){const line=buffer.slice(0,at);buffer=buffer.slice(at+1);if(line)yield JSON.parse(line)}}}};
 const api={windows,list:async path=>({entries:path==='src'?[{name:'nested',path:'src/nested',type:'directory'},{name:'main.ts',path:'src/main.ts',type:'file'}]:path==='src/nested'?[{name:'end.ts',path:'src/nested/end.ts',type:'file'}]:path==='docs'?[{name:'guide.md',path:'docs/guide.md',type:'file'}]:roots,truncated:false}),project:async()=>({files:[...texts.keys()],truncated:false}),read:async path=>({path,text:texts.get(path)||'export const row = 1;',version:'v1'}),save:async input=>{texts.set(input.path,input.text);return {...input,version:'v2'}},fileOperation:async()=>({path:'/demo'}),models:async()=>[],assist:async()=>{modelCalls++;return {kind:'text',text:'演示回答'}},async *reading(){modelCalls++;yield {kind:'done'}},git:async input=>git(input),async *searchProject(query){await projectGate;if(query.locations){for(const [path,text]of texts){if(query.buffers?.includes(path))yield{kind:'matches',path,version:'v1',matches:[]};else for(const matches of locationBatches(text,query.search,query.caseSensitive))yield{kind:'matches',path,version:'v1',matches}}yield{kind:'done',scanned:texts.size,skipped:0};return}yield {kind:'file',path:'a.ts',count:1,sample:'export function add',version:'v1'};yield {kind:'done',scanned:1,skipped:0}}};
+const fileOperation=api.fileOperation; let formatGate;
+api.fileOperation=input=>input.action==='format'&&formatGate ? formatGate.promise : fileOperation(input);
+window.holdDirectoryFormat=()=>{formatGate=Promise.withResolvers();formatGate.promise.catch(()=>{});};
+window.finishDirectoryFormat=error=>{const gate=formatGate;formatGate=null;if(error)gate.reject(new Error(error));else gate.resolve({paths:[],skipped:0});};
 const largeReads = [], largeChanges = [], largeSize = 1024 ** 3;
 api.openFile = (...args) => args[0] === 'log.txt' ? Promise.resolve({ path: 'log.txt', version: 'v1', large: { size: largeSize, blockBytes: 65536, writable: true } }) : api.read(...args);
 api.largeBlock = async (_path, { offset }) => { largeReads.push(offset); return { offset, text: ('block ' + offset + '\\r\\n').repeat(500) }; };
@@ -128,6 +132,34 @@ try {
       await verifyMode('编辑并预览', true, true);
       await treeFile('src/main.ts').click();
       assert.equal(await tag.count(), 1);
+    } finally { await page.close(); }
+  });
+  await test('目录转换失败可重试，完成后保留后来打开的面板', async () => {
+    const page = await browser.newPage({ viewport: { width: 1120, height: 820 } });
+    page.setDefaultTimeout(6000);
+    const format = page.locator('.sc-wb-directory-format');
+    const submit = format.getByRole('button', { name: '确定' });
+    try {
+      await page.goto(`http://127.0.0.1:${server.address().port}/`);
+      await page.waitForFunction(() => window.test && !window.test.controller.snapshot().indexing);
+      await page.locator('[data-tree-path="src"] button').click({ button: 'right' });
+      await page.getByText('批量转换文件格式', { exact: true }).click();
+      await page.evaluate(() => window.holdDirectoryFormat());
+      await submit.click();
+      await page.waitForFunction(() => window.test.controller.snapshot().formattingProperties);
+      const locked = await format.getByRole('combobox', { name: '改为' }).isDisabled();
+      await page.evaluate(() => window.finishDirectoryFormat('WORKBENCH_FORMAT_LIMIT'));
+      await format.getByRole('alert').getByText('本批文件过多或过大，请分目录转换。').waitFor();
+      assert.equal(await submit.isEnabled(), true);
+      await page.evaluate(() => window.holdDirectoryFormat());
+      await submit.click();
+      await page.waitForFunction(() => window.test.controller.snapshot().formattingProperties);
+      await page.keyboard.press('Escape');
+      await page.locator('[data-toolbar-action="settings"]').click();
+      await page.evaluate(() => window.finishDirectoryFormat());
+      await page.waitForFunction(() => !window.test.controller.snapshot().formattingProperties);
+      assert.equal(await page.evaluate(() => window.test.controller.snapshot().panel?.kind), 'settings');
+      assert.equal(locked, true);
     } finally { await page.close(); }
   });
   await test('编辑器设置控制标签行数、自动关闭和代码参考线', async () => {

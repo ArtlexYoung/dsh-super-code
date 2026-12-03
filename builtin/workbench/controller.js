@@ -64,7 +64,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
     } });
   let editor, current = null, generation = 0, opening, loadingFile, diskRequest, scanning, timer, preferences = defaults(), disposed = false;
   let history = [], at = -1, moving = false, navigation = Promise.resolve(), binding = Promise.resolve(), requested = 0;
-  let saving, operation, pendingClose;
+  let saving, operation, pendingClose, jsonFormatting;
   let projectPath, resuming;
   let studyReading, previousStudyWrite;
   const studyPins = new Map(), studyErrors = new Map();
@@ -151,7 +151,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
   async function updateIndex(file = current) {
     if (!editor) return;
     const doc = project?.documents.get(file);
-    if (!doc) return;
+    if (!doc || doc.large) return;
     const text = doc.text;
     await index.change(file, text);
     if (file === current && text === documents.get(file)?.text) publish({ symbols: index.declarations(file) });
@@ -244,7 +244,8 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
       if (encoding && doc?.dirty) throw new Error('WORKBENCH_ENCODING_SAVE_FIRST');
       if (!useOpenBuffer && !doc?.dirty && (source || encoding || !doc?.large || fileTabs.isClosed(file))) {
         let result;
-        try { result = source || await untilAborted(() => encoding || doc?.encoding === 'gbk' && api.openEncodedFile ? api.openEncodedFile(file, 'gbk', abort.signal) : (api.openFile || api.read)(file, abort.signal), abort.signal); }
+        const gbk = api.openEncodedFile && (encoding === 'gbk' || (doc?.large?.encoding ?? doc?.encoding) === 'gbk');
+        try { result = source || await untilAborted(() => gbk ? api.openEncodedFile(file, 'gbk', abort.signal) : (api.openFile || api.read)(file, abort.signal), abort.signal); }
         catch (error) { if (abort.signal.aborted) return false; throw error; }
         if (turn !== generation || abort.signal.aborted) return false;
         if (encoding && doc?.dirty) throw new Error('WORKBENCH_ENCODING_SAVE_FIRST');
@@ -533,17 +534,18 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
         abort.signal.throwIfAborted();
         while (!target.locked && reads.size < 8 && nextRead < scanPaths.length) {
           const path = scanPaths[nextRead++], doc = project.documents.get(path);
-          if (doc ? doc.text !== doc.original : cached[path]) continue;
-          const version = doc?.version;
-          const result = Promise.resolve().then(() => api.read(path, abort.signal)).then(file => ({ file }), error => ({ error }));
-          reads.set(path, { doc, version, result });
+          if (doc ? doc.large || doc.dirty : cached[path]) continue;
+          const version = doc?.version, encoding = doc?.encoding;
+          const result = Promise.resolve().then(() => readTextFile(api, path, encoding, abort.signal)).then(file => ({ file }), error => ({ error }));
+          reads.set(path, { doc, version, encoding, result });
         }
       }
       queueReads();
       for (const path of scanPaths) {
         if (target.locked) { await waitForFileChanges(); queueReads(); }
         abort.signal.throwIfAborted();
-        let doc = project.documents.get(path), text; const version = doc?.version;
+        let doc = project.documents.get(path), text;
+        const opened = doc, version = doc?.version, encoding = doc?.encoding;
         const queued = reads.get(path);
         try {
           if (!doc && cached[path]) {
@@ -551,25 +553,28 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
             if (performance.now() - yielding >= 12) { publish({ indexed: index.files.size }); await new Promise(resolve => setTimeout(resolve, 0)); yielding = performance.now(); }
             continue;
           }
+          if (doc?.large) continue;
           let disk;
-          if (doc && doc.text !== doc.original) text = doc.text;
+          if (doc?.dirty) text = doc.text;
           else {
             let loaded;
-            if (queued && queued.doc === doc && queued.version === version) {
+            if (queued && queued.doc === opened && queued.version === version && queued.encoding === encoding) {
               const outcome = await queued.result;
               if ('error' in outcome) throw outcome.error;
               loaded = outcome.file;
             } else {
               if (queued) await queued.result;
               abort.signal.throwIfAborted();
-              loaded = await api.read(path, abort.signal);
+              loaded = await readTextFile(api, path, encoding, abort.signal);
             }
             abort.signal.throwIfAborted();
             if (reads.delete(path)) queueReads();
             disk = loaded;
             doc = project.documents.get(path);
-            text = doc && (doc.text !== doc.original || doc.version !== version) ? doc.text : loaded.text;
-            if (doc && doc.text === doc.original && doc.version === version && doc.version !== loaded.version) {
+            if (doc?.large) continue;
+            const sameBuffer = doc === opened && doc?.version === version && doc?.encoding === encoding;
+            text = doc && (!sameBuffer || doc.dirty) ? doc.text : loaded.text;
+            if (doc && sameBuffer && !doc.dirty && doc.version !== loaded.version) {
               acceptDisk(doc, loaded);
               reading.changed(path);
             }
@@ -583,7 +588,8 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
           }
         } catch (error) {
           if (abort.signal.aborted) throw error;
-          if (error.message.includes('WORKBENCH_NOT_FILE') && doc && doc.text === doc.original && doc.version === version) {
+          doc = target.documents.get(path);
+          if (error.message.includes('WORKBENCH_NOT_FILE') && doc && doc === opened && !doc.large && !doc.dirty && doc.version === version && doc.encoding === encoding) {
             project.documents.delete(path); project.publish({ kind: 'files', path, source: origin }); forgetFiles(path);
           } else partial = true;
         } finally {
@@ -1007,11 +1013,12 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
     if (!projects.has(root.path)) projects.set(root.path, createProject(api, fail, createEnvironmentPreference(localStorage, root.path)));
     unsubscribeProject(); const previous = project; project = projects.get(root.path); unsubscribeProject = project.subscribe(projectChanged);
     if (previous && previous !== project) {
-      cancelDiskCheck(); controller.groups?.reset();
+      cancelDiskCheck(); scanning?.abort(); controller.groups?.reset();
+      jsonFormatting = null;
       const paths = [...documents.keys()]; projectViews.get(previous)?.delete(documents); documents.clear(); collectBuffers(previous, paths);
       states.clear(); locations.clear(); fileTabs.clear(); closedTabs.clear(); pendingClose = null; directories.clear(); listings.clear(); current = null; history = []; at = -1; editor?.dispose();
       changes.reset();
-      publish({ file: null, largeFile: null, openingFile: null, searchQuery: { ...projectSearchDefaults }, recentFiles: [], tabs: [], symbols: [], cursor: null, closingFile: null, fileClipboard: null, fileMenu: null, panel: null, saveConflict: null, saveBatch: null, savingPath: null, formattingProperties: false, directories: new Map(directories), rootListingError: '', error: '', status: t('ready') });
+      publish({ file: null, largeFile: null, openingFile: null, searchQuery: { ...projectSearchDefaults }, recentFiles: [], tabs: [], symbols: [], cursor: null, closingFile: null, fileClipboard: null, fileMenu: null, panel: null, saveConflict: null, saveBatch: null, savingPath: null, formattingProperties: false, formattingJson: null, directories: new Map(directories), rootListingError: '', error: '', status: t('ready') });
     }
     if (!projectViews.has(project)) projectViews.set(project, new Set());
     projectViews.get(project).add(documents);
@@ -1199,37 +1206,49 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
     },
     cancelCloseFile() { pendingClose = null; publish({ closingFile: null }); },
     openAsGbk: api.openEncodedFile ? file => visit({ file, kind: 'file', encoding: 'gbk' }) : undefined,
-    async formatFileProperties(path, format, recursive = false) {
+    async formatFileProperties(path, format, recursive = false, panelId) {
       if (!project || snapshot.formattingProperties) throw new Error('WORKBENCH_FILE_BUSY');
       const ready = binding;
       publish({ formattingProperties: true, error: '' });
       try {
         const result = await fileOperation({ action: 'format', path, format, recursive });
-        if (binding === ready) publish({ status: message(t, 'fileFormatApplied', { count: result.paths.length, skipped: result.skipped }) });
+        if (binding === ready) publish({
+          status: message(t, 'fileFormatApplied', { count: result.paths.length, skipped: result.skipped }),
+          ...(panelId && snapshot.panel?.id === panelId ? { panel: null } : {}),
+        });
+      } catch (error) {
+        if (panelId && binding === ready && snapshot.panel?.id !== panelId) fail(error);
+        throw error;
       } finally { if (binding === ready) publish({ formattingProperties: false }); }
     },
     async formatJson() {
       const path = current, target = project, doc = documents.get(path), style = preferences.jsonStyle;
-      if (!doc || snapshot.formattingJson || !api.formatJson || operation || target.locked) return;
+      if (!doc || jsonFormatting || !api.formatJson || operation || target.locked) return;
       if (doc.large && doc.dirty) throw new Error('WORKBENCH_JSON_SAVE_FIRST');
       const view = editor?.view, start = view?.state.doc;
-      const text = doc.large ? null : doc.text, version = doc.version;
+      const text = doc.large ? null : doc.text, version = doc.version, ready = binding;
+      const request = Symbol('json formatting');
+      jsonFormatting = request;
+      const ownsStatus = () => !disposed && jsonFormatting === request;
       publish({ formattingJson: path, error: '' });
       try {
         if (!doc.large) {
           try {
             const result = await api.formatJson(path, { kind: 'buffer', text, style, ...(doc.encoding && doc.encoding !== 'utf8' ? { encoding: doc.encoding } : {}) });
-            if (project !== target || path !== current || editor?.view !== view || view.state.doc !== start || doc.text !== text) throw new Error('WORKBENCH_TAB_CHANGED');
+            if (!ownsStatus()) return;
+            if (binding !== ready || path !== current || editor?.view !== view || view.state.doc !== start || doc.text !== text) throw new Error('WORKBENCH_TAB_CHANGED');
             const formatted = asText(result.text);
             if (!start.eq(formatted)) view.dispatch({ changes: { from: 0, to: start.length, insert: formatted } });
             return;
           } catch (failure) {
+            if (!ownsStatus()) return;
             if (!failure.message.includes('WORKBENCH_FILE_SIZE')) throw failure;
             if (doc.dirty) throw new Error('WORKBENCH_JSON_SAVE_FIRST');
           }
         }
         await target.exclusive(async () => {
-          if (doc.dirty || doc.version !== version || project !== target || target.documents.get(path) !== doc) throw new Error('WORKBENCH_TAB_CHANGED');
+          if (!ownsStatus()) return;
+          if (binding !== ready || doc.dirty || doc.version !== version || target.documents.get(path) !== doc) throw new Error('WORKBENCH_TAB_CHANGED');
           const result = await api.formatJson(path, { kind: 'file', version, style, ...(doc.encoding === 'gbk' || doc.large?.encoding === 'gbk' ? { encoding: 'gbk' } : {}) });
           if (doc.large) doc.replace(result);
           else {
@@ -1239,7 +1258,11 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
           }
           target.publish({ kind: 'saved', path });
         });
-      } finally { publish({ formattingJson: null }); }
+      } catch (error) {
+        if (ownsStatus()) throw error;
+      } finally {
+        if (ownsStatus()) { jsonFormatting = null; publish({ formattingJson: null }); }
+      }
     },
     async locateLargeLine(path, line, signal) {
       const doc = documents.get(path);

@@ -17,13 +17,19 @@ export function FileFormatStatus({ workbench, snapshot, t }) {
 export function DirectoryFormat({ dialog, workbench, Button, t }) {
   const [kind, setKind] = useState('eol'), [value, setValue] = useState('lf'), [busy, setBusy] = useState(false), [error, setError] = useState('');
   return <form className="sc-wb-directory-format" onSubmit={event => {
-    event.preventDefault(); setBusy(true); setError('');
-    void workbench.formatFileProperties(dialog.path, { kind, value }, true).then(() => workbench.panel(null), error => { setError(errorText(error, t)); setBusy(false); });
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true); setError('');
+    void workbench.formatFileProperties(dialog.path, { kind, value }, true, dialog.id).catch(error => {
+      if (workbench.snapshot().panel?.id === dialog.id) setError(errorText(error, t));
+    }).finally(() => {
+      if (workbench.snapshot().panel?.id === dialog.id) setBusy(false);
+    });
   }}>
-    <label>{t('fileFormatAttribute')} <select aria-label={t('fileFormatAttribute')} value={kind} onChange={event => { setKind(event.target.value); setValue(fileFormatChoices[event.target.value][0][0]); }}>
+    <label>{t('fileFormatAttribute')} <select aria-label={t('fileFormatAttribute')} disabled={busy} value={kind} onChange={event => { setKind(event.target.value); setValue(fileFormatChoices[event.target.value][0][0]); }}>
       {Object.keys(fileFormatChoices).map(key => <option key={key} value={key}>{t(`fileFormat_${key}`)}</option>)}
     </select></label>
-    <label>{t('fileFormatTarget')} <select aria-label={t('fileFormatTarget')} value={value} onChange={event => setValue(event.target.value)}>{fileFormatChoices[kind].map(([key, label]) => <option key={key} value={key}>{kind === 'indent' ? t(label) : label}</option>)}</select></label>
+    <label>{t('fileFormatTarget')} <select aria-label={t('fileFormatTarget')} disabled={busy} value={value} onChange={event => setValue(event.target.value)}>{fileFormatChoices[kind].map(([key, label]) => <option key={key} value={key}>{kind === 'indent' ? t(label) : label}</option>)}</select></label>
     <p>{t('directoryFormatHint')}</p>
     {error && <p role="alert">{error}</p>}
     <footer><Button type="button" disabled={busy} onClick={() => workbench.panel(null)}>{t('fileCancel')}</Button><Button type="submit" disabled={busy} className="sc-wb-primary">{t(busy ? 'working' : 'fileConfirm')}</Button></footer>

@@ -1334,3 +1334,69 @@ test('按 GBK 打开的文件发生保存冲突后，按原编码读取并合并
   await view.save()
   assert.deepEqual(await readFile(path), Buffer.concat([Buffer.from('draft '), Buffer.from([0xc2, 0xa9]), Buffer.from('\nafter external\n')]))
 })
+
+test('刷新保留已选择的 GBK 解码，外部修改后仍按 GBK 保存', async t => {
+  const { create, files, root } = await fixture(t, { 'text.txt': '' })
+  const path = join(root, 'text.txt')
+  await writeFile(path, Buffer.from('c2a131', 'hex'))
+  const controller = await create({ openEncodedFile: (path: string, encoding: 'gbk', signal?: AbortSignal) => files.open('demo', path, signal, encoding) })
+  await controller.openAsGbk('text.txt')
+  assert.equal(text(controller), '隆1')
+  await writeFile(path, Buffer.from('c2a13232', 'hex'))
+  await controller.refresh()
+  assert.equal(text(controller), '隆22')
+  assert.equal(controller.snapshot().fileFormat.encoding, 'gbk')
+  edit(controller, 3, 3, '中')
+  await controller.save()
+  assert.deepEqual(await readFile(path), Buffer.from('c2a13232d6d0', 'hex'))
+})
+
+test('磁盘文件已移除后，刷新目录仍保留两个视图中未保存的分块编辑', async t => {
+  const path = 'large.txt'
+  const { create, files, root } = await fixture(t, { [path]: 'part\n'.repeat(440_000) })
+  const api = {
+    openFile: (file: string, signal?: AbortSignal) => files.open('demo', file, signal),
+    largeBlock: (file: string, input: unknown, signal?: AbortSignal) => files.largeBlock('demo', file, input, signal),
+  }
+  const first = await create(api), second = await create(api)
+  await first.visit({ file: path }); await second.visit({ file: path })
+  const original = await first.readLarge(path, 0), version = first.snapshot().largeFile.version
+  first.editLarge(path, version, 0, original.text, '未保存\n' + original.text)
+  await rm(join(root, path))
+  await first.refresh()
+  for (const view of [first, second]) {
+    assert.equal(view.snapshot().file, path)
+    assert.ok(view.snapshot().tabs.some((tab: { path: string; dirty: boolean }) => tab.path === path && tab.dirty))
+    assert.ok((await view.readLarge(path, 0)).text.startsWith('未保存\n'))
+  }
+})
+
+test('换工作区后可以立即格式化同名文件，旧请求结束不清除新请求的进度', async t => {
+  const path = 'main.json'
+  const { create, api, root } = await fixture(t, { [path]: '{"name":1}' })
+  let worktree = root
+  const previous = Promise.withResolvers<{ text: string }>(), next = Promise.withResolvers<{ text: string }>()
+  let requests = 0
+  const controller = await create({
+    fileOperation: (input: { action: string; path: string }) => input.action === 'absolutePath' ? Promise.resolve({ path: worktree }) : api.fileOperation(input),
+    formatJson: () => (++requests === 1 ? previous : next).promise,
+  })
+  await controller.visit({ file: path })
+  const oldFormat = controller.formatJson(); const oldResult = oldFormat.catch((error: Error) => error)
+  assert.equal(controller.snapshot().formattingJson, path)
+  worktree = `${root}-second`
+  await controller.attach({}, {})
+  await controller.visit({ file: path })
+  const newFormat = controller.formatJson()
+  const calls = requests
+  previous.resolve({ text: '{"old":2}' })
+  const superseded = await oldResult
+  const pending = controller.snapshot().formattingJson
+  next.resolve({ text: '{ "name": 1 }' })
+  await newFormat
+  assert.equal(calls, 2)
+  assert.equal(superseded, undefined)
+  assert.equal(pending, path)
+  assert.equal(text(controller), '{ "name": 1 }')
+  assert.equal(controller.snapshot().formattingJson, null)
+})

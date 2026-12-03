@@ -429,7 +429,11 @@ try {
       await pstack.press('Space');
       await skills.locator('#super-code-skill-pstackSkills:not(:checked)').waitFor();
       await page.waitForFunction(() => window.skillSyncCalls === 2);
-      await page.evaluate(() => window.releaseFirstSkillSync('error'));
+      await waiting.waitFor();
+      await page.evaluate(async () => {
+        window.releaseFirstSkillSync('error');
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      });
       assert.equal(await waiting.isVisible(), true);
       assert.equal(await skills.getByText('部分 Skill 未能同步', { exact: false }).count(), 0);
       await page.evaluate(() => window.releaseSkillSync('ready'));

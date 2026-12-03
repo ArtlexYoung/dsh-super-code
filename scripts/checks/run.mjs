@@ -1,3 +1,4 @@
+import { runBrowserScripts } from './browser.mjs';
 import { behaviorKey, inheritedCheck } from './reuse.mjs';
 import { mkdir, mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -17,19 +18,19 @@ function commandFor(root, check, suites) {
   return [process.execPath, packageExecutable(root, check.command[0], check.command[1]), ...check.command.slice(2)];
 }
 
-async function executeCheck(check, report, env, signal) {
+async function executeCheck(check, report, env, signal, { key, previous }) {
   const directory = resolve(report.reportPath, '..'), root = report.root;
   const log = join(directory, `${check.id}.log`), startedAt = new Date().toISOString();
   report.activeCheck = check.id; await saveJson(report.reportPath, report);
   try {
-    const results = [];
     if (check.suite === 'browser') {
-      for (const [index, file] of report.suites.browser.entries()) {
-        results.push(await runCommand([process.execPath, file], { root, env, signal, log: join(directory, `browser-${index}.log`) }));
-      }
-    } else results.push(await runCommand(commandFor(root, check, report.suites), { root, log, env, signal }));
-    for (const row of results) row.logSha256 = await fileDigest(row.log);
-    report.checks.push({ id: check.id, status: 'passed', startedAt, elapsedMs: results.reduce((sum, row) => sum + row.elapsedMs, 0), logs: results });
+      const logs = await runBrowserScripts(report.suites.browser, { root, directory, env, signal, previous, key });
+      const failed = logs.filter(row => row.status === 'failed').map(row => row.file);
+      report.checks.push({ id: check.id, status: failed.length ? 'failed' : 'passed', startedAt, elapsedMs: logs.reduce((total, row) => total + row.elapsedMs, 0), logs, failed });
+      return;
+    }
+    const result = await runCommand(commandFor(root, check, report.suites), { root, log, env, signal });
+    report.checks.push({ id: check.id, status: 'passed', startedAt, elapsedMs: result.elapsedMs, logs: [{ ...result, logSha256: await fileDigest(log) }] });
   } catch (error) {
     report.checks.push({ id: check.id, status: 'failed', startedAt, log, error: error.message });
     if (signal?.aborted) throw error;
@@ -84,7 +85,7 @@ export async function runChecks({ root, mode = 'full', output, candidatePath, si
       const key = behaviorKey(check, report.inputs, report.build);
       const inherited = !force && await inheritedCheck(previous, check, key, report.candidate);
       if (inherited && !shadow) { report.checks.push(inherited); await saveJson(reportPath, report); continue; }
-      await executeCheck(check, report, env, signal);
+      await executeCheck(check, report, env, signal, { key, previous: force || shadow ? undefined : previous });
       Object.assign(report.checks.at(-1), { behaviorKey: key, execution: 'fresh', testedCandidate: report.candidate?.sha256, ...(shadow ? { shadowReuse: { eligible: Boolean(inherited), originalRun: inherited?.originalRun } } : {}) });
     }
     if ((await buildIdentity(root, { distribution: true, tests: true })).digest !== report.inputs.digest) throw new Error('Inputs changed during checks');
@@ -100,7 +101,7 @@ export async function runChecks({ root, mode = 'full', output, candidatePath, si
 export function summarize(report) {
   if (report.suites && !report.reportPath) return report;
   return { outcome: report.outcome, report: report.reportPath, candidate: report.candidate?.manifest,
-    checks: report.checks.map(({ id, status, elapsedMs, execution }) => ({ id, status, elapsedMs, execution })), error: report.error, cleanupError: report.cleanupError };
+    checks: report.checks.map(({ id, status, elapsedMs, execution, failed }) => ({ id, status, elapsedMs, execution, ...(failed?.length ? { failed } : {}) })), error: report.error, cleanupError: report.cleanupError };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

@@ -1,5 +1,6 @@
 import { windowsShellInstructions } from './windows-shell-instructions.js'
 /** Select the host's standard shell tool; Windows can use the bundled Bash executable. */
+import { addAbortListener } from 'node:events'
 import { createRequire } from 'node:module'
 import { win32 } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -208,8 +209,17 @@ export async function mountBundledBash(ctx: Context): Promise<false | (() => Pro
     ctx.on('tools/execute', async (exec, next) => {
       if (!ensureStarted || !isBundledCall(exec)) return next()
       exec.signal.throwIfAborted()
-      try { await ensureStarted() }
-      finally { exec.signal.throwIfAborted() }
+      const startup = ensureStarted()
+      // Cancelling this caller leaves the shared check available to other Bash calls.
+      let abortListener: ReturnType<typeof addAbortListener> | undefined
+      const cancelled = new Promise<never>((_, reject) => {
+        abortListener = addAbortListener(exec.signal, () => reject(exec.signal.reason))
+      })
+      try { await Promise.race([startup, cancelled]) }
+      finally {
+        abortListener?.[Symbol.dispose]()
+        exec.signal.throwIfAborted()
+      }
       return next()
     }, { global: true })
     ctx.on('tools/post-execute', async (exec, result, next) => {

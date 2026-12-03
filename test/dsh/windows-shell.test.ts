@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
+import { setTimeout as delay } from 'node:timers/promises'
 import { Context } from '@deepseek-ai/cordis'
 import Tools, { defineTool } from '@deepseek-ai/dsh-tools'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
@@ -227,6 +228,35 @@ test('Bundled Bash prevents dispatch on a failed or cancelled startup check and 
   const success = await f.call(local.agent, 'bash')
   assert.equal(success.value, 'verified-bash.exe|--noprofile|--norc|-c|literal command')
   assert.equal(attempts, 3)
+})
+
+test('Cancelling one Bundled Bash call stops waiting while another call still waits for startup', { timeout: 3500 }, async t => {
+  const firstEntered = Promise.withResolvers<void>(), secondEntered = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  let waiters = 0
+  const f = await fixture(t, { startup() {
+    const entered = [firstEntered, secondEntered][waiters++]
+    entered?.resolve()
+    return release.promise
+  } })
+  const cancelled = f.make('cancelled-startup'), continuing = f.make('continuing-startup')
+  await cancelled.ready()
+  await continuing.ready()
+  const controller = new AbortController()
+  const first = f.call(cancelled.agent, 'bash', { command: 'must not run' }, controller.signal)
+  let secondSettled = false
+  try {
+    await firstEntered.promise
+    const second = f.call(continuing.agent, 'bash', { command: 'continue after startup' }).finally(() => { secondSettled = true })
+    await secondEntered.promise
+    controller.abort()
+    const result = await Promise.race([first, delay(250, null)])
+    assert.ok(result, 'the cancelled call must return before the shared startup check is released')
+    assert.equal(result.isError, true)
+    assert.equal(secondSettled, false)
+    release.resolve()
+    assert.equal((await second).value, 'verified-bash.exe|--noprofile|--norc|-c|continue after startup')
+  } finally { release.resolve() }
 })
 
 test('Windows tool profiles can switch to the persistent shell and restore the original standard choice', async t => {

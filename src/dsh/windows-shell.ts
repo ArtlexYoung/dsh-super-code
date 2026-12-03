@@ -82,14 +82,17 @@ export function bundledBashProvider(Base: ShellConstructor, runtime: WindowsRunt
 }
 
 /** Resolve the running host's modules, including installed directory presets and Desktop profiles. */
-export async function hostModule(ctx: Context, name: string): Promise<Record<string, unknown>> {
+export function hostRequire(ctx: Context): NodeJS.Require {
   const profile = ctx.get('profileContext') as { installAnchor?: string } | undefined
   // Directory-preset hosts predate profileContext; their root retains the profile's module fallback links.
   const anchor = profile?.installAnchor ?? (ctx.root.baseUrl
     ? new URL('package.json', ctx.root.baseUrl)
     : new URL('../../package.json', import.meta.url))
-  const require = createRequire(anchor)
-  return await import(pathToFileURL(require.resolve(name)).href)
+  return createRequire(anchor)
+}
+
+export async function hostModule(ctx: Context, name: string): Promise<Record<string, unknown>> {
+  return await import(pathToFileURL(hostRequire(ctx).resolve(name)).href)
 }
 
 async function hostTool(ctx: Context, name: string): Promise<Plugin.Object> {

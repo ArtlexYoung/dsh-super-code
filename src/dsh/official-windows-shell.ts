@@ -4,11 +4,14 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { Scope } from '@deepseek-ai/dsh-scope'
 import { configurationOf } from './budgets.js'
-import { hostModule, mountBundledBash, creatorOf } from './windows-shell.js'
+import { hostModule, hostRequire, mountBundledBash, creatorOf } from './windows-shell.js'
 import { applyShellLifecycle, ShellPreparationError, shellPreparationFailure } from './windows-shell-lifecycle.js'
-import { registeredTool } from './tool-access.js'
+import { registeredTool, toolRuntime } from './tool-access.js'
 
-interface Registry { composedPreset(ctx: Context): string | undefined }
+interface Registry {
+  composedPreset(ctx: Context): string | undefined
+  serviceFor?(agent: Agent, name: string): unknown
+}
 interface ScopeApi {
   scopeParentOf(key: object): object | undefined
   createScope(ctx: Context, key: object): Scope
@@ -35,8 +38,28 @@ interface Selection {
 // Minimal has a persistent PTY, with a different execution and approval contract.
 const presets = new Set(['standard', 'ptc', 'cordis'])
 
+function guardReadOnlyPersistentPowerShell(ctx: Context): void {
+  ctx.inject(['agentPresets', 'sandboxPolicy', 'tools'], owner => {
+    const registry = owner.get('agentPresets') as Registry
+    try {
+      const manifest = hostRequire(owner)('@deepseek-ai/dsh-terminal-bash/package.json') as { version?: string }
+      if (manifest.version !== '0.2.3-alpha.2') return
+    } catch { return }
+    owner.tools.guard(({ name, agent }) => {
+      if (name !== 'pwsh' || !agent?.session || registeredTool(owner, 'remote_bash', agent)) return
+      const runtime = toolRuntime(owner, agent)
+      const persistent = runtime ? runtime.profile(agent).shell === 'persistent'
+        : registry.composedPreset(agent.ctx) === 'minimal' && registry.serviceFor?.(agent, 'terminals')
+      if (!persistent || owner.sandboxPolicy.resolve({ session: agent.session }).mode !== 'read-only') return
+      // This PTY's readiness command uses [Console]::Write, which ConstrainedLanguage rejects.
+      return 'SUPER_CODE_READ_ONLY_PERSISTENT_PWSH_UNSUPPORTED: Persistent PowerShell cannot start in read-only mode on this Windows DSH version. No command ran. Use ordinary PowerShell in a Standard conversation with the same read-only permission.'
+    })
+  })
+}
+
 export function applyOfficialWindowsShell(ctx: Context): void {
   if (process.platform !== 'win32') return
+  guardReadOnlyPersistentPowerShell(ctx)
   ctx.inject(['agentPresets', 'agents', 'tools', 'systemPrompt', 'shell'], async owner => {
     const registry = owner.get('agentPresets') as Registry
     const { scopeParentOf, createScope } = await hostModule(owner, '@deepseek-ai/dsh-scope') as unknown as ScopeApi

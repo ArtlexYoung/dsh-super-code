@@ -45,7 +45,7 @@ test('Windows confinement refuses Bash before execution and accepts only the hos
 })
 
 /** Fake host executors avoid platform binaries; the real scope, tool and prompt engines run. */
-async function fixture(t: test.TestContext, options: { platform?: NodeJS.Platform; customProvider?: boolean; preparationGate?: Promise<void>; profileContext?: boolean; official?: string; brokenTool?: boolean; sharedGeneration?: boolean; modernOwnership?: boolean; gitRuntime?: boolean; bashResults?: Record<string, object>; ptcCommand?: string } = {}) {
+async function fixture(t: test.TestContext, options: { platform?: NodeJS.Platform; customProvider?: boolean; preparationGate?: Promise<void>; profileContext?: boolean; official?: string; brokenTool?: boolean; sharedGeneration?: boolean; modernOwnership?: boolean; gitRuntime?: boolean; bashResults?: Record<string, object>; ptcCommand?: string; terminalVersion?: string } = {}) {
   const ctx = new Context(), root = await mkdtemp(join(tmpdir(), 'super-code-shell-test-'))
   t.after(async () => { await ctx.fiber.dispose(); await rm(root, { recursive: true, force: true }) })
   const require = createRequire(import.meta.url)
@@ -64,6 +64,11 @@ async function fixture(t: test.TestContext, options: { platform?: NodeJS.Platfor
       argv(spec) { return ['host-pwsh', spec.command] }
     }`)
   await module('@deepseek-ai/dsh-scope', `export * from ${JSON.stringify(url('@deepseek-ai/dsh-scope'))}`)
+  if (options.terminalVersion) {
+    const terminal = join(root, 'node_modules/@deepseek-ai/dsh-terminal-bash')
+    await mkdir(terminal, { recursive: true })
+    await writeFile(join(terminal, 'package.json'), JSON.stringify({ version: options.terminalVersion }))
+  }
   for (const name of ['bash', 'pwsh']) await module('@deepseek-ai/dsh-tool-' + name, `
     import { defineTool } from ${JSON.stringify(url('@deepseek-ai/dsh-tools'))}
     export const inject = ['tools', 'systemPrompt', 'shell']
@@ -118,8 +123,12 @@ async function fixture(t: test.TestContext, options: { platform?: NodeJS.Platfor
   const ids = new WeakMap<object, string>([[generation, options.official ?? 'super-code']])
   const creators = new Map<Agent, Agent | undefined>()
   const active = new WeakSet<Agent>()
+  const writable = new Set<Session>()
+  if (options.terminalVersion) ctx.provide('sandboxPolicy', { resolve({ session }: { session: Session }) {
+    return { mode: writable.has(session) ? 'workspace-write' : 'read-only' }
+  } } as unknown as Context['sandboxPolicy'])
   if (options.official) {
-    ctx.provide('agentPresets', { composedPreset(context: Context) {
+    ctx.provide('agentPresets', { serviceFor: (_agent: Agent, name: string) => name === 'terminals' ? {} : undefined, composedPreset(context: Context) {
       const key = scopeParentOf(scopeOf(context)!)
       return key && ids.get(key)
     } })
@@ -189,6 +198,7 @@ async function fixture(t: test.TestContext, options: { platform?: NodeJS.Platfor
     return key
   }
   return { ctx, preset, policy, make, names, prompt, call, generation, anotherPreset, stopOfficial, stopShell, started: started.promise,
+    allowWorkspaceWrite: (agent: Agent) => writable.add(agent.session),
     activate: (agent: Agent) => { active.add(agent) },
     preparations: () => preparations, broken(value: boolean) { broken = value } }
 }
@@ -530,6 +540,35 @@ test('official presets opt in independently, freeze each conversation and preser
     await masterOff.ready()
     assert.deepEqual(await f.names(masterOff.agent), ['pwsh'])
   }
+})
+
+test('Windows alpha.2 blocks only local read-only persistent PowerShell and releases the guard on unload', async t => {
+  const fixtureOptions = { official: 'minimal', terminalVersion: '0.2.3-alpha.2' }
+  const f = await fixture(t, fixtureOptions)
+  const minimal = f.make('minimal-read-only')
+  assert.equal((await f.call(minimal.agent, 'pwsh')).isError, true)
+  const writable = f.make('minimal-workspace-write')
+  f.allowWorkspaceWrite(writable.agent)
+  assert.equal((await f.call(writable.agent, 'pwsh')).isError, false)
+
+  const standard = f.make('standard-read-only')
+  standard.binding.rebind(await f.anotherPreset('standard'))
+  assert.equal((await f.call(standard.agent, 'pwsh')).isError, false)
+
+  let shellMode = 'persistent'
+  const managed = f.make('managed-shell-read-only')
+  managed.binding.rebind(await f.anotherPreset('super-code'))
+  installToolRuntime(managed.scope.ctx, { profile: () => ({ shell: shellMode }) } as ToolRuntime)
+  assert.equal((await f.call(managed.agent, 'pwsh')).isError, true)
+  shellMode = 'standard'
+  assert.equal((await f.call(managed.agent, 'pwsh')).isError, false)
+
+  await f.stopOfficial()
+  assert.equal((await f.call(minimal.agent, 'pwsh')).isError, false)
+  const otherRelease = await fixture(t, { ...fixtureOptions, terminalVersion: '0.2.3-alpha.3' })
+  assert.equal((await otherRelease.call(otherRelease.make('other-release').agent, 'pwsh')).isError, false)
+  const otherPlatform = await fixture(t, { ...fixtureOptions, platform: 'linux' })
+  assert.equal((await otherPlatform.call(otherPlatform.make('other-platform').agent, 'pwsh')).isError, false)
 })
 
 test('official shell excludes custom, Minimal and non-Windows and restores filters on blank preset changes', async t => {

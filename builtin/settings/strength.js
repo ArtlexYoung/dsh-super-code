@@ -72,23 +72,32 @@ export function createStrengthSettings(ctx) {
   }
 }
 
-function useContentSearch(sessions, query) {
+function useContentSearch(sessions, query, attempt) {
+  const request = useMemo(() => ({ sessions, query, attempt }), [sessions, query, attempt])
   const [result, setResult] = useState(null)
   useEffect(() => {
-    if (!query || typeof sessions?.search !== 'function') return
+    if (!request.query || typeof request.sessions?.search !== 'function') return
     const controller = new AbortController()
     const timer = setTimeout(async () => {
       try {
-        const response = await sessions.search(query, controller.signal)
-        if (!controller.signal.aborted) setResult({ query, items: response.ok ? response.value.items : [],
-          more: response.ok && response.value.hasMore, failed: !response.ok })
+        const response = await request.sessions.search(request.query, controller.signal)
+        if (controller.signal.aborted) return
+        if (response.ok) {
+          setResult({ request, items: response.value.items, more: response.value.hasMore })
+          return
+        }
+        // DSH wraps a disabled or unmounted search index in the generic gateway/internal error.
+        const error = response.error?.message
+        const disabled = error?.includes('session search is disabled: this deployment configures the session-query index')
+          || error?.includes('session search is unavailable: this deployment does not mount @deepseek-ai/dsh-session-query')
+        setResult({ request, items: [], issue: disabled ? 'disabled' : 'failed' })
       } catch {
-        if (!controller.signal.aborted) setResult({ query, items: [], failed: true })
+        if (!controller.signal.aborted) setResult({ request, items: [], issue: 'failed' })
       }
     }, 250)
     return () => { clearTimeout(timer); controller.abort() }
-  }, [sessions, query])
-  return result?.query === query ? result : null
+  }, [request])
+  return result?.request === request ? result : null
 }
 
 export function strengthSessionRows(list, query, matches, presetId) {
@@ -112,12 +121,13 @@ export function StrengthSettingsPanel({ id, store, sessions, presetId, t }) {
   const list = sessions?.list ?? unavailableList
   const snapshot = useSyncExternalStore(list.subscribe, list.getSnapshot)
   const [input, setInput] = useState(''), [limit, setLimit] = useState(30)
+  const [searchAttempt, setSearchAttempt] = useState(0)
   const language = localeCode(t)
   const dateFormat = useMemo(() => new Intl.DateTimeFormat(language, {
     year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
   }), [language])
   const query = input.trim()
-  const result = useContentSearch(sessions, query)
+  const result = useContentSearch(sessions, query, searchAttempt)
   const choices = modes.map(mode => [mode, t(`strength.${mode}`), t(`strength.${mode}Hint`)])
   const rows = strengthSessionRows(snapshot, query, result?.items ?? [], presetId)
   const perSession = [['inherit', t('strength.inherit')], ...choices]
@@ -131,7 +141,7 @@ export function StrengthSettingsPanel({ id, store, sessions, presetId, t }) {
     configuration && sessions && React.createElement('div', { className: 'dsh-super-code-strength-sessions' },
       React.createElement('div', { className: 'dsh-super-code-settings-field' },
         React.createElement('label', { htmlFor: `${id}-search`, id: `${id}-sessions` }, t('strength.sessions')),
-        React.createElement('input', { id: `${id}-search`, type: 'search', value: input, placeholder: t('strength.search'), maxLength: 200,
+        React.createElement('input', { id: `${id}-search`, type: 'search', value: input, placeholder: t(result?.issue === 'disabled' ? 'strength.searchTitles' : 'strength.search'), maxLength: 200,
           onChange: event => { setInput(event.target.value); setLimit(30) } })),
       rows.length > 0 && React.createElement('ul', { className: 'dsh-super-code-strength-rows', role: 'list', tabIndex: 0, 'aria-labelledby': `${id}-sessions` }, ...rows.slice(0, limit).map(row => {
         const title = row.displayTitle || row.title || row.id
@@ -149,8 +159,11 @@ export function StrengthSettingsPanel({ id, store, sessions, presetId, t }) {
       })),
       rows.length > limit && React.createElement(ActionButton, { onClick: () => setLimit(limit + 30) }, t('strength.more')),
       (snapshot.phase === 'pending' || searchPending) && React.createElement('p', { role: 'status' }, t('strength.loading')),
-      !rows.length && snapshot.phase !== 'pending' && !searchPending && React.createElement('p', { role: 'status' }, t(query ? 'strength.noMatches' : 'strength.noSessions')),
-      result?.failed && React.createElement('p', { role: 'status' }, t('strength.searchFailed')),
+      !rows.length && snapshot.phase !== 'pending' && !searchPending && !result?.issue && React.createElement('p', { role: 'status' }, t(query ? 'strength.noMatches' : 'strength.noSessions')),
+      result?.issue === 'disabled' && React.createElement('p', { role: 'status' }, t('strength.searchDisabled')),
+      result?.issue === 'failed' && React.createElement(Callout, { tone: 'error', action: React.createElement(ActionButton, {
+        onClick: () => setSearchAttempt(value => value + 1),
+      }, t('strength.retrySearch')) }, t('strength.searchFailed')),
       result?.more && React.createElement('p', { role: 'status' }, t('strength.searchMore'))))
 }
 

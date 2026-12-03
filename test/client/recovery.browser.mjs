@@ -7,8 +7,11 @@ import { chromium } from 'playwright'
 
 const repo = fileURLToPath(new URL('../../', import.meta.url))
 const entry = `
-import React from 'react';
+import React, { useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
+import { StrengthSettingsPanel } from './builtin/settings/strength.js';
+import { Files } from './builtin/workbench/components/Files.jsx';
+import { createWorkbench } from './builtin/workbench/controller.js';
 import { ToolSettings } from './builtin/settings/tools.js';
 import { DirectoryRecovery } from './client/workbench/directory.js';
 import { BrowserPanel } from './builtin/workbench/browser/Browser.jsx';
@@ -17,6 +20,45 @@ const root = createRoot(document.querySelector('#root'));
 const t = id => id, ok = value => ({ok:true,value}), fail = {ok:false};
 const Button = props => <button {...props} />;
 const routes = {
+  strength() {
+    const probe = { searches: [], saves: 0 }; window.probe = probe;
+    const list = { phase: 'ready', ids: ['old', 'fresh'], byId: {
+      old: { id: 'old', title: 'Old body match' }, fresh: { id: 'fresh', title: 'Fresh body match' },
+    } };
+    const state = { configuration: { defaultStrength: 'balanced', overrides: {} } };
+    const subscribe = () => () => {};
+    const store = { getSnapshot: () => state, subscribe, save: () => { probe.saves++; } };
+    const sessions = { list: { getSnapshot: () => list, subscribe }, search: query => new Promise(resolve => {
+      probe.searches.push({ query, resolve: id => resolve(id === 'disabled' ? { ok: false, error: { code: 'gateway/internal',
+        message: 'session search failed: SessionQueryError: session search is disabled: this deployment configures the session-query index with openAt "never"' } }
+        : id ? ok({ items: [{ sessionId: id }], hasMore: false }) : fail) });
+    }) };
+    return <StrengthSettingsPanel id="strength" store={store} sessions={sessions} t={t} />;
+  },
+  fileTree() {
+    const probe = { roots: 0, scans: 0, permit: false }; window.probe = probe;
+    const controller = createWorkbench({
+      fileOperation: async () => ({ path: '/demo' }),
+      async list(path) {
+        if (path !== '') throw Error('Expected the root directory');
+        probe.roots++;
+        if (!probe.permit) throw Error('Root directory permission denied');
+        return { entries: [{ path: 'recovered.txt', name: 'recovered.txt', type: 'file' }], truncated: false };
+      },
+      project: async () => { probe.scans++; return { files: [], truncated: false }; },
+    }, t);
+    function Tree() {
+      const snapshot = useSyncExternalStore(controller.subscribe, controller.snapshot);
+      return <><div id="editor" /><Files snapshot={snapshot} workbench={controller} t={key => key === 'rootDirectoryReadFailed' ? '{error}' : key} Button={Button} visible /></>;
+    }
+    const start = () => {
+      const editor = document.querySelector('#editor');
+      if (!editor) { requestAnimationFrame(start); return; }
+      void controller.attach(editor, document.body);
+    };
+    requestAnimationFrame(start);
+    return <Tree />;
+  },
   tools() {
     const profile = {id:'builtin:standard',name:'standard',tools:[],execution:'native',shell:'standard'};
     const configuration = {activeId:profile.id,custom:[]};
@@ -76,7 +118,7 @@ root.render(routes[location.pathname.slice(1)]());
 const compiled = await build({ stdin: { contents: entry, resolveDir: repo, loader: 'jsx' }, bundle: true, write: false })
 const server = createServer((req, res) => {
   if (req.url === '/app.js') { res.setHeader('content-type', 'text/javascript'); res.end(compiled.outputFiles[0].contents); return }
-  res.end('<!doctype html><meta charset="utf-8"><style>.sc-browser-viewport{width:320px;height:240px}.sc-browser-screen{position:relative}.sc-browser-screen canvas{width:100%;height:100%}.sc-wb-compare-files{height:240px}</style><main id="root"></main><script src="/app.js"></script>')
+  res.end('<!doctype html><meta charset="utf-8"><style>.sc-browser-viewport{width:320px;height:240px}.sc-browser-screen{position:relative}.sc-browser-screen canvas{width:100%;height:100%}.sc-wb-compare-files,.sc-wb-file-tree{height:240px}</style><main id="root"></main><script src="/app.js"></script>')
 })
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
 const browser = await chromium.launch()
@@ -107,6 +149,55 @@ async function selectBrowserElement(page, url, label) {
 
 try {
   await Promise.all([
+    run('a failed preset-strength message search can be retried without changing the query', 'strength', async page => {
+      const field = page.getByRole('searchbox')
+      await field.fill('needle')
+      await page.waitForFunction(() => window.probe.searches.length === 1)
+      await page.evaluate(() => window.probe.searches[0].resolve())
+      await page.getByText('strength.searchFailed', { exact: true }).waitFor()
+      assert.equal(await page.getByText('strength.noMatches', { exact: true }).count(), 0)
+      await page.getByRole('button', { name: 'strength.retrySearch' }).click()
+      await page.waitForFunction(() => window.probe.searches.length === 2)
+      await page.evaluate(() => window.probe.searches[1].resolve('fresh'))
+      await page.getByText('Fresh body match', { exact: true }).waitFor()
+      assert.equal(await field.inputValue(), 'needle')
+      assert.deepEqual(await page.evaluate(() => [window.probe.searches.map(item => item.query), window.probe.saves]), [['needle', 'needle'], 0])
+    }),
+    run('a host with message search disabled keeps title matches without offering a futile retry', 'strength', async page => {
+      await page.getByRole('searchbox').fill('Fresh body match')
+      await page.waitForFunction(() => window.probe.searches.length === 1)
+      await page.evaluate(() => window.probe.searches[0].resolve('disabled'))
+      await page.getByText('strength.searchDisabled', { exact: true }).waitFor()
+      await page.getByText('Fresh body match', { exact: true }).waitFor()
+      assert.equal(await page.getByRole('button', { name: 'strength.retrySearch' }).count(), 0)
+    }),
+    run('returning to a previous search term does not show its previous body matches', 'strength', async page => {
+      const field = page.getByRole('searchbox')
+      await field.fill('needle')
+      await page.waitForFunction(() => window.probe.searches.length === 1)
+      await page.evaluate(() => window.probe.searches[0].resolve('old'))
+      await page.getByText('Old body match', { exact: true }).waitFor()
+      await field.fill('other')
+      await page.waitForFunction(() => window.probe.searches.length === 2)
+      await field.fill('needle')
+      await page.waitForFunction(() => window.probe.searches.length === 3)
+      assert.equal(await page.getByText('Old body match', { exact: true }).count(), 0)
+      await page.getByText('strength.loading', { exact: true }).waitFor()
+      await page.evaluate(() => { window.probe.searches[2].resolve('fresh'); window.probe.searches[1].resolve('old') })
+      await page.getByText('Fresh body match', { exact: true }).waitFor()
+      assert.equal(await page.getByText('Old body match', { exact: true }).count(), 0)
+    }),
+    run('the file tree retries a failed project root and resumes indexing', 'fileTree', async page => {
+      await page.waitForFunction(() => window.probe.roots === 1)
+      const error = page.getByRole('alert').filter({ hasText: 'Root directory permission denied' })
+      await error.waitFor()
+      await page.evaluate(() => { window.probe.permit = true })
+      await error.getByRole('button', { name: 'retryOperation' }).click()
+      await page.getByRole('button', { name: 'recovered.txt' }).waitFor()
+      await error.waitFor({ state: 'hidden' })
+      await page.waitForFunction(() => window.probe.scans === 1)
+      assert.equal(await page.evaluate(() => window.probe.roots), 2)
+    }),
     run('a successful status poll clears the tool status error', 'tools#status', async page => {
       const error = page.getByText('tools.error.readStatus', { exact: true })
       await error.waitFor()

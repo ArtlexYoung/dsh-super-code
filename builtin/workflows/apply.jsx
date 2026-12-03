@@ -8,6 +8,7 @@ import { watchAgentCatalog } from '../sidebar/catalog.js';
 
 const packages = skillPackages;
 const pages = [...workflows, skillPage];
+const settingsRetryDelays = [400, 1200, 3000];
 
 function WorkflowPage({ filesRemote, ...props }) {
   const filesApi = useMemo(() => workspaceApi(filesRemote, props.sessionId), [filesRemote, props.sessionId]);
@@ -29,7 +30,7 @@ export function applyWorkflows(ctx, hasWorkbench, Conversation) {
     };
     ready.slots.inject('conversation.view', () => {
       const navigation = conversationNavigation(ready.slots);
-      let enabled = [], generation = 0;
+      let enabled = [], generation = 0, retry;
       const listeners = new Set(), registered = new Map(), lifetime = new AbortController();
       const packageState = { snapshot: () => enabled, subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener); } };
       const reconcile = () => {
@@ -45,22 +46,30 @@ export function applyWorkflows(ctx, hasWorkbench, Conversation) {
           }, props => <WorkflowPage {...props} key={`${page.id}-${props.sessionId}`} filesRemote={ready.remote.superCodeWorkbench} t={ctx.locale.bind(NS)} />));
         }
       };
-      const refresh = async () => {
-        const request = ++generation;
+      const readSettings = async (request, attempt) => {
+        let configuration;
         try {
           const response = await ready.remote.superCodeBudgets.readConfig();
-          if (lifetime.signal.aborted || request !== generation) return;
           if (!response.ok) throw new Error('Workflow settings could not be read');
-          const next = Object.entries(packages).filter(([, key]) => response.value.configuration[key] === true).map(([id]) => id);
-          if (response.value.configuration.grillMeSkill === true) next.push('grill-me');
-          if (next.join() !== enabled.join()) enabled = next;
-          reconcile();
-          for (const listener of listeners) listener();
-        } catch (error) { if (!lifetime.signal.aborted) console.warn('Super Code workflow settings:', error); }
+          configuration = response.value.configuration;
+        } catch (error) {
+          if (lifetime.signal.aborted || request !== generation) return;
+          const delay = settingsRetryDelays[attempt];
+          if (delay === undefined) { console.warn('Super Code workflow settings:', error); return; }
+          retry = setTimeout(() => { void readSettings(request, attempt + 1); }, delay);
+          return;
+        }
+        if (lifetime.signal.aborted || request !== generation) return;
+        const next = Object.entries(packages).filter(([, key]) => configuration[key] === true).map(([id]) => id);
+        if (configuration.grillMeSkill === true) next.push('grill-me');
+        if (next.join() !== enabled.join()) enabled = next;
+        reconcile();
+        for (const listener of listeners) listener();
       };
-      void refresh();
-      const unsubscribe = subscribe(() => { void refresh(); });
-      return () => { lifetime.abort(); unsubscribe(); for (const dispose of registered.values()) dispose(); };
+      const refresh = () => { clearTimeout(retry); void readSettings(++generation, 0); };
+      refresh();
+      const unsubscribe = subscribe(refresh);
+      return () => { lifetime.abort(); clearTimeout(retry); unsubscribe(); for (const dispose of registered.values()) dispose(); };
     });
   });
 }

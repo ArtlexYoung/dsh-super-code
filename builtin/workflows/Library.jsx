@@ -70,7 +70,7 @@ export function WorkflowLibrary({ api, subscribe, sessionId, useSessions, useInp
   const availableSkills = allSkills.filter(skill => enabled.includes(skill.pack) || enabled.includes('grill-me') && ['grill-me', 'grilling'].includes(skill.name) && skill.pack === 'mattpocock').map(skill => ({ ...skill, ...skillDisplay(skill.pack, skill.name, skill.description, t('language')) }));
   const view = page === 'skills' ? 'catalog' : 'map', pageRecipes = recipes.filter(item => item.pack === page);
   const [initial] = useState(() => initialPreferences(storage)), [preferences, setPreferences] = useState(initial.value);
-  const [error, setError] = useState(initial.error ? t('storageFailed') : ''), [native, setNative] = useState({ status: 'loading', skills: [] });
+  const [error, setError] = useState(initial.error ? t('storageFailed') : ''), [native, setNative] = useState({ status: 'loading', skills: null });
   const [revision, refresh] = useState(0);
   const [route, setRoute] = usePageState(memory, 'route', () => {
     const visited = Object.keys(initial.value.runs[sessionId]?.routes || {}).reverse();
@@ -96,12 +96,12 @@ export function WorkflowLibrary({ api, subscribe, sessionId, useSessions, useInp
   }), [storage, t]);
   useEffect(() => subscribe(() => refresh(value => value + 1)), [subscribe]);
   useEffect(() => {
-    const abort = new AbortController(); setNative(previous => ({ ...previous, status: 'loading' }));
+    const abort = new AbortController(); setNative({ status: 'loading', skills: null });
     void api.list({ sessionId }, abort.signal).then(response => {
       if (abort.signal.aborted) return;
       if (!response.ok) throw new Error('Unavailable');
       setNative({ status: 'ready', skills: response.value.skills });
-    }).catch(() => { if (!abort.signal.aborted) setNative({ status: 'failed', skills: [] }); });
+    }).catch(() => { if (!abort.signal.aborted) setNative({ status: 'failed', skills: null }); });
     return () => abort.abort();
   }, [api, sessionId, revision, enabled]);
   const save = update => {

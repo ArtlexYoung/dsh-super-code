@@ -56,6 +56,23 @@ await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const browser = await chromium.launch({ headless: true, ...(process.env.SC_TEST_EXECUTABLE ? { executablePath: process.env.SC_TEST_EXECUTABLE } : {}) });
 const artifacts = process.env.SC_TEST_ARTIFACTS;
 try {
+  await test('工作流读取失败只显示状态未知，重新读取后显示 Skill 的真实状态', async () => {
+    const page = await browser.newPage(); page.setDefaultTimeout(5000);
+    try {
+      await page.goto(`http://127.0.0.1:${server.address().port}`);
+      await page.getByRole('button', { name: '1. 澄清需求', exact: true }).click();
+      const badge = page.locator('.sc-flow-availability');
+      assert.equal(await badge.textContent(), '可使用');
+      await page.evaluate(() => window.fixture.offline());
+      await page.getByText('未能读取当前会话的 Skill，请刷新重试。').waitFor();
+      assert.equal(await badge.textContent(), '可用状态未知');
+      assert.equal(await page.getByRole('button', { name: '准备指令' }).isDisabled(), true);
+      await page.evaluate(() => window.fixture.online());
+      await page.getByText('可使用', { exact: true }).waitFor();
+      await page.evaluate(() => window.fixture.disable());
+      await page.getByText('未启用或当前预设不可用', { exact: true }).waitFor();
+    } finally { await page.close(); }
+  });
   await test('Matt 路线切换立即生效，完整模式轻微回弹，减少动态效果只保留平稳短滑动', async () => {
     const page = await browser.newPage({ viewport: { width: 1080, height: 780 }, reducedMotion: 'no-preference' });
     try {

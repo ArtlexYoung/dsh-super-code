@@ -37,7 +37,7 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
       reading: primary.reading.forView?.({ currentFile: () => view.snapshot().file, visit: view.visit }) || view.reading };
   }, [primary, active]);
   const base = useSyncExternalStore(primary.subscribe, primary.snapshot), currentView = useSyncExternalStore(workbench.subscribe, workbench.snapshot);
-  const snapshot = workbench === primary ? base : { ...currentView, directories: base.directories, indexed: base.indexed, indexing: base.indexing };
+  const snapshot = workbench === primary ? base : { ...currentView, directories: base.directories, rootListingError: base.rootListingError, indexed: base.indexed, indexing: base.indexing };
   const [pathCopy, setPathCopyStatus] = useState('');
   useLayoutEffect(() => { setPathCopyStatus(''); }, [workbench]);
   useEffect(() => {
@@ -189,6 +189,7 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
   const searchDocked = !focused && !sidebarSearchOpen && panel?.kind === 'search' && !!panel.docked;
   const leftViewOpen = sidebarSearchOpen || sourceControlOpen;
   const leftOpen = explorerOpen || leftViewOpen;
+  const filesVisible = leftOpen && !leftViewOpen && layout.filesOpen;
   const closeWorkbenchPanel = useCallback(() => {
     if (workbench.snapshot().panel?.busy) return;
     workbench.panel(null);
@@ -212,7 +213,8 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
   const waitingStatus = snapshot.savingPath ? 'saving' : base.window?.opening && !localWindowWaiting ? 'windowLaunching' : pathCopy === 'filePathCopying' ? pathCopy : '';
   const actionStatus = waitingStatus || pathCopy;
   const diskCheck = snapshot.diskCheck?.file === snapshot.file ? snapshot.diskCheck : null;
-  const statusError = actionStatus ? '' : snapshot.error || diskCheck?.error || base.studyError;
+  const rootError = !filesVisible || focused ? snapshot.rootListingError : '';
+  const statusError = actionStatus ? '' : snapshot.error || diskCheck?.error || rootError || base.studyError;
   const openingText = snapshot.openingFile ? message(t, 'openingFile', { file: snapshot.openingFile }) : diskCheck && t('checkingDisk');
   const statusText = actionStatus ? t(actionStatus) : statusError || openingText || snapshot.status;
   const action = callback => () => { Promise.resolve().then(callback).catch(workbench.fail); };
@@ -280,7 +282,7 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
       <ExplorerFiles layout={primary.layout} className="sc-wb-explorer-files" data-open={layout.filesOpen} hidden={leftViewOpen || (!explorerSections && !layout.filesOpen)}>
         <Button className="sc-wb-section" aria-expanded={layout.filesOpen} aria-controls="sc-wb-file-list" title={t('files')}
           onClick={() => toggleExplorerSection('filesOpen')}><Icon name="chevron" /><strong>{t('files')}</strong><small>{snapshot.indexing ? t('indexing') : snapshot.indexed}</small></Button>
-        <div id="sc-wb-file-list" hidden={!layout.filesOpen} className="sc-wb-explorer-content"><Files snapshot={snapshot} workbench={workbench} listDirectory={primary.list} Button={Button} t={t} revealFile={revealFile} visible={leftOpen && !leftViewOpen && layout.filesOpen} directory={directory} /></div>
+        <div id="sc-wb-file-list" hidden={!layout.filesOpen} className="sc-wb-explorer-content"><Files snapshot={snapshot} workbench={workbench} listDirectory={primary.list} Button={Button} t={t} revealFile={revealFile} visible={filesVisible} directory={directory} /></div>
       </ExplorerFiles>
       {!leftViewOpen && layout.filesOpen && layout.outlineOpen && <PanelSplitter layout={primary.layout} panel="files" label={t('resizeFiles')} ratio={.85} commit={persistLayout} />}
       <section className="sc-wb-explorer-outline" data-open={layout.outlineOpen} hidden={leftViewOpen || (!explorerSections && !layout.outlineOpen)}>

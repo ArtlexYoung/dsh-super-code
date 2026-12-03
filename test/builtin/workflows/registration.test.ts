@@ -7,10 +7,10 @@ import { Context, Service } from '@deepseek-ai/cordis';
 import { waitFor } from '../../wait-for.js';
 import { workflows, skillPage } from '../../../builtin/workflows/definitions.js';
 
-test('enabled workflows use host conversation tabs, follow settings and recover on reconnect', async t => {
+test('enabled workflow tabs recover after failed configuration reads and follow settings and reconnects', async t => {
   const result = await build({ entryPoints: [new URL('../../../builtin/workflows/apply.jsx', import.meta.url).pathname], bundle: true, write: false, format: 'cjs', platform: 'node', packages: 'external', loader: { '.css': 'text' } });
   const module = { exports: {} as { applyWorkflows: (ctx: Context, hasWorkbench: () => boolean, conversation: string) => void } };
-  runInNewContext(`(function(require,module,exports){${result.outputFiles[0].text}\n})`, { AbortController })(createRequire(import.meta.url), module, module.exports);
+  runInNewContext(`(function(require,module,exports){${result.outputFiles[0].text}\n})`, { AbortController, setTimeout, clearTimeout })(createRequire(import.meta.url), module, module.exports);
   const ctx = new Context();
   t.after(() => ctx.fiber.dispose());
   type Contribution = { name: string; order: number; id: string; label: () => string; inject: () => { conversationRemote: { session: { page: () => string } }; Conversation: string; agentActions: { watch: (id: string, open: boolean) => void; refresh: (id: string) => Promise<void> } } };
@@ -22,6 +22,7 @@ test('enabled workflows use host conversation tabs, follow settings and recover 
   }
   const settingsListeners = new Set<() => void>();
   let configuration: Record<string, boolean> = { mattpocockSkills: true }, language = 'en';
+  let failures = 1, reads = 0;
   const updateSettings = (next: Record<string, boolean>) => { configuration = next; for (const listener of settingsListeners) listener(); };
   class Remote extends Service {
     constructor() { super(ctx, 'remote'); }
@@ -35,7 +36,11 @@ test('enabled workflows use host conversation tabs, follow settings and recover 
   ctx.provide('locale', { register: () => () => {}, bind: () => (key: string) => key === 'language' ? language : key });
   ctx.provide('remote.skills', {});
   ctx.provide('remote.superCodeWorkbench', {});
-  ctx.provide('remote.superCodeBudgets', { readConfig: async () => ({ ok: true, value: { configuration } }) });
+  ctx.provide('remote.superCodeBudgets', { async readConfig() {
+    reads++;
+    if (failures > 0) { failures--; return { ok: false }; }
+    return { ok: true, value: { configuration } };
+  } });
   const catalogCalls: unknown[][] = [];
   const sessions = ctx.plugin({ apply(owner: Context) { owner.provide('sessions', {
     list: {},
@@ -47,6 +52,7 @@ test('enabled workflows use host conversation tabs, follow settings and recover 
   const session = mountSession(); await session;
   await ctx.plugin({ inject: ['slots', 'remote', 'locale'], apply(owner) { module.exports.applyWorkflows(owner, () => false, 'native-conversation'); } });
   await waitFor(() => active.has('super-code-mattpocock'));
+  assert.equal(reads, 2, 'A single transient failure needs one retry even without a settings or connection event');
   assert.equal(active.get('super-code-mattpocock')!.inject().conversationRemote.session.page(), 'history');
   assert.equal(active.get('super-code-mattpocock')!.inject().Conversation, 'native-conversation');
   assert.equal(active.get('super-code-mattpocock')!.label(), 'Matt Workflows');
@@ -64,8 +70,10 @@ test('enabled workflows use host conversation tabs, follow settings and recover 
     language = 'zh'; assert.equal(contribution.label(), page.label[0]);
     language = 'en'; assert.equal(contribution.label(), page.label[1]);
   }
+  failures = 1;
   updateSettings({ openspecSkills: true });
-  await waitFor(() => active.size === 2);
+  assert.ok(active.has('super-code-mattpocock'), 'Keep known tabs while refreshing settings');
+  await waitFor(() => active.has('super-code-openspec') && active.size === 2);
   assert.deepEqual([...active.keys()].sort(), ['super-code-openspec', 'super-code-skills']);
   updateSettings({ oilUiSkill: true });
   await waitFor(() => active.size === 1);

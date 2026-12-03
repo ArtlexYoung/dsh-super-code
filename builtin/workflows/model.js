@@ -2,6 +2,7 @@ import { recipes } from './recipes.js';
 import { cardsFor, replaceCards, cardState } from './deck.js';
 
 export function skillAvailability(skill, nativeSkills) {
+  if (nativeSkills === null) return 'availabilityUnknown';
   const native = nativeSkills.find(item => item.name === skill.name);
   if (!native) return 'unavailable';
   const relative = native.path?.replaceAll('\\', '/').match(/(?:^|\/)(?:skills\/dsh-super-code|builtin\/skills)\/(.+)$/i)?.[1];

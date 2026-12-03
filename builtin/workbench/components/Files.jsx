@@ -44,7 +44,6 @@ function Directory({ currentFile, directories, workbench, listDirectory, Button,
     if (pending.current.get(path) !== request) return;
     pending.current.delete(path);
     updateRequest(path, failure);
-    if (!path && failure) workbench.fail(failure.error);
   }
   useEffect(() => {
     setFocus(following ? currentFile : null);
@@ -145,10 +144,10 @@ function Directory({ currentFile, directories, workbench, listDirectory, Button,
 
 export function Files({ snapshot, t, ...props }) {
   return <FileExplorer {...props} t={t} lang={t('languageTag')} currentFile={snapshot.file} directories={snapshot.directories} followFile={snapshot.preferences.followFile}
-    palette={snapshot.preferences.palette} editorKind={snapshot.editorKind} />;
+    palette={snapshot.preferences.palette} editorKind={snapshot.editorKind} rootError={snapshot.rootListingError} indexing={snapshot.indexing} />;
 }
 
-const FileExplorer = memo(function FileExplorer({ currentFile, directories, followFile, palette, editorKind, workbench, listDirectory = workbench.list, Button, t, lang, visible, directory, revealFile }) {
+const FileExplorer = memo(function FileExplorer({ currentFile, directories, followFile, palette, editorKind, rootError, indexing, workbench, listDirectory = workbench.list, Button, t, lang, visible, directory, revealFile }) {
   const [text, setText] = useState(''), input = useRef(null), list = useRef(null), query = useDeferredValue(text), id = useId();
   const [selection, setSelection] = useState(null), [rendered, setRendered] = useState([]);
   const search = useSyncExternalStore(workbench.files.subscribe, workbench.files.snapshot);
@@ -181,6 +180,10 @@ const FileExplorer = memo(function FileExplorer({ currentFile, directories, foll
     if (event.target.closest('input')) return;
     event.preventDefault(); event.stopPropagation(); workbench.menu({ path: '', type: 'directory', x: event.clientX, y: event.clientY });
   }}>
+    {!filtering && rootError && <div className="sc-wb-file-search-status" role="alert">
+      {message(t, 'rootDirectoryReadFailed', { error: rootError })}
+      <Button disabled={indexing} onClick={() => void workbench.refresh().catch(workbench.fail)}>{t('retryOperation')}</Button>
+    </div>}
     <Directory currentFile={currentFile} directories={directories} workbench={workbench} listDirectory={listDirectory} Button={Button} t={t} directory={directory} following={followFile && visible && !filtering} filtering={filtering}>
     <div className="sc-wb-file-search">
       <Icon name="find" />

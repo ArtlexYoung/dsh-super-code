@@ -74,7 +74,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
   // 同会话窗口共用撤销记录，编辑通知仍按视图区分，保证其他窗口收到修改。
   const owner = historyOwner || Symbol('workbench'), origin = Symbol('workbench-view');
   let project, unsubscribeProject = () => {}, synchronizing = false, receiving = false;
-  let snapshot = { searchQuery: { ...projectSearchDefaults }, file: null, openingFile: null, diskCheck: null, editorKind: 'file', tabs: [], canReopenTab: Boolean(closedTabs.peek()), recentFiles: [], saveConflict: null, directories, symbols: [], cursor: null, status: t('ready'), error: '', preferences, environmentPaths: {}, panel: null, assistant: null, indexing: false, indexed: 0, back: false, forward: false, fileMenu: null, fileClipboard: null, closingFile: null };
+  let snapshot = { searchQuery: { ...projectSearchDefaults }, file: null, openingFile: null, diskCheck: null, editorKind: 'file', tabs: [], canReopenTab: Boolean(closedTabs.peek()), recentFiles: [], saveConflict: null, directories, rootListingError: '', symbols: [], cursor: null, status: t('ready'), error: '', preferences, environmentPaths: {}, panel: null, assistant: null, indexing: false, indexed: 0, back: false, forward: false, fileMenu: null, fileClipboard: null, closingFile: null };
   const publish = patch => { if (disposed) return; snapshot = { ...snapshot, unsaved: [...(project?.documents.values() || [])].filter(doc => doc.dirty).map(doc => ({ path: doc.path, review: doc.saveReview })), ...patch }; for (const listener of subscribers) listener(); };
   const unsubscribeIndex = index.subscribe(() => publish(index.snapshot()));
   snapshot = { ...snapshot, ...index.snapshot() };
@@ -488,8 +488,16 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
     try {
       const result = await api.list(path, signal);
       signal?.throwIfAborted();
-      if (listings.get(path) === request) { directories.set(path, result); publish({ directories: new Map(directories) }); }
+      if (listings.get(path) === request) {
+        directories.set(path, result);
+        publish({ directories: new Map(directories), ...(!path ? { rootListingError: '' } : {}) });
+      }
       return result;
+    } catch (error) {
+      if (!path && listings.get(path) === request && !signal?.aborted && error.name !== 'AbortError') {
+        publish({ rootListingError: errorText(error, t) });
+      }
+      throw error;
     } finally { if (listings.get(path) === request) listings.delete(path); }
   }
   async function refresh() {
@@ -505,7 +513,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
     publish({ indexing: true, indexed: 0, error: '' });
     try {
       if (target.locked) await waitForFileChanges();
-      await list('', abort.signal);
+      try { await list('', abort.signal); } catch { return; }
       if (target.locked) await waitForFileChanges();
       const listing = await api.project(abort.signal), retained = new Set(); let partial = false, updated = Date.now();
       const cached = listing.cached || {}, metadata = []; let yielding = performance.now();
@@ -994,7 +1002,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
       const paths = [...documents.keys()]; projectViews.get(previous)?.delete(documents); documents.clear(); collectBuffers(previous, paths);
       states.clear(); locations.clear(); fileTabs.clear(); closedTabs.clear(); pendingClose = null; directories.clear(); listings.clear(); current = null; history = []; at = -1; editor?.dispose();
       changes.reset();
-      publish({ file: null, largeFile: null, openingFile: null, searchQuery: { ...projectSearchDefaults }, recentFiles: [], tabs: [], symbols: [], cursor: null, closingFile: null, fileClipboard: null, fileMenu: null, panel: null, saveConflict: null, saveBatch: null, savingPath: null, directories: new Map(directories), error: '', status: t('ready') });
+      publish({ file: null, largeFile: null, openingFile: null, searchQuery: { ...projectSearchDefaults }, recentFiles: [], tabs: [], symbols: [], cursor: null, closingFile: null, fileClipboard: null, fileMenu: null, panel: null, saveConflict: null, saveBatch: null, savingPath: null, directories: new Map(directories), rootListingError: '', error: '', status: t('ready') });
     }
     if (!projectViews.has(project)) projectViews.set(project, new Set());
     projectViews.get(project).add(documents);

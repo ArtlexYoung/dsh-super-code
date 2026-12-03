@@ -4,6 +4,17 @@
 
 Versions are `major.performance.maintenance`. The second number changes when coding results or efficiency improve; the third covers fixes, UI, and compatibility. See [Compatibility](Compatibility.md) for what each release was tested on.
 
+## 0.5.0 · 2026-12-01
+
+- Added Balanced and Enhanced preset strengths. Balanced preserves the 0.4.X behavior, while Enhanced uses structured continuation. Choose the default for new conversations on the home page, or search history and override individual conversations in Settings; conversation update times distinguish identical names. Global and per-conversation changes take effect after the current turn. Results, tokens, requests, and elapsed time for the 35 development tasks and DSH-Bench Test100 are in the project README.
+- Vetta UI unifies hierarchy, corner radii, theme variables, lightweight motion, and operation feedback across Settings, the sidebar, Code Workbench, and workflows. Settings support top navigation and continuous scrolling. The IntelliJ IDEA New, classic IntelliJ IDEA, and VS Code workbench themes keep their own layouts, while reduced-motion mode disables decorative animation.
+- Code Workbench adds browser tabs that can be pinned, reordered, split, and restored alongside code files. It also supports chunked reading and editing of large files, long JSON formatting, and encoding, line-ending, and indentation conversion. File-tree, tab-strip, line and column navigation, file reveal, folder collapsing, and keyboard navigation are expanded.
+- Expanded file copying, renaming, moving, search and replace, save-conflict handling, and undo feedback. Git reduces repeated scans, adds bulk unstage, diff and history retries, and improves staging operations and boundary handling.
+- Project indexing, global search, symbol lookup, and directory recovery now prefetch in parallel and reuse compact caches. Foreground file operations take priority over background indexing, while continuous input, dragging, and long conversations trigger less repeated rendering.
+- Workflows show actual execution progress, allow the current goal to be edited, find Agents, quote replies, and save excerpts to Matt results or PStack notes. OpenSpec switches its primary action to reviewing results after tasks finish. The sidebar improves final task replies, collaboration records, memory filters, pagination, and retry behavior.
+- Added headless SDK entry points for mounting presets and checking readiness, plus extension guidance for workflow page modules. The Frontend Skills group includes oil-ui, UI UX PRO MAX, taste-skill, and impeccable, alongside Matt Pocock Skills, PStack, OpenSpec, and grill-me.
+- Adapted to Harness `0.2.3-alpha.3` and its later compatible range, and fixed file-opening on older hosts. Added public task lists, validation scripts, and evaluation guidance for Dev27, Pro V2 8, and DSH-Bench Test100.
+
 ## 0.4.4 · 2026-11-28
 
 - Adapted to the tool registries, Balanced and Enhanced modes, and workbench navigation in Harness `0.2.3-alpha.3`; later `0.2.3` releases can install alongside the existing version ranges.

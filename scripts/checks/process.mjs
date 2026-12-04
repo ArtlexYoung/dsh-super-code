@@ -15,11 +15,14 @@ export function npmCommand(args) {
 }
 
 export async function runCommand(argv, { root, log, env = process.env, signal } = {}) {
+  const childEnvironment = { ...env };
+  // A parent's node:test context makes nested --test commands skip all files and exit 0.
+  delete childEnvironment.NODE_TEST_CONTEXT;
   const output = await open(log, 'w');
   const started = performance.now();
   try {
     await new Promise((resolve, reject) => {
-      const child = spawn(argv[0], argv.slice(1), { cwd: root, env, signal,
+      const child = spawn(argv[0], argv.slice(1), { cwd: root, env: childEnvironment, signal,
         stdio: ['ignore', output.fd, output.fd], shell: argv[0].endsWith('.cmd') });
       child.once('error', reject);
       child.once('exit', (code, exitSignal) => {

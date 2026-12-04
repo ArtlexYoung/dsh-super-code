@@ -61,6 +61,8 @@
 
 Windows输入分别保存：候选tgz使用完整包SHA作为名称，脚本使用内容摘要作为目录，pnpm缓存由验收环境共用。改变并发数或所选用例不会复制同一个候选；改变候选不会重建未变脚本和缓存。Windows环境收据的 `inputs`、`filePreparation` 记录路径、命中及下载字节；该计量只覆盖执行脚本与候选包，控制消息、宿主清点及结果回传另计。旧测试目录和证据保留。
 
+官方桌面与 Web 的 `Result.json.timing.phases` 统一记录 `install` 和 `host-start`。手机的准备计时保存在通道 `Result.json` 和 `Host-startup.ndjson` 中，同一通道多个场景共用准备过程，汇总时只计算一次。`MobileHostExits.json` 同时包含 SSH 等服务，统计 DSH 主进程时须按 `MobileHostProcesses.json` 的 PID 匹配；有冷重启时另核对 `Cold-restart.json`，不能把全部退出项都算作 DSH。模板命中的 `installation.durationMs` 是原安装耗时，本轮只计算准备与复制耗时。
+
 在新输出目录追加 `--inherit-from=/原运行目录` 可以沿用已通过的宿主结果。运行器逐项核对候选、用例输入、原始证据摘要及环境清理。源码检查的 `--previous` 接收报告文件，宿主验收的 `--inherit-from` 接收运行目录。
 
 历史正式宿主工作流使用 `--only=main-full-20261125--workflows`，复用macOS官方0.2.2-rc.5和已登记浏览器，检查Matt/PStack摘录与保存、OpenSpec、窄屏和200%缩放。它与设置页面共用 `drivers/ui-unix.mjs` 的官方安装、启动、取消和清理逻辑；候选逐文件校验，测试夹具只写入本轮profile。确定性子会话记录属于界面测试，不代替真实模型验证。

@@ -159,9 +159,9 @@
     {
       "path": "drivers/desktop-macos.mjs",
       "before": "f7e6b5ce8e07f00cd8a2b0abb052df69a3e57a7b2ab83b9d8332a07288144cd2",
-      "after": "10517e971668dd9f13ca9cc957d7074487768f8dee66e046d8651426fc75b699",
+      "after": "d18b71a1be7e545b2c1328132719fe27440d283772607d2ddb0d495954387bb3",
       "beforeLines": 341,
-      "afterLines": 342
+      "afterLines": 344
     },
     {
       "path": "remote/ssh.mjs",
@@ -187,9 +187,9 @@
     {
       "path": "drivers/desktop-windows.mjs",
       "before": "0c7807172d7e8ef8f52818c46c01e5e9933f7b482f45e09fd213feb479d2cc6f",
-      "after": "fc113a253880739ede30564d492f94cfdb31674d02edd25aed13cd93c7ad7a5f",
+      "after": "0cec1bd81bcb3e51d962347ac547cd095ecd5dee24b59beb5a947c414cc4044b",
       "beforeLines": 365,
-      "afterLines": 366
+      "afterLines": 368
     },
     {
       "path": "windows/electron-web.mjs",

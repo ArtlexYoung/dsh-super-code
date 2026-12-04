@@ -1655,21 +1655,35 @@ diff --git a/drivers/desktop-macos.mjs b/drivers/desktop-macos.mjs
 +++ b/drivers/desktop-macos.mjs
 @@ -1,0 +2 @@
 +import {driverHost} from '../desktop-host.mjs';
-@@ -21 +22 @@
+@@ -15 +16,2 @@
+-const {waitForExit}=await import(pathToFileURL(join(root,'timing.mjs')).href);
++const {createTiming,waitForExit}=await import(pathToFileURL(join(root,'timing.mjs')).href);
++const timer=createTiming();
+@@ -21 +23 @@
 -const task=process.env.SC_OUTPUT,home=join(task,'home'),profile=join(home,'profiles',profileName),host=process.env.SC_HOST||def.host,req=createRequire(join(host,'package.json'));
 +const task=process.env.SC_OUTPUT,home=join(task,'home'),profile=join(home,'profiles',profileName),runtime=driverHost(process.env.SC_HOST||def.host),host=runtime.path;
-@@ -25 +26 @@
+@@ -25 +27 @@
 -const resolvedVersions=['dsh-session','dsh-llm'].map(name=>req(req.resolve('@deepseek-ai/'+name+'/package.json')).version);
 +const resolvedVersions=runtime.versions;
-@@ -30 +31 @@
+@@ -30 +32 @@
 -const result={version,resolvedVersions,platform:process.platform,arch:process.arch,node:process.version,packageVersion:process.env.SC_PACKAGE_VERSION,archiveSha256:createHash('sha256').update(await readFile(archive)).digest('hex'),checks:[],issues:[],errors:[]};let child,browser,page,nativeApi,boot=0;
 +const result={version,resolvedVersions,platform:process.platform,arch:process.arch,node:process.version,packageVersion:process.env.SC_PACKAGE_VERSION,host:{path:host,desktop:runtime.desktop},archiveSha256:createHash('sha256').update(await readFile(archive)).digest('hex'),checks:[],issues:[],errors:[]};let child,browser,page,nativeApi,boot=0;
-@@ -156 +157 @@
+@@ -46 +48,2 @@
+-async function start(){
++async function start(){return timer.measure('host-start',startHost)}
++async function startHost(){
+@@ -156 +159 @@
 - const fixture=join(profile,'Fixture.mjs');await writeFile(fixture,(await readFile(join(root,process.env.SC_FIXTURE||'lifecycle-fixture.mjs'),'utf8')).replaceAll('@@EVENTS@@',pathToFileURL(join(root,'events.mjs')).href).replaceAll('@@LLM@@',pathToFileURL(req.resolve('@deepseek-ai/dsh-llm')).href).replaceAll('@@SCOPE@@',pathToFileURL(req.resolve('@deepseek-ai/dsh-scope')).href).replaceAll('@@TOOLS@@',pathToFileURL(req.resolve('@deepseek-ai/dsh-tools')).href).replaceAll('@@TASK@@',task.replaceAll('\\','/')))
 + const fixture=join(profile,'Fixture.mjs');await writeFile(fixture,(await readFile(join(root,process.env.SC_FIXTURE||'lifecycle-fixture.mjs'),'utf8')).replaceAll('@@EVENTS@@',pathToFileURL(join(root,'events.mjs')).href).replaceAll('@@LLM@@',pathToFileURL(runtime.resolve('@deepseek-ai/dsh-llm')).href).replaceAll('@@SCOPE@@',pathToFileURL(runtime.resolve('@deepseek-ai/dsh-scope')).href).replaceAll('@@TOOLS@@',pathToFileURL(runtime.resolve('@deepseek-ai/dsh-tools')).href).replaceAll('@@TASK@@',task.replaceAll('\\','/')))
-@@ -324 +325 @@
+@@ -161 +164 @@
+- let installation;try{installation=await rpc('pluginManager/installBundle',{spec:archive,options:{enabled:true,saveExact:true}})}catch(error){if(!reloadError(error))throw error;installation={responseLostDuringReload:true}}
++ let installation;try{installation=await timer.measure('install',()=>rpc('pluginManager/installBundle',{spec:archive,options:{enabled:true,saveExact:true}}))}catch(error){if(!reloadError(error))throw error;installation={responseLostDuringReload:true}}
+@@ -324 +327 @@
 - let removal;try{removal=await rpc('pluginManager/removeBundle',{name:'dsh-super-code'})}catch(error){if(!String(error).includes('HTTP 404'))throw error;await stop();const cli=await run(process.execPath,[req.resolve('@deepseek-ai/dsh/lib/bin.js'),'plugin','--profile','web','remove','dsh-super-code'],{cwd:profile,env:{...process.env,DSH_HOME:home,CI:'1',npm_config_offline:'true'},timeout:90000,maxBuffer:2e6});removal={via:'official-cli',...cli}};await writeFile(join(task,'Removal.json'),JSON.stringify(removal));
 + let removal;try{removal=await rpc('pluginManager/removeBundle',{name:'dsh-super-code'})}catch(error){if(!String(error).includes('HTTP 404'))throw error;await stop();const cli=await run(runtime.runtime,[runtime.resolve('@deepseek-ai/dsh/lib/bin.js'),'plugin','--profile',profileName,'remove','dsh-super-code'],{cwd:profile,env:{...process.env,...runtime.cliEnvironment,DSH_HOME:home,CI:'1',npm_config_offline:'true'},timeout:90000,maxBuffer:2e6});removal={via:'official-cli',...cli}};await writeFile(join(task,'Removal.json'),JSON.stringify(removal));
+@@ -340 +343 @@
+-finally{await stop();await mkdir(task,{recursive:true});for(const file of await readdir(task))if(/^Host-\d+\.log$/.test(file)){const path=join(task,file);await writeFile(path,(await readFile(path,'utf8')).replace(/(token=)[^&\s]+/g,'$1<redacted>'));}await writeFile(join(task,'Result.json'),JSON.stringify(result,null,2)+'\n');console.log(JSON.stringify(result,null,2))}
++finally{await stop();await mkdir(task,{recursive:true});for(const file of await readdir(task))if(/^Host-\d+\.log$/.test(file)){const path=join(task,file);await writeFile(path,(await readFile(path,'utf8')).replace(/(token=)[^&\s]+/g,'$1<redacted>'));}result.timing=timer.finish();await writeFile(join(task,'Result.json'),JSON.stringify(result,null,2)+'\n');console.log(JSON.stringify(result,null,2))}
 diff --git a/remote/ssh.mjs b/remote/ssh.mjs
 --- a/remote/ssh.mjs
 +++ b/remote/ssh.mjs
@@ -1791,23 +1805,36 @@ diff --git a/drivers/web-windows.mjs b/drivers/web-windows.mjs
 diff --git a/drivers/desktop-windows.mjs b/drivers/desktop-windows.mjs
 --- a/drivers/desktop-windows.mjs
 +++ b/drivers/desktop-windows.mjs
-@@ -15,0 +16 @@
+@@ -16 +16,3 @@
+-const {waitForExit}=await import(pathToFileURL(join(root,'timing.mjs')).href);
 +const {driverHost}=await import(pathToFileURL(join(root,'desktop-host.mjs')).href);
-@@ -22 +23 @@
++const {createTiming,waitForExit}=await import(pathToFileURL(join(root,'timing.mjs')).href);
++const timer=createTiming();
+@@ -22 +24 @@
 -const task=process.env.SC_OUTPUT,home=join(task,'home'),profile=join(home,'profiles',profileName),host=process.env.SC_HOST||def.host,req=createRequire(join(host,'package.json'));
 +const task=process.env.SC_OUTPUT,home=join(task,'home'),profile=join(home,'profiles',profileName),runtime=driverHost(process.env.SC_HOST||def.host),host=runtime.path;
-@@ -26 +27 @@
+@@ -26 +28 @@
 -const resolvedVersions=['dsh-session','dsh-llm'].map(name=>req(req.resolve('@deepseek-ai/'+name+'/package.json')).version);
 +const resolvedVersions=runtime.versions;
-@@ -31 +32 @@
+@@ -31 +33 @@
 -const result={version,resolvedVersions,platform:process.platform,arch:process.arch,node:process.version,packageVersion:process.env.SC_PACKAGE_VERSION,archiveSha256:createHash('sha256').update(await readFile(archive)).digest('hex'),checks:[],issues:[],errors:[]};let child,browser,page,nativeApi,boot=0;
 +const result={version,resolvedVersions,platform:process.platform,arch:process.arch,node:process.version,packageVersion:process.env.SC_PACKAGE_VERSION,host:{path:host,desktop:runtime.desktop},archiveSha256:createHash('sha256').update(await readFile(archive)).digest('hex'),checks:[],issues:[],errors:[]};let child,browser,page,nativeApi,boot=0;
-@@ -163 +164 @@
+@@ -49 +51,2 @@
+-async function start(){
++async function start(){return timer.measure('host-start',startHost)}
++async function startHost(){
+@@ -163 +166 @@
 - const fixture=join(profile,'Fixture.mjs');await writeFile(fixture,(await readFile(join(root,process.env.SC_FIXTURE||'lifecycle-fixture.mjs'),'utf8')).replaceAll('@@EVENTS@@',pathToFileURL(join(root,'events.mjs')).href).replaceAll('@@LLM@@',pathToFileURL(req.resolve('@deepseek-ai/dsh-llm')).href).replaceAll('@@SCOPE@@',pathToFileURL(req.resolve('@deepseek-ai/dsh-scope')).href).replaceAll('@@TOOLS@@',pathToFileURL(req.resolve('@deepseek-ai/dsh-tools')).href).replaceAll('@@TASK@@',task.replaceAll('\\','/')))
 + const fixture=join(profile,'Fixture.mjs');await writeFile(fixture,(await readFile(join(root,process.env.SC_FIXTURE||'lifecycle-fixture.mjs'),'utf8')).replaceAll('@@EVENTS@@',pathToFileURL(join(root,'events.mjs')).href).replaceAll('@@LLM@@',pathToFileURL(runtime.resolve('@deepseek-ai/dsh-llm')).href).replaceAll('@@SCOPE@@',pathToFileURL(runtime.resolve('@deepseek-ai/dsh-scope')).href).replaceAll('@@TOOLS@@',pathToFileURL(runtime.resolve('@deepseek-ai/dsh-tools')).href).replaceAll('@@TASK@@',task.replaceAll('\\','/')))
-@@ -348 +349 @@
+@@ -168 +171 @@
+- let installation;try{installation=await rpc('pluginManager/installBundle',{spec:archive,options:{enabled:true,saveExact:true}})}catch(error){if(!reloadError(error))throw error;installation={responseLostDuringReload:true}}
++ let installation;try{installation=await timer.measure('install',()=>rpc('pluginManager/installBundle',{spec:archive,options:{enabled:true,saveExact:true}}))}catch(error){if(!reloadError(error))throw error;installation={responseLostDuringReload:true}}
+@@ -348 +351 @@
 - let removal;try{removal=await rpc('pluginManager/removeBundle',{name:'dsh-super-code'})}catch(error){if(!String(error).includes('HTTP 404'))throw error;await stop();const cli=await run(process.execPath,[req.resolve('@deepseek-ai/dsh/lib/bin.js'),'plugin','--profile','web','remove','dsh-super-code'],{cwd:profile,env:{...process.env,DSH_HOME:home,CI:'1',npm_config_offline:'true'},timeout:90000,maxBuffer:2e6});removal={via:'official-cli',...cli}};await writeFile(join(task,'Removal.json'),JSON.stringify(removal));
 + let removal;try{removal=await rpc('pluginManager/removeBundle',{name:'dsh-super-code'})}catch(error){if(!String(error).includes('HTTP 404'))throw error;await stop();const cli=await run(runtime.runtime,[runtime.resolve('@deepseek-ai/dsh/lib/bin.js'),'plugin','--profile',profileName,'remove','dsh-super-code'],{cwd:profile,env:{...process.env,...runtime.cliEnvironment,DSH_HOME:home,CI:'1',npm_config_offline:'true'},timeout:90000,maxBuffer:2e6});removal={via:'official-cli',...cli}};await writeFile(join(task,'Removal.json'),JSON.stringify(removal));
+@@ -364 +367 @@
+-finally{await stop();await mkdir(task,{recursive:true});for(const file of await readdir(task))if(/^Host-\d+\.log$/.test(file)){const path=join(task,file);await writeFile(path,(await readFile(path,'utf8')).replace(/(token=)[^&\s]+/g,'$1<redacted>'));}await writeFile(join(task,'Result.json'),JSON.stringify(result,null,2)+'\n');console.log(JSON.stringify(result,null,2))}
++finally{await stop();await mkdir(task,{recursive:true});for(const file of await readdir(task))if(/^Host-\d+\.log$/.test(file)){const path=join(task,file);await writeFile(path,(await readFile(path,'utf8')).replace(/(token=)[^&\s]+/g,'$1<redacted>'));}result.timing=timer.finish();await writeFile(join(task,'Result.json'),JSON.stringify(result,null,2)+'\n');console.log(JSON.stringify(result,null,2))}
 diff --git a/windows/electron-web.mjs b/windows/electron-web.mjs
 new file mode 100644
 --- /dev/null

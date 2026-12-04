@@ -70,6 +70,18 @@ api.searchProject=async function*(query,signal){for(const path of Object.keys(te
 function Button({children,...p}){return <button type='button' {...p}>{children}</button>}
 function Select({label,value,choices,onChange,disabled}){return <select aria-label={label} value={value} disabled={disabled} onChange={e=>onChange(e.target.value)}>{choices.map(([v,l])=><option key={v} value={v}>{l}</option>)}</select>}
 function Conversation(){return <div className='sc-wb-conversation'><div className='dsh-super-code-detail-log'><div className='dsh-super-code-detail-entry agent'><div className='dsh-super-code-detail-message'><div className='dsh-super-code-detail-content'><h2>三、你现在该做什么</h2><div className='host-markdown'><table><thead><tr><th>阶段</th><th>读哪几篇</th><th>读完能回答</th><th>时间</th></tr></thead><tbody><tr><td>1</td><td><a href='#'>输入和提示格式以及一次决策与完整流程</a> + <code><button>src/example/module_entry_point.py</button></code></td><td>文字如何变为输入？候选选项怎样形成决策结果？</td><td>1–2h</td></tr></tbody></table><pre><code>{'long_code_'.repeat(45)}</code></pre></div></div></div></div></div></div>}
+const diagram = ${JSON.stringify(`token → embed(2048) → repeat×4 (8192)
+  ↓
+┌─ 每层 ──────────────────────────────────────┐
+│  [PLE 注入?]                                  │
+│  GR读(8192→320→8192门控→加权平均) → 2048       │
+│  GDN 或 QSA                                   │
+│  写回: 4路原残差 + 输出×4个写门               │
+│  GR读 → MoE                                   │
+│  写回                                          │
+└───────────────────────────────────────────────┘
+  ↓
+GR混合(只读) → 2048 → 预测头`)};
 function HostChat(){return <article className='fixture-chat'>
   <div className='fixture-transcript'>
     <p className='fixture-user'>用户消息</p>
@@ -77,6 +89,8 @@ function HostChat(){return <article className='fixture-chat'>
       <p>{'unbroken_link_'.repeat(40)}</p>
       <table><tbody><tr><td>表格内容</td></tr></tbody></table>
       <pre>{'long_code_line_'.repeat(45)}</pre>
+      {query.has('diagram') && <><SafeMarkdown text={diagram}/><pre><code>{diagram}</code></pre>
+        <div data-message-bubble=""><span>{diagram}</span></div></>}
     </div>
     {Array.from({length:25},(_,i)=><p key={i}>历史消息 {i}</p>)}
     <p className='fixture-status'>工具状态</p>

@@ -315,18 +315,15 @@ body[data-ds-dark-theme] .sc-workbench[data-palette=vscode]{
 .sc-wb-host-frame{display:contents}
 .sc-wb-host-frame>.sc-workspace-host{flex:1;min-height:0;height:100%}
 .sc-wb-conversation-pane {
-  container: sc-wb-conversation / inline-size;
   --wb-host-chat-size: var(--dsh-content-font-size, 14px);
   --wb-host-chat-secondary-size: var(--dsh-content-font-size-secondary, calc(var(--wb-host-chat-size) - 1px));
 }
 .sc-wb-host-chat{min-width:0;font:var(--dsw-font-body,normal var(--wb-host-chat-size,14px)/1.5 system-ui);color:var(--dsw-alias-label-primary,inherit);overflow-wrap:anywhere}
 .sc-wb-host-chat > :where(:only-child){flex:1;min-width:0;min-height:0}
 
-@container sc-wb-conversation (max-width: 480px) {
-  .sc-wb-host-chat {
-    --wb-chat-font-reduction: 1px;
-    --dsh-content-font-size: max(12px, calc(var(--wb-host-chat-size) - var(--wb-chat-font-reduction)));
-    --dsh-content-font-size-secondary: max(11px, calc(var(--wb-host-chat-secondary-size) - var(--wb-chat-font-reduction)));
+[data-wb-scaled-conversation] .sc-wb-host-chat {
+    --dsh-content-font-size: max(12px, calc(var(--wb-host-chat-size) * var(--wb-conversation-scale)));
+    --dsh-content-font-size-secondary: max(11px, calc(var(--wb-host-chat-secondary-size) * var(--wb-conversation-scale)));
     --dsh-content-font-delta: calc(var(--dsh-content-font-size) - 14px);
     --dsh-content-font-delta-secondary: calc(var(--dsh-content-font-size-secondary) - 13px);
 
@@ -342,10 +339,29 @@ body[data-ds-dark-theme] .sc-workbench[data-palette=vscode]{
     --dsw-font-markdown-table-head: 500 var(--dsw-font-markdown-table);
 
     font-size: var(--dsh-content-font-size);
-  }
 }
-@container sc-wb-conversation (max-width: 380px) {
-  .sc-wb-host-chat { --wb-chat-font-reduction: 2px; }
+
+.sc-workbench .sc-wb-conversation-pane [data-wb-diagram] {
+  display: block;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow: clip;
+  font-family: var(--wb-mono);
+  font-size: var(--wb-diagram-size, var(--wb-host-chat-size));
+  font-variant-ligatures: none;
+  line-height: 1.5;
+}
+.sc-workbench .sc-wb-conversation-pane pre[data-wb-diagram] {
+  font-size: var(--wb-diagram-size, var(--dsh-code-font-size, var(--wb-chat-code-size)));
+}
+.sc-workbench .sc-wb-conversation-pane [data-wb-diagram],
+.sc-workbench .sc-wb-conversation-pane [data-wb-diagram] :where(code, span) {
+  white-space: pre !important;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+.sc-workbench .sc-wb-conversation-pane [data-wb-diagram] :where(code, span) {
+  font: inherit;
 }
 .sc-wb-conversation .dsh-super-code-detail{flex:1;min-height:0;overflow:hidden;padding:0;border:0;display:flex;flex-direction:column}
 .sc-wb-conversation .dsh-super-code-detail-header{display:none}
@@ -374,7 +390,7 @@ body[data-ds-dark-theme] .sc-workbench[data-palette=vscode]{
 .sc-wb-conversation .dsh-super-code-detail-content :is(th,td){box-sizing:content-box;min-width:3em;max-width:none;white-space:normal;overflow-wrap:anywhere;padding:6px;vertical-align:top}
 .sc-wb-conversation .dsh-super-code-detail-content :is(a,:not(pre)>code,:not(pre)>code>button){white-space:normal;overflow-wrap:anywhere;word-break:normal}
 .sc-wb-conversation .dsh-super-code-detail-content pre{display:block;min-width:0;max-width:100%;overflow:auto}
-.sc-wb-conversation .dsh-super-code-detail-content :is(pre,pre code,pre code *){white-space:pre-wrap!important;overflow-wrap:anywhere;word-break:normal}
+.sc-wb-conversation .dsh-super-code-detail-content pre:not([data-wb-diagram]),.sc-wb-conversation .dsh-super-code-detail-content pre:not([data-wb-diagram]) :is(code,code *){white-space:pre-wrap!important;overflow-wrap:anywhere;word-break:normal}
 .sc-wb-conversation .dsh-super-code-detail-content :not(pre)>code>button{display:inline;font:inherit;line-height:inherit;min-height:0;height:auto;margin:0;padding:0;border:0;border-radius:0;background:none;color:var(--wb-accent);vertical-align:baseline}
 .sc-wb-conversation .dsh-super-code-detail-content a svg,.sc-wb-conversation .dsh-super-code-detail-content :not(pre)>code>button svg{width:1em;height:1em;vertical-align:-.15em;margin-right:3px}
 .sc-wb-conversation .dsh-super-code-detail-content :not(pre)>code{display:inline-block;max-width:100%;border-radius:3px;padding-inline:3px}

@@ -1,10 +1,11 @@
-import React, { useRef, useSyncExternalStore } from 'react';
+import React, { useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import { resizeSidebar, sidebarMinimum } from '../layout.js';
 import { FileChanges } from '../git/Changes.jsx';
 import { QuickConversations } from './QuickConversations.jsx';
 import { Icon } from './Icon.jsx';
 import { message } from '../locales.js';
 import { usePointerDrag } from './usePointerDrag.js';
+import { adaptSidebarConversation } from './conversation-layout.js';
 
 export const rightPanels = [
   { key: 'conversation', label: 'conversation', icon: 'conversation' },
@@ -15,6 +16,11 @@ export const rightPanels = [
 
 export function Sidebar({ workbench, Button, Select, t, layout, persistLayout, conversation, learning, open, toggle, expandedPane, expand, items, hidden, id, tools = rightPanels }) {
   const root = useRef(null), drag = usePointerDrag();
+  const conversationPane = useRef(null);
+  const hasConversation = tools.some(panel => panel.key === 'conversation');
+  useLayoutEffect(() => {
+    if (hasConversation) return adaptSidebarConversation(conversationPane.current);
+  }, [hasConversation]);
   const sizes = useSyncExternalStore(layout.subscribe, () => layout.snapshot().right);
   const keys = tools.map(panel => panel.key), active = keys.filter(key => open[key]);
   const labels = Object.fromEntries(tools.map(panel => [panel.key, t(panel.label)]));
@@ -32,7 +38,7 @@ export function Sidebar({ workbench, Button, Select, t, layout, persistLayout, c
         : key === 'changes' ? <FileChanges workbench={workbench} Button={Button} Select={Select} t={t} expanded={open.changes} toggle={() => toggle(key)} />
         : <><Button className="sc-wb-section" aria-expanded={open[key]} aria-controls={`${id}-${key}-content`} title={labels[key]}
           onClick={() => toggle(key)}><Icon name="chevron" /><strong>{labels[key]}</strong></Button>
-          <div id={`${id}-${key}-content`} hidden={!open[key]}
+          <div id={`${id}-${key}-content`} hidden={!open[key]} ref={key === 'conversation' ? conversationPane : undefined}
             className={key === 'conversation' ? 'sc-wb-right-content sc-wb-conversation-pane' : 'sc-wb-right-content'}>{key === 'conversation' ? conversation : learning}</div></>}
       {active.length > 1 && <Button className="sc-wb-pane-expand" aria-pressed={enlarged} title={enlargeLabel} aria-label={enlargeLabel} onClick={() => expand(enlarged ? null : key)}><Icon name={enlarged ? 'restore' : 'maximize'} /></Button>}
     </section>{open[key] && next && <div className="sc-wb-splitter sc-wb-splitter-rows" role="separator" tabIndex={0}

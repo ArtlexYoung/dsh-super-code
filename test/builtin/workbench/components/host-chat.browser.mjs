@@ -28,7 +28,9 @@ body {
 .fixture-markdown h2 {font:var(--dsw-font-markdown-h2)}
 .fixture-markdown td {font:var(--dsw-font-markdown-table)}
 .fixture-markdown pre {font:var(--dsh-code-font-size,11px) monospace;overflow:auto}
-</style><p class="fixture-markdown" id="main-chat">主会话</p><div id="root"></div><script src="/app.js"></script>`;
+.fixture-markdown pre:has(code), [data-message-bubble] {white-space:pre-wrap;word-break:break-all}
+[data-conversation-content],#conversation-frame {height:100%}
+</style><p class="fixture-markdown" id="main-chat">主会话</p><div id="conversation-frame"><main data-conversation-content><div id="root"></div></main></div><script src="/app.js"></script>`;
 const server = createServer((request, response) => {
   if (request.url === '/app.js') {
     response.setHeader('content-type', 'text/javascript');
@@ -53,14 +55,19 @@ try {
       const composer = chat.getByRole('textbox', { name: '宿主输入框' });
       await composer.fill('切换宽度时保留输入');
 
-      for (const [width, hostSize, bodySize, secondarySize, codeSize] of [
-        [320, 14, 12, 11, 11], [420, 14, 13, 12, 11], [560, 14, 14, 13, 11], [320, 20, 18, 17, 16], [320, 12, 12, 11, 11],
+      for (const [width, referenceWidth, hostSize, bodySize, secondarySize, codeSize] of [
+        [320, 480, 14, 12, 11, 11], [420, 448, 14, 13.125, 12.1875, 11], [560, 480, 14, 14, 13, 11],
+        [320, 400, 20, 16, 15.2, 16], [320, 480, 12, 12, 11, 11],
       ]) {
-        await page.evaluate(({ width, hostSize, codeSize }) => {
+        await page.evaluate(({ width, referenceWidth, hostSize, codeSize }) => {
           window.test.controller.layout.change({ reading: width });
           document.body.style.setProperty('--dsh-content-font-size', `${hostSize}px`);
           document.body.style.setProperty('--dsh-code-font-size', `${codeSize}px`);
-        }, { width, hostSize, codeSize });
+          document.querySelector('#conversation-frame').style.setProperty('--dsh-chat-user-width', `${referenceWidth}px`);
+        }, { width, referenceWidth, hostSize, codeSize });
+        await page.waitForFunction(({ width, referenceWidth }) =>
+          Number(document.querySelector('.sc-wb-conversation-pane').style.getPropertyValue('--wb-conversation-scale')) === Math.min(1, width / referenceWidth),
+        { width, referenceWidth });
         const layout = await chat.evaluate(node => {
           const font = target => parseFloat(getComputedStyle(node.querySelector(target)).fontSize);
           const transcript = node.querySelector('.fixture-transcript');
@@ -77,8 +84,8 @@ try {
         });
         assert.equal(layout.width, width);
         assert.equal(layout.main, hostSize);
-        assert.deepEqual([layout.user, layout.answer, layout.input], [bodySize, bodySize, bodySize]);
-        assert.deepEqual([layout.status, layout.table], [secondarySize, secondarySize]);
+        for (const measured of [layout.user, layout.answer, layout.input]) assert.ok(Math.abs(measured - bodySize) <= .02, JSON.stringify(layout));
+        for (const measured of [layout.status, layout.table]) assert.ok(Math.abs(measured - secondarySize) <= .02, JSON.stringify(layout));
         assert.ok(layout.heading > bodySize);
         assert.equal(layout.code, codeSize);
         assert.ok(layout.overflow <= 1, JSON.stringify(layout));
@@ -87,6 +94,54 @@ try {
         assert.equal(await composer.inputValue(), '切换宽度时保留输入');
       }
       assert.deepEqual(errors, []);
+      await page.close();
+    });
+    await test('框线图完整适配宽度，保留原行、空格和相对位置', async () => {
+      const page = await browser.newPage({ viewport: { width: 1400, height: 850 }, reducedMotion: 'reduce' });
+      await page.goto(`http://127.0.0.1:${server.address().port}/?host-chat&diagram`);
+      let previous = [];
+      for (const [width, referenceWidth] of [[650, 480], [420, 480], [260, 480], [260, 660]]) {
+        await page.evaluate(({ width, referenceWidth }) => {
+          window.test.controller.layout.change({ reading: width });
+          document.querySelector('#conversation-frame').style.setProperty('--dsh-chat-user-width', `${referenceWidth}px`);
+        }, { width, referenceWidth });
+        await page.waitForFunction(({ width, referenceWidth }) => {
+          const pane = document.querySelector('.sc-wb-conversation-pane');
+          return pane?.querySelectorAll('[data-wb-diagram]').length === 3 &&
+            Number(pane.style.getPropertyValue('--wb-conversation-scale')) === Math.min(1, width / referenceWidth);
+        }, { width, referenceWidth });
+        const diagrams = await page.locator('[data-wb-diagram]').evaluateAll(nodes => nodes.map(node => {
+          const content = node.querySelector('code') ?? node;
+          const range = document.createRange();
+          range.selectNodeContents(content);
+          const style = getComputedStyle(node);
+          const rows = new Set([...range.getClientRects()].filter(rect => rect.width > 0).map(rect => rect.top));
+          return { text: content.textContent, rows: rows.size, size: parseFloat(style.fontSize), wrap: style.whiteSpace,
+            overflow: range.getBoundingClientRect().right - node.getBoundingClientRect().right, scroll: style.overflowX };
+        }));
+        for (const [index, diagram] of diagrams.entries()) {
+          assert.match(diagram.text, /\[PLE 注入\?\] {34}│/);
+          assert.equal(diagram.rows, 12, JSON.stringify(diagram));
+          assert.equal(diagram.wrap, 'pre');
+          assert.equal(diagram.scroll, 'clip');
+          assert.ok(diagram.overflow <= 1, JSON.stringify(diagram));
+          if (previous.length) assert.ok(diagram.size < previous[index].size, JSON.stringify(diagrams));
+        }
+        previous = diagrams;
+      }
+      const code = page.locator('pre[data-wb-diagram] > code');
+      await code.evaluate(node => {
+        node.textContent = node.textContent.replace('[PLE 注入?]', '[PLE 注入?]' + '━'.repeat(180));
+      });
+      await page.waitForFunction(previousSize =>
+        parseFloat(getComputedStyle(document.querySelector('pre[data-wb-diagram]')).fontSize) < previousSize,
+      previous[1].size);
+      const fits = await code.evaluate(node => {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        return range.getBoundingClientRect().right <= node.parentElement.getBoundingClientRect().right;
+      });
+      assert.equal(fits, true);
       await page.close();
     });
     await test('没有宿主会话插槽时，工作台仍能显示原有备用会话', async () => {

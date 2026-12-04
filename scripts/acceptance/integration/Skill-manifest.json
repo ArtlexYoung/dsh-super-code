@@ -33,9 +33,9 @@
     {
       "path": "references/resource-lifecycle.md",
       "before": "41721e59eefc4dce2d8b71a424c8d9be68fd70442d99e92b9d03652df0b3f207",
-      "after": "e1234e58f6bb91606d840d2eab4bb6c2d42d14bff53ef36a4df2e535c95aa69f",
+      "after": "4a7b51209e20395a78e207e19362c186e073909ac6999a38942b460f5207be05",
       "beforeLines": 46,
-      "afterLines": 52
+      "afterLines": 61
     }
   ],
   "baseNote": "automated-acceptance base recovered by reversing the two documented additions"

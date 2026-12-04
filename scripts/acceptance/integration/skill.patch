@@ -62,7 +62,7 @@ diff --git a/references/implemented-runner.md b/references/implemented-runner.md
 new file mode 100644
 --- /dev/null
 +++ b/references/implemented-runner.md
-@@ -0,0 +1,75 @@
+@@ -0,0 +1,77 @@
 +# 已实现的统一入口
 +
 +适用：目标工作区含 `scripts/checks/run.mjs`，外层含 `acceptance/run.mjs`、`summary.mjs`、`host-leases.mjs`。先核对文件和当前分支，旧分支仍按已有入口执行。下例 `repo` 是插件仓库，`project` 是包含 `source/compatibility_package` 的外层目录；均使用实际绝对路径。
@@ -138,6 +138,8 @@ new file mode 100644
 +Windows x64历史实机场景继续保留原平台要求；ARM64虚拟机和macOS/Linux结果不能替代。原历史脚本和证据不覆盖。
 +
 +历史源码、构建分发和记忆回归总项已接入 `checks` 阶段。提供同候选的 `--source-evidence=<统一full报告>` 后，入口核对检查ID、日志摘要及原回归名称，复用已有执行结果，不重新启动源码测试或宿主。缺报告或缺原断言保持失败；这里的通过只证明原定义中的源码/构建条件，不能替代独立的UI、设备或模型专项。
++
++历史工作台浏览器总项另外提供 `--browser-evidence=<统一browser报告>`。入口核对它与full报告的输入文件、工具链、构建输入及产物摘要一致，再核对已登记脚本的SHA、断言数量和零失败/取消/跳过。已有同候选报告可直接引用，不重复启动浏览器或宿主。脚本变化时先审查原覆盖与现行需求，再更新登记；名称变化或断言变多不能直接证明旧需求仍被覆盖。
 diff --git a/references/resource-lifecycle.md b/references/resource-lifecycle.md
 --- a/references/resource-lifecycle.md
 +++ b/references/resource-lifecycle.md

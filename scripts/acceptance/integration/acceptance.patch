@@ -7,7 +7,7 @@ diff --git a/acceptance.test.mjs b/acceptance.test.mjs
 @@ -100,2 +100,2 @@
 -    for(const name of ['run.mjs','run-batch.mjs','linux-storage.mjs','export-volume.py','preflight.mjs','workflow.mjs','scheduler.mjs','reports.mjs','catalog.mjs','worker.mjs','desktop-package.mjs','ConsoleChild.cs','ConsoleChild.ps1','cleanup-success.mjs','windows-queue.mjs','queue.mjs','events.mjs','timing.mjs','lifecycle-fixture.mjs','lifecycle-fixture-windows.mjs','windows'])cpSync(new URL(name,import.meta.url),join(root,name),{recursive:true,filter:path=>!path.includes('/windows/')||/\.(mjs|py)$/.test(path)});
 -    mkdirSync(join(root,'mobile'),{recursive:true});for(const name of ['ports.mjs','leases.mjs','queue.mjs','case-modules.mjs','phases.mjs'])cpSync(new URL('./mobile/'+name,import.meta.url),join(root,'mobile',name));
-+    for(const name of ['host-leases.mjs','linux-pool.mjs','summary.mjs','run.mjs','run-batch.mjs','linux-storage.mjs','export-volume.py','preflight.mjs','workflow.mjs','scheduler.mjs','reports.mjs','catalog.mjs','worker.mjs','desktop-package.mjs','desktop-host.mjs','ConsoleChild.cs','ConsoleChild.ps1','cleanup-success.mjs','windows-queue.mjs','queue.mjs','events.mjs','timing.mjs','lifecycle-fixture.mjs','lifecycle-fixture-windows.mjs','windows'])cpSync(new URL(name,import.meta.url),join(root,name),{recursive:true,filter:path=>!path.includes('/windows/')||/\.(mjs|py)$/.test(path)});
++    for(const name of ['host-leases.mjs','linux-pool.mjs','summary.mjs','run.mjs','run-batch.mjs','linux-storage.mjs','export-volume.py','preflight.mjs','workflow.mjs','scheduler.mjs','reports.mjs','catalog.mjs','browser-evidence.mjs','worker.mjs','desktop-package.mjs','desktop-host.mjs','ConsoleChild.cs','ConsoleChild.ps1','cleanup-success.mjs','windows-queue.mjs','queue.mjs','events.mjs','timing.mjs','lifecycle-fixture.mjs','lifecycle-fixture-windows.mjs','windows'])cpSync(new URL(name,import.meta.url),join(root,name),{recursive:true,filter:path=>!path.includes('/windows/')||/\.(mjs|py)$/.test(path)});
 +    mkdirSync(join(root,'mobile'),{recursive:true});for(const name of ['ports.mjs','leases.mjs','queue.mjs','case-modules.mjs','phases.mjs','host-identity.mjs'])cpSync(new URL('./mobile/'+name,import.meta.url),join(root,'mobile',name));
 @@ -105 +105 @@
 -      writeFileSync(join(packageRoot,'package.json'),JSON.stringify({name:'@deepseek-ai/'+name,version:'test'}));writeFileSync(join(packageRoot,'lib/bin.js'),'');
@@ -561,31 +561,32 @@ diff --git a/mobile/queue.mjs b/mobile/queue.mjs
 diff --git a/run.mjs b/run.mjs
 --- a/run.mjs
 +++ b/run.mjs
-@@ -0,0 +1,4 @@
+@@ -0,0 +1,5 @@
 +import {withHostLeases,assertHostsIdle} from './host-leases.mjs';
++import {readBrowserEvidence,browserRequirementEvidence} from './browser-evidence.mjs';
 +import {checkReleased,macDesktopExecutable,prepareDesktopHost} from './desktop-package.mjs';
 +import {ensureLinuxPool,exportPoolEvidence} from './linux-pool.mjs';
 +import {compactSummary,runOutcome} from './summary.mjs';
-@@ -2 +5,0 @@
+@@ -2 +6,0 @@
 -import {exportVolume} from './linux-storage.mjs';
-@@ -4 +7 @@
+@@ -4 +8 @@
 -import {executionFiles,caseBudget,createWorkflowExecution,dependencyOrder,expandSessionSelection} from './workflow.mjs';
 +import {unixCaseLanes,executionFiles,caseBudget,createWorkflowExecution,dependencyOrder,expandSessionSelection} from './workflow.mjs';
-@@ -6 +9 @@
+@@ -6 +10 @@
 -import {workflowPlan,readSourceEvidence} from './workflow.mjs';
 +import {workflowPlan,readSourceEvidence,sourceRequirementEvidence} from './workflow.mjs';
-@@ -11,0 +15 @@
+@@ -11,0 +16 @@
 +import {mobileHostVersion} from './mobile/host-identity.mjs';
-@@ -28,0 +33,2 @@
+@@ -28,0 +34,2 @@
 +const windowsDesktopReleases=Object.fromEntries(suite.cases.filter(row=>row.platform==='win32'&&row.channel?.startsWith('desktop-')&&row.executable).map(row=>[row.version,row.executable]));
 +const macDesktopReleases=Object.fromEntries(suite.cases.filter(row=>row.platform==='darwin'&&row.desktopArchiveSha256).map(row=>[row.version,{version:row.version,sha256:row.desktopArchiveSha256}]));
-@@ -30,0 +37,2 @@
+@@ -30,0 +38,2 @@
 +if(['run','probe','plan'].includes(mode))assert(option('candidate')||option('build-workspace'),'Specify --candidate=<tgz> or --build-workspace=<registered id> before preparing environments');
 +if(mode==='status'){const directory=option('output');assert(directory,'status requires --output');const path=resolve(directory,'Report.json');console.log(JSON.stringify(existsSync(path)?compactSummary(read(path),path):{state:'not-started',report:path}));process.exit(0);}
-@@ -55 +63 @@
+@@ -55 +64 @@
 -assert(['shared','isolated','parallel'].includes(windowsMode),'Windows mode must be shared, isolated or parallel');
 +assert(windowsMode==='shared','Unique-host acceptance requires --windows-mode=shared');
-@@ -63 +71,6 @@
+@@ -63 +72,6 @@
 -const requested=catalog.filter(row=>(!platforms.length||platforms.includes(row.platform))&&(!groups.length||groups.includes(row.group))&&(!only.length||only.includes(row.id)));
 +const scope=option('scope','all');
 +assert(['all','current'].includes(scope),'Choose --scope=all or --scope=current');
@@ -593,13 +594,13 @@ diff --git a/run.mjs b/run.mjs
 +const scopedCatalog=scope==='current'?catalog.filter(row=>currentIds.has(row.id)):catalog;
 +const selectionScope=scope==='current'?{name:scope,historicalCasesOutsideScope:catalog.length-scopedCatalog.length}:undefined;
 +const requested=scopedCatalog.filter(row=>(!platforms.length||platforms.includes(row.platform))&&(!groups.length||groups.includes(row.group))&&(!only.length||only.includes(row.id)));
-@@ -83 +96 @@
+@@ -83 +97 @@
 -for(const row of cases)assert(existsSync(join(root,row.driver)),`Missing driver: ${row.id}`);
 +for(const row of cases.filter(row=>row.execution!=='checks'))assert(existsSync(join(root,row.driver)),`Missing driver: ${row.id}`);
-@@ -85,0 +99,2 @@
+@@ -85,0 +100,2 @@
 +const hostLeaseDirectory=join(root,'host-leases');
 +const leaseHosts=(platform,versions,operation)=>withHostLeases(hostLeaseDirectory,[...new Set(versions)].map(version=>({system:platform,version})),{run:explicitOutput??'acceptance'},operation,{before:()=>{assertHostsIdle(platform,versions,{resources,maps});if(platform==='darwin')for(const version of versions.filter(version=>macDesktopReleases[version])){const executable=macDesktopExecutable(version);if(existsSync(executable))checkReleased(resolve(executable,'../../..'));}}});
-@@ -155,4 +170,3 @@
+@@ -155,4 +171,3 @@
 -const windowsResumeBase=option('windows-resume-base');
 -const windowsBase=!needsWindows?undefined:windowsResumeBase
 - ?(await import('./windows/resume.mjs')).readWindowsResumeBase(windowsResumeBase)
@@ -607,90 +608,92 @@ diff --git a/run.mjs b/run.mjs
 +assert(!option('windows-resume-base'),'Unique-host acceptance reuses the canonical Windows disks; resume clones are not a second installation');
 +// The canonical mutable disks are already registered under windows/. Do not clone per candidate.
 +const windowsBase=undefined;
-@@ -195 +209 @@
+@@ -195 +210 @@
 -function sourceFiles(directory){return readdirSync(directory,{withFileTypes:true}).flatMap(entry=>entry.isFile()&&/\.(mjs|py|cs|ps1|java)$/.test(entry.name)?[join(directory,entry.name)]:[])}
 +function sourceFiles(directory){return readdirSync(directory,{withFileTypes:true}).flatMap(entry=>entry.isFile()&&/\.(mjs|py|cs|ps1|java|sb)$/.test(entry.name)?[join(directory,entry.name)]:[])}
-@@ -212,3 +226,3 @@
+@@ -196,0 +212 @@
++const browserEvidence=readBrowserEvidence(option('browser-evidence'),sourceEvidence);
+@@ -212,3 +228,3 @@
 -if(linuxMobileChannels.length&&resources.mobile?.linuxHosts){
 - const versions=Object.fromEntries(linuxMobileChannels.map(channel=>[channel,channel==='aa'?'0.2.2-rc.3':'0.2.2-rc.5']));
 - const hosts=Object.fromEntries(linuxMobileChannels.map(channel=>[versions[channel],channel==='aa'?mobileChannels.aa.host:maps.linux[versions[channel]]]));
 +if(linuxMobileChannels.length&&resources.linuxHosts){
 + const versions=Object.fromEntries(linuxMobileChannels.map(channel=>[channel,mobileHostVersion(channel,resources)]));
 + const hosts=Object.fromEntries(linuxMobileChannels.map(channel=>[versions[channel],maps.linux[versions[channel]]]));
-@@ -216 +230 @@
+@@ -216 +232 @@
 - const layer=readLinuxHostLayer(resolve(root,resources.mobile.linuxHosts),resources.linuxImage,hosts);
 + const layer=readLinuxHostLayer(resolve(root,resources.linuxHosts),resources.linuxImage,hosts);
-@@ -242,0 +257,4 @@
+@@ -242,0 +259,4 @@
 +const browserInputs=Object.fromEntries([...new Set(cases.filter(row=>row.group==='settings').map(row=>row.platform))].map(platform=>{
 + const file=resources.browsers?.[platform];assert(file&&existsSync(file),'Missing registered browser for '+platform);
 + return [platform,{path:realpathSync(file),sha256:hash(file)}];
 +}));
-@@ -246 +264 @@
+@@ -246 +266 @@
 - const inputs={...(row.platform==='win32'||row.channel==='next'?{windowsExecution}:{}),...(row.platform==='linux'&&row.execution==='lifecycle'&&linuxHostLayer?{linuxHostLayer:{image:linuxHostLayer.image,volume:linuxHostLayer.volume,volumeIdentity:linuxHostLayer.volumeIdentity,host:linuxHostLayer.hosts[row.version]}}:{}),budget:caseBudget(row,budget),candidate:identity.sha256,version:candidateVersion,definition,files,environment:row.execution==='mobile'?mobileIdentity[row.channel??'go-ssh']:row.execution==='remote'?{resources,maps,remoteIdentity,node:process.version}:{resources,maps,windowsJobs,linuxJobs,darwinJobs,linuxStorage,node:process.version}};
-+ const inputs={...(row.execution==='checks'?{sourceEvidence}:{}),...(row.group==='settings'?{browser:browserInputs[row.platform]}:{}),...(row.platform==='win32'&&windowsDesktopReleases[row.version]?{desktopExecutable:windowsDesktopReleases[row.version]}:{}),...(row.platform==='darwin'&&macDesktopReleases[row.version]?{desktopRelease:macDesktopReleases[row.version]}:{}),...(row.platform==='win32'||row.channel==='next'?{windowsExecution}:{}),...(row.platform==='linux'&&row.execution==='lifecycle'&&linuxHostLayer?{linuxHostLayer:{image:linuxHostLayer.image,volume:linuxHostLayer.volume,volumeIdentity:linuxHostLayer.volumeIdentity,host:linuxHostLayer.hosts[row.version]}}:{}),budget:caseBudget(row,budget),candidate:identity.sha256,version:candidateVersion,definition,files,environment:row.execution==='mobile'?mobileIdentity[row.channel??'go-ssh']:row.execution==='remote'?{resources,maps,remoteIdentity,node:process.version}:{resources,maps,windowsJobs,linuxJobs,darwinJobs,linuxStorage,node:process.version}};
-@@ -249 +267 @@
++ const inputs={...(row.execution==='checks'?{sourceEvidence,...(row.browserRequirements?{browserEvidence}:{})}:{}),...(row.group==='settings'?{browser:browserInputs[row.platform]}:{}),...(row.platform==='win32'&&windowsDesktopReleases[row.version]?{desktopExecutable:windowsDesktopReleases[row.version]}:{}),...(row.platform==='darwin'&&macDesktopReleases[row.version]?{desktopRelease:macDesktopReleases[row.version]}:{}),...(row.platform==='win32'||row.channel==='next'?{windowsExecution}:{}),...(row.platform==='linux'&&row.execution==='lifecycle'&&linuxHostLayer?{linuxHostLayer:{image:linuxHostLayer.image,volume:linuxHostLayer.volume,volumeIdentity:linuxHostLayer.volumeIdentity,host:linuxHostLayer.hosts[row.version]}}:{}),budget:caseBudget(row,budget),candidate:identity.sha256,version:candidateVersion,definition,files,environment:row.execution==='mobile'?mobileIdentity[row.channel??'go-ssh']:row.execution==='remote'?{resources,maps,remoteIdentity,node:process.version}:{resources,maps,windowsJobs,linuxJobs,darwinJobs,linuxStorage,node:process.version}};
+@@ -249 +269 @@
 -const fingerprint=createHash('sha256').update(JSON.stringify({candidate:identity,selected,resources,maps,windowsJobs,linuxJobs,darwinJobs,linuxStorage,linuxHostLayer,sourceHashes,mobileIdentity,remoteIdentity,budget,sourceEvidence,windowsExecution})).digest('hex');
-+const fingerprint=createHash('sha256').update(JSON.stringify({candidate:identity,selected,selectionScope,resources,maps,windowsJobs,linuxJobs,darwinJobs,linuxStorage,linuxHostLayer,sourceHashes,mobileIdentity,remoteIdentity,browserInputs,budget,sourceEvidence,windowsExecution})).digest('hex');
-@@ -272 +290,2 @@
++const fingerprint=createHash('sha256').update(JSON.stringify({candidate:identity,selected,selectionScope,resources,maps,windowsJobs,linuxJobs,darwinJobs,linuxStorage,linuxHostLayer,sourceHashes,mobileIdentity,remoteIdentity,browserInputs,budget,sourceEvidence,browserEvidence,windowsExecution})).digest('hex');
+@@ -272 +292,2 @@
 - const directory=claim&&existsSync(claim)?read(claim).output:batch?.directory;
 + const assigned=active?readShared(join(batch.directory,'Lanes.json'))?.[row.id]:undefined;
 + const directory=claim&&existsSync(claim)?read(claim).output:assigned??batch?.directory;
-@@ -305,0 +325,2 @@
+@@ -305,0 +327,2 @@
 +}else if(mode==='plan'&&args.includes('--compact')){
 + console.log(JSON.stringify({candidate:identity.sha256,selectionScope:selectionScope??{name:'all'},selected:selected.length,runnable:cases.length,blocked:unavailable.length,platforms:summarize(selected.map(row=>({status:row.platform}))),source:sourceEvidence.status}));
-@@ -307 +328 @@
+@@ -307 +330 @@
 - console.log(JSON.stringify({entry:import.meta.filename,candidate:identity,fingerprint,output,budget,workflow,windowsExecution,linuxJobs,darwinJobs,windowsJobs,linuxHostLayer,mobileFixedHosts,mobileDeviceAdmission,mobileAndroid,counts:summarize(selected.map(row=>({...row,status:unavailable.includes(row)?'blocked':'runnable'}))),cases:selected,resources,scope:'Historical evidence retains its original candidate; it is never a current-candidate pass.'},null,2));
 + console.log(JSON.stringify({selectionScope,entry:import.meta.filename,candidate:identity,fingerprint,output,budget,workflow,windowsExecution,linuxJobs,darwinJobs,windowsJobs,linuxHostLayer,mobileFixedHosts,mobileDeviceAdmission,mobileAndroid,counts:summarize(selected.map(row=>({...row,status:unavailable.includes(row)?'blocked':'runnable'}))),cases:selected,resources,scope:'Historical evidence retains its original candidate; it is never a current-candidate pass.'},null,2));
-@@ -310,0 +332,3 @@
+@@ -310,0 +334,3 @@
 +}else if(mode==='run'&&prior?.state==='finished'&&!prior.executionComplete&&!retry.length&&!option('resume-condition')){
 + assert.equal(prior.fingerprint,fingerprint,'Inputs changed; use a new output directory and inherit intact evidence');
 + console.log(JSON.stringify(compactSummary(prior,reportFile)));process.exitCode=prior.outcome==='passed'?0:1;
-@@ -317 +341 @@
+@@ -317 +343 @@
 - console.log(JSON.stringify(prior,null,2));process.exitCode=prior.complete?0:1;
 + console.log(JSON.stringify(compactSummary(prior,reportFile)));process.exitCode=prior.outcome==='passed'?0:1;
-@@ -323 +347 @@
+@@ -323 +349 @@
 - else save(join(output,'Inputs.json'),{fingerprint,caseFingerprints,cases:selected,candidate:identity});
 + else save(join(output,'Inputs.json'),{fingerprint,caseFingerprints,cases:selected,candidate:identity,browserInputs});
-@@ -325,0 +350,2 @@
+@@ -325,0 +352,2 @@
 + const condition=option('resume-condition')?hash(resolve(option('resume-condition'))):undefined;
 + if(condition&&prior)assert.notEqual(condition,prior.resumeCondition,'Resume condition has not changed; inspect the previous blocker');
-@@ -327 +353 @@
+@@ -327 +355 @@
 - const report={workflow,executionContext:{budget,linuxJobs,darwinJobs,windowsJobs,linuxStorage,windowsExecution,linuxHostLayer,mobileFixedHosts,mobileDeviceAdmission,mobileAndroid},reportVersion:sourceHashes['reports.mjs'],activeAttempt:{id:attemptRecord.id,evidence:attemptRecord.evidence},attempts:attemptRecord.previous,fingerprint,caseFingerprints,mode,candidate:identity,startedAt:new Date().toISOString(),environment:[],rows:[],cleanup:[],complete:false,executionComplete:false,scope:'Selected requirements; blocked historical scenarios remain visible and are not passes.'};
 + const report={selectionScope,resumeCondition:condition,workflow,executionContext:{budget,linuxJobs,darwinJobs,windowsJobs,linuxStorage,windowsExecution,linuxHostLayer,browserInputs,mobileFixedHosts,mobileDeviceAdmission,mobileAndroid},reportVersion:sourceHashes['reports.mjs'],activeAttempt:{id:attemptRecord.id,evidence:attemptRecord.evidence},attempts:attemptRecord.previous,fingerprint,caseFingerprints,mode,candidate:identity,startedAt:new Date().toISOString(),environment:[],rows:[],cleanup:[],complete:false,executionComplete:false,scope:'Selected requirements; blocked historical scenarios remain visible and are not passes.'};
-@@ -384,0 +411,9 @@
+@@ -384,0 +413,9 @@
 +   checks:({directory,cases,report})=>{
-+    report.environment.push({platform:'checks',passed:true,scope:'Verified candidate-bound source receipts; no runtime started'});
++    report.environment.push({platform:'checks',passed:true,scope:'Verified candidate-bound check receipts; no runtime started'});
 +    for(const row of cases){
 +     const evidence=join(directory,row.id+'-evidence.json');
-+     try{const proof=sourceRequirementEvidence(row,sourceEvidence);save(evidence,{passed:true,candidate:identity.sha256,...proof});report.rows.push({id:row.id,passed:true,evidence});}
++     try{const proof=row.browserRequirements?browserRequirementEvidence(row.browserRequirements,browserEvidence):sourceRequirementEvidence(row,sourceEvidence);save(evidence,{passed:true,candidate:identity.sha256,...proof});report.rows.push({id:row.id,passed:true,evidence});}
 +     catch(error){save(evidence,{passed:false,candidate:identity.sha256,error:error.message});report.rows.push({id:row.id,passed:false,evidence,reason:error.message});}
 +    }
 +    report.cleanup.push({platform:'checks',passed:true,scope:'No host or browser resources acquired'});
 +   },
-@@ -386,2 +421,2 @@
+@@ -386,2 +423,2 @@
 -   remote:({directory,cases,report,check})=>mode==='probe'?report.environment.push({platform:'remote',...check}):scheduler.run('remote',{memory:2,cpu:1},()=>remote(directory,cases,report)),
 -   win32:({directory,cases,report,persist},{taskIds,executeTask})=>runWindows({root,resources,suite,candidate,candidateVersion,fingerprint,mode,read,save,hash,stopped:()=>cancelled,persist,windowsJobs,scheduler,session:sessionFor('win32'),prepareWindows:taskIds.includes('windows/prepare')?operation=>executeTask('windows/prepare',operation):operation=>operation()},directory,cases,report),
 +   remote:({directory,cases,report,check})=>mode==='probe'?report.environment.push({platform:'remote',...check}):leaseHosts('darwin',cases.map(row=>row.version).filter(Boolean),()=>scheduler.run('remote',{memory:2,cpu:1},()=>remote(directory,cases,report))),
 +   win32:({directory,cases,report,persist},{taskIds,executeTask})=>leaseHosts('win32',cases.map(row=>row.version),()=>runWindows({root,windowsDesktopReleases,resources,suite,candidate,candidateVersion,fingerprint,mode,read,save,hash,stopped:()=>cancelled,persist,windowsJobs,scheduler,session:sessionFor('win32'),prepareWindows:taskIds.includes('windows/prepare')?operation=>executeTask('windows/prepare',operation):operation=>operation()},directory,cases,report)),
-@@ -391 +426 @@
+@@ -391 +428 @@
 -    return runMobile({root,output,identity,resources,aaWeb,webInputs,nextPayload,apkSha256,mobileFixedHosts,read,save,command,scheduler,session:sessionFor('mobile'),isolatedWindows,parallelWindows,attemptId:attemptRecord.id,executeTask,stopped:()=>cancelled},{out:directory,selected:cases,report,persist});
 +    return runMobile({root,output,identity,resources,aaWeb,webInputs,nextPayload,apkSha256,mobileFixedHosts,read,save,command,scheduler,session:sessionFor('mobile'),isolatedWindows,parallelWindows,attemptId:attemptRecord.id,executeTask,leaseHosts,bridgeIdentity:createHash('sha256').update(JSON.stringify(channelInputs.aa??null)).digest('hex'),stopped:()=>cancelled},{out:directory,selected:cases,report,persist});
-@@ -402 +437 @@
+@@ -402 +439 @@
 -  };let result;try{result=await (lane==='mobile'?perform():executeTask(lane,perform));return result;}catch(error){const blocked={environment:[{platform:lane,passed:false,reason:error.message}],rows:[],cleanup:[{platform:lane,passed:true,notStarted:true}]};const out=join(output,lane);mkdirSync(out,{recursive:true});save(join(out,'Platform-report.json'),blocked);report.environment.push(...blocked.environment);report.cleanup.push(...blocked.cleanup);}finally{
 +  };let result;try{result=await (lane==='mobile'?perform():executeTask(lane,perform));return result;}catch(error){const blocked={environment:[{platform:lane,passed:false,reason:error.message}],rows:[],cleanup:[{platform:lane,passed:false,reason:'Lane failed; inspect the retained host lease and owned resources'}]};const out=join(output,lane);mkdirSync(out,{recursive:true});save(join(out,'Platform-report.json'),blocked);report.environment.push(...blocked.environment);report.cleanup.push(...blocked.cleanup);}finally{
-@@ -422,2 +457,2 @@
+@@ -422,2 +459,2 @@
 -  finishAttempt(report,attemptRecord);delete report.activeAttempt;save(reportFile,report);
 -  console.log(JSON.stringify({output,status:report.status,counts:report.counts,durationMs:report.durationMs,complete:report.complete,executionComplete:report.executionComplete,problems:[...report.environment,...report.cleanup].filter(row=>!row.passed)},null,2));process.exitCode=report.complete?0:1;
 +  finishAttempt(report,attemptRecord);delete report.activeAttempt;Object.assign(report,runOutcome(report));save(reportFile,report);
 +  console.log(JSON.stringify(compactSummary(report,reportFile)));process.exitCode=(mode==='probe'?report.executionComplete:report.outcome==='passed')?0:1;
-@@ -431,0 +467,2 @@
+@@ -431,0 +469,2 @@
 +  const release=macDesktopReleases[row.version];
 +  const desktop=release?prepareDesktopHost(root,release):undefined;
-@@ -433 +470,2 @@
+@@ -433 +472,2 @@
 -  const exit=await command([process.execPath,join(root,row.driver),row.version],root,{SC_ROOT:root,SC_PRODUCT:resources.product,SC_OUTPUT:task,SC_PACKAGE:candidate,SC_PACKAGE_VERSION:candidateVersion},join(out,row.id+'.log'));
 +  const exit=await command([process.execPath,join(root,row.driver),row.version],root,{SC_ROOT:root,SC_PRODUCT:resources.product,SC_OUTPUT:task,SC_PACKAGE:candidate,SC_PACKAGE_VERSION:candidateVersion,...(desktop?{SC_DESKTOP_HOST:JSON.stringify(desktop)}:{})},join(out,row.id+'.log'));
 +  if(desktop)checkReleased(desktop.directory);
-@@ -436,2 +474,13 @@
+@@ -436,2 +476,13 @@
 -  save(join(out,row.id+'.json'),receipt);report.rows.push(receipt);report.cleanup.push({platform:'darwin',group:'remote',passed:result?.containerRemoved===true&&result?.hostExits?.every(value=>value.code===0),evidence});
 -  if(receipt.passed)await command([process.execPath,join(root,'cleanup-success.mjs'),task],root,{});
 +  const released=result?.containerRemoved===true && result.hostExits?.length>0 && result.hostExits.every(value=>value.code===0 && !value.signal);
@@ -706,7 +709,7 @@ diff --git a/run.mjs b/run.mjs
 +  }
 +  save(join(out,row.id+'.json'),receipt);report.rows.push(receipt);report.cleanup.push(cleanup);
 +  assert(cleanup.passed,receipt.reason);
-@@ -441,10 +490,11 @@
+@@ -441,10 +492,11 @@
 - const jobs=platform==='linux'?linuxJobs:selected.every(row=>row.channel==='web')?darwinJobs:1;
 - if(mode==='run'&&jobs>1&&selected.length>1&&!selected.some(row=>row.dependsOn?.length)){
 -  const queue=join(out,'claims');mkdirSync(queue,{recursive:true});
@@ -728,15 +731,15 @@ diff --git a/run.mjs b/run.mjs
 +  return leaseHosts(platform,rows.map(row=>row.version),()=>unixWorker(platform,directory,rows,report,undefined,ports[index]));
 + }));
 + const failure=settled.find(result=>result.status==='rejected');if(failure)throw failure.reason;
-@@ -460,0 +511 @@
+@@ -460,0 +513 @@
 + assert(!existsSync(join(out,'Storage.json'))||read(join(out,'Storage.json')).status!=='retained-export-failed','Inspect retained Linux storage before replay');
-@@ -465,2 +516,3 @@
+@@ -465,2 +518,3 @@
 - save(join(out,'Jobs.json'),{platform,queue,port,hosts,hostManifests,mode,candidate,candidateVersion,cases:selected,allowForeground,product:resources.product,cancelFile:join(output,'Cancel.request'),webNodeOverrides:resources.webNodeOverrides?.[platform]});
 - const worker=join(root,'worker.mjs');let volume,container;let argv=[process.execPath,worker,root,out];
 + save(join(out,'Jobs.json'),{platform,queue,port,hosts,hostManifests,desktopReleases:platform==='darwin'?macDesktopReleases:undefined,mode,candidate,candidateVersion,cases:selected,allowForeground,product:resources.product,cancelFile:join(output,'Cancel.request'),webNodeOverrides:resources.webNodeOverrides?.[platform]});
 + const worker=join(root,'worker.mjs');let pool,work;
 + let argv=[process.execPath,worker,root,out];
-@@ -468,13 +520,5 @@
+@@ -468,13 +522,5 @@
 -  assert.equal(execFileSync(resources.docker,['image','inspect',image,'--format','{{.Id}}'],{encoding:'utf8'}).trim(),image);
 -  const storage=queue?['--mount',`type=bind,source=${queue},target=${queue}`]:[];
 -  if(fixed?.kind==='volume')storage.push('--mount',`type=volume,source=${fixed.volume},target=/dsh-acceptance-hosts,readonly`);
@@ -755,16 +758,16 @@ diff --git a/run.mjs b/run.mjs
 +  work='/acceptance-work/'+createHash('sha256').update(out).digest('hex').slice(0,24);
 +  argv=[resources.docker,'exec','--env','SC_WORK_ROOT='+work,pool.name,'node',worker,root,out];
 +  save(join(out,'Storage.json'),{...pool,work,output:out,status:'reused-persistent-environment'});
-@@ -482 +525,0 @@
+@@ -482 +527,0 @@
 - if(volume)save(join(out,'Storage.json'),{volume,container,output:out,status:'running'});
-@@ -484 +526,0 @@
+@@ -484 +528,0 @@
 - if(volume)save(join(out,'Storage.json'),{volume,container,output:out,status:'awaiting-export'});
-@@ -486 +528,3 @@
+@@ -486 +530,3 @@
 - if(volume)try{exportVolume({root,resources,save,volume,container,out,selected,rows:r.rows})}catch(error){report.cleanup.push({platform,passed:false,reason:'Inspect retained Linux storage: '+join(out,'Storage.json')});throw error}
 + if(pool){
 +  exportPoolEvidence({pool,work,out,rows:r.rows,save,copy:args=>execFileSync(resources.docker,args,{stdio:'pipe'})});
 + }
-@@ -490 +534,3 @@
+@@ -490 +536,3 @@
 - report.cleanup.push({platform,passed:(exit.code===0||interrupted||completedWithFailedCase)&&!exit.signal,interrupted,exit});
 + const cleaned=(exit.code===0||interrupted||completedWithFailedCase)&&!exit.signal;
 + report.cleanup.push({platform,passed:cleaned,interrupted,exit});
@@ -801,7 +804,7 @@ diff --git a/unified.test.mjs b/unified.test.mjs
 +import {readdirSync,mkdtempSync,mkdirSync,cpSync,writeFileSync,readFileSync,existsSync,rmSync,realpathSync} from 'node:fs';
 @@ -12 +12 @@
 - for(const name of ['run.mjs','run-batch.mjs','linux-storage.mjs','build-candidate.mjs','preflight.mjs','workflow.mjs','scheduler.mjs','reports.mjs','catalog.mjs','worker.mjs','desktop-package.mjs','cleanup-success.mjs','windows-queue.mjs','queue.mjs','events.mjs','timing.mjs'])cpSync(new URL(name,import.meta.url),join(root,name));
-+ for(const name of ['host-leases.mjs','linux-pool.mjs','summary.mjs','run.mjs','run-batch.mjs','linux-storage.mjs','build-candidate.mjs','preflight.mjs','workflow.mjs','scheduler.mjs','reports.mjs','catalog.mjs','worker.mjs','desktop-package.mjs','desktop-host.mjs','cleanup-success.mjs','windows-queue.mjs','queue.mjs','events.mjs','timing.mjs'])cpSync(new URL(name,import.meta.url),join(root,name));
++ for(const name of ['host-leases.mjs','linux-pool.mjs','summary.mjs','run.mjs','run-batch.mjs','linux-storage.mjs','build-candidate.mjs','preflight.mjs','workflow.mjs','scheduler.mjs','reports.mjs','catalog.mjs','browser-evidence.mjs','worker.mjs','desktop-package.mjs','desktop-host.mjs','cleanup-success.mjs','windows-queue.mjs','queue.mjs','events.mjs','timing.mjs'])cpSync(new URL(name,import.meta.url),join(root,name));
 @@ -14 +14 @@
 - for(const name of ['ports.mjs','leases.mjs','queue.mjs','case-modules.mjs','phases.mjs'])cpSync(new URL('./mobile/'+name,import.meta.url),join(root,'mobile',name));
 + for(const name of ['host-identity.mjs','ports.mjs','leases.mjs','queue.mjs','case-modules.mjs','phases.mjs'])cpSync(new URL('./mobile/'+name,import.meta.url),join(root,'mobile',name));
@@ -911,7 +914,7 @@ diff --git a/unified.test.mjs b/unified.test.mjs
 -  assert.match(result.stdout,/"complete": true/);assert.equal(f.calls().length,priorCalls+1);
 +  const onlyNext=join(f.directory,'only-next');const result=await execute(process.execPath,[join(f.root,'run.mjs'),'run','--candidate='+f.suite.candidate.path,'--source-evidence='+f.sourceEvidence,'--only=relay-reconnect','--output='+onlyNext,'--inherit-from='+output]);
 +  assert.match(result.stdout,/"complete":\s*true/);assert.equal(f.calls().length,priorCalls+1);
-@@ -595,0 +599,128 @@
+@@ -595,0 +599,172 @@
 +
 +
 +test('successful cases without source evidence return incomplete and do not restart on repeat',async()=>{
@@ -1040,6 +1043,50 @@ diff --git a/unified.test.mjs b/unified.test.mjs
 +  writeFileSync(log,'✔ exact historical assertion (1ms)\n');assert.deepEqual(sourceRequirementEvidence(row,source).tests,row.checkRequirements.tests);
 + }finally{f.dispose();}
 +});
++
++test('browser receipts bind source inputs and outputs and reject incomplete assertions',async()=>{
++ const {readBrowserEvidence,browserRequirementEvidence}=await import('./browser-evidence.mjs');
++ const f=fixture();try{
++  const sourcePath=join(f.directory,'Full.json'),browserPath=join(f.directory,'Browser.json'),log=join(f.directory,'Browser.log');
++  const inputs={files:[{path:'test/example.browser.mjs',sha256:'script'}],toolchain:{node:'fixed'}},build={inputDigest:'inputs',outputDigest:'outputs'};
++  const source={status:'passed',path:sourcePath};writeFileSync(sourcePath,JSON.stringify({inputs,build}));source.sha256=createHash('sha256').update(readFileSync(sourcePath)).digest('hex');
++  const summary='ℹ tests 2\nℹ pass 2\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\n';
++  const report={schema:1,mode:'browser',state:'finished',outcome:'passed',inputs,build,checks:[{id:'browser-tests',status:'passed',logs:[]}]};
++  const publish=(text=summary)=>{writeFileSync(log,text);report.checks[0].logs=[{file:'test/example.browser.mjs',log,logSha256:createHash('sha256').update(text).digest('hex'),status:'passed'}];writeFileSync(browserPath,JSON.stringify(report));};
++  const requirements=[{file:'test/example.browser.mjs',sha256:'script',tests:2}];
++  publish();assert.equal(browserRequirementEvidence(requirements,readBrowserEvidence(browserPath,source)).scripts.length,1);
++  assert.throws(()=>readBrowserEvidence(browserPath),/requires verified source/);
++  for(const [section,key,value,message] of [['build','outputDigest','wrong',/outputs differ/],['build','inputDigest','wrong',/inputs differ/],['inputs','files',[],/inputs differ/],['inputs','toolchain',{node:'other'},/toolchains differ/]]){
++   const original=report[section][key];report[section][key]=value;publish();assert.throws(()=>readBrowserEvidence(browserPath,source),message);report[section][key]=original;
++  }
++  publish();writeFileSync(log,'changed');assert.throws(()=>readBrowserEvidence(browserPath,source),/Browser log changed/);
++  for(const text of [summary.replace('tests 2','tests 1'),summary.replace('pass 2','pass 1'),summary.replace('skipped 0','skipped 1'),'no tests executed']){
++   publish(text);assert.throws(()=>browserRequirementEvidence(requirements,readBrowserEvidence(browserPath,source)),/browser (test count|assertions|tests)|Incomplete browser/);
++  }
++  publish();const verified=readBrowserEvidence(browserPath,source);
++  assert.throws(()=>browserRequirementEvidence([{...requirements[0],file:'missing'}],verified),/Missing historical browser script/);
++  assert.throws(()=>browserRequirementEvidence([{...requirements[0],sha256:'changed'}],verified),/script changed/);
++ }finally{f.dispose();}
++});
++
++test('historical browser coverage consumes verified reports without dispatching browsers or hosts',async()=>{
++ const {historicalBrowserRequirements}=await import('./browser-evidence.mjs');
++ const f=fixture();try{
++  const source=read(f.sourceEvidence),sourceLog=join(f.directory,'Source.log'),log={log:sourceLog,logSha256:createHash('sha256').update(readFileSync(sourceLog)).digest('hex')};
++  const inputs={files:historicalBrowserRequirements.map(({file,sha256})=>({path:file,sha256})),toolchain:{node:'fixture'}},build={inputDigest:'input',outputDigest:'output'};
++  const checks=['architecture','types','skills-pstack','skills-catalog','skills-resources','source-tests','script-tests','storage-tests','package-tests'].map(id=>({id,status:'passed',logs:[log]}));
++  writeFileSync(f.sourceEvidence,JSON.stringify({schema:1,mode:'full',state:'finished',outcome:'passed',candidate:{sha256:source.candidateSha256},build,inputs,checks}));
++  const logs=historicalBrowserRequirements.map(({file,tests},index)=>{
++   const log=join(f.directory,'Browser-'+index+'.log'),text=`ℹ tests ${tests}\nℹ pass ${tests}\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\n`;writeFileSync(log,text);
++   return {file,log,logSha256:createHash('sha256').update(text).digest('hex'),status:'passed'};
++  });
++  const browserEvidence=join(f.directory,'Browser.json');writeFileSync(browserEvidence,JSON.stringify({schema:1,mode:'browser',state:'finished',outcome:'passed',inputs,build,checks:[{id:'browser-tests',status:'passed',logs}]}));
++  f.suite.cases=[];f.suite.historicalManifest={path:'old'};f.suite.historicalCases=[{id:'main-full-20261125--browser-workbench',status:'passed',group:'browser'}];writeFileSync(join(f.root,'Suite.json'),JSON.stringify(f.suite));
++  const missing=await f.launch('run');assert.equal(missing.code,1);assert.equal(f.calls().length,0);
++  const result=await f.launch('run','--browser-evidence='+browserEvidence,'--output='+join(f.directory,'browser-result'));assert.equal(result.code,0,result.stderr);assert.equal(f.calls().length,0);
++  const report=read(join(f.directory,'browser-result/Report.json'));assert.deepEqual(report.counts,{passed:1});assert.equal(report.rows.length,1);
++ }finally{f.dispose();}
++});
 diff --git a/windows-queue.mjs b/windows-queue.mjs
 --- a/windows-queue.mjs
 +++ b/windows-queue.mjs
@@ -1081,7 +1128,7 @@ diff --git a/workflow.mjs b/workflow.mjs
 +++ b/workflow.mjs
 @@ -12 +12 @@
 -    dependsOn: row.dependsOn ?? [], requires: row.execution === 'mobile' ? ['prepared-host', 'connected-phone', 'idle-session'] : ['prepared-host'], resources: row.execution === 'mobile' ? ['host:' + (row.channel ?? 'go-ssh'), 'phone'] : [row.platform],
-+    dependsOn: row.dependsOn ?? [], requires: row.execution === 'checks' ? ['verified-source-evidence'] : row.execution === 'mobile' ? ['prepared-host', 'connected-phone', 'idle-session'] : ['prepared-host'], resources: row.execution === 'checks' ? [] : row.execution === 'mobile' ? ['host:' + (row.channel ?? 'go-ssh'), 'phone'] : [row.platform],
++    dependsOn: row.dependsOn ?? [], requires: row.execution === 'checks' ? ['verified-source-evidence',...(row.browserRequirements?['verified-browser-evidence']:[])] : row.execution === 'mobile' ? ['prepared-host', 'connected-phone', 'idle-session'] : ['prepared-host'], resources: row.execution === 'checks' ? [] : row.execution === 'mobile' ? ['host:' + (row.channel ?? 'go-ssh'), 'phone'] : [row.platform],
 @@ -96,0 +97,11 @@
 +  if (manifest.schema === 1 && manifest.mode === 'full' && manifest.candidate) {
 +    assert.equal(manifest.candidate.sha256, identity.sha256, 'Source evidence candidate differs');
@@ -1150,7 +1197,9 @@ diff --git a/workflow.mjs b/workflow.mjs
 diff --git a/catalog.mjs b/catalog.mjs
 --- a/catalog.mjs
 +++ b/catalog.mjs
-@@ -0,0 +1,44 @@
+@@ -0,0 +1,46 @@
++import {historicalBrowserRequirements} from './browser-evidence.mjs';
++
 +const historicalCheckRequirements = {
 +  "main-full-20261125--source": {
 +    "checks": [
@@ -1195,20 +1244,21 @@ diff --git a/catalog.mjs b/catalog.mjs
 +  }
 +};
 +
-@@ -2 +46,4 @@
+@@ -2 +48,4 @@
 - const current=suite.cases.map(row=>({...row,group:row.group??'lifecycle',execution:row.execution??'lifecycle',history:[]}));
 + const retired=new Set(suite.retiredVersions??[]);
 + const excludedIds=new Set(suite.excludedCaseIds??[]),excludedChannels=new Set(suite.excludedChannels??[]);
 + const isRetired=row=>[row,row.definition,row.originalDefinition].filter(Boolean).some(value=>retired.has(value.version)||excludedIds.has(value.id)||excludedChannels.has(value.channel));
 + const current=suite.cases.filter(row=>!isRetired(row)).map(row=>({...row,group:row.group??'lifecycle',execution:row.execution??'lifecycle',history:[]}));
-@@ -5,0 +53 @@
+@@ -5,0 +55 @@
 +  if(isRetired(original))continue;
-@@ -12,0 +61,6 @@
+@@ -12,0 +63,7 @@
 +  if(original.group==='settings' && ['darwin','linux'].includes(original.platform) && suite.versions.includes(original.version)){
 +   historical.push({id:original.id,group:'settings',platform:original.platform,version:original.version,channel:'web',execution:'lifecycle',driver:'drivers/settings-unix.mjs',history:[history]});
 +   continue;
 +  }
 +  const checkRequirements=historicalCheckRequirements[original.id];
++  if(original.id==='main-full-20261125--browser-workbench'){historical.push({id:original.id,group:'browser',platform:'source',stage:'functional',execution:'checks',browserRequirements:historicalBrowserRequirements,history:[history]});continue;}
 +  if(checkRequirements){historical.push({id:original.id,group:original.group??'historical',platform:'source',stage:'source',execution:'checks',checkRequirements,history:[history]});continue;}
 diff --git a/mobile/host-identity.mjs b/mobile/host-identity.mjs
 new file mode 100644
@@ -2067,4 +2117,110 @@ new file mode 100644
 +    );
 +    return returned;
 +  };
++}
+diff --git a/browser-evidence.mjs b/browser-evidence.mjs
+new file mode 100644
+--- /dev/null
++++ b/browser-evidence.mjs
+@@ -0,0 +1,101 @@
++import assert from 'node:assert/strict';
++import {readFileSync} from 'node:fs';
++import {createHash} from 'node:crypto';
++import {resolve} from 'node:path';
++
++const hash=value=>createHash('sha256').update(value).digest('hex');
++
++// Historical workbench/workflow coverage reviewed against the implementation base.
++// Re-review changed test files before replacing their identities; counts alone do not prove coverage.
++export const historicalBrowserRequirements = [
++ ["test/builtin/workbench/analysis/capacity.browser.mjs", "38a1fc5da0724837be411c175c3ad6027423977b1386bd6cdcb3ea57b4ad8c2c", 11],
++ ["test/builtin/workbench/analysis/declaration-scan.browser.mjs", "4b1b840f40da2153ad818b613e7e867a3ec3f42b34635d4cf661d9955e7e2d90", 7],
++ ["test/builtin/workbench/analysis/descriptions.browser.mjs", "9a1688ac5b52ec03fd0d30a363423a1c9a7facffb027aa30660adcb144e8668a", 6],
++ ["test/builtin/workbench/analysis/persistence.browser.mjs", "9cf974be0e6befaa498a9015d249e094eb0bcb521d2fa30e141fdf5d19238b9e", 4],
++ ["test/builtin/workbench/analysis/source-info.browser.mjs", "ef76b94f5d7e65ca5cc0b6a612203e47b1a868b500a476f900a391102216bca8", 5],
++ ["test/builtin/workbench/analysis/usage-filter.browser.mjs", "906361837a753a79f78b62b4e2650cd531546e825f9228a6323ef9a8312258ae", 3],
++ ["test/builtin/workbench/components/conversation-reading.browser.mjs", "be0122eadc5d0f9c3527eb1bc110b5f56cd3ea69231ac75fa580ef5ded1bf3b5", 6],
++ ["test/builtin/workbench/components/conversation-table.browser.mjs", "9d00dbb07506f67d099c5dfef9b885635a266d01fedf03bd93a21173130947ad", 34],
++ ["test/builtin/workbench/components/drafts.browser.mjs", "489e15b95b2d6ef71135c0a7a9bf213f795dc4b1cb99bfc8a9e53d54ac9ddd0a", 16],
++ ["test/builtin/workbench/components/edit-review.browser.mjs", "876c179d68a09d935088e826dcf3651084a10882218868092d294dacbdee8700", 10],
++ ["test/builtin/workbench/components/file-move.browser.mjs", "91c9728a78d992c61ee9f19622eeb439b20076328930408668f1e696809ba98f", 7],
++ ["test/builtin/workbench/components/file-search.browser.mjs", "07d676789249ebf433f68398c28f8b22dab28c109988aba0bc7ab513950442d1", 14],
++ ["test/builtin/workbench/components/files-sync.browser.mjs", "f66ca63813fe060e24d8d17ffc3cb5e48e9458e497cd011d70a167b58309be3e", 5],
++ ["test/builtin/workbench/components/language-environment.browser.mjs", "4f5950afe59541f4c9fcf7527976f8dda1a7d2b204c5205ff80b9853d3e080d6", 4],
++ ["test/builtin/workbench/components/language-layout.browser.mjs", "909a6a715349be3d07bcb8e35fed021ee69aa1cfc2ea903c2a7cf9d3eb223d76", 17],
++ ["test/builtin/workbench/components/navigation.browser.mjs", "34cae36a314687c13e8b32477ead1772873a0b4a230e672db027a0775898572e", 67],
++ ["test/builtin/workbench/components/outline.browser.mjs", "a39788460c863e88816cf33d7c4dc88d60aaa3261e4c1914182b23489c095d9a", 10],
++ ["test/builtin/workbench/components/project-navigation.browser.mjs", "dbb2d1bbd54a72fd660de8133d5269ef04f2501019d31b43f07b4887fbce3535", 12],
++ ["test/builtin/workbench/components/recovery.browser.mjs", "b84a3b91a762e5164658b99ed549c10897e829f51c66b760b88a3e4caed04418", 11],
++ ["test/builtin/workbench/components/replace.browser.mjs", "7ff3dc8bd4b547352d377633656b3fb350762ba8cd38575f31d80acbfb8fd712", 20],
++ ["test/builtin/workbench/components/replacement-review.browser.mjs", "81aae966cf3b64f0d55e6f2e0368753728684da3fdc693d216c006c50821e65b", 13],
++ ["test/builtin/workbench/components/search-options.browser.mjs", "12578bd93f7939f7fea316802b69a7a77336646e9663ed896844f1972847a427", 11],
++ ["test/builtin/workbench/components/settings-host-layout.browser.mjs", "6340698aeb53dc3494771bd14dd1fd0b1c8be51e935b1fe34bcbb95d0201d0b1", 17],
++ ["test/builtin/workbench/components/settings-window.browser.mjs", "c6de1cb217648493ae49fdbfd20e1648606f63fc2dfd06f784fea1e04bc59cae", 5],
++ ["test/builtin/workbench/components/settings.browser.mjs", "339b93395306e9c6731d7045230b749251f3f786071e377a73d2a1b688aa0e57", 14],
++ ["test/builtin/workbench/components/shared-drafts.browser.mjs", "4f6cd843419f991b5bb6345ac15cc0161096685a8b17a52dec50ccf573a44c5c", 42],
++ ["test/builtin/workbench/components/study-recovery.browser.mjs", "f2f51781d054f1e2112336ccc6f021e9f45acf1af4f1214cb1c20a59fe10d04a", 7],
++ ["test/builtin/workbench/components/tab-management.browser.mjs", "37d0832bc913bcd2d066f6726cc78f25fe498311df6e1fb7c013a1bd496578e0", 30],
++ ["test/builtin/workbench/components/usability.browser.mjs", "7e4433eec2526159f40c24761e28b03d1c808a760d906e0f4ca7380780944a50", 25],
++ ["test/builtin/workbench/components/ux.browser.mjs", "dfdd79e24603748994b2019ce4be54205d6e96cb8abb32d023470214c91c9414", 8],
++ ["test/builtin/workbench/editor/documentation.browser.mjs", "a7d6bd1d864a2cf4781f5c016049a83965d7c581c97f83c7e02ebf052f2f1295", 8],
++ ["test/builtin/workbench/editor/legibility.browser.mjs", "1c4013d6e1dda06f82a899be2956fc98cd06efbe836ebae4477868852ffc8c98", 12],
++ ["test/builtin/workbench/editor/location.browser.mjs", "95d164497483e03d012bea21a96680b6ef7ff794e244b5bbccd495abeca04c53", 11],
++ ["test/builtin/workbench/editor/parameters.browser.mjs", "4ccace9e73e246ba514d9063b366b666990f06e67f3eddf0e308058b840d3971", 15],
++ ["test/builtin/workbench/editor/preferences.browser.mjs", "2b39d66201864a3df7309e8bba5b7b9ad3e766339980912c43346b2155d2256e", 19],
++ ["test/builtin/workbench/editor/reader-documents.browser.mjs", "072fc9fee086e13473e0649e8d50b33c7853091b482c984b7edf2fe1627626c8", 13],
++ ["test/builtin/workbench/editor/reading.browser.mjs", "db9292f9d90266fa183b724ef861179469473700e6c40508b4c548e72aac0ef0", 29],
++ ["test/builtin/workbench/editor/scope.browser.mjs", "f9b584b98eb36020f1a955916e2b984a2908c4c62b1fb8671fb2a9c07e190bcb", 12],
++ ["test/builtin/workbench/editor/symbol-navigation.browser.mjs", "b4a58e9ae16800d17008444194ede1c4c44978d170abc242afbd6938fd2efb4b", 9],
++ ["test/builtin/workbench/fonts/settings.browser.mjs", "eed3a9aceb5bcaf4d15f54e0b2753eb1b1aa4b9d6c23ba7ceef6d5cf465446db", 7],
++ ["test/builtin/workbench/git/controls.browser.mjs", "ad644c85dd913cf4a30151ba5c8ad1204f6a3699836d165c4aa99be7e7e26036", 2],
++ ["test/builtin/workbench/git/edits.browser.mjs", "2a83c81fbebbb445bbd48ba88c732cb1aa6a0f139bfe5bdadc2f89f7bdd6a8aa", 16],
++ ["test/builtin/workbench/git/history.browser.mjs", "413929020730e440bd6facff7079f5c43519b4cb7639837409e8c9ed3f636827", 10],
++ ["test/builtin/workbench/git/panel.browser.mjs", "fd2b5c5b1d0f365da241bd480317e21ddfed742361860a7e50070c3ac18d0f50", 13],
++ ["test/builtin/workbench/windows/reading.browser.mjs", "0d2b5441a20aab5074965f09c18599cc9a65ec59ef5855e7f3ba114d52a65abd", 6],
++ ["test/builtin/workflows/library.browser.mjs", "55faae0c4f53cfa5816e5dab284b86cbbef7eb23424cfa1aef30391b43fe4f7f", 32],
++ ["test/builtin/workbench/controller.browser.mjs", "570d66b1fbd0ad4dca3a4187d20447a79aa54c50ea35b77c9ce44c601598a378", 23],
++].map(([file,sha256,tests])=>({file,sha256,tests}));
++
++export function readBrowserEvidence(file, source) {
++ if(!file)return;
++ assert.equal(source?.status,'passed','Browser evidence requires verified source evidence');
++ const sourceBytes=readFileSync(source.path);
++ assert.equal(hash(sourceBytes),source.sha256,'Source evidence changed after validation');
++ const sourceReport=JSON.parse(sourceBytes);
++ const path=resolve(file),bytes=readFileSync(path),report=JSON.parse(bytes);
++ assert.equal(report.schema,1);
++ assert.equal(report.mode,'browser');assert.equal(report.state,'finished');assert.equal(report.outcome,'passed');
++ assert(!report.error&&!report.cleanupError,'Browser evidence has execution or cleanup errors');
++ assert(sourceReport.inputs?.files&&sourceReport.inputs?.toolchain&&sourceReport.build,'Browser evidence requires unified full source inputs');
++ assert.equal(hash(JSON.stringify(report.inputs.files)),hash(JSON.stringify(sourceReport.inputs.files)),'Browser and source inputs differ');
++ assert.equal(hash(JSON.stringify(report.inputs.toolchain)),hash(JSON.stringify(sourceReport.inputs.toolchain)),'Browser and source toolchains differ');
++ assert.equal(report.build?.inputDigest,sourceReport.build.inputDigest,'Browser build inputs differ');
++ assert.equal(report.build?.outputDigest,sourceReport.build.outputDigest,'Browser build outputs differ');
++ const check=report.checks.find(row=>row.id==='browser-tests');
++ assert.equal(check?.status,'passed','Missing successful browser check');
++ assert(check.logs?.length,'Missing browser logs');
++ assert.equal(new Set(check.logs.map(row=>row.file)).size,check.logs.length,'Duplicate browser script receipt');
++ for(const log of check.logs){
++  assert.equal(log.status,'passed','Failed browser script: '+log.file);
++  assert.equal(hash(readFileSync(log.log)),log.logSha256,'Browser log changed: '+log.file);
++ }
++ const scripts=new Set(check.logs.map(row=>row.file));
++ return {status:'passed',path,sha256:hash(bytes),inputs:report.inputs.files.filter(row=>scripts.has(row.path)),logs:check.logs};
++}
++
++export function browserRequirementEvidence(requirements, browser) {
++ assert.equal(browser?.status,'passed','Provide verified --browser-evidence for historical browser requirements');
++ const scripts=requirements.map(requirement=>{
++  const row=browser.logs.find(log=>log.file===requirement.file);
++  assert(row,'Missing historical browser script: '+requirement.file);
++  assert.equal(browser.inputs.find(input=>input.path===requirement.file)?.sha256,requirement.sha256,'Historical browser script changed; review coverage: '+requirement.file);
++  const text=readFileSync(row.log,'utf8');
++  const count=field=>{const values=[...text.matchAll(new RegExp('^(?:ℹ |# )'+field+' (\\d+)$','gm'))];assert.equal(values.length,1,'Missing or ambiguous browser '+field+': '+requirement.file);return Number(values[0][1]);};
++  assert.equal(count('tests'),requirement.tests,'Historical browser test count differs: '+requirement.file);
++  assert.equal(count('pass'),requirement.tests,'Historical browser assertions did not all pass: '+requirement.file);
++  for(const field of ['fail','cancelled','skipped','todo'])assert.equal(count(field),0,'Incomplete browser assertions: '+requirement.file);
++  return {...requirement,log:row.log,logSha256:row.logSha256};
++ });
++ return {browser:browser.path,browserSha256:browser.sha256,scripts};
 +}

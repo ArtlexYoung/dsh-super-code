@@ -5,7 +5,7 @@
     {
       "path": "acceptance.test.mjs",
       "before": "5ebc343648ae5c67851704996d129c2938c542a07af94b366fd2b4fd8078cf12",
-      "after": "27b7675ba2c22345845c3e06be27aea6f97c9a5479d844f389c663bbbbafa850",
+      "after": "994de53871e8ee5268af3ddcb1a864a4ae466d17c50329d24213bd95dcb5cf4e",
       "beforeLines": 196,
       "afterLines": 176
     },
@@ -75,9 +75,9 @@
     {
       "path": "run.mjs",
       "before": "d497a78716fb0d6a6b2b7006774b65b750bb854ee1f289fece2b52800ef92e46",
-      "after": "c335a56bc6d7e0753baeab8fc9be4a519a6f5c7686da6adb1d7a7af71cc09260",
+      "after": "baee45e4de777a5e4214f6f01e26ba55a08bc1e376a0ee1343bb4743a7d25e56",
       "beforeLines": 491,
-      "afterLines": 537
+      "afterLines": 539
     },
     {
       "path": "summary.mjs",
@@ -89,9 +89,9 @@
     {
       "path": "unified.test.mjs",
       "before": "268193e9c25d7b502e7e25745733b1b2c371ac30a41c2b6a5547d679d9e02286",
-      "after": "a08791af2f8890e6da0f535ae760e2a396edf38764b01dbd2e2898aaf9ff9a1e",
+      "after": "139f069a493dad73d3c4dcf12518d8647736d74307029f1f5415e8d1f283e3a0",
       "beforeLines": 595,
-      "afterLines": 726
+      "afterLines": 770
     },
     {
       "path": "windows-queue.mjs",
@@ -103,16 +103,16 @@
     {
       "path": "workflow.mjs",
       "before": "8f3960938f59f8991a8955f17fe494f4c6e94e5fde825f450ed6be0bd64ed50d",
-      "after": "d4e026a66290d8ff8dc8413ac7cf9d94faa905f5088d7df570cbbc7654a3f9fe",
+      "after": "18ce2289c4bceaa503be39d7449024a1b64976210f0fe8310bccf7dc2d577c1c",
       "beforeLines": 130,
       "afterLines": 186
     },
     {
       "path": "catalog.mjs",
       "before": "27dd62264e9130a4d5e623871b004616ad676187cd31d1b93eb125b51bdb6fd5",
-      "after": "ae72ca4d626adc46d88023479c705f131a755daa682142750b10d020c08ee439",
+      "after": "b9c8eedb219505a296e3517eb57ac2bfa8e5c28f033dfcbe63ab86bc2dad7a8d",
       "beforeLines": 24,
-      "afterLines": 78
+      "afterLines": 81
     },
     {
       "path": "mobile/host-identity.mjs",
@@ -225,6 +225,13 @@
       "after": "24ac533902c817a62484d277f8249cdd47e34b1dca25221d0e88474bb184f087",
       "beforeLines": 0,
       "afterLines": 15
+    },
+    {
+      "path": "browser-evidence.mjs",
+      "before": null,
+      "after": "d0dd58d11f6d612fa4cb08acdb17ea919e75293228eea8c0f03197e8d759abd5",
+      "beforeLines": 0,
+      "afterLines": 101
     }
   ],
   "baseNote": "mobile/queue.mjs base reconstructed from saved snapshot by reversing the documented initial lease hook"

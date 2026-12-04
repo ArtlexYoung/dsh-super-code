@@ -7,6 +7,7 @@ import type { ProjectSnapshotEvent } from '../../src/workbench/files.js'
 import type { WatchProject } from '../../src/workbench/project-directories.js'
 import { watchProject } from '../../src/workbench/project-directories.js'
 import { INDEX_DIRECTORY, INDEX_PARTITIONS, PARTITION_BYTES } from '../../src/workbench/project-index.js'
+import { searchProject } from '../../src/workbench/search.js'
 import { readingFixture } from './reading/fixture.js'
 
 function snapshotOf(events: ProjectSnapshotEvent[]) {
@@ -99,6 +100,40 @@ test('真实系统监听能捕获在工作台之外写入的文件', { timeout: 
   assert.deepEqual(after.changes.map(file => file.path), ['code.ts'])
   assert.notEqual(after.changes[0]?.version, before.changes[0]?.version)
   await stream.return(undefined)
+})
+
+test('项目内容搜索复用索引用过的目录，外部变更后只重读受影响的目录', async t => {
+  const { root, ctx } = await readingFixture(t)
+  await mkdir(join(root, 'code')); await mkdir(join(root, 'notes'))
+  await writeFile(join(root, 'code/main.ts'), 'export const value = 1')
+  await writeFile(join(root, 'notes/readme.txt'), 'fresh-result')
+  let changed!: Parameters<WatchProject>[1], failed!: Parameters<WatchProject>[2]
+  const files = new WorkbenchFiles(ctx.fs, async () => ({ cwd: root }), (_, change, fail) => {
+    changed = change; failed = fail; return () => {}
+  })
+  t.after(() => files.dispose())
+  const directories: string[] = [], listDir = ctx.fs.listDir.bind(ctx.fs)
+  ctx.fs.listDir = async (...args) => { directories.push(relative(root, ctx.fs.processPath(args[0]))); return listDir(...args) }
+  const signal = new AbortController().signal
+  const search = async (query: string) => {
+    const result = await Array.fromAsync(searchProject(ctx.fs, files, { cwd: root }, 'demo', { search: query, replace: '', caseSensitive: true }, signal))
+    return result.flatMap(event => event.kind === 'file' ? [event.path] : [])
+  }
+
+  await files.project('demo', signal)
+  assert.deepEqual(directories.splice(0).sort(), ['', 'code', 'notes'])
+  assert.deepEqual(await search('fresh-result'), ['notes/readme.txt'])
+  assert.deepEqual(directories.splice(0), [])
+
+  await writeFile(join(root, 'code/main.ts'), 'export const marker = "fresh-result"')
+  changed(join('code', 'main.ts'))
+  assert.deepEqual((await search('fresh-result')).sort(), ['code/main.ts', 'notes/readme.txt'])
+  assert.deepEqual(directories.splice(0), ['code'])
+
+  failed()
+  await rm(join(root, 'notes/readme.txt'))
+  assert.deepEqual(await search('fresh-result'), ['code/main.ts'])
+  assert.ok(directories.includes('notes'))
 })
 
 test('大项目超出旧缓存容量后冷启仍能复用，修改一个文件只写一个分区', { timeout: 50_000 }, async t => {

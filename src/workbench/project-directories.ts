@@ -10,10 +10,12 @@ const SNAPSHOT_MAX_AGE_MS = 30 * 60_000
 const MAX_CACHED_ENTRIES = 250_000
 
 export type ProjectChange = { kind: 'ready' | 'invalidate'; watching: boolean }
-export type WatchProject = (directory: string, changed: (path?: string, renamed?: boolean) => void, failed: () => void) => () => void
+export type WatchProject = (directory: string, changed: (path?: string, renamed?: boolean) => void, failed: () => void) => (() => void) | undefined
 interface DirectoryRead { revision: number; result: Promise<FsDirEntry[]>; abort: AbortController; users: number }
 
 export const watchProject: WatchProject = (directory, changed, failed) => {
+  // Node 在其他平台用同步目录遍历模拟递归监听，会先扫过包含依赖在内的整棵目录树。
+  if (process.platform !== 'darwin' && process.platform !== 'win32') return
   const watcher = watch(directory, { recursive: true, persistent: false }, (kind, path) => changed(path ?? undefined, kind === 'rename'))
   watcher.on('error', failed)
   watcher.on('close', failed)

@@ -26,6 +26,7 @@ export async function* searchProject(fs: FileSystem, files: WorkbenchFiles, root
   await cache.prepare(base, 0, signal)
   let scanned = 0, skipped = 0, largeSkipped = 0, changedSkipped = 0
   const stopReads = new AbortController(), readSignal = AbortSignal.any([signal, stopReads.signal])
+  const directories = files.projectDirectories(base)
   const pendingDirectories = new Map<number, Promise<{ entries: Awaited<ReturnType<FileSystem['listDir']>> } | { error: unknown }>>()
   let scheduled = 0
   try {
@@ -34,7 +35,9 @@ export async function* searchProject(fs: FileSystem, files: WorkbenchFiles, root
       const folder = queue[cursor]!
       // 保持目录的遍历顺序，同时预读后面几个已发现的目录。
       for (; scheduled < Math.min(queue.length, cursor + DIRECTORY_LOOKAHEAD); scheduled++) {
-        pendingDirectories.set(scheduled, fs.listDir(queue[scheduled]!.target, readSignal).then(entries => ({ entries }), (error: unknown) => ({ error })))
+        const target = queue[scheduled]!.target
+        const reading = directories?.list(target, readSignal) ?? fs.listDir(target, readSignal)
+        pendingDirectories.set(scheduled, reading.then(entries => ({ entries }), (error: unknown) => ({ error })))
       }
       const result = await pendingDirectories.get(cursor)!
       pendingDirectories.delete(cursor)

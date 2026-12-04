@@ -9,12 +9,13 @@ const repo = fileURLToPath(new URL('../../../../', import.meta.url));
 const fixture = `import React from 'react';import{createRoot}from'react-dom/client';
 import{Conflict}from'./builtin/workbench/git/Conflict.jsx';
 import{FileCompare}from'./builtin/workbench/components/FileCompare.jsx';
+import{createFileSearch}from'./builtin/workbench/file-search.js';
 import{GitPanel}from'./builtin/workbench/git/Panel.jsx';
 import{CodeHistory}from'./builtin/workbench/git/History.jsx';
 import{EditorView}from'@codemirror/view';import{openSearchPanel}from'@codemirror/search';
 import{Locations}from'./builtin/workbench/components/PanelContent.jsx';import{projectSearchDefaults}from'./src/workbench/search-query.ts';
 import{compareText}from'./src/workbench/git/text-diff.ts';import{diffLines}from'diff';
-const mode=new URLSearchParams(location.search).get('mode'),listeners=new Set(),requests=[],visited=[];let closed=0,refreshed=0;
+const mode=new URLSearchParams(location.search).get('mode'),listeners=new Set(),requests=[],visited=[];let closed=0,refreshed=0,listCalls=0;
 let state={searchQuery:{...projectSearchDefaults},panel:{id:'shared',kind:mode==='compare'?'fileCompare':mode==='search'?'search':mode==='history'?'lineHistory':'git',path:'base.txt',target:{path:'base.txt',start:1,end:1},text:'left\\n'}};
 const locationMode=['definitions','usages'].includes(mode);if(locationMode)state.panel={id:'locations',kind:mode,matches:Array.from({length:650},(_,line)=>({file:'source.ts',line,character:2,name:'target'}))};
 const gitState={state:{exists:true,version:'v1',writable:true,branch:'main',head:'a'.repeat(40),backend:'native',merging:false,branches:['main','other'],remoteBranches:[],remotes:[],author:{name:'Demo',email:'demo@example.invalid'},history:[{oid:'a'.repeat(40),message:'commit-a',author:'Demo',timestamp:1},{oid:'b'.repeat(40),message:'commit-b',author:'Demo',timestamp:2}],changes:['old.txt','new.txt'].map(path=>({path,head:1,stage:1,worktree:2}))},sources:[]};
@@ -22,11 +23,12 @@ gitState.state.changes.push({path:'staged.txt',head:1,stage:2,worktree:2});
 const hold=input=>new Promise((resolve,reject)=>requests.push({resolve,reject,input}));
 const conflict={path:'conflict.txt',version:'v1',base:'base\\n',ours:'ours\\n',theirs:'theirs\\n',result:'<<<<<<< ours\\nours\\n=======\\ntheirs\\n>>>>>>> theirs\\n'};
 const workbench={setSearchQuery(patch){state={...state,searchQuery:{...state.searchQuery,...patch}};for(const listener of listeners)listener()},snapshot:()=>state,subscribe:fn=>{listeners.add(fn);return()=>listeners.delete(fn)},panel(panel){state={...state,panel};for(const listener of listeners)listener()},
-list:async()=>({entries:mode==='compare'?['old.txt','new.txt'].map(path=>({path,name:path,type:'file'})):[],truncated:false}),refresh:async()=>{refreshed++},changes:{snapshot:()=>gitState,subscribe:()=>()=>{},refresh:async()=>{},invalidate(){}},
+list:async()=>{listCalls++;return {entries:mode==='compare'?['old.txt','new.txt'].map(path=>({path,name:path,type:'file'})):[],truncated:false}},refresh:async()=>{refreshed++},changes:{snapshot:()=>gitState,subscribe:()=>()=>{},refresh:async()=>{},invalidate(){}},
 visit:async value=>{visited.push(value);return true},fail(error){throw error},
 async *searchProject(query,signal){await hold(query);if(query.search!=='empty')for(let start=0;start<650;start+=256)yield{kind:'matches',path:query.search+'.txt',version:'v1',matches:Array.from({length:Math.min(256,650-start)},(_,i)=>({line:start+i,character:1,length:query.search.length,lineText:'('+query.search+')'}))};yield{kind:'done',scanned:1,skipped:0};if(query.search==='interrupted')throw new Error('stream ended')},
 async git(input){if(input.action==='status')return gitState;const revision=requests.length;await hold(input);if(['commit','resolveConflict','stage','restoreHunk','checkout'].includes(input.action))return{kind:'state',state:{...gitState.state,version:'v2'}};if(input.action==='conflict')return{kind:'conflict',conflict};if(input.action==='commitFiles')return{kind:'commitFiles',oid:input.oid,files:['old.txt','new.txt'],revision};if(input.action==='lineHistory')return{kind:'lineHistory',history:{entries:[{oid:'a'.repeat(40),parent:'b'.repeat(40),before:input.target,after:input.target,message:'history-entry',author:'Demo',timestamp:1}],warnings:[],uncommitted:false}};const path=input.path||input.entry?.after.path,after=path+' #'+revision+'\\n';return{kind:'diff',diff:compareText(path,'left\\n',after,diffLines('left\\n',after))}},
 async compareFiles(left,right,signal){const after=right+' #'+requests.length+'\\n';await hold(signal);return compareText(left,'left\\n',after,diffLines('left\\n',after))}};
+workbench.files=createFileSearch(workbench.list);window.listCalls=()=>listCalls;
 function Button({children,...props}){return <button {...props}>{children}</button>}
 function Select({label,value,choices,onChange}){return <select aria-label={label} value={value} onChange={event=>onChange(event.target.value)}>{choices.map(([key,label])=><option key={key} value={key}>{label}</option>)}</select>}
 function History(){const snapshot=React.useSyncExternalStore(workbench.subscribe,workbench.snapshot);return <CodeHistory workbench={workbench} panel={snapshot.panel} Button={Button} t={t} palette="idea"/>}
@@ -101,6 +103,8 @@ try {
     await t.test('对比时显示目标，仍可直接选择另一文件并取消上一次读取', async () => {
       await open('compare');
       const picker = page.locator('#a'), status = picker.getByRole('status');
+      await page.locator('#b').getByRole('button', { name: 'old.txt', exact: true }).waitFor();
+      assert.equal(await page.evaluate(() => window.listCalls()), 1, '两个文件对比面板共用一次目录读取');
       await picker.getByRole('textbox', { name: 'fileCompareTarget' }).fill('.txt');
       await picker.getByRole('button', { name: 'old.txt', exact: true }).click();
       await status.getByText('fileCompareReading old.txt', { exact: true }).waitFor();

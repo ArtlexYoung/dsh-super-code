@@ -1,5 +1,5 @@
-import React, { useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { createFileSearch, matchFiles } from '../file-search.js';
+import React, { useDeferredValue, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { matchFiles } from '../file-search.js';
 import { FileList } from '../git/FileList.jsx';
 import { GitDiff } from '../git/Diff.jsx';
 import { errorText, message } from '../locales.js';
@@ -7,7 +7,7 @@ import { usePanelState } from './panel-state.js';
 import { uniqueId } from '../id.js';
 
 export function FileCompare({ panel, workbench, Button, t, palette }) {
-  const files = useMemo(() => createFileSearch(workbench.list), [workbench]);
+  const files = workbench.files, consumer = useId();
   const catalog = useSyncExternalStore(files.subscribe, files.snapshot);
   const [target, setTarget] = usePanelState(workbench, 'compareTarget', '');
   const [savedDiff, setDiff] = usePanelState(workbench, 'compareDiff', null);
@@ -20,7 +20,7 @@ export function FileCompare({ panel, workbench, Button, t, palette }) {
   const filter = selection?.id === read ? selection.query : target;
   const query = useDeferredValue(filter);
   const rows = useMemo(() => (query.trim() ? matchFiles(catalog.files, query) : catalog.files).filter(path => path !== panel.path).map(path => ({ key: path, path })), [catalog.files, query, panel.path]);
-  useEffect(() => { files.activate(true); return () => files.dispose(); }, [files]);
+  useEffect(() => { files.activate(true, consumer); return () => files.activate(false, consumer); }, [files, consumer]);
   useEffect(() => () => request.current?.abort.abort(), [panel.id, panel.path]);
   useEffect(() => {
     if (request.current && request.current.id !== read) request.current.abort.abort();

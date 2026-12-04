@@ -58,6 +58,12 @@ export class WorkbenchFiles {
     return directories
   }
 
+  projectDirectories(root: FsTarget, force = false): ProjectDirectories | undefined {
+    const directories = this.directories(root)
+    directories?.begin(force)
+    return directories
+  }
+
   async *projectChanges(sessionId: string, signal: AbortSignal): AsyncGenerator<ProjectChange> {
     const { root } = await this.locate(sessionId, '', signal)
     const directories = this.directories(root)
@@ -148,8 +154,7 @@ export class WorkbenchFiles {
 
   async list(sessionId: string, path: string, signal?: AbortSignal): Promise<{ entries: WorkbenchEntry[]; truncated: boolean }> {
     const { root, target } = await this.locate(sessionId, path, signal)
-    const directories = this.directories(root), active = signal ?? new AbortController().signal
-    directories?.begin(false)
+    const directories = this.projectDirectories(root), active = signal ?? new AbortController().signal
     const listing = await (directories?.list(target, active) ?? this.fs.listDir(target, signal))
     const entries = listing.flatMap(entry => (entry.type === 'file' || entry.type === 'directory') && this.fs.contains(root, entry.target)
       ? [{ name: entry.name, path: path ? `${path}/${entry.name}` : entry.name, type: entry.type, size: entry.size }] : [])
@@ -334,8 +339,7 @@ export class WorkbenchFiles {
   }> {
     const options = await this.rootOf(sessionId, active), root = await this.fs.resolve(options.cwd, { signal: active })
     const cache = await this.index(options, active)
-    const directories = this.directories(root)
-    directories?.begin(force)
+    const directories = this.projectDirectories(root, force)
     if (directories?.files) {
       cache.retryWrite(options, active)
       return { root, options, files: directories.files, cache }

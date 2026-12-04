@@ -1,10 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { runBrowserScripts } from '../../../scripts/checks/browser.mjs';
+import { browserInputIdentity, runBrowserScripts } from '../../../scripts/checks/browser.mjs';
+import { behaviorKey, inheritedCheck } from '../../../scripts/checks/reuse.mjs';
+import { buildIdentity, outputIdentity } from '../../../scripts/checks/identity.mjs';
+import { runChecks, summarize } from '../../../scripts/checks/run.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 
@@ -33,4 +36,67 @@ test('browser suite runs TypeScript fixtures, continues after failures and reuse
   const repaired = await run('damaged-log', previous);
   assert.equal(repaired[1].status, 'passed');
   assert.equal(repaired[1].inheritedFrom, undefined);
+});
+
+test('browser reuse detects same-path external changes and declines unverified overrides', async t => {
+  const temp = await mkdtemp(join(tmpdir(), 'super-code-browser-input-'));
+  t.after(() => rm(temp, { recursive: true, force: true }));
+  const executable = join(temp, 'browser'), style = join(temp, 'style.css'), script = join(temp, 'probe.browser.mjs');
+  await writeFile(executable, 'browser-v1'); await writeFile(style, 'expected-style');
+  await writeFile(script, "import{readFileSync}from'node:fs';if(readFileSync(process.env.SC_TEST_STYLE,'utf8')!=='expected-style')throw Error('external style changed');");
+  const env = { ...process.env, SC_TEST_EXECUTABLE: executable, SC_TEST_STYLE: style };
+  const check = { id: 'browser-tests' }, inputs = { files: [], toolchain: 'fixture' };
+  const identity = () => browserInputIdentity(root, env);
+  const firstIdentity = await identity(), key = behaviorKey(check, inputs, undefined, firstIdentity);
+  async function run(name, runtimeInputs, previous) {
+    const directory = join(temp, name); await mkdir(directory);
+    return runBrowserScripts([script], { root, directory, env, previous, runtimeInputs, key: behaviorKey(check, inputs, undefined, runtimeInputs) });
+  }
+  const first = await run('first', firstIdentity); assert.equal(first[0].status, 'passed');
+  const previous = join(temp, 'Report.json');
+  await writeFile(previous, JSON.stringify({ state: 'finished', checks: [{ ...check, status: 'passed', behaviorKey: key, logs: first }] }));
+  assert.equal((await inheritedCheck(previous, check, key, undefined, firstIdentity)).execution, 'reused');
+  assert.equal((await run('unchanged', await identity(), previous))[0].inheritedFrom, previous);
+  await writeFile(style, 'broken-style');
+  const changed = await identity(); assert.notEqual(behaviorKey(check, inputs, undefined, changed), key);
+  assert.equal(await inheritedCheck(previous, check, behaviorKey(check, inputs, undefined, changed), undefined, changed), undefined);
+  assert.equal((await run('changed', changed, previous))[0].status, 'failed');
+  await writeFile(style, 'expected-style'); await writeFile(executable, 'browser-v2');
+  assert.notEqual(behaviorKey(check, inputs, undefined, await identity()), key);
+  for (const [name, value] of [['SC_TEST_BASELINE', temp], ['SC_TEST_PACKAGE', temp], ['SC_TEST_CASE', 'subset'], ['SC_TEST_FUTURE_INPUT', temp]]) {
+    const unverified = await browserInputIdentity(root, { ...env, [name]: value });
+    assert.equal(unverified.reusable, false);
+    assert.equal(await inheritedCheck(previous, check, key, undefined, unverified), undefined);
+    const directory = join(temp, name); await mkdir(directory);
+    const result = await runBrowserScripts([script], { root, directory, env, previous, key, runtimeInputs: unverified });
+    assert.equal(result[0].status, 'passed'); assert.equal(result[0].inheritedFrom, undefined);
+  }
+  assert.equal((await browserInputIdentity(root, {})).reusable, false);
+});
+
+test('unified browser checks bind external files before reuse and detect changes during execution', async t => {
+  const workspace = await mkdtemp(join(tmpdir(), 'super-code-browser-entry-'));
+  t.after(() => rm(workspace, { recursive: true, force: true }));
+  await symlink(join(root, 'node_modules'), join(workspace, 'node_modules'), 'dir');
+  for (const path of ['src', 'client', 'builtin', 'runtime', 'presets', 'locales', 'docs', 'test', 'source/readme', 'lib', 'dist', '.development/build']) await mkdir(join(workspace, path), { recursive: true });
+  await cp(join(root, 'scripts/checks'), join(workspace, 'scripts/checks'), { recursive: true });
+  for (const path of ['package.json', 'package-lock.json', 'tsconfig.json', 'cordis.patch.yml', 'README.md', 'README.en.md', 'LICENSE']) await cp(join(root, path), join(workspace, path));
+  await writeFile(join(workspace, 'test/probe.browser.mjs'), "import{readFileSync,writeFileSync}from'node:fs';if(readFileSync(process.env.SC_TEST_STYLE,'utf8')!=='expected')throw Error('style fault');if(process.env.SC_TEST_MUTATE)writeFileSync(process.env.SC_TEST_STYLE,'changed-during-run');");
+  await writeFile(join(workspace, '.development/build/Build.json'), JSON.stringify({ schema: 1, inputDigest: (await buildIdentity(workspace)).digest, outputDigest: (await outputIdentity(workspace)).digest }));
+  const executable = join(workspace, 'browser'), style = join(workspace, 'style.css');
+  await writeFile(executable, 'fixture executable'); await writeFile(style, 'expected');
+  const names = ['SC_TEST_EXECUTABLE', 'SC_TEST_STYLE', 'SC_TEST_MUTATE'], previousEnv = Object.fromEntries(names.map(name => [name, process.env[name]]));
+  t.after(() => { for (const name of names) { if (previousEnv[name] === undefined) delete process.env[name]; else process.env[name] = previousEnv[name]; } });
+  Object.assign(process.env, { SC_TEST_EXECUTABLE: executable, SC_TEST_STYLE: style }); delete process.env.SC_TEST_MUTATE;
+  const first = await runChecks({ root: workspace, mode: 'browser', output: join(workspace, 'first') });
+  assert.equal(first.outcome, 'passed'); assert.equal(summarize(first).browserReuse.eligible, true);
+  const reused = await runChecks({ root: workspace, mode: 'browser', output: join(workspace, 'reused'), previous: first.reportPath });
+  assert.equal(reused.checks[0].execution, 'reused');
+  await writeFile(style, 'broken');
+  const changed = await runChecks({ root: workspace, mode: 'browser', output: join(workspace, 'changed'), previous: first.reportPath });
+  assert.equal(changed.outcome, 'failed'); assert.equal(changed.checks[0].execution, 'fresh');
+  await writeFile(style, 'expected'); process.env.SC_TEST_MUTATE = '1';
+  const during = await runChecks({ root: workspace, mode: 'browser', output: join(workspace, 'during'), previous: first.reportPath });
+  assert.equal(during.outcome, 'failed'); assert.match(during.error, /Browser inputs changed during checks/);
+  assert.equal(summarize(during).browserReuse.eligible, false);
 });

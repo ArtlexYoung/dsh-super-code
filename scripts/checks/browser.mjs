@@ -1,9 +1,27 @@
-import { join } from 'node:path';
+import { realpath, stat } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { fileDigest, readJson } from './identity.mjs';
 import { runCommand } from './process.mjs';
 
-async function priorScripts(previous, key) {
-  if (!previous) return new Map();
+export async function browserInputIdentity(root, environment = process.env) {
+  const files = {}, overrides = {}, reasons = [];
+  for (const [name, value] of Object.entries(environment).sort(([a], [b]) => a.localeCompare(b))) {
+    if (!name.startsWith('SC_TEST_') || !value || ['SC_TEST_BROWSER', 'SC_TEST_ARTIFACTS'].includes(name)) continue;
+    if (['SC_TEST_EXECUTABLE', 'SC_TEST_STYLE', 'SC_TEST_WINDOW_SCRIPT'].includes(name)) {
+      const path = await realpath(resolve(root, value));
+      files[name] = { path, sha256: await fileDigest(path), executable: Boolean((await stat(path)).mode & 0o111) };
+      if (name !== 'SC_TEST_EXECUTABLE') overrides[name] = value;
+      continue;
+    }
+    overrides[name] = value;
+    reasons.push('Unverified external or conditional input: ' + name);
+  }
+  if (!files.SC_TEST_EXECUTABLE) reasons.push('Default browser installation is not fingerprinted; set SC_TEST_EXECUTABLE to use verified reuse');
+  return { engine: environment.SC_TEST_BROWSER || 'chromium', files, overrides, reusable: reasons.length === 0, reasons };
+}
+
+async function priorScripts(previous, key, runtimeInputs) {
+  if (!previous || runtimeInputs?.reusable === false) return new Map();
   const report = await readJson(previous);
   if (report.state !== 'finished' || report.error || report.cleanupError) return new Map();
   const check = report.checks.find(row => row.id === 'browser-tests' && row.behaviorKey === key);
@@ -16,8 +34,8 @@ async function intact(receipt) {
   catch (error) { if (error.code === 'ENOENT') return false; throw error; }
 }
 
-export async function runBrowserScripts(files, { root, directory, env, signal, previous, key }) {
-  const prior = await priorScripts(previous, key);
+export async function runBrowserScripts(files, { root, directory, env, signal, previous, key, runtimeInputs }) {
+  const prior = await priorScripts(previous, key, runtimeInputs);
   const logs = [];
   for (const [index, file] of files.entries()) {
     signal?.throwIfAborted();

@@ -914,7 +914,7 @@ diff --git a/unified.test.mjs b/unified.test.mjs
 -  assert.match(result.stdout,/"complete": true/);assert.equal(f.calls().length,priorCalls+1);
 +  const onlyNext=join(f.directory,'only-next');const result=await execute(process.execPath,[join(f.root,'run.mjs'),'run','--candidate='+f.suite.candidate.path,'--source-evidence='+f.sourceEvidence,'--only=relay-reconnect','--output='+onlyNext,'--inherit-from='+output]);
 +  assert.match(result.stdout,/"complete":\s*true/);assert.equal(f.calls().length,priorCalls+1);
-@@ -595,0 +599,172 @@
+@@ -595,0 +599,173 @@
 +
 +
 +test('successful cases without source evidence return incomplete and do not restart on repeat',async()=>{
@@ -1055,6 +1055,7 @@ diff --git a/unified.test.mjs b/unified.test.mjs
 +  const publish=(text=summary)=>{writeFileSync(log,text);report.checks[0].logs=[{file:'test/example.browser.mjs',log,logSha256:createHash('sha256').update(text).digest('hex'),status:'passed'}];writeFileSync(browserPath,JSON.stringify(report));};
 +  const requirements=[{file:'test/example.browser.mjs',sha256:'script',tests:2}];
 +  publish();assert.equal(browserRequirementEvidence(requirements,readBrowserEvidence(browserPath,source)).scripts.length,1);
++  report.browserInputs={overrides:{SC_TEST_STYLE:'alternate.css'}};publish();assert.throws(()=>readBrowserEvidence(browserPath,source),/cannot use external source/);delete report.browserInputs;
 +  assert.throws(()=>readBrowserEvidence(browserPath),/requires verified source/);
 +  for(const [section,key,value,message] of [['build','outputDigest','wrong',/outputs differ/],['build','inputDigest','wrong',/inputs differ/],['inputs','files',[],/inputs differ/],['inputs','toolchain',{node:'other'},/toolchains differ/]]){
 +   const original=report[section][key];report[section][key]=value;publish();assert.throws(()=>readBrowserEvidence(browserPath,source),message);report[section][key]=original;
@@ -2122,7 +2123,7 @@ diff --git a/browser-evidence.mjs b/browser-evidence.mjs
 new file mode 100644
 --- /dev/null
 +++ b/browser-evidence.mjs
-@@ -0,0 +1,101 @@
+@@ -0,0 +1,102 @@
 +import assert from 'node:assert/strict';
 +import {readFileSync} from 'node:fs';
 +import {createHash} from 'node:crypto';
@@ -2192,6 +2193,7 @@ new file mode 100644
 + assert.equal(report.schema,1);
 + assert.equal(report.mode,'browser');assert.equal(report.state,'finished');assert.equal(report.outcome,'passed');
 + assert(!report.error&&!report.cleanupError,'Browser evidence has execution or cleanup errors');
++ assert(!Object.keys(report.browserInputs?.overrides??{}).length,'Historical browser evidence cannot use external source or conditional overrides');
 + assert(sourceReport.inputs?.files&&sourceReport.inputs?.toolchain&&sourceReport.build,'Browser evidence requires unified full source inputs');
 + assert.equal(hash(JSON.stringify(report.inputs.files)),hash(JSON.stringify(sourceReport.inputs.files)),'Browser and source inputs differ');
 + assert.equal(hash(JSON.stringify(report.inputs.toolchain)),hash(JSON.stringify(sourceReport.inputs.toolchain)),'Browser and source toolchains differ');
@@ -2206,7 +2208,7 @@ new file mode 100644
 +  assert.equal(hash(readFileSync(log.log)),log.logSha256,'Browser log changed: '+log.file);
 + }
 + const scripts=new Set(check.logs.map(row=>row.file));
-+ return {status:'passed',path,sha256:hash(bytes),inputs:report.inputs.files.filter(row=>scripts.has(row.path)),logs:check.logs};
++ return {status:'passed',path,sha256:hash(bytes),inputs:report.inputs.files.filter(row=>scripts.has(row.path)),logs:check.logs,...(report.browserInputs?{runtimeInputs:report.browserInputs}:{})};
 +}
 +
 +export function browserRequirementEvidence(requirements, browser) {

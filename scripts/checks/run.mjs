@@ -1,4 +1,4 @@
-import { runBrowserScripts } from './browser.mjs';
+import { browserInputIdentity, runBrowserScripts } from './browser.mjs';
 import { behaviorKey, inheritedCheck } from './reuse.mjs';
 import { mkdir, mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -24,7 +24,7 @@ async function executeCheck(check, report, env, signal, { key, previous }) {
   report.activeCheck = check.id; await saveJson(report.reportPath, report);
   try {
     if (check.suite === 'browser') {
-      const logs = await runBrowserScripts(report.suites.browser, { root, directory, env, signal, previous, key });
+      const logs = await runBrowserScripts(report.suites.browser, { root, directory, env, signal, previous, key, runtimeInputs: report.browserInputs });
       const failed = logs.filter(row => row.status === 'failed').map(row => row.file);
       report.checks.push({ id: check.id, status: failed.length ? 'failed' : 'passed', startedAt, elapsedMs: logs.reduce((total, row) => total + row.elapsedMs, 0), logs, failed });
       return;
@@ -81,13 +81,16 @@ export async function runChecks({ root, mode = 'full', output, candidatePath, si
     }
     const env = { ...process.env, SUPER_CODE_TEST_ROOT: testRoot,
       ...(report.candidate ? { SUPER_CODE_CANDIDATE: report.candidate.manifest, SUPER_CODE_PACKAGE_ROOT: unpacked } : {}) };
+    if (checks.some(check => check.suite === 'browser')) report.browserInputs = await browserInputIdentity(root, env);
     for (const check of checks) {
-      const key = behaviorKey(check, report.inputs, report.build);
-      const inherited = !force && await inheritedCheck(previous, check, key, report.candidate);
+      const runtimeInputs = check.suite === 'browser' ? report.browserInputs : undefined;
+      const key = behaviorKey(check, report.inputs, report.build, runtimeInputs);
+      const inherited = !force && await inheritedCheck(previous, check, key, report.candidate, runtimeInputs);
       if (inherited && !shadow) { report.checks.push(inherited); await saveJson(reportPath, report); continue; }
       await executeCheck(check, report, env, signal, { key, previous: force || shadow ? undefined : previous });
       Object.assign(report.checks.at(-1), { dependencies: checkDependencies(check), behaviorKey: key, execution: 'fresh', testedCandidate: report.candidate?.sha256, ...(shadow ? { shadowReuse: { eligible: Boolean(inherited), originalRun: inherited?.originalRun } } : {}) });
     }
+    if (report.browserInputs && JSON.stringify(await browserInputIdentity(root, env)) !== JSON.stringify(report.browserInputs)) throw new Error('Browser inputs changed during checks');
     if ((await buildIdentity(root, { distribution: true, tests: true })).digest !== report.inputs.digest) throw new Error('Inputs changed during checks');
     if (report.build && (await outputIdentity(root)).digest !== report.build.outputDigest) throw new Error('Build outputs changed during checks');
     if (report.candidate) await readCandidate(report.candidate.manifest);
@@ -101,6 +104,7 @@ export async function runChecks({ root, mode = 'full', output, candidatePath, si
 export function summarize(report) {
   if (report.suites && !report.reportPath) return report;
   return { outcome: report.outcome, report: report.reportPath, candidate: report.candidate?.manifest,
+    ...(report.browserInputs ? { browserReuse: { eligible: report.browserInputs.reusable, reasons: report.browserInputs.reasons } } : {}),
     checks: report.checks.map(({ id, status, elapsedMs, execution, failed }) => ({ id, status, elapsedMs, execution, ...(failed?.length ? { failed } : {}) })), error: report.error, cleanupError: report.cleanupError };
 }
 

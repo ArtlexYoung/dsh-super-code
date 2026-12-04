@@ -62,7 +62,7 @@ diff --git a/references/implemented-runner.md b/references/implemented-runner.md
 new file mode 100644
 --- /dev/null
 +++ b/references/implemented-runner.md
-@@ -0,0 +1,77 @@
+@@ -0,0 +1,78 @@
 +# 已实现的统一入口
 +
 +适用：目标工作区含 `scripts/checks/run.mjs`，外层含 `acceptance/run.mjs`、`summary.mjs`、`host-leases.mjs`。先核对文件和当前分支，旧分支仍按已有入口执行。下例 `repo` 是插件仓库，`project` 是包含 `source/compatibility_package` 的外层目录；均使用实际绝对路径。
@@ -101,6 +101,7 @@ new file mode 100644
 +## 复验与恢复
 +
 +- 源码检查：调度调用 ID 不属于行为输入，跨工具调用可以沿用相同证据。新一轮可传 `--previous /原Report.json`。行为输入和日志 SHA 一致的成功检查才复用，记录实际受测候选和原运行；包检查始终实跑。`--force` 禁用复用。未知输入使用保守依赖，浏览器和真实宿主不因 fast 通过而跳过。
++- 浏览器检查：优先使用已登记的 `SC_TEST_EXECUTABLE`。入口记录执行文件、外部样式和窗口脚本的内容SHA及权限，原路径内容变化也使收据失效。默认浏览器、外部候选/基线目录及未知 `SC_TEST_*` 条件暂不沿用，查看短摘要的 `browserReuse.reasons`。浏览器依赖或系统环境变化时用 `--force`，执行文件身份不能代替整个安装树的身份。历史浏览器总项拒绝带外部源码或条件覆盖的报告。
 +- 同一验收目录：已完成结果校验原证据后返回；`finished + incomplete/failed` 且条件未变时不重新启动环境。中断后沿原目录恢复尚未开始的项。
 +- 阻塞条件变化：保留原候选和选择，传 `--resume-condition=/条件收据.json`。内容必须与上次不同；该文件说明真实变化，不能用随机时间戳骗过检查。
 +- 新输出目录沿用宿主结果时，传 `--inherit-from=/原运行目录`，多个目录放在同一选项里，用英文逗号隔开。运行器检查同一候选、用例输入、原证据文件及环境清理，再派发缺项。原始结果及失败记录保留。

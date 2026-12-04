@@ -139,7 +139,7 @@ test('项目内容搜索复用索引用过的目录，外部变更后只重读�
   assert.ok(directories.includes('notes'))
 })
 
-test('大项目超出旧缓存容量后冷启仍能复用，修改一个文件只写一个分区', { timeout: 50_000 }, async t => {
+test('大项目冷启复用索引，修改一个文件只写变更记录', { timeout: 50_000 }, async t => {
   const { root, ctx } = await readingFixture(t)
   const active = new AbortController().signal, paths: string[] = []
   const folders = 48, filesInFolder = 48
@@ -180,7 +180,8 @@ test('大项目超出旧缓存容量后冷启仍能复用，修改一个文件�
   assert.deepEqual(await cold.storeIndex('large', [{ path: changed, version: updated.version, filter: Array(64).fill(0),
     key: 'ts:' + '2'.repeat(64), symbols: [] }], active), { persisted: true })
   assert.equal(writes.length, 1)
-  assert.ok(writes[0]!.bytes < PARTITION_BYTES)
+  t.diagnostic(`单文件索引更新写入 ${writes[0]!.bytes} 字节`)
+  assert.ok(writes[0]!.bytes < 2048)
   const reopened = await boot().project('large', active)
   assert.deepEqual(reopened.cached?.[changed]?.symbols, [])
   assert.equal(Object.keys(reopened.cached ?? {}).length, paths.length)

@@ -3,11 +3,12 @@ import { z } from 'zod'
 import type { WorkbenchFiles, WorkbenchRoot } from './files.js'
 import { MAX_FILE_BYTES, pathSchema } from './files.js'
 import { INDEX_DIRECTORY, type IndexEntry } from './project-index.js'
-import { searchMatches, locationBatches, searchExpression, searchPathFilter, searchText } from './search-query.js'
+import { locationBatches, searchExpression, searchPathFilter, searchText } from './search-query.js'
 import type { SearchLocation } from './search-query.js'
 import { MAX_BLOCK_FILE_BYTES, largeFileVersion } from './large-file.js'
 import { searchLargeText } from './large-search.js'
 import { textFilter, mayContain } from './text-filter.js'
+import { searchMisses } from './search-misses.js'
 
 const searchSchema = z.object({ search: z.string().min(1).max(4096), replace: z.string().max(65536), caseSensitive: z.boolean(), wholeWord: z.boolean().optional(), regexp: z.boolean().optional(), directory: pathSchema.optional(), include: z.string().max(4096).optional(), exclude: z.string().max(4096).optional(), locations: z.boolean().optional(), buffers: z.array(pathSchema.min(1)).optional() }).strict()
 export type ProjectMatch = { kind: 'file'; path: string; count: number; version: string; sample: string }
@@ -19,9 +20,10 @@ const excluded = new Set(['.git', '.hg', '.svn', 'node_modules', '.env', '.venv'
 /** 搜索与替换共用文本扫描；位置按批返回，未保存缓冲由调用视图计算。 */
 export async function* searchProject(fs: FileSystem, files: WorkbenchFiles, root: WorkbenchRoot, sessionId: string, value: unknown, signal: AbortSignal): AsyncGenerator<ProjectSearchEvent> {
   const input = searchSchema.parse(value)
-  searchExpression(input)
+  const expression = searchExpression(input)
   const scope = searchPathFilter(input), buffers = new Set(input.buffers)
   const cache = await files.index(root, signal), retained = new Set<string>()
+  const misses = searchMisses(cache, input)
   const base = await fs.resolve(root.cwd, { signal }), queue: { target: FsTarget; path: string }[] = [{ target: base, path: '' }], seen = new Set([base.targetKey])
   await cache.prepare(base, 0, signal)
   let scanned = 0, skipped = 0, largeSkipped = 0, changedSkipped = 0
@@ -59,9 +61,9 @@ export async function* searchProject(fs: FileSystem, files: WorkbenchFiles, root
       for (let start = 0; start < candidates.length; start += READ_BATCH_SIZE) {
         const batch = candidates.slice(start, start + READ_BATCH_SIZE)
         // Start the reads together, but stream each result as soon as its turn arrives.
-        const reads = batch.map(({ path, cached, size }) => {
+        const reads = batch.map(({ path, cached, size, version }) => {
           if (size > MAX_FILE_BYTES) return null
-          if (cached && !input.regexp && !buffers.has(path) && !mayContain(Uint32Array.from(cached.filter), input.search)) return null
+          if (!buffers.has(path) && (misses.has(path, version) || cached && !input.regexp && !mayContain(Uint32Array.from(cached.filter), input.search))) return null
           return files.read(sessionId, path, readSignal, base).then(file => ({ file }), (error: unknown) => ({ error }))
         })
         for (const [index, { path, cached, version, size }] of batch.entries()) {
@@ -103,17 +105,21 @@ export async function* searchProject(fs: FileSystem, files: WorkbenchFiles, root
           scanned++
           if (cached?.version !== file.version) cache.set({ path, version: file.version, filter: Array.from(textFilter(file.text)) })
           if (input.locations) {
-            if (buffers.has(path)) yield { kind: 'matches', path, version: file.version, matches: [] }
-            else for (const matches of locationBatches(file.text, input.search, input.caseSensitive, input)) {
+            if (buffers.has(path)) { yield { kind: 'matches', path, version: file.version, matches: [] }; continue }
+            let matched = false
+            for (const matches of locationBatches(file.text, input.search, input.caseSensitive, input)) {
               signal.throwIfAborted()
+              matched = true
               yield { kind: 'matches', path, version: file.version, matches }
             }
+            if (!matched) misses.remember(path, file.version)
             continue
           }
           const text = searchText(file.text)
           let count = 0, sample = ''
-          for (const match of searchMatches(text, input)) { if (!count) sample = text.slice(Math.max(0, text.lastIndexOf('\n', match.index) + 1), match.index + match[0].length + 120).split('\n')[0]!.slice(0, 240); count++; if (count % 1000 === 0) signal.throwIfAborted() }
+          for (const match of text.matchAll(expression)) { if (!count) sample = text.slice(Math.max(0, text.lastIndexOf('\n', match.index) + 1), match.index + match[0].length + 120).split('\n')[0]!.slice(0, 240); count++; if (count % 1000 === 0) signal.throwIfAborted() }
           if (count) yield { kind: 'file', path, count, version: file.version, sample }
+          if (!count) misses.remember(path, file.version)
         }
       }
     }

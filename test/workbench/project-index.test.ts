@@ -243,6 +243,66 @@ test('重开时继续使用内存里的有效符号，并重试之前失败的�
   assert.deepEqual((await create().project('demo', signal)).cached?.['main.ts'], value)
 })
 
+test('变更记录支持删除、冲突与中断，合并后的快照可以独立恢复', async t => {
+  const { root, ctx, options } = await fixture(t)
+  const cache = join(root, cachePath), delta = cache + '.delta'
+  const reopen = () => ProjectIndex.open(ctx.fs, options, signal)
+  const entry = (index: number, name: string): IndexEntry => ({
+    path: `source-${index}.ts`, version: 'same-source-version', filter: Array(64).fill(0),
+    key: 'ts:' + '0'.repeat(64), symbols: [{ name, offset: 0, line: 0, character: 0, kind: 'variable' }],
+  })
+  const initial = await reopen()
+  for (let index = 0; index < 6; index++) initial.set(entry(index, 'original'.repeat(3000)))
+  assert.equal(await initial.flush(options, signal), true)
+  const snapshot = await readFile(cache, 'utf8')
+  const stale = await reopen(), active = await reopen()
+  const beforeCompaction = entry(0, 'small update')
+  active.set(beforeCompaction)
+  active.forgetVersion('source-1.ts', beforeCompaction.version)
+  assert.equal(await active.flush(options, signal), true)
+  const savedDelta = await readFile(delta, 'utf8')
+  assert.equal(await readFile(cache, 'utf8'), snapshot)
+  const withDelta = await reopen()
+  assert.deepEqual(withDelta.get(beforeCompaction.path, beforeCompaction.version), beforeCompaction)
+  assert.equal(withDelta.get('source-1.ts', beforeCompaction.version), undefined)
+  stale.set(entry(2, 'another host'))
+  assert.equal(await stale.flush(options, signal), false)
+  assert.equal(await readFile(delta, 'utf8'), savedDelta)
+
+  const compacted = entry(0, 'compacted'.repeat(8000))
+  active.set(compacted)
+  const abort = new AbortController(), write = ctx.fs.writeText.bind(ctx.fs)
+  t.mock.method(ctx.fs, 'writeText', (...args: Parameters<typeof write>) => {
+    if (args[3] === abort.signal) {
+      assert.equal(ctx.fs.processPath(args[0]), cache)
+      abort.abort()
+      abort.signal.throwIfAborted()
+    }
+    return write(...args)
+  })
+  await assert.rejects(active.flush(options, abort.signal), { name: 'AbortError' })
+  assert.equal(await readFile(cache, 'utf8'), snapshot)
+  assert.equal(await readFile(delta, 'utf8'), savedDelta)
+  assert.equal(await active.flush(options, signal), true)
+  assert.notEqual(await readFile(cache, 'utf8'), snapshot)
+  assert.equal(await readFile(delta, 'utf8'), savedDelta)
+  const restored = await reopen()
+  assert.deepEqual(restored.get(compacted.path, compacted.version), compacted)
+  assert.equal(restored.get('source-1.ts', compacted.version), undefined)
+  const afterCompaction = entry(3, 'new delta')
+  restored.set(afterCompaction)
+  assert.equal(await restored.flush(options, signal), true)
+  assert.deepEqual((await reopen()).get(afterCompaction.path, afterCompaction.version), afterCompaction)
+
+  await writeFile(delta, 'user-owned contents')
+  const invalidDelta = await reopen()
+  assert.deepEqual(invalidDelta.get(compacted.path, compacted.version), compacted)
+  invalidDelta.set(afterCompaction)
+  assert.equal(await invalidDelta.flush(options, signal), true)
+  assert.equal(await readFile(delta, 'utf8'), 'user-owned contents')
+  assert.deepEqual((await reopen()).get(afterCompaction.path, afterCompaction.version), afterCompaction)
+})
+
 test('取消索引上传后，下次扫描复用并落盘先前校验通过的批次', { timeout: 3000 }, async t => {
   const { root, ctx, create } = await fixture(t), files = create()
   await writeFile(join(root, 'main.ts'), 'export const queued = 1')

@@ -12,6 +12,8 @@ const PARTITION_FORMAT = 4
 export const INDEX_PARTITIONS = 32
 export const PARTITION_BYTES: number = 4 * 1024 * 1024
 const HEADER_BYTES = 1024
+const DELTA_BYTES = 64 * 1024
+const DELTA_MIN_SNAPSHOT_BYTES = 2 * DELTA_BYTES
 const FILTER_WORDS = 64
 const MAX_FILTER_WORD = 0xffffffff
 const MAX_SYMBOL_CHARS = 2 * 1024 * 1024
@@ -65,11 +67,16 @@ type PartitionEntry = z.infer<typeof partitionEntry>
 const envelopeHeader = { owner: z.literal(OWNER), root: z.string(), checksum: z.string() }
 const envelope = z.object({ ...envelopeHeader, format: z.literal(FORMAT), entries: z.array(packedEntry) }).strict()
 const partitionEnvelope = z.object({ ...envelopeHeader, format: z.literal(PARTITION_FORMAT), partition: z.number().int().nonnegative(), entries: z.array(partitionEntry) }).strict()
+const removedEntry = z.tuple([path])
+const deltaHeader = { ...envelopeHeader, format: z.literal(1), snapshot: version }
+const legacyDeltaEnvelope = z.object({ ...deltaHeader, changes: z.array(z.union([removedEntry, packedEntry])) }).strict()
+const partitionDeltaEnvelope = z.object({ ...deltaHeader, changes: z.array(z.union([removedEntry, partitionEntry])) }).strict()
 const digest = (text: string): string => createHash('sha256').update(text).digest('hex')
 export const partitionName = (partition: number): string => `workbench-v4-${partition}.json`
 const pack = ({ path, version, filter, key, symbols }: IndexEntry): PackedEntry => [path, version, filter, key ?? null,
   symbols?.map(({ name, offset, line, character, kind }) => [name, offset, line, character, symbolKinds.indexOf(kind)]) ?? null]
-function unpack([path, version, filter, key, symbols]: PackedEntry): IndexEntry {
+function unpack([path, version, storedFilter, key, symbols]: PackedEntry | PartitionEntry): IndexEntry {
+  const filter = typeof storedFilter === 'string' ? unpackFilter(storedFilter) : storedFilter
   if (key === null || symbols === null) return { path, version, filter }
   return { path, version, filter, key, symbols: symbols.map(([name, offset, line, character, kind]) => ({ name, offset, line, character, kind: symbolKinds[kind]! })) }
 }
@@ -79,9 +86,21 @@ function packPartition(entry: PackedEntry): PartitionEntry {
   filter.forEach((word, index) => bytes.writeUInt32LE(word, index * 4))
   return [path, version, bytes.toString('base64'), key, symbols]
 }
-function unpackPartition([path, version, filter, key, symbols]: PartitionEntry): IndexEntry {
+function unpackFilter(filter: string): number[] {
   const bytes = Buffer.from(filter, 'base64')
-  return unpack([path, version, Array.from({ length: FILTER_WORDS }, (_, index) => bytes.readUInt32LE(index * 4)), key, symbols])
+  return Array.from({ length: FILTER_WORDS }, (_, index) => bytes.readUInt32LE(index * 4))
+}
+
+class IndexChanges {
+  readonly entries = new Map<string, string>()
+  bytes = 0
+
+  set(path: string, change: string): void {
+    const previous = this.entries.get(path)
+    const previousBytes = previous === undefined ? 0 : Buffer.byteLength(previous) + 1
+    this.bytes += Buffer.byteLength(change) + 1 - previousBytes
+    this.entries.set(path, change)
+  }
 }
 
 /** 缓存只拥有元数据；读取失败或预算不足均回到完整扫描。 */
@@ -90,10 +109,14 @@ export class ProjectIndex {
   private readonly filters = new Set<string>()
   private bytes = 0
   private symbolBytes = 0
-  private dirty = false
+  // 超出变更记录预算后直接保存快照，内存里无需继续记录每个路径。
+  private changes: IndexChanges | undefined = new IndexChanges()
   private writePending = false
   private writable = true
   private version?: FsVersion
+  private snapshotBytes = 0
+  private delta?: { target: FsTarget; version?: FsVersion; changes: IndexChanges }
+  private deltaInspected = false
   private pending: Promise<unknown> = Promise.resolve()
   private constructor(private readonly fs: FileSystem, private readonly base: FsTarget, private readonly target: FsTarget,
     private readonly cachePath: string, private readonly limit: number, private readonly partition?: number) {}
@@ -117,11 +140,12 @@ export class ProjectIndex {
       const value: unknown = JSON.parse(text)
       const parsed = partition === undefined ? envelope.safeParse(value) : partitionEnvelope.safeParse(value)
       if (!parsed.success || parsed.data.root !== digest(base.targetKey) || parsed.data.checksum !== digest(JSON.stringify(parsed.data.entries))) return index
-      if ('partition' in parsed.data) {
-        if (parsed.data.partition !== partition) return index
-        for (const item of parsed.data.entries) index.set(unpackPartition(item))
-      } else for (const item of parsed.data.entries) index.set(unpack(item))
-      index.version = info.version; index.writable = true; index.dirty = false
+      if ('partition' in parsed.data && parsed.data.partition !== partition) return index
+      for (const item of parsed.data.entries) index.set(unpack(item))
+      index.version = info.version; index.writable = true
+      index.snapshotBytes = Buffer.byteLength(text)
+      if (index.snapshotBytes >= DELTA_MIN_SNAPSHOT_BYTES) await index.loadDelta(signal, true)
+      index.changes = new IndexChanges()
     } catch { signal.throwIfAborted(); index.writable = false }
     return index
   }
@@ -146,14 +170,21 @@ export class ProjectIndex {
     this.entries.set(value.path, { entry: next, serialized, bytes })
     if (next.symbols) this.symbolBytes += bytes
     else this.filters.add(value.path)
-    this.bytes += bytes; this.dirty = true
+    this.bytes += bytes
+    this.recordChange(value.path, serialized)
   }
 
   private remove(path: string): void {
     const value = this.entries.get(path)!
     this.entries.delete(path); this.filters.delete(path); this.bytes -= value.bytes
     if (value.entry.symbols) this.symbolBytes -= value.bytes
-    this.dirty = true
+    this.recordChange(path, JSON.stringify([path]))
+  }
+
+  private recordChange(path: string, change: string): void {
+    if (!this.changes) return
+    this.changes.set(path, change)
+    if (this.changes.bytes > DELTA_BYTES) this.changes = undefined
   }
 
   retain(paths: Pick<ReadonlySet<string>, 'has'>): void {
@@ -165,7 +196,7 @@ export class ProjectIndex {
   }
 
   deferWrite(): void {
-    if (this.dirty) this.writePending = true
+    if (this.changes?.bytes !== 0) this.writePending = true
   }
 
   retryWrite(root: WorkbenchRoot, signal: AbortSignal): void {
@@ -176,23 +207,92 @@ export class ProjectIndex {
     const work = this.pending.then(async () => {
       signal.throwIfAborted()
       if (!this.writable || root.policy?.mode === 'read-only') return false
-      if (!this.dirty) return true
+      if (this.changes?.bytes === 0) return true
+      let pending: { changes: IndexChanges | undefined } | undefined
       try {
         if (root.policy?.mode === 'workspace-write' && !this.fs.contains(await this.fs.resolve(root.policy.workspaceRoot, { signal }), this.target)) return false
         const target = await this.fs.resolve(this.cachePath, { cwd: this.fs.processPath(this.base), signal })
         if (target.targetKey !== this.target.targetKey || !this.fs.contains(this.base, target)) return false
-        const entries = `[${Array.from(this.entries.values(), value => value.serialized).join(',')}]`
-        const header = JSON.stringify({ owner: OWNER, root: digest(this.base.targetKey), checksum: digest(entries),
-          ...(this.partition === undefined ? { format: FORMAT } : { format: PARTITION_FORMAT, partition: this.partition }) })
-        const content = `${header.slice(0, -1)},"entries":${entries}}`
-        this.dirty = false
+        if (this.snapshotBytes >= DELTA_MIN_SNAPSHOT_BYTES && !this.deltaInspected) await this.loadDelta(signal, false)
+        pending = { changes: this.changes }
+        this.changes = new IndexChanges()
         this.writePending = false
-        const result = await this.fs.writeText(target, content, this.version ? { kind: 'replaceIfVersion', version: this.version } : { kind: 'createIfAbsent' }, signal, root.policy)
-        this.version = result.version
+        await this.persist(root, target, pending.changes, signal)
         return true
-      } catch { this.dirty = true; this.writePending = true; signal.throwIfAborted(); return false }
+      } catch {
+        if (pending && this.changes) {
+          if (!pending.changes) this.changes = undefined
+          else {
+            const newer = this.changes.entries
+            for (const [path, change] of pending.changes.entries) if (!newer.has(path)) this.recordChange(path, change)
+          }
+        }
+        this.writePending = true; signal.throwIfAborted(); return false
+      }
     })
     this.pending = work.catch(() => {})
     return work
+  }
+
+  private async loadDelta(signal: AbortSignal, restore: boolean): Promise<void> {
+    try {
+      const target = await this.fs.resolve(`${this.cachePath}.delta`, { cwd: this.fs.processPath(this.base), signal })
+      if (!this.fs.contains(this.base, target) || target.targetKey === this.target.targetKey) return
+      const info = await this.fs.stat(target, signal)
+      const delta = { target, version: info?.version, changes: new IndexChanges() }
+      if (info) {
+        if (info.type !== 'file' || (info.size ?? 0) > DELTA_BYTES) return
+        const text = new TextDecoder('utf8', { fatal: true }).decode(await this.fs.readBytes(target, signal, DELTA_BYTES))
+        signal.throwIfAborted()
+        const value: unknown = JSON.parse(text)
+        const parsed = (this.partition === undefined ? legacyDeltaEnvelope : partitionDeltaEnvelope).safeParse(value)
+        if (!parsed.success) return
+        const { root, snapshot, changes, checksum } = parsed.data
+        if (root !== digest(this.base.targetKey) || checksum !== digest(JSON.stringify(changes))) return
+        // 快照替换完成后，上一份快照的变更记录自动失效。
+        if (restore && snapshot === this.version) {
+          for (const [path] of changes) if (this.entries.has(path)) this.remove(path)
+          for (const item of changes) {
+            if (item.length === 5) this.set(unpack(item))
+            delta.changes.set(item[0], JSON.stringify(item))
+          }
+        }
+      }
+      this.delta = delta
+    } catch { signal.throwIfAborted() }
+    finally { this.deltaInspected = !signal.aborted }
+  }
+
+  private async persist(root: WorkbenchRoot, target: FsTarget, changes: IndexChanges | undefined, signal: AbortSignal): Promise<void> {
+    const delta = this.delta
+    if (delta) {
+      const deltaTarget = await this.fs.resolve(`${this.cachePath}.delta`, { cwd: this.fs.processPath(this.base), signal })
+      if (deltaTarget.targetKey !== delta.target.targetKey || !this.fs.contains(this.base, deltaTarget)) throw new Error('WORKBENCH_INDEX_DELTA_CHANGED')
+      const workspace = root.policy?.mode === 'workspace-write' ? await this.fs.resolve(root.policy.workspaceRoot, { signal }) : this.base
+      if (!this.fs.contains(workspace, deltaTarget)) throw new Error('WORKBENCH_INDEX_DELTA_PATH')
+      if (changes && this.snapshotBytes >= DELTA_MIN_SNAPSHOT_BYTES) {
+        const combined = new IndexChanges()
+        for (const [path, change] of delta.changes.entries) combined.set(path, change)
+        for (const [path, change] of changes.entries) combined.set(path, change)
+        const entries = `[${Array.from(combined.entries.values()).join(',')}]`
+        const header = JSON.stringify({ owner: OWNER, root: digest(this.base.targetKey), format: 1, snapshot: this.version, checksum: digest(entries) })
+        const content = `${header.slice(0, -1)},"changes":${entries}}`
+        if (Buffer.byteLength(content) <= DELTA_BYTES) {
+          if ((await this.fs.stat(target, signal))?.version !== this.version) throw new Error('WORKBENCH_INDEX_SNAPSHOT_CHANGED')
+          const result = await this.fs.writeText(deltaTarget, content, delta.version ? { kind: 'replaceIfVersion', version: delta.version } : { kind: 'createIfAbsent' }, signal, root.policy)
+          this.delta = { target: deltaTarget, version: result.version, changes: combined }
+          return
+        }
+      }
+      if ((await this.fs.stat(deltaTarget, signal))?.version !== delta.version) throw new Error('WORKBENCH_INDEX_DELTA_CHANGED')
+    }
+    const entries = `[${Array.from(this.entries.values(), value => value.serialized).join(',')}]`
+    const header = JSON.stringify({ owner: OWNER, root: digest(this.base.targetKey), checksum: digest(entries),
+      ...(this.partition === undefined ? { format: FORMAT } : { format: PARTITION_FORMAT, partition: this.partition }) })
+    const content = `${header.slice(0, -1)},"entries":${entries}}`
+    const result = await this.fs.writeText(target, content, this.version ? { kind: 'replaceIfVersion', version: this.version } : { kind: 'createIfAbsent' }, signal, root.policy)
+    this.version = result.version
+    this.snapshotBytes = Buffer.byteLength(content)
+    if (delta) delta.changes = new IndexChanges()
   }
 }

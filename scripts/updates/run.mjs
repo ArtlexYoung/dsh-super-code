@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, writeFile, rename, cp, lstat } from 'node:fs/promises';
 import { resolve, join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { sources, command, inspectSource, prepareSource } from './sources.mjs';
+import { sources, command, inspectSource, prepareSource, inspectionInputs } from './sources.mjs';
 import { inspectDependencies, updateDependencies } from './dependencies.mjs';
 import { acquireLock, updateCheckout } from './checkout.mjs';
 import { developmentInstall } from './install.mjs';
@@ -93,12 +93,14 @@ export async function main(args) {
   await mkdir(state, { recursive: true });
   const runDirectory = await mkdtemp(join(state, 'run-'));
   const reportPath = options.report ? resolve(options.report) : join(runDirectory, 'report.json');
-  const report = { startedAt: new Date().toISOString(), base: await command('git', ['rev-parse', 'HEAD'], root), mode: options.apply ? 'apply' : 'check', runDirectory };
+  const report = { startedAt: new Date().toISOString(), base: await command('git', ['rev-parse', 'HEAD'], root), mode: options.apply ? 'apply' : 'check', runDirectory, targets: options.only };
   let release;
   try {
     if (options.apply) release = await acquireLock(root, options.branch);
     const checkout = options.apply ? await updateCheckout(root, options, runDirectory) : root;
+    report.inputs = await inspectionInputs(checkout);
     report.inspection = await inspectUpdates(checkout, options.only);
+    if (JSON.stringify(report.inputs) !== JSON.stringify(await inspectionInputs(checkout))) throw new Error('Update inspection inputs changed during the check');
     if (options.apply) report.result = await applyUpdates(root, options, report.inspection, runDirectory, checkout);
     if (!options.apply) {
       const skipped = blockedTargets(report.inspection);
@@ -107,6 +109,7 @@ export async function main(args) {
     }
   } catch (error) { report.result = { status: 'failed', error: error.message }; process.exitCode = 1; }
   finally {
+    report.finishedAt = new Date().toISOString();
     await mkdir(dirname(reportPath), { recursive: true });
     await writeFile(reportPath, JSON.stringify(report, null, 2) + '\n');
     if (release) await release();

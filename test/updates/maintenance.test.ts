@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, writeFile, mkdir, rm, readFile, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { safePath, blobHash, mappings, adaptOil, command, inspectSource, sources } from '../../scripts/updates/sources.mjs';
+import { safePath, blobHash, mappings, adaptOil, command, inspectSource, sources, inspectionInputs } from '../../scripts/updates/sources.mjs';
 import { parseOptions, applyUpdates } from '../../scripts/updates/run.mjs';
 import { acquireLock, updateCheckout } from '../../scripts/updates/checkout.mjs';
 import { auditLock, newestVersion } from '../../scripts/updates/dependencies.mjs';
@@ -12,6 +12,20 @@ import { developmentInstall } from '../../scripts/updates/install.mjs';
 test('maintenance requires a separate explicit branch and known targets', () => {
   for (const args of [['--apply'], ['--apply', '--branch', 'main'], ['--apply', '--branch', 'feat/../main'], ['--only', 'unknown']]) assert.throws(() => parseOptions(args));
   assert.deepEqual(parseOptions(['--only', 'oil-ui,dependencies:marked']).only, ['oil-ui', 'dependencies:marked']);
+});
+
+test('inspection identity changes when installed metadata changes, not when notes change', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'super-code-inspection-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(join(root, 'builtin/skills/example'), { recursive: true });
+  await writeFile(join(root, 'builtin/skills/catalog.json'), JSON.stringify([{ id: 'example' }]));
+  for (const path of ['package.json', 'package-lock.json', 'builtin/skills/example/distribution.json', 'builtin/skills/example/LICENSE']) await writeFile(join(root, path), '{}');
+  const before = await inspectionInputs(root);
+  await writeFile(join(root, 'notes.md'), 'unrelated');
+  assert.deepEqual(await inspectionInputs(root), before);
+  await writeFile(join(root, 'builtin/skills/example/distribution.json'), '{"version":"2"}');
+  const after = await inspectionInputs(root);
+  assert.deepEqual(after.filter((row, i) => row.sha256 !== before[i].sha256).map(row => row.path), ['builtin/skills/example/distribution.json']);
 });
 
 test('upstream paths cannot escape or alias the candidate on Unix or Windows', () => {

@@ -61,6 +61,8 @@ Windows输入分别保存：候选tgz使用完整包SHA作为名称，脚本使�
 
 历史正式宿主工作流使用 `--only=main-full-20261125--workflows`，复用macOS官方0.2.2-rc.5和已登记浏览器，检查Matt/PStack摘录与保存、OpenSpec、窄屏和200%缩放。它与设置页面共用 `drivers/ui-unix.mjs` 的官方安装、启动、取消和清理逻辑；候选逐文件校验，测试夹具只写入本轮profile。确定性子会话记录属于界面测试，不代替真实模型验证。
 
+历史官方元数据项 `main-full-20261125--upstream` 与依赖复查项 `main-full-20261125--dependencies-recheck` 使用 `--upstream-evidence=/更新检查报告.json`。报告来自候选工作区的 `node scripts/updates/run.mjs --report /新报告.json`，记录全范围目标、检查时间和本地元数据摘要。统一入口要求Skill与dependencies查询完整，且package.json、锁文件、七包元数据与许可证匹配候选源码收据。查询失败或部分范围不能通过；待审查的升级仍在`blockedUpdates`中，不据此批准升级。沿用报告只代表记录日期的检查；需要刷新时生成新报告并使用新验收目录，此项的输入摘要随之改变。这个检查不启动DSH，也不改依赖。
+
 以“系统 + DSH 版本”取得独占锁；同版本不同通道串行，不同版本按资源按需并行。Linux 离线池与 Go SSH、AA、Relay 手机网络池共用同一份只读官方宿主卷，各自持久复用容器；AA 桥接插件的依赖单独进入测试 profile。官方桌面版有对应 Web 用例时，两条入口使用应用内置的同一份 DSH。macOS 首次从已登记的官方归档解包到持久缓存，后续核对签名和摘要后直接复用。Windows 在规范磁盘使用已登记的官方应用。候选与脚本外置，不进入镜像。宿主操作失败且清理未知时保留锁。Windows 只允许 shared 模式并直接使用登记的规范可写磁盘，不按轮次创建 overlay；进入旧版或外部人工入口前仍须核对进程冲突，统一锁不能控制未接入入口。
 
 ## 低 token 执行与回退

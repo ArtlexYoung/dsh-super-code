@@ -15,6 +15,12 @@ const reviewedLicenseHashes = {
 };
 export const hash = data => createHash('sha256').update(data).digest('hex');
 export const readJson = async path => JSON.parse(await readFile(path, 'utf8'));
+export async function inspectionInputs(root) {
+  const catalog = await readJson(join(root, 'builtin/skills/catalog.json'));
+  const paths = ['package.json', 'package-lock.json', 'builtin/skills/catalog.json',
+    ...catalog.flatMap(({ id }) => [`builtin/skills/${id}/distribution.json`, `builtin/skills/${id}/LICENSE`])];
+  return Promise.all(paths.sort().map(async path => ({ path, sha256: hash(await readFile(join(root, path))) })));
+}
 export async function command(file, args, cwd, options = {}) {
   if (file === 'npm' && process.env.npm_execpath) return command(process.execPath, [process.env.npm_execpath, ...args], cwd, options);
   if (file === 'npm' && process.platform === 'win32') throw new Error('Run maintenance through npm run updates:check or npm run updates:apply on Windows');

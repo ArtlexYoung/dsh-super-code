@@ -83,8 +83,11 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
   let project, unsubscribeProject = () => {}, synchronizing = false, receiving = false;
   const openAsGbk = api.openEncodedFile ? file => visit({ file, kind: 'file', encoding: 'gbk' }) : undefined;
   let snapshot = { searchQuery: { ...projectSearchDefaults }, file: null, openingFile: null, diskCheck: null, editorKind: 'file', tabs: [], canReopenTab: Boolean(closedTabs.peek()), canOpenAsGbk: Boolean(openAsGbk), recentFiles: [], saveConflict: null, directories, rootListingError: '', symbols: [], cursor: null, status: t('ready'), error: '', preferences, environmentPaths: {}, panel: null, assistant: null, indexing: false, indexed: 0, back: false, forward: false, fileMenu: null, fileClipboard: null, closingFile: null };
-  let editorSnapshot;
-  const notify = () => { for (const listener of subscribers) listener(); };
+  let editorSnapshot, cursorFrame;
+  const notify = () => {
+    if (cursorFrame !== undefined) { cancelAnimationFrame(cursorFrame); cursorFrame = undefined; }
+    for (const listener of subscribers) listener();
+  };
   const publish = patch => { if (disposed) return; snapshot = editorSnapshot = { ...snapshot, unsaved: [...(project?.documents.values() || [])].filter(doc => doc.dirty).map(doc => ({ path: doc.path, review: doc.saveReview, large: Boolean(doc.large) })), ...patch }; notify(); };
   const unsubscribeIndex = index.subscribe(() => publish(index.snapshot()));
   snapshot = editorSnapshot = { ...snapshot, ...index.snapshot() };
@@ -105,7 +108,10 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
   }
   const browser = sharedBrowser || (api.browser && createSharedBrowser(api.browser));
   const unsubscribeClosedTabs = closedTabs.subscribe(() => publish({ canReopenTab: Boolean(closedTabs.peek()) }));
-  const assistant = createSelectionAssistant({ editor: { file: () => current, view: () => editor?.view }, api, t, changed: value => publish({ assistant: value }),
+  const assistant = createSelectionAssistant({ editor: { file: () => current, view: () => editor?.view }, api, t, changed: (value, progress) => {
+    if (!progress) { publish({ assistant: value }); return; }
+    if (!disposed) { snapshot = { ...snapshot, assistant: value }; notify(); }
+  },
     stores: () => project?.conversationScopes.values(), modelOptions: kind => ({ ...(preferences[`${kind}Model`] ? { model: preferences[`${kind}Model`] } : {}), reasoningEffort: preferences[`${kind}Reasoning`] }), translationLanguage });
   const reading = createReading({ api, documents, currentFile: () => current, visit, t, locale: () => t('readingLanguage') });
   const changes = createChanges(async (input, signal) => {
@@ -161,7 +167,10 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
     const previousCursor = snapshot.cursor;
     if (previousCursor === cursor || previousCursor && cursor && previousCursor.file === cursor.file && previousCursor.kind === cursor.kind &&
         previousCursor.line === cursor.line && previousCursor.character === cursor.character && previousCursor.length === cursor.length) return;
-    if (!disposed) { snapshot = { ...snapshot, cursor }; notify(); }
+    if (disposed) return;
+    snapshot = { ...snapshot, cursor };
+    if (typeof requestAnimationFrame !== 'function') { notify(); return; }
+    cursorFrame ??= requestAnimationFrame(() => { cursorFrame = undefined; notify(); });
   }
   async function updateIndex(file = current) {
     if (!editor) return;
@@ -615,12 +624,12 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
       while (target.locked) await untilAborted(() => target.run(() => {}), abort.signal);
     };
     index.progress({ indexing: true, indexPartial: true });
-    publish({ indexing: true, indexed: index.files.size, error: '' });
+    if (snapshot.error) publish({ error: '' });
     try {
       if (target.locked) await waitForFileChanges();
       try { await list('', abort.signal); } catch { return; }
       if (target.locked) await waitForFileChanges();
-      const listing = await readProject(force, abort.signal), retained = new Set(); let partial = false, updated = Date.now();
+      const listing = await readProject(force, abort.signal), retained = new Set(); let partial = false;
       const cached = listing.cached || {}, metadata = []; let yielding = performance.now();
       abort.signal.throwIfAborted();
       for (const path of [...directories.keys()].filter(Boolean)) {
@@ -646,11 +655,11 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
           remembered.encoding === (doc?.encoding ?? 'utf8') && index.files.get(path)?.key === remembered.key;
       };
       const reads = new Map();
-      let nextRead = 0;
+      let nextRead = 0, scanAt = 0;
       // 已发出的读取可以结束。前台写入期间不再补充预读，完成后从原进度继续。
       function queueReads() {
         abort.signal.throwIfAborted();
-        while (!target.locked && reads.size < 8 && nextRead < scanPaths.length) {
+        while (!target.locked && reads.size < 8 && nextRead < Math.min(scanPaths.length, scanAt + 24)) {
           const path = scanPaths[nextRead++], doc = project.documents.get(path);
           if (doc?.dirty || canRestore(path, doc) || freshDocument(path, doc) || currentDiskEntry(path, doc)) continue;
           const version = doc?.version, encoding = doc?.large?.encoding ?? doc?.encoding;
@@ -659,22 +668,26 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
         }
       }
       queueReads();
-      for (const path of scanPaths) {
-        if (target.locked) { await waitForFileChanges(); queueReads(); }
+      for (const [offset, path] of scanPaths.entries()) {
+        scanAt = offset;
+        if (performance.now() - yielding >= 8) {
+          await new Promise(resolve => setTimeout(resolve, 0));
+          yielding = performance.now();
+        }
+        if (target.locked) await waitForFileChanges();
         abort.signal.throwIfAborted();
+        queueReads();
         let doc = project.documents.get(path), text;
         const opened = doc, version = doc?.version, encoding = doc?.large?.encoding ?? doc?.encoding;
         const queued = reads.get(path);
         try {
           if (!doc?.dirty && currentDiskEntry(path, doc)) {
             retained.add(path);
-            if (performance.now() - yielding >= 8) { await new Promise(resolve => setTimeout(resolve, 0)); yielding = performance.now(); }
             continue;
           }
           if (canRestore(path, doc)) {
             index.restore(path, cached[path]); retained.add(path);
             diskSymbols.set(path, { version: cached[path].version, key: cached[path].key, encoding: encoding ?? 'utf8' });
-            if (performance.now() - yielding >= 12) { publish({ indexed: index.files.size }); await new Promise(resolve => setTimeout(resolve, 0)); yielding = performance.now(); }
             continue;
           }
           let disk;
@@ -725,7 +738,6 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
         } finally {
           if (reads.delete(path) && !abort.signal.aborted) queueReads();
         }
-        if (Date.now() - updated >= 100) { publish({ indexed: index.files.size }); updated = Date.now(); }
       }
       const checked = listing.delta ? scanPaths : index.files.keys();
       for (const path of checked) {

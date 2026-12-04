@@ -17,12 +17,17 @@ export function adaptSidebarConversation(pane, layout) {
   let refitAll = true;
   let typography = layout.snapshot().conversationText;
   let composer = null, transcript = null;
+  let removed = false;
+
+  function writeVariable(name, value) {
+    if (pane.style.getPropertyValue(name) !== value) pane.style.setProperty(name, value);
+  }
 
   function updateAnswerInset() {
     const inset = typography.answerInset;
     pane.toggleAttribute('data-wb-inset-manual', inset !== null);
     if (inset === null) pane.style.removeProperty('--wb-conversation-inset');
-    else pane.style.setProperty('--wb-conversation-inset', `${inset}px`);
+    else writeVariable('--wb-conversation-inset', `${inset}px`);
 
     const nextComposer = inset === null ? null : pane.querySelector('.sc-wb-host-chat [data-composer-card]');
     // Process groups nest their own data-chat-flow lists inside the transcript.
@@ -47,8 +52,8 @@ export function adaptSidebarConversation(pane, layout) {
     const card = composer.getBoundingClientRect();
     const left = transcript.getBoundingClientRect().left + transcript.clientLeft;
     const right = left + transcript.clientWidth;
-    pane.style.setProperty('--wb-transcript-left', `${Math.max(0, card.left - left + inset)}px`);
-    pane.style.setProperty('--wb-transcript-right', `${Math.max(0, right - card.right + inset)}px`);
+    writeVariable('--wb-transcript-left', `${Math.max(0, card.left - left + inset)}px`);
+    writeVariable('--wb-transcript-right', `${Math.max(0, right - card.right + inset)}px`);
   }
 
   function collect(node, subtree = false) {
@@ -68,7 +73,7 @@ export function adaptSidebarConversation(pane, layout) {
       const isDiagram = pane.contains(element) && !element.closest('[contenteditable], textarea') &&
         isBoxDiagram(element.textContent);
       if (isDiagram) {
-        element.setAttribute(diagramAttribute, '');
+        if (!diagrams.has(element)) element.setAttribute(diagramAttribute, '');
         textWidths.delete(element);
         diagrams.add(element);
         toFit.add(element);
@@ -78,34 +83,36 @@ export function adaptSidebarConversation(pane, layout) {
       }
     }
     changed.clear();
-    for (const element of diagrams) {
-      if (!pane.contains(element)) diagrams.delete(element);
+    if (removed) {
+      for (const element of diagrams) if (!pane.contains(element)) diagrams.delete(element);
+      removed = false;
     }
-    if (!pane.clientWidth) return;
+    const realign = typography.answerInset !== null && (!pane.contains(composer) || !pane.contains(transcript));
+    if (!refitAll && !realign && !toFit.size) return;
+    const paneWidth = pane.clientWidth;
+    if (!paneWidth) return;
 
-    if (refitAll || typography.answerInset !== null && (!pane.contains(composer) || !pane.contains(transcript))) {
-      updateAnswerInset();
-    }
     if (refitAll) {
       const hostStyle = getComputedStyle(hostContent);
       const preferredWidth = parseFloat(hostStyle.getPropertyValue('--dsh-chat-user-width'));
       const columnWidth = parseFloat(hostStyle.getPropertyValue('--dsh-conversation-column-width')) || hostContent.clientWidth;
       const referenceWidth = preferredWidth > 0 ? preferredWidth : Math.max(680, Math.min(columnWidth * .64, 920));
-      const scale = Math.min(1, pane.clientWidth / referenceWidth);
+      const scale = Math.min(1, paneWidth / referenceWidth);
       const hostFontSize = parseFloat(hostStyle.getPropertyValue('--dsh-content-font-size')) || 14;
       const fontSize = typography.fontSize ?? Math.min(hostFontSize, Math.max(12, hostFontSize * scale));
       const lineHeight = typography.lineHeight ?? 1.4 + .3 * scale;
-      pane.style.setProperty('--wb-conversation-scale', String(scale));
-      pane.style.setProperty('--wb-conversation-font-size', `${fontSize}px`);
-      pane.style.setProperty('--wb-conversation-line-height', String(lineHeight));
-      pane.style.setProperty('--wb-diagram-manual-scale', String(typography.fontSize === null ? 1 : fontSize / hostFontSize));
+      writeVariable('--wb-conversation-scale', String(scale));
+      writeVariable('--wb-conversation-font-size', `${fontSize}px`);
+      writeVariable('--wb-conversation-line-height', String(lineHeight));
+      writeVariable('--wb-diagram-manual-scale', String(typography.fontSize === null ? 1 : fontSize / hostFontSize));
       pane.toggleAttribute('data-wb-diagram-manual', typography.fontSize !== null);
       if (typography.fontSize === null) pane.style.removeProperty('--wb-conversation-manual-secondary');
-      else pane.style.setProperty('--wb-conversation-manual-secondary', `${fontSize - 1}px`);
+      else writeVariable('--wb-conversation-manual-secondary', `${fontSize - 1}px`);
       pane.toggleAttribute('data-wb-scaled-conversation', scale < 1 || typography.fontSize !== null || typography.lineHeight !== null);
       for (const element of diagrams) toFit.add(element);
-      refitAll = false;
     }
+    if (refitAll || realign) updateAnswerInset();
+    refitAll = false;
     if (!toFit.size) return;
 
     const fitted = [];
@@ -143,9 +150,12 @@ export function adaptSidebarConversation(pane, layout) {
   const messages = new MutationObserver(records => {
     for (const record of records) {
       collect(record.target);
+      if (diagrams.size && !removed) {
+        for (const node of record.removedNodes) if (node.nodeType === Node.ELEMENT_NODE) { removed = true; break; }
+      }
       for (const node of record.addedNodes) collect(node, true);
     }
-    schedule();
+    if (changed.size || removed || typography.answerInset !== null && (!pane.contains(composer) || !pane.contains(transcript))) schedule();
   });
   const settings = new MutationObserver(refit);
   const styleChanges = { attributes: true, attributeFilter: ['style'] };

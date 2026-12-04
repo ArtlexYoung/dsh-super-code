@@ -3,7 +3,7 @@ import { hasMark } from './selection-state.js';
 /** 同一会话和项目的各个视图共享对话，数量和列表均从原始记录计算。 */
 export function createConversationStore() {
   const files = new Map(), pending = new Map(), listeners = new Set();
-  const publish = () => { for (const listener of listeners) listener(); };
+  const publish = progress => { for (const listener of listeners) listener(progress); };
   return {
     files, pending,
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },

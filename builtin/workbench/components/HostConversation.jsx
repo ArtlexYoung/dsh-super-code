@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useRef, useState } from 'react';
+import React, { memo, useLayoutEffect, useRef, useState } from 'react';
 import { QuestionNavigation } from '../../sidebar/questions.js';
 import { text } from '../../ui/locale.js';
 
@@ -20,23 +20,36 @@ function readQuestions(rows) {
   return { questions, targets };
 }
 
-export function HostConversation({ children, historyTarget, t }) {
+export const HostConversation = memo(function HostConversation({ children, historyTarget, t }) {
   const chat = useRef(null), navigate = useRef(null);
   const [questions, setQuestions] = useState([]), [selected, setSelected] = useState(null);
 
   useLayoutEffect(() => {
     const root = chat.current;
-    let rail, flow, rows, scrollport, destination, frame = 0, historyChanged = false;
+    let rail, flow, rows, scrollport, destination, activeQuestion, frame = 0, historyChanged = false;
     let history = readQuestions(null);
 
+    function select(question) {
+      if (question === activeQuestion) return;
+      activeQuestion = question;
+      setSelected(question);
+    }
+
     function selectAtScrollPosition() {
-      if (!scrollport || !history.questions.length) return;
+      if (!scrollport || !history.questions.length) { select(null); return; }
       const bounds = scrollport.getBoundingClientRect();
       const target = history.targets.get(destination)?.getBoundingClientRect();
       if (target && target.bottom > bounds.top && target.top < bounds.bottom) return;
       destination = null;
-      const current = history.questions.findLast(({ seq }) => history.targets.get(seq).getBoundingClientRect().top <= bounds.top + 32);
-      setSelected((current ?? history.questions[0]).seq);
+      let start = 0, end = history.questions.length;
+      // Question rows follow the transcript's document order.
+      while (start < end) {
+        const middle = (start + end) >>> 1;
+        const row = history.targets.get(history.questions[middle].seq);
+        if (row.getBoundingClientRect().top <= bounds.top + 32) start = middle + 1;
+        else end = middle;
+      }
+      select(history.questions[Math.max(0, start - 1)].seq);
     }
 
     function refreshHistory() {
@@ -74,7 +87,7 @@ export function HostConversation({ children, historyTarget, t }) {
       const row = history.targets.get(key);
       if (!row || !scrollport) return;
       destination = key;
-      setSelected(question);
+      select(question);
       scrollport.scrollTop += row.getBoundingClientRect().top - scrollport.getBoundingClientRect().top - 24;
     };
     const onScroll = event => { if (event.target === scrollport) schedule(); };
@@ -112,4 +125,4 @@ export function HostConversation({ children, historyTarget, t }) {
     label={text(t, 'workbench.conversationHistory')} t={t} />
     <div ref={chat} className="sc-wb-conversation sc-wb-host-chat" data-sidebar-chat="">{children}</div>
   </>;
-}
+});

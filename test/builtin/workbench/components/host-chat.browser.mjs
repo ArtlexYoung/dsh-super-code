@@ -3,17 +3,34 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { execFileSync } from 'node:child_process';
+import { extname, relative } from 'node:path';
 import { build } from 'esbuild';
 import { chromium, webkit } from 'playwright';
 import { fixture } from './fixture.mjs';
 
 const repo = fileURLToPath(new URL('../../../../', import.meta.url));
+const baseline = process.env.SC_TEST_RENDER_BASELINE;
+const source = baseline ? [{
+  name: 'workbench-baseline',
+  setup(builder) {
+    const changed = new Set(execFileSync('git', ['diff', '--name-only', baseline, '--', 'builtin'], { cwd: repo, encoding: 'utf8' }).trim().split('\n'));
+    builder.onLoad({ filter: /\.(?:js|jsx)$/ }, args => {
+      const file = relative(repo, args.path);
+      if (!changed.has(file)) return;
+      return { contents: execFileSync('git', ['show', `${baseline}:${file}`], { cwd: repo, encoding: 'utf8' }),
+        loader: extname(file).slice(1) };
+    });
+  },
+}] : [];
 const bundle = await build({ absWorkingDir: repo, stdin: { contents: fixture, resolveDir: repo, loader: 'jsx' },
-  bundle: true, write: false, loader: { '.css': 'text', '.woff2': 'dataurl' } });
+  bundle: true, write: false, plugins: source, loader: { '.css': 'text', '.woff2': 'dataurl' } });
 const controlsStyles = await Promise.all(['theme.css', 'style.css'].map(name =>
   readFile(new URL(`../../../../builtin/ui/${name}`, import.meta.url), 'utf8'),
 ));
-const workbenchStyle = await readFile(new URL('../../../../builtin/workbench/style.css', import.meta.url), 'utf8');
+const workbenchStyle = baseline
+  ? execFileSync('git', ['show', `${baseline}:builtin/workbench/style.css`], { cwd: repo, encoding: 'utf8' })
+  : await readFile(new URL('../../../../builtin/workbench/style.css', import.meta.url), 'utf8');
 
 // DSH publishes text settings on body and uses both raw sizes and precomputed Markdown shorthands.
 const html = `<!doctype html><meta charset="utf-8"><style>
@@ -63,6 +80,165 @@ try {
   const engine = process.env.SC_TEST_BROWSER === 'webkit' ? webkit : chromium;
   const browser = await engine.launch({ headless: true });
   try {
+    await test('长对话滚动历史时，几何查询不会随历史长度线性增加', { timeout: 12_000 }, async t => {
+      const page = await browser.newPage({ viewport: { width: 1360, height: 820 } });
+      try {
+        await page.goto(`http://127.0.0.1:${server.address().port}/?host-chat&rail=outside&performance`);
+        await page.locator('[data-chat-anchor-key=perf-649]').waitFor({ state: 'attached' });
+        const sample = await page.evaluate(async () => {
+          const transcript = document.querySelector('.fixture-transcript');
+          const nextFrame = () => new Promise(requestAnimationFrame);
+          await nextFrame();
+          await nextFrame();
+          const original = Element.prototype.getBoundingClientRect;
+          let reads = 0;
+          Element.prototype.getBoundingClientRect = function () {
+            if (this.matches('[data-chat-flow-kind=user]')) reads++;
+            return original.call(this);
+          };
+          const times = [];
+          try {
+            let previous = await nextFrame();
+            for (let step = 1; step <= 24; step++) {
+              transcript.scrollTop = 220 * step;
+              const now = await nextFrame();
+              times.push(now - previous); previous = now;
+            }
+            await nextFrame();
+            return { reads, longestMs: Math.max(...times), longFrames: times.filter(ms => ms > 25).length };
+          } finally { Element.prototype.getBoundingClientRect = original; }
+        });
+        t.diagnostic(JSON.stringify(sample));
+        assert.ok(sample.reads < 300, '24 帧只在历史列表中定位当前轮次');
+      } finally { await page.close(); }
+    });
+    await test('快速提问在帧内合并增量，只更新回答面板，完成后显示完整内容', { timeout: 12_000 }, async t => {
+      const page = await browser.newPage({ viewport: { width: 1360, height: 820 } });
+      try {
+        await page.goto(`http://127.0.0.1:${server.address().port}/?host-chat&performance`);
+        await page.waitForFunction(() => window.test && !window.test.controller.snapshot().indexing);
+        await page.evaluate(async () => {
+          const controller = window.test.controller;
+          await controller.visit({ file: 'a.ts' });
+          controller.view().dispatch({ selection: { anchor: 4, head: 12 } });
+        });
+        await page.locator('.selection-actions').getByRole('button', { name: '提问 / 修改', exact: true }).click();
+        const dialog = page.locator('.sc-wb-assistant');
+        await dialog.getByRole('textbox', { name: '输入问题或修改要求…', exact: true }).fill('解释这段代码');
+        await dialog.getByRole('button', { name: '发送', exact: true }).click();
+        await page.waitForFunction(() => window.test.answerRequests.length === 1);
+        const sample = await page.evaluate(async () => {
+          const { controller, answerRequests } = window.test, request = answerRequests[0];
+          const first = window.toolbarRenders, initial = controller.editorSnapshot();
+          let publishes = 0;
+          const unsubscribe = controller.subscribe(() => { publishes++; });
+          try {
+            const nextFrame = () => new Promise(requestAnimationFrame);
+            const frameGaps = [];
+            let previous = await nextFrame();
+            for (let burst = 0; burst < 18; burst++) {
+              for (let index = 0; index < 32; index++) request.progress({ kind: 'delta', text: '字' });
+              const now = await nextFrame();
+              frameGaps.push(now - previous); previous = now;
+            }
+            await nextFrame();
+            return { publishes, toolbarRenders: window.toolbarRenders - first, sameEditorSnapshot: controller.editorSnapshot() === initial,
+              longestMs: Math.max(...frameGaps), longFrames: frameGaps.filter(ms => ms > 25).length, partial: controller.snapshot().assistant.thread.partial.length };
+          } finally { unsubscribe(); }
+        });
+        t.diagnostic(JSON.stringify(sample));
+        assert.equal(sample.partial, 576);
+        assert.ok(sample.publishes <= 19);
+        assert.equal(sample.toolbarRenders, 0);
+        assert.equal(sample.sameEditorSnapshot, true);
+        await page.evaluate(() => window.test.answer({ kind: 'ask', text: '完整回答' }));
+        await dialog.getByText('完整回答', { exact: true }).waitFor();
+        await dialog.getByRole('button', { name: '关闭', exact: true }).click();
+        const selectionUpdates = await page.evaluate(async () => {
+          const { controller } = window.test, view = controller.view();
+          let updates = 0;
+          const unsubscribe = controller.subscribe(() => { updates++; });
+          try {
+            for (let head = 13; head <= 40; head++) {
+              view.dispatch({ selection: { anchor: 4, head }, userEvent: 'select.pointer' });
+            }
+            await new Promise(requestAnimationFrame);
+            return { updates, selectedLength: controller.snapshot().cursor.length };
+          } finally { unsubscribe(); }
+        });
+        assert.equal(selectionUpdates.selectedLength, 36);
+        assert.ok(selectionUpdates.updates <= 2, JSON.stringify(selectionUpdates));
+      } finally { await page.close(); }
+    });
+    await test('长对话滚动、拖右栏和切标签期间保持可操作', { timeout: 30_000 }, async t => {
+      const page = await browser.newPage({ viewport: { width: 1440, height: 840 } });
+      try {
+        await page.goto(`http://127.0.0.1:${server.address().port}/?host-chat&rail=outside&diagram&performance`);
+        await page.waitForFunction(() => window.test && !window.test.controller.snapshot().indexing);
+        await page.evaluate(async () => {
+          const { controller } = window.test;
+          await controller.visit({ file: 'a.ts', keep: true });
+          await controller.visit({ file: 'b.ts', keep: true });
+        });
+        const client = engine === chromium ? await page.context().newCDPSession(page) : null;
+        await client?.send('Performance.enable');
+        if (process.env.SC_TEST_RENDER_STRESS) await client?.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+        const split = page.getByRole('separator', { name: '调整右侧栏宽度', exact: true });
+        await split.evaluate(node => node.addEventListener('pointerdown', event => { node.renderTestPointer = event.pointerId; }, { once: true }));
+        const box = await split.boundingBox(), start = box.x + box.width / 2, y = box.y + 80;
+        const before = await client?.send('Performance.getMetrics');
+        await page.mouse.move(start, y);
+        await page.mouse.down();
+        const sample = await split.evaluate(async (node, { start, y }) => {
+          const pane = document.querySelector('.sc-wb-conversation-pane'), transcript = document.querySelector('.fixture-transcript');
+          const reply = document.querySelector('.fixture-markdown p'), original = reply.textContent;
+          const initial = pane.clientWidth, nextFrame = () => new Promise(requestAnimationFrame), gaps = [];
+          let previous = await nextFrame();
+          for (let step = 1; step <= 40; step++) {
+            const pointerId = node.renderTestPointer;
+            node.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId, clientX: start - step * 2.5, clientY: y }));
+            transcript.scrollTop += 110;
+            reply.firstChild.appendData(' 一段新的回答');
+            const now = await nextFrame();
+            gaps.push(now - previous); previous = now;
+          }
+          await nextFrame();
+          reply.textContent = original;
+          const sorted = [...gaps].sort((a, b) => a - b);
+          const moved = start - node.getBoundingClientRect().left - node.getBoundingClientRect().width / 2;
+          return { widthChange: pane.clientWidth - initial, dividerMoved: Math.round(moved), longestMs: sorted.at(-1), p95Ms: sorted[37], longFrames: gaps.filter(ms => ms > 25).length };
+        }, { start, y });
+        await page.mouse.move(start - 100, y);
+        await page.mouse.up();
+        await page.locator('[data-file-tab="a.ts"] button').first().click();
+        await page.waitForFunction(() => window.test.controller.snapshot().file === 'a.ts');
+        assert.match(await page.locator('.cm-content').innerText(), /return value \+ 1/);
+        assert.ok(sample.dividerMoved >= 85, '拖动期间分隔线跟随鼠标');
+        assert.equal(sample.widthChange, baseline ? 100 : 0, '长对话只在松手后重新排版');
+        assert.equal(await page.evaluate(() => window.test.controller.layout.snapshot().reading), 480);
+        const after = await client?.send('Performance.getMetrics');
+        const metric = name => {
+          const get = data => data?.metrics.find(item => item.name === name)?.value;
+          return after ? Math.round((get(after) - get(before)) * 1000) : undefined;
+        };
+        t.diagnostic(JSON.stringify({ ...sample, layoutMs: metric('LayoutDuration'), scriptMs: metric('ScriptDuration'), taskMs: metric('TaskDuration') }));
+
+        if (baseline) return;
+        await page.setViewportSize({ width: 1000, height: 840 });
+        await page.waitForFunction(() => document.querySelector('.sc-wb-body').clientWidth <= 1000);
+        const tight = await split.boundingBox();
+        const tightX = tight.x + tight.width / 2, tightY = tight.y + 80;
+        await page.mouse.move(tightX, tightY);
+        await page.mouse.down();
+        await page.mouse.move(tightX - 100, tightY);
+        await split.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        const bounded = await split.boundingBox();
+        await page.mouse.up();
+        const released = await split.boundingBox();
+        assert.ok(Math.abs(bounded.x - released.x) <= 1, '分隔线预览遵守窄窗口的实际侧栏宽度上限');
+        assert.equal(await page.evaluate(() => window.test.controller.layout.snapshot().reading), 480, '已经达到上限时保留宽窗口的偏好');
+      } finally { await page.close(); }
+    });
     await test('连续输出时，用量气泡跟随贴底输入框且保持在视口内', async t => {
       const page = await browser.newPage({ viewport: { width: 960, height: 720 } });
       try {

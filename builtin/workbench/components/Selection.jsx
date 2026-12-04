@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { keyOf } from '../editor/preferences.js';
 import { useWindowMode } from '../windows/presentation.js';
@@ -16,7 +16,8 @@ function Elapsed({ start, t }) {
   return <time aria-hidden="true">{t('selectionElapsed').replace('{seconds}', Math.max(0, Math.floor((now - start) / 1000)))}</time>;
 }
 
-export function Selection({ value, workbench, Button, t, palette, preferences, inline = false }) {
+export function Selection({ workbench, Button, t, palette, preferences, inline = false }) {
+  const value = useSyncExternalStore(workbench.subscribe, () => workbench.snapshot().assistant);
   const panel = useRef(null), input = useRef(null), anchor = useRef(null), messages = useRef(null), focusAfterStop = useRef(null);
   const thread = value?.thread, visible = value?.visible, assistant = workbench.assistant;
   // 选区气泡位于内部窗口之上，失去控件焦点后仍优先响应关闭快捷键。

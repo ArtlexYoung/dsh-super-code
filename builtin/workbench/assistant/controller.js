@@ -9,9 +9,12 @@ import { selectionContext } from '../../../src/workbench/assistant-context.ts';
 export function createSelectionAssistant({ editor, api, changed, t, stores, modelOptions = () => ({}), translationLanguage = () => t('translationLanguage') }) {
   let store, unsubscribe = () => {}, marking = false, disposed = false;
   const owned = new Set();
-  let active = null, visible = false, mode = 'ask', applying = null;
+  let active = null, visible = false, mode = 'ask', applying = null, conversations;
   const threads = (file = editor.file()) => store.files.get(file) || [];
-  function publish() { changed({ thread: active ? { ...active, messages: [...active.messages] } : null, visible, mode, conversations: store.rows() }); }
+  function publish(progress = false) {
+    if (!progress) conversations = store.rows();
+    changed({ thread: active ? { ...active, messages: [...active.messages] } : null, visible, mode, conversations }, progress);
+  }
   function refresh() { store.publish(); }
   function switchFile() {
     for (const id of owned) store.pending.get(id)?.abort();
@@ -22,7 +25,11 @@ export function createSelectionAssistant({ editor, api, changed, t, stores, mode
     if (store === value) return;
     if (store) switchFile();
     unsubscribe(); store = value;
-    unsubscribe = store.subscribe(() => {
+    unsubscribe = store.subscribe(progress => {
+      if (progress) {
+        if (progress === active) publish(true);
+        return;
+      }
       if (active && !threads(active.file).includes(active)) { active = null; visible = false; }
       publish();
       if (marking) return;
@@ -83,11 +90,16 @@ export function createSelectionAssistant({ editor, api, changed, t, stores, mode
     const abort = new AbortController(), history = thread.messages.map(({ role, text }) => ({ role, text }));
     origin.pending.set(thread.id, abort); owned.add(thread.id); thread.status = 'running'; thread.note = ''; thread.draftMode = selectedMode;
     thread.startedAt = Date.now(); thread.partial = ''; thread.thinking = false;
+    const inBrowser = typeof requestAnimationFrame === 'function';
+    let frame;
     const progress = event => {
       if (abort.signal.aborted) return;
-      if (event.kind === 'thinking') thread.thinking = true;
-      if (event.kind === 'delta') thread.partial += event.text;
-      origin.publish();
+      if (event.kind === 'thinking' && !thread.thinking) thread.thinking = true;
+      else if (event.kind === 'delta' && event.text) thread.partial += event.text;
+      else return;
+      if (frame !== undefined) return;
+      const emit = () => { frame = undefined; if (!abort.signal.aborted) origin.publish(thread); };
+      frame = inBrowser ? requestAnimationFrame(emit) : setTimeout(emit, 16);
     };
     thread.messages.push({ role: 'user', mode: selectedMode, text: instruction }); thread.draft = ''; refresh();
     try {
@@ -107,7 +119,10 @@ export function createSelectionAssistant({ editor, api, changed, t, stores, mode
       thread.status = abort.signal.aborted ? 'stopped' : 'error';
       thread.note = abort.signal.aborted ? t('stopped') : errorText(error, t);
     }
-    finally { delete thread.partial; delete thread.startedAt; delete thread.thinking; origin.pending.delete(thread.id); owned.delete(thread.id); origin.publish(); }
+    finally {
+      if (frame !== undefined) (inBrowser ? cancelAnimationFrame : clearTimeout)(frame);
+      delete thread.partial; delete thread.startedAt; delete thread.thinking; origin.pending.delete(thread.id); owned.delete(thread.id); origin.publish();
+    }
   }
   function changeProposal(thread, proposal, view, undo) {
     applying = thread.id;

@@ -162,7 +162,7 @@ export function createEditor({ parent, tooltipParent, index, t, changed, command
       else view.scrollDOM.scrollTo(0, 0);
     },
     fileFormat(value) { view?.dispatch({ effects: fileFormat.reconfigure(formatExtensions(value)) }); },
-    readonly(value) { view?.dispatch({ effects: readonly.reconfigure(EditorState.readOnly.of(value)) }); },
+    readonly(value) { if (view && view.state.readOnly !== value) view.dispatch({ effects: readonly.reconfigure(EditorState.readOnly.of(value)) }); },
     preferences: configure,
     dispose() { finishRestore?.(); view?.destroy(); view = null; configured = null; },
   };

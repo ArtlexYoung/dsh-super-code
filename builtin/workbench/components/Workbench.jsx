@@ -62,8 +62,11 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
   const container = useRef(null), [compact, setCompact] = useState(false), [compactPane, setCompactPane] = useState('editor');
   useLayoutEffect(() => {
     const element = container.current;
+    let previous;
     const measure = () => {
       const narrow = element.clientWidth <= 700;
+      if (narrow === previous) return;
+      previous = narrow;
       setCompact(narrow);
       // 宽屏下结束临时切页，再缩小时从当前编辑内容开始。
       if (!narrow) setCompactPane('editor');
@@ -348,7 +351,7 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
     <FileActions revealFile={!focused || fileOnly ? revealFile : undefined} snapshot={snapshot} workbench={workbench} Button={Button} t={t} pathCopyStatus={setPathCopyStatus}
       splitTab={canSplit ? (item, direction) => tabLayout.split(active, item, direction) : undefined}
       detachTab={openTabWindow ? item => tabLayout.detach(active, item) : undefined} />
-    {(!focused || fileOnly || selectionOnly) && <Selection value={snapshot.assistant} workbench={workbench} Button={Button} t={t} palette={snapshot.preferences.palette} preferences={snapshot.preferences} inline={selectionOnly || secondLevel} />}
+    {(!focused || fileOnly || selectionOnly) && <Selection workbench={workbench} Button={Button} t={t} palette={snapshot.preferences.palette} preferences={snapshot.preferences} inline={selectionOnly || secondLevel} />}
     </FloatingBoundary></div>
   </section></WorkspaceFrame>;
 }

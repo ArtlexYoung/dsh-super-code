@@ -6,6 +6,7 @@ import { Icon } from './Icon.jsx';
 import { message } from '../locales.js';
 import { usePointerDrag } from './usePointerDrag.js';
 import { adaptSidebarConversation } from './conversation-layout.js';
+import { ConversationTypography } from './ConversationTypography.jsx';
 
 export const rightPanels = [
   { key: 'conversation', label: 'conversation', icon: 'conversation' },
@@ -19,8 +20,8 @@ export function Sidebar({ workbench, Button, Select, t, layout, persistLayout, c
   const conversationPane = useRef(null);
   const hasConversation = tools.some(panel => panel.key === 'conversation');
   useLayoutEffect(() => {
-    if (hasConversation) return adaptSidebarConversation(conversationPane.current);
-  }, [hasConversation]);
+    if (hasConversation) return adaptSidebarConversation(conversationPane.current, layout);
+  }, [hasConversation, layout]);
   const sizes = useSyncExternalStore(layout.subscribe, () => layout.snapshot().right);
   const keys = tools.map(panel => panel.key), active = keys.filter(key => open[key]);
   const labels = Object.fromEntries(tools.map(panel => [panel.key, t(panel.label)]));
@@ -32,12 +33,15 @@ export function Sidebar({ workbench, Button, Select, t, layout, persistLayout, c
     const next = !expandedPane && open[key] ? active[active.indexOf(key) + 1] : null;
     const enlarged = expandedPane === key;
     const enlargeLabel = message(t, enlarged ? 'restoreToolArea' : 'expandToolArea', { name: labels[key] });
+    const collapse = <Button className="sc-wb-section" aria-expanded={open[key]} aria-controls={`${id}-${key}-content`} title={labels[key]}
+      onClick={() => toggle(key)}><Icon name="chevron" /><strong>{labels[key]}</strong></Button>;
     return <React.Fragment key={key}><section id={`${id}-${key}`} className="sc-wb-right-pane" data-pane={key} data-open={open[key]} hidden={!open[key] || Boolean(expandedPane && !enlarged)}
       style={{ flex: `${sizes[key]} 1 0px` }}>
       {key === 'quick' ? <QuickConversations items={items} workbench={workbench} Button={Button} t={t} open={open.quick} toggle={() => toggle(key)} />
         : key === 'changes' ? <FileChanges workbench={workbench} Button={Button} Select={Select} t={t} expanded={open.changes} toggle={() => toggle(key)} />
-        : <><Button className="sc-wb-section" aria-expanded={open[key]} aria-controls={`${id}-${key}-content`} title={labels[key]}
-          onClick={() => toggle(key)}><Icon name="chevron" /><strong>{labels[key]}</strong></Button>
+        : <>{key === 'conversation' ? <div className="sc-wb-conversation-heading">{collapse}
+          <ConversationTypography layout={layout} pane={conversationPane} persist={persistLayout} t={t} />
+        </div> : collapse}
           <div id={`${id}-${key}-content`} hidden={!open[key]} ref={key === 'conversation' ? conversationPane : undefined}
             className={key === 'conversation' ? 'sc-wb-right-content sc-wb-conversation-pane' : 'sc-wb-right-content'}>{key === 'conversation' ? conversation : learning}</div></>}
       {active.length > 1 && <Button className="sc-wb-pane-expand" aria-pressed={enlarged} title={enlargeLabel} aria-label={enlargeLabel} onClick={() => expand(enlarged ? null : key)}><Icon name={enlarged ? 'restore' : 'maximize'} /></Button>}

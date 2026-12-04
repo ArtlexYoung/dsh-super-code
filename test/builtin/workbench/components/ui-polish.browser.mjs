@@ -140,7 +140,8 @@ try {
             await header.waitFor();
             const lines = await page.evaluate(pane => {
               const bottom = selector => document.querySelector(selector).getBoundingClientRect().bottom;
-              return [bottom('.sc-wb-tabs'), bottom('.sc-wb-explorer-files>.sc-wb-section'), bottom(`.sc-wb-right-pane[data-pane=${pane}] .sc-wb-section`)];
+              const title = pane === 'conversation' ? '.sc-wb-conversation-heading' : '.sc-wb-section';
+              return [bottom('.sc-wb-tabs'), bottom('.sc-wb-explorer-files>.sc-wb-section'), bottom(`.sc-wb-right-pane[data-pane=${pane}] ${title}`)];
             }, pane);
             assert.ok(Math.max(...lines) - Math.min(...lines) < 1, JSON.stringify({ palette, dark, pane, lines }));
           }

@@ -3,9 +3,14 @@ export const panelMinimum = { explorer: 130, reading: 260, files: 70 };
 const rightDefaults = { conversation: 6, quick: 2, changes: 3, learning: 6 };
 const paneDefaults = { conversation: true, quick: false, changes: false, learning: false };
 export const sidebarMinimum = 70;
+export const conversationTextLimits = {
+  fontSize: { min: 10, max: 32, step: 1 },
+  lineHeight: { min: 1.2, max: 2.4, step: .1 },
+};
+const autoConversationText = { fontSize: null, lineHeight: null };
 
 export function readLayout(storage) {
-  const defaults = { explorer: 200, reading: 380, files: 280, filesOpen: true, outlineOpen: true, explorerOpen: true, rightOpen: true, right: { ...rightDefaults }, panes: { ...paneDefaults } };
+  const defaults = { explorer: 200, reading: 380, files: 280, filesOpen: true, outlineOpen: true, explorerOpen: true, rightOpen: true, right: { ...rightDefaults }, panes: { ...paneDefaults }, conversationText: autoConversationText };
   try {
     const value = JSON.parse(storage.getItem(KEY));
     if (!value || typeof value !== 'object') return defaults;
@@ -14,6 +19,10 @@ export function readLayout(storage) {
       ...Object.fromEntries(['filesOpen', 'outlineOpen', 'explorerOpen', 'rightOpen'].map(key => [key, typeof value[key] === 'boolean' ? value[key] : defaults[key]])),
       panes: Object.fromEntries(Object.entries(paneDefaults).map(([key, fallback]) => [key,
         typeof value.panes?.[key] === 'boolean' ? value.panes[key] : key === 'conversation' ? value.rightOpen !== false : fallback])),
+      conversationText: Object.fromEntries(Object.entries(conversationTextLimits).map(([key, { min, max }]) => {
+        const size = value.conversationText?.[key];
+        return [key, Number.isFinite(size) && size >= min && size <= max ? size : null];
+      })),
       right: Object.fromEntries(Object.entries(rightDefaults).map(([key, fallback]) => [key,
         Number.isFinite(value.right?.[key]) && value.right[key] > 0 && value.right[key] <= 100 ? value.right[key] : fallback])) };
   } catch { return defaults; }
@@ -30,7 +39,8 @@ export function createLayoutPreference(storage) {
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
     change(patch) {
       const panes = patch.panes ? { ...state.panes, ...patch.panes } : state.panes;
-      state = { ...state, ...patch, panes, ...(patch.panes ? { rightOpen: Object.values(panes).some(Boolean) } : {}) };
+      const conversationText = patch.conversationText ? { ...state.conversationText, ...patch.conversationText } : state.conversationText;
+      state = { ...state, ...patch, panes, conversationText, ...(patch.panes ? { rightOpen: Object.values(panes).some(Boolean) } : {}) };
       for (const listener of listeners) listener();
     },
     save() { saveLayout(storage, state); },

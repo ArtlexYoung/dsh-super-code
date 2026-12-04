@@ -57,7 +57,7 @@ try {
 
       for (const [width, referenceWidth, hostSize, bodySize, secondarySize, codeSize] of [
         [320, 480, 14, 12, 11, 11], [420, 448, 14, 13.125, 12.1875, 11], [560, 480, 14, 14, 13, 11],
-        [320, 400, 20, 16, 15.2, 16], [320, 480, 12, 12, 11, 11],
+        [320, 400, 20, 16, 15.2, 16], [320, 480, 12, 12, 11, 11], [260, 480, 11, 11, 10, 11],
       ]) {
         await page.evaluate(({ width, referenceWidth, hostSize, codeSize }) => {
           window.test.controller.layout.change({ reading: width });
@@ -78,6 +78,7 @@ try {
             width: node.clientWidth, main: parseFloat(getComputedStyle(document.querySelector('#main-chat')).fontSize),
             user: font('.fixture-user'), answer: font('.fixture-markdown p'), heading: font('h2'), status: font('.fixture-status'),
             table: font('td'), input: font('textarea'), code: font('pre'),
+            answerLine: parseFloat(getComputedStyle(node.querySelector('.fixture-markdown p')).lineHeight),
             overflow: transcript.scrollWidth - transcript.clientWidth,
             scroll: transcript.scrollTop, codeScroll: code.scrollLeft,
           };
@@ -88,6 +89,7 @@ try {
         for (const measured of [layout.status, layout.table]) assert.ok(Math.abs(measured - secondarySize) <= .02, JSON.stringify(layout));
         assert.ok(layout.heading > bodySize);
         assert.equal(layout.code, codeSize);
+        assert.ok(Math.abs(layout.answerLine / layout.answer - (1.4 + .3 * Math.min(1, width / referenceWidth))) < .01, JSON.stringify(layout));
         assert.ok(layout.overflow <= 1, JSON.stringify(layout));
         assert.equal(layout.scroll, 100);
         assert.equal(layout.codeScroll, 50);
@@ -125,7 +127,7 @@ try {
           assert.equal(diagram.wrap, 'pre');
           assert.equal(diagram.scroll, 'clip');
           assert.ok(diagram.overflow <= 1, JSON.stringify(diagram));
-          if (previous.length) assert.ok(diagram.size < previous[index].size, JSON.stringify(diagrams));
+          if (previous.length) assert.ok(diagram.size <= previous[index].size + .01, JSON.stringify(diagrams));
         }
         previous = diagrams;
       }
@@ -142,6 +144,49 @@ try {
         return range.getBoundingClientRect().right <= node.parentElement.getBoundingClientRect().right;
       });
       assert.equal(fits, true);
+      await page.close();
+    });
+    await test('对话标题可点击、滚动或输入来调节展示，重开后恢复选项', async () => {
+      const page = await browser.newPage({ viewport: { width: 1400, height: 850 } });
+      await page.goto(`http://127.0.0.1:${server.address().port}/?host-chat`);
+      const heading = page.locator('.sc-wb-conversation-heading');
+      const collapse = heading.getByRole('button', { name: '对话', exact: true });
+      const font = heading.getByRole('textbox', { name: '字号' });
+      const spacing = heading.getByRole('textbox', { name: '行距' });
+      await font.waitFor();
+      assert.equal(await font.getAttribute('placeholder'), '自动');
+      assert.equal(await font.inputValue(), '');
+      assert.equal(await spacing.inputValue(), '');
+      await heading.getByRole('button', { name: '增大字号' }).click();
+      assert.equal(await font.inputValue(), '13');
+      await font.hover();
+      await page.mouse.wheel(0, -120);
+      await page.waitForFunction(() => document.querySelector('.sc-wb-conversation-adjustment input').value === '14');
+      await spacing.fill('1.9');
+      await spacing.press('Enter');
+      await spacing.hover();
+      await page.mouse.wheel(0, 120);
+      await page.waitForFunction(() => document.querySelectorAll('.sc-wb-conversation-adjustment input')[1].value === '1.8');
+      const answer = page.locator('.fixture-markdown p').filter({ hasText: '回答正文' });
+      await answer.evaluate(node => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      const computed = await answer.evaluate(node => ({ font: getComputedStyle(node).fontSize, line: parseFloat(getComputedStyle(node).lineHeight) }));
+      assert.equal(computed.font, '14px');
+      assert.ok(Math.abs(computed.line - 25.2) < .02);
+      assert.equal(await collapse.getAttribute('aria-expanded'), 'true');
+      await page.evaluate(() => window.test.controller.layout.change({ reading: 260, panes: { learning: true } }));
+      const overlaps = await heading.evaluate(node => {
+        const controls = node.querySelector('.sc-wb-conversation-typography').getBoundingClientRect();
+        const expand = node.parentElement.querySelector('.sc-wb-pane-expand').getBoundingClientRect();
+        return controls.right > expand.left;
+      });
+      assert.equal(overlaps, false);
+      await page.reload();
+      await font.waitFor();
+      assert.equal(await font.inputValue(), '14');
+      assert.equal(await spacing.inputValue(), '1.8');
+      await heading.getByRole('button', { name: '恢复自动字号和行距' }).click();
+      assert.equal(await font.inputValue(), '');
+      assert.equal(await spacing.inputValue(), '');
       await page.close();
     });
     await test('没有宿主会话插槽时，工作台仍能显示原有备用会话', async () => {

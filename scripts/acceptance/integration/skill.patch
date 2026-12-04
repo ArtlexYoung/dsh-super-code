@@ -35,7 +35,10 @@ diff --git a/references/automated-acceptance.md b/references/automated-acceptanc
 @@ -4,0 +5,2 @@
 +具体命令、终态和复验参数见[已实现入口](implemented-runner.md)。先核对目标分支是否有这些文件；其他分支不能直接假定已包含改造。
 +
-@@ -23 +25 @@
+@@ -10,0 +13,2 @@
++`Report.json`、资源清单和旧项目记忆可能很大。先用已有摘要入口；需要核对证据时用脚本只输出所需字段或条目，不直接打印整份 `build/inputs/files`、资源文件表或历史记录。原文件保留完整内容，终端截断不能代替选择字段。
++
+@@ -23 +27 @@
 -查看当前 `package.json` 和检查清单。仓库提供 `scripts/checks/run.mjs` 时，读取其模式和报告；`npm test` 保留完整源码及分发覆盖，`check:fast` 用于开发反馈，`check:package` 使用同一冻结 tgz 验证包内容和空缓存离线安装。已有候选复验传 `Candidate.json`，要求工作区与候选输入匹配。只有实际存在这些入口时才调用。
 +查看当前 `package.json` 和检查清单。`check:fast` 只包含架构、类型、Skill 清单、`test/core` 和独立 JS 检查，不能代替全部 TS 和分发验收。仓库提供 `scripts/checks/run.mjs` 时，读取其模式和报告；`npm test` 保留完整源码及分发覆盖，`check:fast` 用于开发反馈，`check:package` 使用同一冻结 tgz 验证包内容和空缓存离线安装。已有候选复验传 `Candidate.json`，要求工作区与候选输入匹配。只有实际存在这些入口时才调用。
 diff --git a/references/batch-acceptance.md b/references/batch-acceptance.md
@@ -59,7 +62,7 @@ diff --git a/references/implemented-runner.md b/references/implemented-runner.md
 new file mode 100644
 --- /dev/null
 +++ b/references/implemented-runner.md
-@@ -0,0 +1,73 @@
+@@ -0,0 +1,75 @@
 +# 已实现的统一入口
 +
 +适用：目标工作区含 `scripts/checks/run.mjs`，外层含 `acceptance/run.mjs`、`summary.mjs`、`host-leases.mjs`。先核对文件和当前分支，旧分支仍按已有入口执行。下例 `repo` 是插件仓库，`project` 是包含 `source/compatibility_package` 的外层目录；均使用实际绝对路径。
@@ -73,6 +76,8 @@ new file mode 100644
 +从短输出取得 `Report.json` 和 `Candidate.json`；后者记录 tgz 的路径与 SHA。`full` 包含全部 TS、独立 JS、Python、类型、架构、Skill、包内容和空缓存离线安装检查，不含真实宿主或浏览器。快速反馈使用 `--mode fast`；全部覆盖仍由 `full` 承担。
 +
 +需要解释复验范围时查看 `--mode plan` 中每组的 `dependencies`。它记录输入、执行代码、构建和候选前置步骤。已知验收器及更新工具改动不要求重新编译产品，但仍改变相应候选或检查身份；动态读取尚未隔离的测试保留完整输入。
++
++核心快速测试已经登记全部产品代码、资源、配置、核心测试和共享夹具；只改 README、文档或其他测试组时允许沿用。完整源码、独立脚本和浏览器组仍保守记录完整输入，不能把核心组的规则扩展到它们。增加动态文件读取时同步检查依赖声明。
 +
 +```sh
 +node "$project/source/compatibility_package/dsh-super-code/acceptance/run.mjs" run \

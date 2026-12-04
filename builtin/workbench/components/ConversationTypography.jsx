@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { ActionButton } from '../../ui/controls.js';
 import { conversationTextLimits } from '../layout.js';
 import { message } from '../locales.js';
 import { Icon } from './Icon.jsx';
@@ -68,8 +69,8 @@ export function ConversationTypography({ layout, persist, t }) {
     persist();
   };
   return <div className="sc-wb-conversation-typography" role="group" aria-label={t('conversationTextSettings')}>
-    <button type="button" className="sc-wb-conversation-auto" title={resetLabel} aria-label={resetLabel} aria-disabled={isAutomatic || undefined}
-      onClick={() => update({ fontSize: null, lineHeight: null })}><Icon name="refresh" /></button>
+    <ActionButton type="button" className="sc-wb-conversation-auto" aria-label={resetLabel} aria-disabled={isAutomatic || undefined} tooltipDelay={0}
+      onClick={() => update({ fontSize: null, lineHeight: null })}><Icon name="refresh" /></ActionButton>
     <TypographyInput label={t('conversationFontSize')} value={typography.fontSize} limit={conversationTextLimits.fontSize}
       change={fontSize => update({ fontSize })} t={t} />
     <TypographyInput label={t('conversationLineHeight')} value={typography.lineHeight} limit={conversationTextLimits.lineHeight}

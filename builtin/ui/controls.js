@@ -176,7 +176,7 @@ function actionButtonText(children) {
     return actionButtonText(child.props.children)
   }).filter(Boolean).join(' ').replace(/\s+/g, ' ').trim()
 }
-const ActionButton = React.forwardRef(function ActionButton({ as: Tag = 'button', children, title, ...props }, forwardedRef) {
+const ActionButton = React.forwardRef(function ActionButton({ as: Tag = 'button', children, title, tooltipDelay = 250, ...props }, forwardedRef) {
   const button = useRef(null), pending = useRef(0), cleanup = useRef(() => {})
   const name = props['aria-label'] || title || actionButtonText(children)
   const attach = React.useCallback(node => {
@@ -245,7 +245,10 @@ const ActionButton = React.forwardRef(function ActionButton({ as: Tag = 'button'
     ...props, ref: attach, 'data-tooltip-name': name,
     onPointerEnter: event => {
       props.onPointerEnter?.(event)
-      if (event.pointerType !== 'touch') { hide(); pending.current = setTimeout(show, 250) }
+      if (event.pointerType === 'touch') return
+      if (tooltipDelay === 0) return show()
+      hide()
+      pending.current = setTimeout(show, tooltipDelay)
     },
     onPointerLeave: event => { hide(); props.onPointerLeave?.(event) },
     onPointerCancel: event => { hide(); props.onPointerCancel?.(event) },

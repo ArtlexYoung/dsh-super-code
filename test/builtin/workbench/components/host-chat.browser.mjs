@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -9,6 +10,9 @@ import { fixture } from './fixture.mjs';
 const repo = fileURLToPath(new URL('../../../../', import.meta.url));
 const bundle = await build({ absWorkingDir: repo, stdin: { contents: fixture, resolveDir: repo, loader: 'jsx' },
   bundle: true, write: false, loader: { '.css': 'text', '.woff2': 'dataurl' } });
+const controlsStyles = await Promise.all(['theme.css', 'style.css'].map(name =>
+  readFile(new URL(`../../../../builtin/ui/${name}`, import.meta.url), 'utf8'),
+));
 
 // DSH publishes text settings on body and uses both raw sizes and precomputed Markdown shorthands.
 const html = `<!doctype html><meta charset="utf-8"><style>
@@ -30,7 +34,7 @@ body {
 .fixture-markdown pre {font:var(--dsh-code-font-size,11px) monospace;overflow:auto}
 .fixture-markdown pre:has(code), [data-message-bubble] {white-space:pre-wrap;word-break:break-all}
 [data-conversation-content],#conversation-frame {height:100%}
-</style><p class="fixture-markdown" id="main-chat">主会话</p><div id="conversation-frame"><main data-conversation-content><div id="root"></div></main></div><script src="/app.js"></script>`;
+</style><style>${controlsStyles.join('\n')}</style><p class="fixture-markdown" id="main-chat">主会话</p><div id="conversation-frame"><main data-conversation-content><div id="root"></div></main></div><script src="/app.js"></script>`;
 const server = createServer((request, response) => {
   if (request.url === '/app.js') {
     response.setHeader('content-type', 'text/javascript');
@@ -155,8 +159,7 @@ try {
       const spacing = heading.getByRole('textbox', { name: '行距' });
       const reset = heading.getByRole('button', { name: '重置字号行距' });
       await font.waitFor();
-      await reset.hover();
-      assert.equal(await reset.getAttribute('title'), '重置字号行距');
+      assert.equal(await reset.getAttribute('title'), null);
       assert.equal(await reset.isDisabled(), true);
       assert.equal(await font.getAttribute('placeholder'), '自动');
       assert.equal(await font.inputValue(), '');
@@ -227,6 +230,40 @@ try {
       assert.equal(await spacing.inputValue(), '');
       assert.equal(await reset.isDisabled(), true);
       assert.deepEqual(await controlBounds(), manualBounds);
+      await page.close();
+    });
+    await test('重置气泡在指针进入时即时出现，显示在按钮上方', async () => {
+      const page = await browser.newPage({ viewport: { width: 1400, height: 850 }, reducedMotion: 'reduce' });
+      await page.goto(`http://127.0.0.1:${server.address().port}/?host-chat`);
+      const reset = page.getByRole('button', { name: '重置字号行距' });
+      const bubble = page.getByRole('tooltip').filter({ hasText: '重置字号行距' });
+      for (const dark of [false, true]) {
+        await page.evaluate(dark => window.test.theme('idea-new', dark), dark);
+        const immediate = await reset.evaluate(node => {
+          node.dispatchEvent(new PointerEvent('pointerover', { pointerType: 'mouse', bubbles: true }));
+          const hint = document.getElementById(node.getAttribute('aria-describedby'));
+          return hint?.textContent;
+        });
+        assert.equal(immediate, '重置字号行距');
+        const bounds = await reset.boundingBox();
+        const hintBounds = await bubble.boundingBox();
+        assert.ok(hintBounds.y + hintBounds.height <= bounds.y - 4);
+        const style = await bubble.evaluate(node => {
+          const style = getComputedStyle(node);
+          return { position: style.position, background: style.backgroundColor, radius: style.borderTopLeftRadius,
+            arrow: getComputedStyle(node, '::after').bottom };
+        });
+        assert.equal(style.position, 'fixed');
+        assert.equal(style.arrow, '-4px');
+        assert.ok(parseFloat(style.radius) > 0);
+        assert.notEqual(style.background, 'rgba(0, 0, 0, 0)');
+        await page.keyboard.press('Escape');
+        assert.equal(await bubble.count(), 0);
+      }
+      await reset.hover();
+      assert.equal(await bubble.isVisible(), true);
+      await page.getByRole('textbox', { name: '字号' }).hover();
+      assert.equal(await bubble.count(), 0);
       await page.close();
     });
     await test('没有宿主会话插槽时，工作台仍能显示原有备用会话', async () => {

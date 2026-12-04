@@ -40,17 +40,18 @@ export function selectionExtension(threads, open, select, t) {
     },
     provide:field=>EditorView.decorations.from(field,value=>value.decorations),
   });
-  const selected=showTooltip.compute(['selection', searchSelection],state=>{
-    const range=state.selection.main;
-    if(range.empty || state.field(searchSelection))return null;
-    return {pos:range.to,above:true,arrow:false,create(){
+  const createSelectionActions = () => {
       const dom=document.createElement('div'); dom.className='selection-actions';
       for (const [mode, label] of [['ask', 'selectionAction'], ['translate', 'translate']]) {
         const button=document.createElement('button'); button.type='button'; button.className='selection-action'; button.textContent=t(label);
         button.title=t(label); button.onpointerdown=event=>event.preventDefault(); button.onclick=()=>{ void select(mode); }; dom.append(button);
       }
       return {dom};
-    }};
+  };
+  const selected=showTooltip.compute(['selection', searchSelection],state=>{
+    const range=state.selection.main;
+    if(range.empty || state.field(searchSelection))return null;
+    return {pos:range.to,above:true,arrow:false,create:createSelectionActions};
   });
   return [marks,searchSelection,selected];
 }

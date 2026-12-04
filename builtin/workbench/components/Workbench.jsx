@@ -30,6 +30,15 @@ import { PanelContent } from './PanelContent.jsx';
 import { RecoveryNotice } from './WorkspaceRecovery.jsx';
 
 
+function EditorPosition({ workbench, kind, large, Button, t }) {
+  const cursor = useSyncExternalStore(workbench.subscribe, () => workbench.snapshot().cursor);
+  const label = cursor && (message(t, 'position', { line: cursor.line + 1, column: cursor.character + 1 }) +
+    (cursor.length ? ` · ${message(t, 'selected', { count: cursor.length })}` : ''));
+  if (!label && !large) return null;
+  if (kind !== 'file') return <span>{label}</span>;
+  return <Button className="sc-wb-position" title={t('goToLine')} onClick={() => workbenchCommands(workbench, workbench.snapshot(), t).goToLine.run()}>{label || t('goToLine')}</Button>;
+}
+
 export function Workbench({ workbench: primary, Button, Select, MarkdownText, Conversation, conversationRemote, conversationT, sessionId, useSessions, hostChat, useSessionStatus, useInput, inputActions, useChat, useConversation, fileContext, fileMentions, openView, viewRequest, completeViewRequest, presentation = { kind: 'workbench' }, t }) {
   const groups = primary.groups, groupLayout = useSyncExternalStore(groups.subscribe, groups.snapshot), { active } = groupLayout;
   const workbench = useMemo(() => {
@@ -38,7 +47,8 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
       returnToHost: primary.returnToHost,
       reading: primary.reading.forView?.({ currentFile: () => view.snapshot().file, visit: view.visit }) || view.reading };
   }, [primary, active]);
-  const base = useSyncExternalStore(primary.subscribe, primary.snapshot), currentView = useSyncExternalStore(workbench.subscribe, workbench.snapshot);
+  const base = useSyncExternalStore(primary.subscribe, primary.editorSnapshot ?? primary.snapshot);
+  const currentView = useSyncExternalStore(workbench.subscribe, workbench.editorSnapshot ?? workbench.snapshot);
   const snapshot = workbench === primary ? base : { ...currentView, directories: base.directories, rootListingError: base.rootListingError, indexed: base.indexed, indexing: base.indexing };
   const [pathCopy, setPathCopyStatus] = useState('');
   useLayoutEffect(() => { setPathCopyStatus(''); }, [workbench]);
@@ -216,7 +226,6 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
   const openWorkbenchWindow = useCallback(() => launchWorkbenchWindow(primary.openWindow), [launchWorkbenchWindow, primary]);
   const mainWindow = !secondLevel && primary.openWindow ? openWorkbenchWindow : undefined;
   const searchTitle = t(panel?.kind === 'projectReplace' ? 'projectReplace' : 'search');
-  const cursorLabel = snapshot.cursor && (message(t, 'position', { line: snapshot.cursor.line + 1, column: snapshot.cursor.character + 1 }) + (snapshot.cursor.length ? ` · ${message(t, 'selected', { count: snapshot.cursor.length })}` : ''));
   const localWindowWaiting = workbenchWindow.status?.pending || panelWindow.status?.pending || tabLayout.windowLaunch.status?.pending;
   const savingCurrent = isSavingCurrentFile(snapshot);
   const waitingStatus = snapshot.savingPath || savingCurrent ? 'saving' : base.window?.opening && !localWindowWaiting ? 'windowLaunching' : pathCopy === 'filePathCopying' ? pathCopy : '';
@@ -326,7 +335,7 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
       {(snapshot.unsaved?.length > 0 || snapshot.drafts?.candidates.length > 0 || snapshot.drafts?.error) && <Button onClick={() => workbench.panel({ kind: 'drafts' })}>{message(t, 'draftCount', { count: snapshot.unsaved?.length || 0 })}{snapshot.drafts?.error ? ' !' : snapshot.drafts?.candidates.length ? ` · ${t('draftAvailable')}` : ''}</Button>}
       {diskCheck?.error && <Button onClick={action(() => { workbench.view()?.focus(); return workbench.checkCurrentFile(); })}>{t('retryOperation')}</Button>}
       {snapshot.saveConflict && <Button className="sc-wb-conflict-link" onClick={() => workbench.panel({ kind: 'saveConflict', path: snapshot.saveConflict })}>{t('saveConflict')}</Button>}
-      {cursorLabel && (snapshot.editorKind === 'file' ? <Button className="sc-wb-position" title={t('goToLine')} onClick={() => workbenchCommands(workbench, snapshot, t).goToLine.run()}>{cursorLabel}</Button> : <span>{cursorLabel}</span>)}{snapshot.largeFile && <Button className="sc-wb-position" onClick={() => workbenchCommands(workbench, snapshot, t).goToLine.run()}>{t('goToLine')}</Button>}<FileFormatStatus workbench={workbench} snapshot={snapshot} t={t} /></footer>
+      <EditorPosition workbench={workbench} kind={snapshot.editorKind} large={Boolean(snapshot.largeFile)} Button={Button} t={t} /><FileFormatStatus workbench={workbench} snapshot={snapshot} t={t} /></footer>
     {(placement === 'dialog' || quickInput) && <Floating key={panel.id || panel.kind} openWindow={workbench.openWindow ? () => workbench.openWindow({ kind: 'panel' }) : undefined} title={panel.kind === 'goToLine' ? t('goToLine') : panel.title || panel.path || t(panel.kind)} close={() => { if (panel.busy) return; workbench.panel(null); if (panel.kind === 'navigate' || panel.kind === 'goToLine' || quickInput) workbench.view()?.focus(); }} t={t} Button={Button} palette={snapshot.preferences.palette} quickInput={quickInput || panel.kind === 'goToLine'}
       docked={searchDocked} toggleDock={!focused && panel.kind === 'search' ? () => workbench.panel({ ...panel, docked: !searchDocked }) : undefined}
       className={panel.kind === 'goToLine' ? 'sc-wb-line-dialog' : ['git', 'diff', 'lineHistory', 'fileCompare', 'saveConflict'].includes(panel.kind) ? 'sc-wb-git-window' : panel.kind === 'fileAction' ? 'sc-wb-file-dialog' : ''}

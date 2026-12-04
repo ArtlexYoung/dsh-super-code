@@ -79,9 +79,11 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
   let project, unsubscribeProject = () => {}, synchronizing = false, receiving = false;
   const openAsGbk = api.openEncodedFile ? file => visit({ file, kind: 'file', encoding: 'gbk' }) : undefined;
   let snapshot = { searchQuery: { ...projectSearchDefaults }, file: null, openingFile: null, diskCheck: null, editorKind: 'file', tabs: [], canReopenTab: Boolean(closedTabs.peek()), canOpenAsGbk: Boolean(openAsGbk), recentFiles: [], saveConflict: null, directories, rootListingError: '', symbols: [], cursor: null, status: t('ready'), error: '', preferences, environmentPaths: {}, panel: null, assistant: null, indexing: false, indexed: 0, back: false, forward: false, fileMenu: null, fileClipboard: null, closingFile: null };
-  const publish = patch => { if (disposed) return; snapshot = { ...snapshot, unsaved: [...(project?.documents.values() || [])].filter(doc => doc.dirty).map(doc => ({ path: doc.path, review: doc.saveReview, large: Boolean(doc.large) })), ...patch }; for (const listener of subscribers) listener(); };
+  let editorSnapshot;
+  const notify = () => { for (const listener of subscribers) listener(); };
+  const publish = patch => { if (disposed) return; snapshot = editorSnapshot = { ...snapshot, unsaved: [...(project?.documents.values() || [])].filter(doc => doc.dirty).map(doc => ({ path: doc.path, review: doc.saveReview, large: Boolean(doc.large) })), ...patch }; notify(); };
   const unsubscribeIndex = index.subscribe(() => publish(index.snapshot()));
-  snapshot = { ...snapshot, ...index.snapshot() };
+  snapshot = editorSnapshot = { ...snapshot, ...index.snapshot() };
   const fail = error => { if (error.name !== 'AbortError') publish({ error: errorText(error, t) }); };
   const drafts = draftRecovery || (draftStore ? createDraftRecovery(draftStore, t) : null);
   const unsubscribeDrafts = drafts?.subscribe(() => publish({ drafts: drafts.snapshot(projectPath) }));
@@ -149,7 +151,13 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
       } else history[at] = value;
       selectionGroup = group;
     }
-    publish({ ...patch, cursor: snapshot.editorKind === 'browser' || snapshot.largeFile ? null : value, back: at > 0, forward: at < history.length - 1 });
+    const cursor = snapshot.editorKind === 'browser' || snapshot.largeFile ? null : value;
+    const back = at > 0, forward = at < history.length - 1;
+    if (patch || back !== snapshot.back || forward !== snapshot.forward) { publish({ ...patch, cursor, back, forward }); return; }
+    const previousCursor = snapshot.cursor;
+    if (previousCursor === cursor || previousCursor && cursor && previousCursor.file === cursor.file && previousCursor.kind === cursor.kind &&
+        previousCursor.line === cursor.line && previousCursor.character === cursor.character && previousCursor.length === cursor.length) return;
+    if (!disposed) { snapshot = { ...snapshot, cursor }; notify(); }
   }
   async function updateIndex(file = current) {
     if (!editor) return;
@@ -250,7 +258,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
     opening = loadingFile = pending;
     const cancel = () => abort.abort(signal.reason);
     signal?.addEventListener('abort', cancel, { once: true });
-    publish({ openingFile: file, status: loadingStatus, error: '' });
+    if (!useOpenBuffer) publish({ openingFile: file, status: loadingStatus, error: '' });
     const targetProject = project;
     try {
       let doc = documents.get(file) || targetProject.documents.get(file);
@@ -293,7 +301,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
       assistant.switchFile(); current = file; openLoadedFileTab(file, fresh); editor.show(state); editor.preferences(preferences); editor.readonly(project.locked);
       void updateIndex(file).catch(fail);
       if (turn !== generation || !editor) return false;
-      publish({ file, openingFile: null, recentFiles: [file, ...snapshot.recentFiles.filter(path => path !== file)].slice(0, 50), tabs: tabs(), status: doc.dirty ? t('unsaved') : t('saved') });
+      publish({ file, openingFile: null, recentFiles: [file, ...snapshot.recentFiles.filter(path => path !== file)].slice(0, 50), tabs: tabs(), status: doc.dirty ? t('unsaved') : t('saved'), error: '' });
       return true;
     } finally {
       signal?.removeEventListener('abort', cancel);
@@ -346,7 +354,10 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
     const markdownMode = !markdownFile ? undefined : target.markdownMode ?? (target.kind === 'markdown' ? 'preview' :
       (target.useOpenBuffer || (!target.kind && file === previousFile)) ? currentMarkdownMode ?? 'edit' : target.kind ? undefined : openMarkdownMode);
     const editorKind = target.kind === 'markdown' || markdownMode === 'preview' ? 'markdown' : 'file';
-    if (file === previousFile && previousKind === 'file' && editorKind === 'markdown') rememberEditor();
+    if (file === previousFile && previousKind === 'file' && editorKind === 'markdown') {
+      rememberEditor();
+      editor.cancelViewportRestore?.();
+    }
     if (editorKind === 'markdown') fileTabs.render(file);
     else if (fileTabs.isClosed(file)) fileTabs.open(file, preferences.previewTabs);
     if (target.keep) fileTabs.keep(file);
@@ -361,6 +372,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
     const thread = target.threadId && assistant.threads(file).find(item => item.id === target.threadId);
     const location = thread && !thread.stale ? { line: thread.line, character: thread.character, length: thread.to - thread.from } : target;
     if (location.line !== undefined || location.character !== undefined || location.length !== undefined) {
+      editor.cancelViewportRestore?.();
       const line = view.state.doc.line(Math.min((location.line ?? 0) + 1, view.state.doc.lines));
       const from = Math.min(line.to, line.from + (location.character ?? 0));
       view.dispatch({ selection: { anchor: from, head: Math.min(view.state.doc.length, from + (location.length ?? 0)) }, effects: EditorView.scrollIntoView(from, { y: 'center' }) });
@@ -368,8 +380,10 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
     if (editorKind === 'file') view.focus();
     if (editorKind === 'file' && location.line === undefined && location.character === undefined && location.length === undefined) {
       // 浏览器聚焦编辑器时可能把滚动位置移到光标。切回标签后以已保存的视口为准。
-      if (file !== previousFile && target.useOpenBuffer) await editor.restoreCapturedViewport?.(signal);
-      if (file === previousFile && previousKind === 'markdown') await editor.restoreViewport?.(locations.get(file)?.viewport, signal);
+      const restoring = file === previousFile && previousKind === 'markdown'
+        ? editor.restoreViewport?.(locations.get(file)?.viewport, signal)
+        : file !== previousFile && target.useOpenBuffer ? editor.restoreCapturedViewport?.(signal) : undefined;
+      if (signal) await restoring;
     }
     if (useOpenBuffer && !cached.dirty) void checkCurrentFile();
     cursor(); return true;
@@ -1181,7 +1195,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
   }
   const controller = {
     subscribe(listener) { subscribers.add(listener); return () => subscribers.delete(listener); },
-    snapshot: () => snapshot, documents, index, assistant, reading, changes, files, layout, t,
+    snapshot: () => snapshot, editorSnapshot: () => editorSnapshot, documents, index, assistant, reading, changes, files, layout, t,
     git,
     browser,
     openBrowser: () => visit({ file: BROWSER_TAB, kind: 'browser' }),

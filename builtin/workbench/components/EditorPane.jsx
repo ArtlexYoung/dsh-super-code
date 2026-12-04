@@ -1,5 +1,4 @@
 import { workbenchTheme } from '../editor/themes.js';
-import { useContentMotion } from '../../ui/motion.js';
 import React, { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { BrowserPanel } from '../browser/Browser.jsx';
@@ -28,7 +27,7 @@ export async function openGroupTab(pane, item) {
 
 export function EditorPane({ pane, rect, groups, active, hidden, drop, drag, split, Button, t, fileOnly, closeOnly, secondary, focus, toggleFocus, cwd, list, revealDirectory, initialPreview, revealConversation, editorViewTitle, closeEditorView, openEditorView, editorWindowPending, children }) {
   const workbench = pane.workbench;
-  const snapshot = useSyncExternalStore(workbench.subscribe, workbench.snapshot);
+  const snapshot = useSyncExternalStore(workbench.subscribe, workbench.editorSnapshot ?? workbench.snapshot);
   const currentTab = useRef(null);
   useLayoutEffect(() => {
     const { file, editorKind } = snapshot;
@@ -42,7 +41,6 @@ export function EditorPane({ pane, rect, groups, active, hidden, drop, drag, spl
   const pickerSequence = useRef(0);
   const choosePicker = useCallback(target => setPicker({ ...target, key: ++pickerSequence.current }), []);
   useLayoutEffect(closePicker, [snapshot.file, hidden, closePicker]);
-  const contentMotion = useContentMotion(!hidden && !children ? snapshot.file : '');
   const browser = snapshot.editorKind === 'browser';
   const markdown = snapshot.editorKind === 'markdown';
   const file = snapshot.file, parts = !browser && file?.split('/') || [], name = parts.pop();
@@ -111,7 +109,7 @@ export function EditorPane({ pane, rect, groups, active, hidden, drop, drag, spl
     </div>
     }
     {!children && picker?.file === file && picker && <BreadcrumbPicker key={picker.key} target={picker} close={closePicker} list={list} workbench={workbench} Button={Button} t={t} />}
-    <div ref={contentMotion} className="sc-wb-editor-area" hidden={!!children} data-markdown-split={showBoth}>
+    <div className="sc-wb-editor-area" hidden={!!children} data-markdown-split={showBoth}>
       <div ref={editor} className="sc-wb-editor" hidden={markdown || browser || Boolean(snapshot.largeFile)} />
       {snapshot.tabs.some(tab => tab.kind === 'browser') && <div className="sc-wb-browser-host" hidden={!browser || hidden}>
         <BrowserPanel api={workbench.browser} active={browser && !hidden && !children} resizing={active} Button={Button} t={t} revealConversation={revealConversation} />

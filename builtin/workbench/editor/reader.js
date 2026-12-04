@@ -9,6 +9,7 @@ import { extension } from './languages.js';
 
 // 超长注释继续用编辑器的虚拟行显示，不构造整段 Markdown DOM。
 const MAX_DOCUMENT_LENGTH = 16 * 1024;
+const DOCUMENT_CACHE_SIZE = 64;
 const COMPACT_DOCUMENT_WIDTH = 360;
 const LONG_SUMMARY_LENGTH = 80;
 const MAX_INDENT_SHARE = .2;
@@ -56,8 +57,8 @@ function selected(selection, from, to) {
 const replace = StateEffect.define(), disclose = StateEffect.define();
 
 class ReaderDocument extends WidgetType {
-  constructor(value, t, { width, characterWidth }, expanded) {
-    super(); this.value = value; this.t = t;
+  constructor(value, t, { width, characterWidth }, expanded, renderDocumentation) {
+    super(); this.value = value; this.t = t; this.renderDocumentation = renderDocumentation;
     this.indent = Math.min(width * MAX_INDENT_SHARE, value.indent * characterWidth);
     this.width = width - this.indent;
     this.compact = this.width < COMPACT_DOCUMENT_WIDTH;
@@ -99,7 +100,7 @@ class ReaderDocument extends WidgetType {
     source.textContent = source.title = this.t('readerSource'); source.setAttribute('aria-label', source.title);
     source.onclick = () => { view.dispatch({ selection: { anchor: sourceFrom + 1 }, effects: EditorView.scrollIntoView(sourceFrom, { y: 'nearest' }) }); view.focus(); };
 
-    const content = documentationContent(parseDocumentation(raw, language), this.t);
+    const content = this.renderDocumentation(raw, language);
     const description = content.querySelector('.documentation-description');
     const first = description?.firstElementChild;
     const keepsLead = first?.matches('p,h1,h2,h3,h4,h5,h6');
@@ -167,6 +168,17 @@ const field = StateField.define({
 });
 
 export function readerDocumentsExtension(file, t) {
+  const templates = new Map();
+  function renderDocumentation(raw, language) {
+    const key = JSON.stringify([t('readingLanguage'), language, raw]);
+    let content = templates.get(key);
+    if (content) templates.delete(key);
+    else content = documentationContent(parseDocumentation(raw, language), t);
+    // 保留最近读过的文档排版，回滚时克隆内容，交互按钮仍由当前视图绑定。
+    templates.set(key, content);
+    if (templates.size > DOCUMENT_CACHE_SIZE) templates.delete(templates.keys().next().value);
+    return content.cloneNode(true);
+  }
   const plugin = ViewPlugin.fromClass(class {
     constructor(view) { this.view = view; this.pending = false; this.destroyed = false; this.geometry = null; this.measure(); }
     update(update) {
@@ -206,7 +218,7 @@ export function readerDocumentsExtension(file, t) {
           else merged.push({ ...range });
         }
         const next = Decoration.set(readerDocuments(view.state, file, merged).filter(({ from, to }) => !selected(view.state.selection, from, to))
-          .map(value => Decoration.replace({ widget: new ReaderDocument(value, t, this.geometry, choices.get(value.sourceFrom)), block: true }).range(value.from, value.to)), true);
+          .map(value => Decoration.replace({ widget: new ReaderDocument(value, t, this.geometry, choices.get(value.sourceFrom), renderDocumentation), block: true }).range(value.from, value.to)), true);
         if (!RangeSet.eq([current], [next])) view.dispatch({ effects: replace.of(next) });
       });
     }

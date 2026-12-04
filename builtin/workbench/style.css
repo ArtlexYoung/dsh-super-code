@@ -147,13 +147,14 @@ body[data-ds-dark-theme] .sc-workbench[data-palette=vscode]{
 /* Keep the changing grid sizes out of descendant styles during a drag. */
 @property --wb-explorer-width{syntax:"*";inherits:false}
 @property --wb-reading-width{syntax:"*";inherits:false}
+@property --wb-reading-drag-width{syntax:"*";inherits:false}
 @property --wb-files-height{syntax:"*";inherits:false}
 @property --wb-left-request{syntax:"*";inherits:false}
 @property --wb-right-request{syntax:"*";inherits:false}
 @property --wb-left-track{syntax:"*";inherits:false}
 @property --wb-right-track{syntax:"*";inherits:false}
 .sc-wb-body{
-  --wb-left-request:min(30%,var(--wb-explorer-width,200px));--wb-right-request:min(48%,var(--wb-reading-width,380px));--wb-left-divider:4px;--wb-right-divider:4px;
+  --wb-left-request:min(30%,var(--wb-explorer-width,200px));--wb-right-request:min(48%,var(--wb-reading-drag-width,var(--wb-reading-width,380px)));--wb-left-divider:4px;--wb-right-divider:4px;
   --wb-side-budget:max(0px,calc(100% - 2 * var(--wb-rail-width) - var(--wb-left-divider) - var(--wb-right-divider) - min(50%,420px)));
   --wb-left-track:min(var(--wb-left-request),max(calc(var(--wb-side-budget) - var(--wb-right-request)),calc(var(--wb-side-budget) * .42)));
   --wb-right-track:min(var(--wb-right-request),calc(var(--wb-side-budget) - var(--wb-left-track)));
@@ -392,17 +393,24 @@ body[data-ds-dark-theme] .sc-workbench[data-palette=vscode]{
 }
 
 .sc-workbench .sc-wb-conversation-pane [data-wb-diagram] {
+  --wb-diagram-base: var(--wb-host-chat-size);
+  --wb-diagram-min: 12px;
+  --wb-diagram-preferred: clamp(min(var(--wb-diagram-min), var(--wb-diagram-base)), calc(var(--wb-diagram-base) * var(--wb-conversation-scale, 1)), var(--wb-diagram-base));
   display: block;
   min-inline-size: 0;
   max-inline-size: 100%;
   overflow: clip;
   font-family: var(--wb-mono);
-  font-size: var(--wb-diagram-size, var(--wb-host-chat-size));
+  font-size: min(var(--wb-diagram-size, var(--wb-diagram-preferred)), var(--wb-diagram-preferred));
   font-variant-ligatures: none;
   line-height: var(--wb-conversation-line-height, 1.5);
 }
 .sc-workbench .sc-wb-conversation-pane pre[data-wb-diagram] {
-  font-size: var(--wb-diagram-size, var(--dsh-code-font-size, var(--wb-chat-code-size)));
+  --wb-diagram-base: var(--dsh-code-font-size, var(--wb-chat-code-size));
+  --wb-diagram-min: 10px;
+}
+.sc-workbench [data-wb-diagram-manual] [data-wb-diagram] {
+  --wb-diagram-preferred: calc(var(--wb-diagram-base) * var(--wb-diagram-manual-scale));
 }
 .sc-workbench .sc-wb-conversation-pane [data-wb-diagram],
 .sc-workbench .sc-wb-conversation-pane [data-wb-diagram] :where(code, span) {

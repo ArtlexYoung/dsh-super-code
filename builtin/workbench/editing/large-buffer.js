@@ -48,17 +48,20 @@ export function createLargeBuffer(file, api) {
       if (expected !== revision) throw new Error('WORKBENCH_TAB_CHANGED');
       return result;
     },
+    cached(block) {
+      const edit = edits.get(block);
+      if (edit?.original) return { ...edit.original, text: edit.text };
+      const value = cache.get(block);
+      if (!value) return;
+      cache.delete(block); cache.set(block, value);
+      if (edit) edit.original = value;
+      return edit ? { ...value, text: edit.text } : value;
+    },
     read(block) {
       const offset = block * buffer.large.blockBytes;
       if (offset < 0 || (offset !== 0 && offset >= buffer.large.size)) return Promise.resolve(null);
-      const edit = edits.get(block);
-      if (edit?.original) return Promise.resolve({ ...edit.original, text: edit.text });
-      if (cache.has(block)) {
-        const value = cache.get(block);
-        cache.delete(block); cache.set(block, value);
-        if (edit) edit.original = value;
-        return Promise.resolve(edit ? { ...value, text: edit.text } : value);
-      }
+      const cached = buffer.cached(block);
+      if (cached) return Promise.resolve(cached);
       if (requests.has(block)) return requests.get(block);
       const signal = source.signal;
       const request = api.largeBlock(buffer.path, { version: buffer.version, offset, ...encoding }, signal).then(value => {

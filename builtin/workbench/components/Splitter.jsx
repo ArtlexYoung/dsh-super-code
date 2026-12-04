@@ -10,13 +10,14 @@ export function Splitter({ panel, label, value, ratio, contentSelector, change, 
   const minimum = panelMinimum[panel], [maximum, setMaximum] = useState(minimum);
   const dragMaximum = useRef(minimum);
   useLayoutEffect(() => {
+    const grid = ref.current.parentElement;
     const observer = new ResizeObserver(([entry]) => {
       dragMaximum.current = Math.max(minimum, Math.floor(entry.contentRect[dimension] * ratio));
       setMaximum(dragMaximum.current);
     });
-    observer.observe(ref.current.parentElement);
-    return () => observer.disconnect();
-  }, [minimum, ratio, dimension]);
+    observer.observe(grid);
+    return () => { observer.disconnect(); if (panel === 'reading') grid.style.removeProperty('--wb-reading-drag-width'); };
+  }, [minimum, ratio, dimension, panel]);
   return <div ref={ref} className={`sc-wb-splitter sc-wb-splitter-${panel}`} role="separator" tabIndex={0} aria-label={label}
     aria-orientation={horizontal ? 'horizontal' : 'vertical'} aria-valuemin={minimum} aria-valuemax={maximum} aria-valuenow={panelWidth(value, minimum, maximum)}
     onPointerDown={event => {
@@ -29,14 +30,30 @@ export function Splitter({ panel, label, value, ratio, contentSelector, change, 
       const scale = size ? content.getBoundingClientRect()[dimension] / size : 1;
       const position = horizontal ? event.clientY : event.clientX;
       const target = event.currentTarget;
-      let previous = value;
+      const grid = panel === 'reading' ? target.parentElement : null;
+      let previous = value, pending = false;
       if (drag.start(event, (x, y) => {
         const delta = (horizontal ? y : x) - position;
         const next = panelWidth(size + delta * direction / scale, minimum, dragMaximum.current);
         if (next === previous) return;
         previous = next;
+        if (grid) {
+          grid.style.setProperty('--wb-reading-drag-width', `${next}px`);
+          target.setAttribute('aria-valuenow', String(next));
+          pending = true;
+          return;
+        }
         change(next);
-      }, () => { delete target.dataset.dragging; commit(); })) target.dataset.dragging = '';
+      }, () => {
+        if (pending) {
+          // Keep the final width until React applies the committed preference.
+          change(previous);
+          requestAnimationFrame(() => {
+            if (!target.hasAttribute('data-dragging')) grid.style.removeProperty('--wb-reading-drag-width');
+          });
+        }
+        delete target.dataset.dragging; commit();
+      })) target.dataset.dragging = '';
     }} {...drag.events}
     onKeyDown={event => {
       const keys = horizontal ? ['ArrowUp', 'ArrowDown'] : ['ArrowLeft', 'ArrowRight'];

@@ -13,7 +13,11 @@ export function createSelectionAssistant({ editor, api, changed, t, stores, mode
   const threads = (file = editor.file()) => store.files.get(file) || [];
   function publish() { changed({ thread: active ? { ...active, messages: [...active.messages] } : null, visible, mode, conversations: store.rows() }); }
   function refresh() { store.publish(); }
-  function switchFile() { for (const id of owned) store.pending.get(id)?.abort(); close(); active = null; publish(); }
+  function switchFile() {
+    for (const id of owned) store.pending.get(id)?.abort();
+    if (!active) return;
+    close(); active = null; publish();
+  }
   function bind(value) {
     if (store === value) return;
     if (store) switchFile();

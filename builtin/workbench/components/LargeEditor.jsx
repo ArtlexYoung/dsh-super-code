@@ -4,23 +4,28 @@ import { errorText, message } from '../locales.js';
 
 export function LargeEditor({ buffer, path, version, revision, jump, saving, workbench, Button, t }) {
   const [block, select] = useState(() => jump?.block ?? workbench.readingViewport?.(path, 'large')?.block ?? buffer.block);
-  const [content, show] = useState(null), [error, report] = useState('');
+  const count = Math.max(1, Math.ceil(buffer.large.size / buffer.large.blockBytes));
+  const active = Math.max(0, Math.min(block, count - 1));
+  const [content, show] = useState(() => {
+    const cached = buffer.cached?.(active);
+    return cached ? { ...cached, block: active, version } : null;
+  }), [error, report] = useState('');
   const editor = useRef(null), edge = useRef(0), [retry, refresh] = useState(0);
   const load = useRef(null), scrollToEnd = useRef(false), prefetched = useRef(new Set()), pendingJump = useRef(null);
   const handledJump = useRef(null);
   const [slider, setSlider] = useState(null);
   load.current = buffer.read ? index => buffer.read(index) : index => workbench.readLarge(path, index);
-  const count = Math.max(1, Math.ceil(buffer.large.size / buffer.large.blockBytes));
   const prefetch = index => {
     if (index < 0 || index >= count || prefetched.current.has(index)) return;
     prefetched.current.add(index);
-    void load.current(index).catch(() => {});
+    void load.current(index).catch(() => prefetched.current.delete(index));
   };
-  const active = Math.max(0, Math.min(block, count - 1));
   const move = (index, fromScroll = false) => {
     if (saving || !Number.isSafeInteger(index) || index < 0 || index >= count || index === active) return;
     clearTimeout(pendingJump.current); setSlider(null);
     scrollToEnd.current = fromScroll && index < active;
+    const cached = buffer.cached?.(index);
+    if (cached) show({ ...cached, block: index, version });
     buffer.block = index; select(index);
   };
   useEffect(() => () => clearTimeout(pendingJump.current), [path, version, saving]);
@@ -81,8 +86,9 @@ export function LargeEditor({ buffer, path, version, revision, jump, saving, wor
         setSlider(index); clearTimeout(pendingJump.current);
         pendingJump.current = setTimeout(() => { setSlider(null); move(index); }, 100);
       }} />
-    {error ? <p role="alert">{error} <Button onClick={() => refresh(value => value + 1)}>{t('retryOperation')}</Button></p> : !ready ? <p role="status">{t('loading')}</p> :
-      <textarea ref={editor} rows={12} wrap="off" spellCheck={false} readOnly={!buffer.large.writable || saving} aria-label={t('largeContent')}
+    {error ? <p role="alert">{error} <Button onClick={() => refresh(value => value + 1)}>{t('retryOperation')}</Button></p> : !ready && <p role="status">{t('loading')}</p>}
+    {content?.version === version &&
+      <textarea ref={editor} rows={12} wrap="off" spellCheck={false} readOnly={!ready || !buffer.large.writable || saving} aria-label={t('largeContent')}
         value={content.text} onChange={event => {
           const text = restoreBlockLineEndings(content.text, event.target.value);
           try {
@@ -94,12 +100,14 @@ export function LargeEditor({ buffer, path, version, revision, jump, saving, wor
         }} onKeyDown={event => {
           if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') { event.preventDefault(); event.stopPropagation(); void workbench.save().catch(workbench.fail); }
         }} onScroll={event => {
+          if (!ready) return;
           const element = event.currentTarget;
           const viewport = readViewport(element);
           if (viewport) workbench.rememberReadingViewport?.(path, 'large', viewport);
           if (element.scrollTop < 180) prefetch(active - 1);
           if (element.scrollHeight - element.clientHeight - element.scrollTop < 180) prefetch(active + 1);
         }} onWheel={event => {
+          if (!ready) return;
           const element = event.currentTarget, direction = Math.sign(event.deltaY);
           if (!direction || event.ctrlKey || event.deltaX) return;
           const distance = direction < 0 ? element.scrollTop : element.scrollHeight - element.clientHeight - element.scrollTop;

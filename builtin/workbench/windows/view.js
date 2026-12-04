@@ -4,6 +4,7 @@ export function createPanelWindowView(source) {
   let lastSource, cached;
   return { workbench: {
     ...source,
+    editorSnapshot: undefined,
     snapshot() {
       const state = source.snapshot();
       if (state !== lastSource) {
@@ -48,7 +49,7 @@ export async function createWindowView(view, source, presentation) {
     }
     let previous, cached;
     return { workbench: {
-      ...view, reading: source.reading.forView({ currentFile: () => view.snapshot().file, visit: view.visit }),
+      ...view, editorSnapshot: undefined, reading: source.reading.forView({ currentFile: () => view.snapshot().file, visit: view.visit }),
       openFileWindow: (presentation, native) => source.openFileWindow(presentation, native),
       createPane() {
         const pane = view.createPane();

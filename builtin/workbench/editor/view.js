@@ -44,7 +44,7 @@ export function createEditor({ parent, tooltipParent, index, t, changed, command
   const stickyHeaders = stickyLines(t, line => commands.visit({ file: currentFile(), line }));
   const viewportConfig = ({ stickyScroll, readerMode }) => stickyScroll || readerMode ? [stickyHeaders, viewportOptions.of({ stickyScroll, readerMode })] : [];
   const preferencesByState = new WeakMap();
-  let view = null, configured = null, finishRestore;
+  let view = null, configured = null, finishRestore, restoringScroll;
   const bound = () => ({ ...editingCommands, ...commands });
   async function complete(context) {
     const word = context.matchBefore(/[\p{L}\p{N}_$]+/u);
@@ -73,7 +73,7 @@ export function createEditor({ parent, tooltipParent, index, t, changed, command
       signatureTooltip(async (_route, input) => { await index.change(input.file, input.text); return index.describe(await index.resolve(input.file, input.word, input.offset)); }, currentFile, t), parameterInfo(index, currentFile, t),
       selectionExtension(assistant.threads(file), assistant.open, assistant.select, t),
       EditorView.updateListener.of(update => { if (!receiving()) assistant.update(update); changed(update); }),
-      EditorView.domEventHandlers({ scroll: viewportChanged }),
+      EditorView.domEventHandlers({ scroll: viewportChanged, wheel() { finishRestore?.(); }, pointerdown() { finishRestore?.(); } }),
     ];
     // 重挂载时保留文档、选区和撤销历史，重新绑定当前页面的气泡容器与事件。
     const ready = saved ? saved.update({ effects: StateEffect.reconfigure.of(extensions) }).state : EditorState.create({ doc: Text.of(text.split(/\r\n?|\n/)), extensions });
@@ -101,12 +101,13 @@ export function createEditor({ parent, tooltipParent, index, t, changed, command
     state,
     // 原生快照保存文档锚点，随未激活文件的事务一起映射，不按旧像素猜位置。
     capture() {
-      const saved = { ...scrollPositionAtTop(), effect: view.scrollSnapshot() };
+      // A rapid tab switch can capture the view before its new geometry is measured.
+      const saved = restoringScroll ?? { ...scrollPositionAtTop(), effect: view.scrollSnapshot() };
       return view.state.update({ effects: rememberScroll.of(saved) }).state;
     },
     location() {
       if (!view) return;
-      const { from, to } = view.state.selection.main, line = view.state.doc.lineAt(from), viewport = scrollPositionAtTop();
+      const { from, to } = view.state.selection.main, line = view.state.doc.lineAt(from), viewport = restoringScroll ?? scrollPositionAtTop();
       return { line: line.number - 1, character: from - line.from, length: to - from,
         viewport: { line: view.state.doc.lineAt(viewport.from).number - 1, offset: viewport.offset, left: viewport.left } };
     },
@@ -114,9 +115,20 @@ export function createEditor({ parent, tooltipParent, index, t, changed, command
       if (!position || !view || signal?.aborted) return Promise.resolve();
       finishRestore?.();
       const target = view, line = target.state.doc.line(Math.min(position.line + 1, target.state.doc.lines));
+      const saved = target.state.field(scrollPosition);
+      restoringScroll = {
+        from: line.from, offset: position.offset, left: position.left,
+        effect: saved && target.state.doc.lineAt(saved.from).number === line.number && saved.offset === position.offset && saved.left === position.left
+          ? saved.effect
+          : EditorView.scrollIntoView(line.from, { y: 'start', yMargin: -position.offset, x: 'start', xMargin: -position.left }),
+      };
       target.dispatch({ effects: EditorView.scrollIntoView(line.from, { y: 'start', yMargin: 0 }) });
       return new Promise(resolve => {
-        const finish = () => { signal?.removeEventListener('abort', finish); if (finishRestore === finish) finishRestore = null; resolve(); };
+        const finish = () => {
+          signal?.removeEventListener('abort', finish);
+          if (finishRestore === finish) { finishRestore = null; restoringScroll = null; }
+          resolve();
+        };
         finishRestore = finish; signal?.addEventListener('abort', finish, { once: true });
         const measure = write => target.requestMeasure({ read: () => target.lineBlockAt(line.from).top, write });
         const scroll = top => target.scrollDOM.scrollTo(position.left, top + position.offset);
@@ -138,7 +150,9 @@ export function createEditor({ parent, tooltipParent, index, t, changed, command
       const saved = view?.state.field(scrollPosition);
       if (saved && !configured?.reader) return this.restoreViewport({ line: view.state.doc.lineAt(saved.from).number - 1, offset: saved.offset, left: saved.left }, signal);
     },
+    cancelViewportRestore() { finishRestore?.(); },
     show(state) {
+      finishRestore?.();
       if (view) view.setState(state); else view = new EditorView({ parent, state });
       // 恢复的状态会保留旧 Compartment，先应用此次偏好，再按变化更新。
       configured = null; configure(preferencesByState.get(state));

@@ -211,6 +211,31 @@ try {
       assert.equal(fits, true);
       await page.close();
     });
+    await test('拖动右栏时实时调整宽度，松开后只提交一次布局设置', async () => {
+      const page = await browser.newPage({ viewport: { width: 1440, height: 840 } });
+      try {
+        await page.goto(`http://127.0.0.1:${server.address().port}/?host-chat&diagram`);
+        await page.waitForFunction(() => window.test?.controller && document.querySelectorAll('[data-wb-diagram]').length === 3);
+        const split = page.getByRole('separator', { name: '调整右侧栏宽度', exact: true });
+        const box = await split.boundingBox();
+        const start = await page.evaluate(() => {
+          const { layout } = window.test.controller;
+          window.widthCommits = 0;
+          layout.subscribe(() => { window.widthCommits++; });
+          return layout.snapshot().reading;
+        });
+        await page.mouse.move(box.x + box.width / 2, box.y + 80);
+        await page.mouse.down();
+        await page.mouse.move(box.x - 100, box.y + 80, { steps: 10 });
+        await page.waitForFunction(start => document.querySelector('.sc-wb-conversation-pane').clientWidth > start + 80, start);
+        assert.equal(await page.evaluate(() => window.widthCommits), 0);
+        await page.mouse.up();
+        await page.waitForFunction(start => window.test.controller.layout.snapshot().reading > start + 80, start);
+        assert.equal(await page.evaluate(() => window.widthCommits), 1);
+        const persisted = await page.evaluate(() => JSON.parse(localStorage.getItem('dsh-super-code-workbench-layout')).reading);
+        assert.equal(persisted, Number(await split.getAttribute('aria-valuenow')));
+      } finally { await page.close(); }
+    });
     await test('对话设置可折叠，支持点击、滚动和输入，刷新后恢复展开与折叠状态', async () => {
       const page = await browser.newPage({ viewport: { width: 1400, height: 850 } });
       await page.goto(`http://127.0.0.1:${server.address().port}/?host-chat`);

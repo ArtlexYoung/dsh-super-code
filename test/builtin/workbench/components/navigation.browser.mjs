@@ -727,8 +727,10 @@ try {
           for (let index = 0; index < 12; index++) node.dispatchEvent(new WheelEvent('wheel', { deltaY: 5, bubbles: true }));
         });
         assert.deepEqual(await page.evaluate(() => window.largeFixture.largeReads), [0, 65536]);
+        await text.evaluate(node => { window.largeFixture.originalTextarea = node; });
         await text.hover(); await page.mouse.wheel(0, 140);
         await page.waitForFunction(() => document.querySelector('.sc-wb-large-file textarea')?.value.startsWith('block 65536'));
+        assert.equal(await text.evaluate(node => node === window.largeFixture.originalTextarea), true, '切换到已预读区块时保持同一个编辑框');
         await text.hover(); await page.mouse.wheel(0, -140);
         await page.waitForFunction(() => document.querySelector('.sc-wb-large-file textarea')?.value.startsWith('block 0'));
         assert.deepEqual(await page.evaluate(() => window.largeFixture.largeReads), [0, 65536]);
@@ -1000,6 +1002,12 @@ try {
         const second = await scroll(page, 3000, 300);
         await visit(page, 'a.ts'); assert.deepEqual(await position(page), before, '返回文件应恢复其阅读位置');
         await visit(page, 'b.ts'); assert.deepEqual(await position(page), second);
+        await page.evaluate(async () => {
+          const controller = window.test.controller;
+          await controller.visit({ file: 'a.ts', useOpenBuffer: true });
+          await controller.visit({ file: 'b.ts', useOpenBuffer: true });
+        });
+        await visit(page, 'a.ts'); assert.deepEqual(await position(page), before, '在布局完成前再次切换也应保留原视口');
       });
       await t.test('明确行号与前进后退优先定位选区，普通切换继续恢复手动滚动', async () => {
         await page.evaluate(() => window.test.controller.visit({ file: 'a.ts', line: 1200, character: 20, length: 7 }));

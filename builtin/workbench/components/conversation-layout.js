@@ -16,6 +16,35 @@ export function adaptSidebarConversation(pane, layout) {
   let refitAll = true;
   let typography = layout.snapshot().conversationText;
   let scale = 1, hostFontSize = 14;
+  let composer = null, transcript = null;
+
+  function updateAnswerInset() {
+    const inset = typography.answerInset;
+    pane.toggleAttribute('data-wb-inset-manual', inset !== null);
+    if (inset === null) pane.style.removeProperty('--wb-conversation-inset');
+    else pane.style.setProperty('--wb-conversation-inset', `${inset}px`);
+
+    const nextComposer = inset === null ? null : pane.querySelector('.sc-wb-host-chat [data-composer-card]');
+    const nextTranscript = inset === null ? null : pane.querySelector('.sc-wb-host-chat [data-chat-flow]')?.parentElement ?? null;
+    for (const [previous, next] of [[composer, nextComposer], [transcript, nextTranscript]]) {
+      if (previous === next) continue;
+      if (previous) resize.unobserve(previous);
+      if (next) resize.observe(next);
+    }
+    composer = nextComposer;
+    transcript = nextTranscript;
+    const aligned = Boolean(composer?.clientWidth && transcript?.clientWidth);
+    pane.toggleAttribute('data-wb-inset-aligned', aligned);
+    if (!aligned) return;
+
+    // Both host nodes share the conversation's scrollport. Measure the card
+    // itself so capped widths and scrollbar gutters stay included.
+    const card = composer.getBoundingClientRect();
+    const left = transcript.getBoundingClientRect().left + transcript.clientLeft;
+    const right = left + transcript.clientWidth;
+    pane.style.setProperty('--wb-transcript-left', `${Math.max(0, card.left - left + inset)}px`);
+    pane.style.setProperty('--wb-transcript-right', `${Math.max(0, right - card.right + inset)}px`);
+  }
 
   function collect(node, subtree = false) {
     const element = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
@@ -48,6 +77,10 @@ export function adaptSidebarConversation(pane, layout) {
     }
     if (!pane.clientWidth) return;
 
+    if (refitAll) pane.parentElement.toggleAttribute('data-wb-conversation-narrow', pane.clientWidth <= 350);
+    if (refitAll || typography.answerInset !== null && (!pane.contains(composer) || !pane.contains(transcript))) {
+      updateAnswerInset();
+    }
     if (refitAll) {
       const hostStyle = getComputedStyle(hostContent);
       const preferredWidth = parseFloat(hostStyle.getPropertyValue('--dsh-chat-user-width'));
@@ -109,7 +142,7 @@ export function adaptSidebarConversation(pane, layout) {
   // ConversationWidthControls publishes its resolved preference on the outer frame.
   if (hostContent.parentElement) settings.observe(hostContent.parentElement, styleChanges);
   settings.observe(document.body, { attributes: true, attributeFilter: ['style', 'class'] });
-  const widths = new Map();
+  const widths = new WeakMap();
   const resize = new ResizeObserver(entries => {
     for (const { target, contentRect: { width } } of entries) {
       if (widths.get(target) === width) continue;
@@ -135,6 +168,10 @@ export function adaptSidebarConversation(pane, layout) {
     messages.disconnect();
     settings.disconnect();
     resize.disconnect();
+    pane.parentElement?.removeAttribute('data-wb-conversation-narrow');
+    pane.removeAttribute('data-wb-inset-manual');
+    pane.removeAttribute('data-wb-inset-aligned');
+    for (const variable of ['--wb-conversation-inset', '--wb-transcript-left', '--wb-transcript-right']) pane.style.removeProperty(variable);
     unsubscribe();
     document.fonts?.removeEventListener('loadingdone', refit);
   };

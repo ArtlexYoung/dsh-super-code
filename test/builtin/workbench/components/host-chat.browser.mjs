@@ -25,7 +25,9 @@ body {
   --dsw-font-markdown-table:var(--dsh-content-font-size-secondary)/1.7 sans-serif;
 }
 .fixture-chat {display:flex;flex-direction:column}
-.fixture-transcript {flex:1;min-height:0;overflow:auto}
+.fixture-transcript {flex:1;min-height:0;overflow:auto;scrollbar-width:none;padding-inline:24px}
+.fixture-transcript [data-chat-flow] {width:100%;max-width:448px;margin-inline:auto}
+.fixture-input {box-sizing:border-box;align-self:center;width:calc(100% - 16px);max-width:480px}
 .fixture-user,.fixture-input {font-size:var(--dsh-content-font-size,14px)}
 .fixture-status {font-size:var(--dsh-content-font-size-secondary,13px)}
 .fixture-markdown {font:var(--dsw-font-markdown-base)}
@@ -207,10 +209,11 @@ try {
       assert.ok(Math.abs(computed.line - 25.2) < .02);
       assert.equal(await collapse.getAttribute('aria-expanded'), 'true');
       await page.evaluate(() => window.test.controller.layout.change({ reading: 260, panes: { learning: true } }));
+      await page.locator('[data-wb-conversation-narrow]').waitFor();
       const overlaps = await heading.evaluate(node => {
         const controls = node.querySelector('.sc-wb-conversation-typography').getBoundingClientRect();
         const expand = node.parentElement.querySelector('.sc-wb-pane-expand').getBoundingClientRect();
-        return controls.right > expand.left;
+        return controls.right > expand.left && controls.top < expand.bottom && controls.bottom > expand.top;
       });
       assert.equal(overlaps, false);
       await page.reload();
@@ -222,7 +225,7 @@ try {
         control => ({ left: control.offsetLeft, width: control.offsetWidth }),
       ));
       const manualBounds = await controlBounds();
-      assert.equal(manualBounds.length, 3);
+      assert.equal(manualBounds.length, 4);
       assert.ok(manualBounds[0].left + manualBounds[0].width <= manualBounds[1].left);
       assert.ok(manualBounds[1].left + manualBounds[1].width <= manualBounds[2].left);
       await reset.click();
@@ -264,6 +267,46 @@ try {
       assert.equal(await bubble.isVisible(), true);
       await page.getByRole('textbox', { name: '字号' }).hover();
       assert.equal(await bubble.count(), 0);
+      await page.close();
+    });
+    await test('留白相对宿主输入框的实际边缘调整，保存并恢复自动', async () => {
+      const page = await browser.newPage({ viewport: { width: 1400, height: 850 }, reducedMotion: 'reduce' });
+      await page.goto(`http://127.0.0.1:${server.address().port}/?host-chat`);
+      const input = page.getByRole('textbox', { name: '留白' });
+      const waitForInset = expected => page.waitForFunction(expected => {
+        const composer = document.querySelector('[data-composer-card]')?.getBoundingClientRect();
+        const flow = document.querySelector('[data-chat-flow]')?.getBoundingClientRect();
+        return composer && flow && Math.abs(flow.left - composer.left - expected) <= 1 &&
+          Math.abs(composer.right - flow.right - expected) <= 1;
+      }, expected);
+      await input.waitFor();
+      assert.equal(await input.getAttribute('placeholder'), '自动');
+      await waitForInset(16);
+      await page.getByRole('button', { name: '增大留白' }).click();
+      await waitForInset(0);
+      await input.hover();
+      await page.mouse.wheel(0, -120);
+      await waitForInset(1);
+      await input.fill('12');
+      await input.press('Enter');
+      await waitForInset(12);
+      await page.evaluate(() => window.test.controller.layout.change({ reading: 650 }));
+      await page.waitForFunction(() => document.querySelector('.sc-wb-conversation-pane').clientWidth >= 640);
+      await waitForInset(12);
+      await page.evaluate(() => window.test.controller.layout.change({ reading: 260, panes: { learning: true } }));
+      await page.waitForFunction(() => document.querySelector('.sc-wb-conversation-pane').clientWidth <= 262);
+      await waitForInset(12);
+      const narrowed = await input.boundingBox();
+      const heading = await page.locator('.sc-wb-conversation-heading').boundingBox();
+      assert.ok(narrowed.x >= heading.x && narrowed.x + narrowed.width <= heading.x + heading.width);
+      await page.reload();
+      await input.waitFor();
+      assert.equal(await input.inputValue(), '12');
+      await waitForInset(12);
+      await input.fill('');
+      await input.press('Enter');
+      await waitForInset(16);
+      assert.equal(await page.locator('[data-wb-inset-aligned]').count(), 0);
       await page.close();
     });
     await test('没有宿主会话插槽时，工作台仍能显示原有备用会话', async () => {

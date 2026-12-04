@@ -6,8 +6,9 @@ export const sidebarMinimum = 70;
 export const conversationTextLimits = {
   fontSize: { min: 10, max: 32, step: 1 },
   lineHeight: { min: 1, max: 2.4, step: .1 },
+  answerInset: { min: 0, max: 32, step: 1 },
 };
-const autoConversationText = { fontSize: null, lineHeight: null };
+const autoConversationText = { fontSize: null, lineHeight: null, answerInset: null };
 
 export function readLayout(storage) {
   const defaults = { explorer: 200, reading: 380, files: 280, filesOpen: true, outlineOpen: true, explorerOpen: true, rightOpen: true, right: { ...rightDefaults }, panes: { ...paneDefaults }, conversationText: autoConversationText };

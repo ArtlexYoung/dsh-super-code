@@ -83,7 +83,7 @@ const diagram = ${JSON.stringify(`token → embed(2048) → repeat×4 (8192)
   ↓
 GR混合(只读) → 2048 → 预测头`)};
 function HostChat(){return <article className='fixture-chat'>
-  <div className='fixture-transcript'>
+  <div className='fixture-transcript'><div data-chat-flow=''>
     <p className='fixture-user'>用户消息</p>
     <div className='fixture-markdown'><h2>回答标题</h2><p>回答正文</p>
       <p>{'unbroken_link_'.repeat(40)}</p>
@@ -94,8 +94,8 @@ function HostChat(){return <article className='fixture-chat'>
     </div>
     {Array.from({length:25},(_,i)=><p key={i}>历史消息 {i}</p>)}
     <p className='fixture-status'>工具状态</p>
-  </div>
-  <textarea aria-label='宿主输入框' className='fixture-input'/>
+  </div></div>
+  <textarea aria-label='宿主输入框' className='fixture-input' data-composer-card=''/>
 </article>}
 function render(){root.render(<Workbench workbench={controller} Button={Button} Select={Select} Conversation={Conversation} hostChat={query.has('host-chat') ? <HostChat/> : undefined} MarkdownText={SafeMarkdown} sessionId='demo' t={t}/>)}render();
 window.draftWrite={hold:()=>{draftWrite=Promise.withResolvers()},release:()=>{draftWrite?.resolve();draftWrite=null}};

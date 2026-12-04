@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readLayout, saveLayout, createLayoutPreference, panelWidth, resizeSidebar } from '../../../builtin/workbench/layout.js'
 const right = { conversation: 6, quick: 2, changes: 3, learning: 6 }
 const panes = { conversation: true, quick: false, changes: false, learning: false }
-const conversationText = { fontSize: null, lineHeight: null }
+const conversationText = { fontSize: null, lineHeight: null, answerInset: null }
 
 function fixture() {
   const data = new Map<string, string>()
@@ -14,7 +14,7 @@ test('目录、右栏宽度和文件区的高度与折叠可以恢复，不改�
   const { data, storage } = fixture()
   storage.setItem('dsh-super-code-workbench', 'existing-preferences')
   assert.deepEqual(readLayout(storage), { explorer: 200, reading: 380, files: 280, filesOpen: true, outlineOpen: true, explorerOpen: true, rightOpen: true, right, panes, conversationText })
-  const layout = { explorer: 312, reading: 460, files: 240, filesOpen: true, outlineOpen: false, explorerOpen: true, rightOpen: true, right, panes, conversationText: { fontSize: 18, lineHeight: 1.8 } }
+  const layout = { explorer: 312, reading: 460, files: 240, filesOpen: true, outlineOpen: false, explorerOpen: true, rightOpen: true, right, panes, conversationText: { fontSize: 18, lineHeight: 1.8, answerInset: 0 } }
   saveLayout(storage, layout)
   assert.deepEqual(readLayout(storage), layout)
   assert.equal(data.get('dsh-super-code-workbench'), 'existing-preferences')

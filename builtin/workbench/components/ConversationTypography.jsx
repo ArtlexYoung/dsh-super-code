@@ -4,7 +4,7 @@ import { conversationTextLimits } from '../layout.js';
 import { message } from '../locales.js';
 import { Icon } from './Icon.jsx';
 
-function TypographyInput({ label, value, limit, change, t }) {
+function TypographyInput({ label, value, limit, hint = 'conversationTextInputHint', change, t }) {
   const [draft, setDraft] = useState(null);
   const field = useRef(null);
   const { min, max, step } = limit;
@@ -41,7 +41,7 @@ function TypographyInput({ label, value, limit, change, t }) {
   const increase = message(t, 'conversationTextIncrease', { name: label });
   return <div className="sc-wb-conversation-adjustment">
     <label><span>{label}</span><input ref={field} inputMode={step < 1 ? 'decimal' : 'numeric'}
-      title={t('conversationTextInputHint')} placeholder={t('conversationTextAuto')} value={draft ?? value ?? ''}
+      title={t(hint)} placeholder={t('conversationTextAuto')} value={draft ?? value ?? ''}
       onChange={event => setDraft(event.currentTarget.value)}
       onBlur={() => { if (draft !== null) commit(draft.trim() ? Number(draft.replace(',', '.')) : null); }}
       onKeyDown={event => {
@@ -75,5 +75,7 @@ export function ConversationTypography({ layout, persist, t }) {
       change={fontSize => update({ fontSize })} t={t} />
     <TypographyInput label={t('conversationLineHeight')} value={typography.lineHeight} limit={conversationTextLimits.lineHeight}
       change={lineHeight => update({ lineHeight })} t={t} />
+    <TypographyInput label={t('conversationAnswerInset')} value={typography.answerInset} limit={conversationTextLimits.answerInset}
+      hint="conversationAnswerInsetHint" change={answerInset => update({ answerInset })} t={t} />
   </div>;
 }

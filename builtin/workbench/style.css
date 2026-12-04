@@ -295,6 +295,11 @@ body[data-ds-dark-theme] .sc-workbench[data-palette=vscode]{
 .sc-workbench .sc-wb-conversation-steps>button{width:15px;height:11px;min-height:0;padding:0}
 .sc-wb-conversation-steps .sc-wb-icon{width:10px;height:10px}
 .sc-workbench button.sc-wb-conversation-auto{width:20px;height:22px;min-height:0;padding:2px;color:var(--wb-muted)}
+.sc-workbench[data-palette][data-density] [data-wb-conversation-narrow]>.sc-wb-conversation-heading{height:auto;flex-wrap:wrap;row-gap:0;padding-inline:6px}
+[data-wb-conversation-narrow]>.sc-wb-conversation-heading>button.sc-wb-section{height:var(--wb-tab-height);flex-basis:100%;padding-inline-end:28px}
+[data-wb-conversation-narrow] .sc-wb-conversation-typography{max-inline-size:100%;gap:4px;flex-wrap:wrap;justify-content:flex-end;margin-inline-start:auto;padding-block-end:4px}
+[data-wb-conversation-narrow] .sc-wb-conversation-adjustment input{width:30px}
+.sc-workbench [data-wb-conversation-narrow] .sc-wb-conversation-steps>button{width:12px}
 .sc-wb-right-pane>:is(.sc-wb-quick,.sc-wb-changes){flex:1;min-height:0;max-height:none;border-top:0}
 .sc-wb-right-content{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
 .sc-wb-right-content[hidden]{display:none}
@@ -332,6 +337,18 @@ body[data-ds-dark-theme] .sc-workbench[data-palette=vscode]{
 }
 .sc-wb-host-chat{min-width:0;font:var(--dsw-font-body,normal var(--wb-host-chat-size,14px)/1.5 system-ui);color:var(--dsw-alias-label-primary,inherit);overflow-wrap:anywhere}
 .sc-wb-host-chat > :where(:only-child){flex:1;min-width:0;min-height:0}
+[data-wb-inset-aligned] .sc-wb-host-chat :has(> [data-chat-flow]) {
+  padding-left: var(--wb-transcript-left);
+  padding-right: var(--wb-transcript-right);
+}
+[data-wb-inset-aligned] .sc-wb-host-chat [data-chat-flow] { max-inline-size:none; }
+[data-wb-inset-manual] .sc-wb-conversation:not(.sc-wb-host-chat) .dsh-super-code-detail-log {
+  padding-inline:calc(10px + var(--wb-conversation-inset));
+}
+[data-wb-inset-manual] .sc-wb-conversation:not(.sc-wb-host-chat) .dsh-super-code-detail-entry.agent .dsh-super-code-detail-message {
+  padding-inline:0;
+  border-inline-width:0;
+}
 
 [data-wb-scaled-conversation] .sc-wb-host-chat {
     --dsh-content-font-size: var(--wb-conversation-font-size);

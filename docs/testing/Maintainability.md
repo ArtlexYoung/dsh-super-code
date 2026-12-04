@@ -53,7 +53,7 @@
 
 `status --output=/运行目录` 只读短摘要。`finished + incomplete` 表示就绪任务已结束而验收有缺口；相同条件继续请求不再重开环境。恢复前先记录条件变化，使用 `--resume-condition=/条件.json`；明确失败用 `--retry=ID,...`。行为输入变化使用新目录，保留旧证据。`Recovery.json` 和导出暂存目录要求先核对副作用，不能盲目删除。
 
-手机队列恢复专项可使用 `--interrupt-after=phone-allow`，在已选择场景的成功完整收据写入后暂停派发。外部监督程序等待通道目录的 `InterruptionReady.json`，再向本轮统一入口发送SIGTERM；30秒内未收到信号会失败。确认中断退出和清理成功后，保留原候选、场景、参数及输出目录，加真实的 `--resume-condition` 续跑；原收据应保持不变，完成后再次执行不新增attempt。这个开关不用于普通验收。当前恢复实测保存在独立证据中，历史 `queue-resume` 总项尚未接入统一汇总，仍保留缺口。
+手机队列恢复专项可使用 `--interrupt-after=phone-allow`，在已选择场景的成功完整收据写入后暂停派发。外部监督程序等待通道目录的 `InterruptionReady.json`，再向本轮统一入口发送SIGTERM；30秒内未收到信号会失败。确认中断退出和清理成功后，保留原候选、场景、参数及输出目录，加真实的 `--resume-condition` 续跑；原收据应保持不变，完成后再次执行不新增attempt。这个开关不用于普通验收。历史 `queue-resume` 总项通过 `--queue-evidence=/恢复证据.json` 核对已有专项，无需再次启动手机。生成证据使用 `node queue-evidence.mjs collect <恢复summary.json> <真实signal.json> <完成后noop.json> <新proof.json>`；三个输入由外部监督程序记录，原始报告、attempt、清理及用例文件仍须保留。入口核对候选、源码、原收据摘要、真实SIGTERM和续跑选择，伪造UI取消或缺清理不能通过。原始文件内容或attempt数量变化会使沿用身份失效；该证据只证明记录时的验收器行为，报告保留原运行fingerprint。
 
 查看本次可执行矩阵，用 `plan --scope=current --compact`；执行同一矩阵，用 `run --scope=current`。两者均沿用相同的候选和源码证据参数。包含 macOS 原生桌面时加 `--allow-foreground`。摘要列出当前用例数和范围外的历史定义数，完整清单可省略 `--compact` 查看。默认 `--scope=all` 也列出缺执行器的历史用例。
 

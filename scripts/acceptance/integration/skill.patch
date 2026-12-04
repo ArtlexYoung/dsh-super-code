@@ -62,7 +62,7 @@ diff --git a/references/implemented-runner.md b/references/implemented-runner.md
 new file mode 100644
 --- /dev/null
 +++ b/references/implemented-runner.md
-@@ -0,0 +1,89 @@
+@@ -0,0 +1,91 @@
 +# 已实现的统一入口
 +
 +适用：目标工作区含 `scripts/checks/run.mjs`，外层含 `acceptance/run.mjs`、`summary.mjs`、`host-leases.mjs`。先核对文件和当前分支，旧分支仍按已有入口执行。下例 `repo` 是插件仓库，`project` 是包含 `source/compatibility_package` 的外层目录；均使用实际绝对路径。
@@ -152,6 +152,8 @@ new file mode 100644
 +历史官方元数据项 `main-full-20261125--upstream` 与依赖复查项 `main-full-20261125--dependencies-recheck` 接收 `--upstream-evidence=<updates:check报告>`。先在候选对应工作区运行 `node scripts/updates/run.mjs --report <新报告路径>`，全范围查询结束后交给统一入口；已有输入相同的报告可按其检查日期引用。入口核对七包元数据、许可证、package.json和锁文件与候选源码收据一致，并要求全部Skill和dependencies查询完成。部分范围、查询失败、检查中输入变化不能通过；查到新版但许可证或兼容性仍需审查，保留在`blockedUpdates`，只算元数据检查完成。刷新官方最新状态时生成新报告、新输出目录；报告内容摘要会使该项重新核对。此步骤不启动宿主、不升级依赖，也不代表新版行为兼容。
 +
 +历史组件项 `main-full-20261125--components` 接收 `--components-evidence=<Components.json>`。需要生成清单时，按仓库 `docs/testing/Maintainability.md` 的组件说明调用外层 `component-inventory.py`，明确冻结候选、源码报告、比较基线和新输出目录。已有报告按身份和记录日期沿用；查询失败、未解释扫描命中或锁版本不一致不能通过。清单检查不代替宿主、模型或设备行为验收。
++
++历史 `queue-resume` 接收 `--queue-evidence=<恢复proof.json>`，按仓库维护说明用外层 `queue-evidence.mjs collect` 绑定监督程序保存的恢复摘要、SIGTERM记录及最终空操作摘要。统一入口核对原始两次attempt、候选与源码、清理、仅缺项续跑和原收据不变；已有证据不重启手机。原始文件变动会使沿用失效。报告保留当时验收器fingerprint，不能把旧恢复实验说成修改后队列已实测。
 diff --git a/references/resource-lifecycle.md b/references/resource-lifecycle.md
 --- a/references/resource-lifecycle.md
 +++ b/references/resource-lifecycle.md

@@ -2245,7 +2245,7 @@ diff --git a/drivers/ui-unix.mjs b/drivers/ui-unix.mjs
 new file mode 100644
 --- /dev/null
 +++ b/drivers/ui-unix.mjs
-@@ -0,0 +1,195 @@
+@@ -0,0 +1,196 @@
 +import assert from 'node:assert/strict';
 +import { createRequire } from 'node:module';
 +import { pathToFileURL } from 'node:url';
@@ -2367,6 +2367,7 @@ new file mode 100644
 +  await context.addCookies(api.cookie.split('; ').map(value => { const index = value.indexOf('='); return { name: value.slice(0, index), value: value.slice(index + 1), url: api.origin }; }));
 +  await scenario.configureContext?.(context);
 +  page = await context.newPage(); page.setDefaultTimeout(15000);
++  scenario.observePage?.(page, result);
 +  page.on('pageerror', error => result.errors.push(clean(String(error))));
 +  result.httpErrors = []; result.connectionErrors = [];
 +  result.navigations = [];
@@ -2445,7 +2446,7 @@ diff --git a/drivers/workflows-unix.mjs b/drivers/workflows-unix.mjs
 new file mode 100644
 --- /dev/null
 +++ b/drivers/workflows-unix.mjs
-@@ -0,0 +1,22 @@
+@@ -0,0 +1,25 @@
 +import {readFile,writeFile} from 'node:fs/promises';
 +import {join} from 'node:path';
 +import {pathToFileURL,fileURLToPath} from 'node:url';
@@ -2455,6 +2456,9 @@ new file mode 100644
 +await runUiScenario({
 + name:'workflows', context:{viewport:{width:1600,height:1120},locale:'zh-CN',reducedMotion:'reduce'}, verify,
 + configureContext:context=>context.addInitScript(()=>localStorage.setItem('dsh-super-code-workbench-enabled','true')),
++ observePage(page,result) {
++  page.on('console',message=>{if(message.text().startsWith('Super Code workflow settings:'))result.errors.push(message.text().split('\n')[0]);});
++ },
 + async prepare({profile,runtime,result,installedRoot,archive,run}) {
 +  const verification=await run('python3',[fileURLToPath(new URL('./verify-installed-archive.py',import.meta.url)),archive,installedRoot],{timeout:30000});
 +  result.installed.archiveVerification=JSON.parse(verification.stdout);

@@ -26,7 +26,7 @@ body {
 }
 .fixture-chat {display:flex;flex-direction:column}
 .fixture-transcript {flex:1;min-height:0;overflow:auto;scrollbar-width:none;padding-inline:24px}
-.fixture-transcript [data-chat-flow] {width:100%;max-width:448px;margin-inline:auto}
+.fixture-transcript > [data-chat-flow] {width:100%;max-width:448px;margin-inline:auto}
 .fixture-input {box-sizing:border-box;align-self:center;width:calc(100% - 16px);max-width:480px}
 .fixture-user,.fixture-input {font-size:var(--dsh-content-font-size,14px)}
 .fixture-status {font-size:var(--dsh-content-font-size-secondary,13px)}
@@ -307,6 +307,47 @@ try {
       await input.press('Enter');
       await waitForInset(16);
       assert.equal(await page.locator('[data-wb-inset-aligned]').count(), 0);
+      await page.close();
+    });
+    await test('新一轮过程组与回答共用留白，展开工具后也只计算一次', async () => {
+      const page = await browser.newPage({ viewport: { width: 1400, height: 850 }, reducedMotion: 'reduce' });
+      await page.goto(`http://127.0.0.1:${server.address().port}/?host-chat`);
+      const input = page.getByRole('textbox', { name: '留白' });
+      await input.fill('0');
+      await input.press('Enter');
+      await page.locator('[data-wb-inset-aligned]').waitFor();
+      const transcript = page.locator('.fixture-transcript > [data-chat-flow]');
+      await transcript.evaluate(node => node.insertAdjacentHTML('beforeend', `
+        <div data-chat-group-key="new-turn" data-step-process>
+          <div data-step-process-body><div data-step-process-content data-chat-flow>
+            <div data-chat-flow-key="context"><button>上下文注入</button></div>
+            <div data-chat-flow-key="reasoning"><button>思考</button></div>
+            <div data-chat-flow-key="tool"><details><summary>工具调用</summary><div>工具输出</div></details></div>
+            <div data-chat-flow-key="command"><button>运行命令</button></div>
+          </div></div>
+        </div>
+        <div data-chat-flow-key="answer" data-chat-group-part="response">正在生成的回答</div>
+      `));
+      await page.getByText('工具调用', { exact: true }).click();
+      assert.equal(await page.getByText('工具输出').isVisible(), true);
+      const measure = () => transcript.evaluate(node => {
+        const left = node.getBoundingClientRect().left;
+        const composer = document.querySelector('[data-composer-card]').getBoundingClientRect();
+        return {
+          inset: Math.round(left - composer.left),
+          rows: Array.from(node.querySelectorAll('[data-chat-flow-key]'),
+            row => Math.round(row.getBoundingClientRect().left - left)),
+        };
+      });
+      assert.deepEqual(await measure(), { inset: 0, rows: [0, 0, 0, 0, 0] });
+      await input.fill('20');
+      await input.press('Enter');
+      await page.waitForFunction(() => document.querySelector('[data-wb-inset-aligned]').style.getPropertyValue('--wb-conversation-inset') === '20px');
+      assert.deepEqual(await measure(), { inset: 20, rows: [0, 0, 0, 0, 0] });
+      await input.fill('');
+      await input.press('Enter');
+      await page.locator('[data-wb-inset-aligned]').waitFor({ state: 'detached' });
+      assert.deepEqual(await measure(), { inset: 16, rows: [0, 0, 0, 0, 0] });
       await page.close();
     });
     await test('没有宿主会话插槽时，工作台仍能显示原有备用会话', async () => {

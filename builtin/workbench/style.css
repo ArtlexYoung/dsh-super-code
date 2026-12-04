@@ -337,11 +337,11 @@ body[data-ds-dark-theme] .sc-workbench[data-palette=vscode]{
 }
 .sc-wb-host-chat{min-width:0;font:var(--dsw-font-body,normal var(--wb-host-chat-size,14px)/1.5 system-ui);color:var(--dsw-alias-label-primary,inherit);overflow-wrap:anywhere}
 .sc-wb-host-chat > :where(:only-child){flex:1;min-width:0;min-height:0}
-[data-wb-inset-aligned] .sc-wb-host-chat :has(> [data-chat-flow]) {
+[data-wb-inset-aligned] [data-wb-chat-transcript] {
   padding-left: var(--wb-transcript-left);
   padding-right: var(--wb-transcript-right);
 }
-[data-wb-inset-aligned] .sc-wb-host-chat [data-chat-flow] { max-inline-size:none; }
+[data-wb-inset-aligned] [data-wb-chat-transcript] > [data-chat-flow] { max-inline-size:none; }
 [data-wb-inset-manual] .sc-wb-conversation:not(.sc-wb-host-chat) .dsh-super-code-detail-log {
   padding-inline:calc(10px + var(--wb-conversation-inset));
 }

@@ -25,11 +25,16 @@ export function adaptSidebarConversation(pane, layout) {
     else pane.style.setProperty('--wb-conversation-inset', `${inset}px`);
 
     const nextComposer = inset === null ? null : pane.querySelector('.sc-wb-host-chat [data-composer-card]');
+    // Process groups nest their own data-chat-flow lists inside the transcript.
     const nextTranscript = inset === null ? null : pane.querySelector('.sc-wb-host-chat [data-chat-flow]')?.parentElement ?? null;
     for (const [previous, next] of [[composer, nextComposer], [transcript, nextTranscript]]) {
       if (previous === next) continue;
       if (previous) resize.unobserve(previous);
       if (next) resize.observe(next);
+    }
+    if (transcript !== nextTranscript) {
+      transcript?.removeAttribute('data-wb-chat-transcript');
+      nextTranscript?.setAttribute('data-wb-chat-transcript', '');
     }
     composer = nextComposer;
     transcript = nextTranscript;
@@ -168,6 +173,7 @@ export function adaptSidebarConversation(pane, layout) {
     messages.disconnect();
     settings.disconnect();
     resize.disconnect();
+    transcript?.removeAttribute('data-wb-chat-transcript');
     pane.parentElement?.removeAttribute('data-wb-conversation-narrow');
     pane.removeAttribute('data-wb-inset-manual');
     pane.removeAttribute('data-wb-inset-aligned');

@@ -232,7 +232,7 @@ diff --git a/maintainability.test.mjs b/maintainability.test.mjs
 new file mode 100644
 --- /dev/null
 +++ b/maintainability.test.mjs
-@@ -0,0 +1,181 @@
+@@ -0,0 +1,197 @@
 +import test from 'node:test';
 +import assert from 'node:assert/strict';
 +import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
@@ -413,6 +413,22 @@ new file mode 100644
 + assert.deepEqual([row.platform,row.version,row.channel,row.execution,row.driver,row.browser],['darwin','0.2.2-rc.5','web','lifecycle','drivers/workflows-unix.mjs',true]);
 + assert.deepEqual(row.history[0].definition,original);
 + assert.equal(catalogFor({...suite,versions:[]})[0].execution,'unavailable');
++});
++
++
++test('registered UI scenario dependencies invalidate only their consumers and unknown drivers stay conservative',async()=>{
++ const {executionFiles}=await import('./workflow.mjs');
++ const files=['drivers/settings-unix.mjs','drivers/ui-unix.mjs','drivers/settings-scenario.mjs','drivers/settings-observer.mjs','drivers/workflows-unix.mjs','drivers/workflows-scenario.mjs','drivers/workflows-files.mjs','drivers/workflows-model.mjs','drivers/verify-installed-archive.py','drivers/web-unix.mjs','drivers/web-windows.mjs','new-helper.mjs'];
++ const hashes=Object.fromEntries(files.map(file=>[file,'before']));
++ const identity=(driver,platform,changed)=>JSON.stringify(executionFiles({driver,platform,execution:'lifecycle'},{...hashes,...Object.fromEntries(changed.map(file=>[file,'after']))}));
++ const settings='drivers/settings-unix.mjs',workflow='drivers/workflows-unix.mjs',windows='drivers/web-windows.mjs';
++ assert.equal(identity(windows,'win32',[]),identity(windows,'win32',files.slice(0,9)));
++ assert.equal(identity(settings,'darwin',[]),identity(settings,'darwin',['drivers/workflows-model.mjs','drivers/workflows-files.mjs','drivers/verify-installed-archive.py']));
++ assert.equal(identity(workflow,'darwin',[]),identity(workflow,'darwin',['drivers/settings-scenario.mjs']));
++ for(const driver of [settings,workflow])for(const file of ['drivers/ui-unix.mjs','drivers/settings-observer.mjs'])assert.notEqual(identity(driver,'darwin',[]),identity(driver,'darwin',[file]));
++ for(const file of ['drivers/workflows-model.mjs','drivers/workflows-files.mjs','drivers/verify-installed-archive.py'])assert.notEqual(identity(workflow,'darwin',[]),identity(workflow,'darwin',[file]));
++ for(const driver of [settings,workflow,windows,'custom-driver.mjs'])assert.notEqual(identity(driver,'darwin',[]),identity(driver,'darwin',['new-helper.mjs']));
++ for(const file of files.slice(0,9))assert.notEqual(identity('custom-driver.mjs','darwin',[]),identity('custom-driver.mjs','darwin',[file]));
 +});
 diff --git a/mobile/environment.mjs b/mobile/environment.mjs
 --- a/mobile/environment.mjs
@@ -925,7 +941,7 @@ diff --git a/unified.test.mjs b/unified.test.mjs
 -  assert.match(result.stdout,/"complete": true/);assert.equal(f.calls().length,priorCalls+1);
 +  const onlyNext=join(f.directory,'only-next');const result=await execute(process.execPath,[join(f.root,'run.mjs'),'run','--candidate='+f.suite.candidate.path,'--source-evidence='+f.sourceEvidence,'--only=relay-reconnect','--output='+onlyNext,'--inherit-from='+output]);
 +  assert.match(result.stdout,/"complete":\s*true/);assert.equal(f.calls().length,priorCalls+1);
-@@ -595,0 +599,173 @@
+@@ -595,0 +599,198 @@
 +
 +
 +test('successful cases without source evidence return incomplete and do not restart on repeat',async()=>{
@@ -1099,6 +1115,31 @@ diff --git a/unified.test.mjs b/unified.test.mjs
 +  const report=read(join(f.directory,'browser-result/Report.json'));assert.deepEqual(report.counts,{passed:1});assert.equal(report.rows.length,1);
 + }finally{f.dispose();}
 +});
++
++
++test('UI dependency reuse skips unrelated modules and executes a failing changed scenario',async()=>{
++ const f=fixture();try{
++  const browser=join(f.directory,'browser');writeFileSync(browser,'registered fixture browser');
++  const resources=read(join(f.root,'Resources.json'));resources.browsers={[process.platform]:browser};writeFileSync(join(f.root,'Resources.json'),JSON.stringify(resources));
++  const probe=readFileSync(join(f.root,'drivers/probe.mjs'),'utf8');
++  writeFileSync(join(f.root,'drivers/web-unix.mjs'),probe);
++  writeFileSync(join(f.root,'drivers/settings-unix.mjs'),"await import('./settings-scenario.mjs');\n"+probe);
++  writeFileSync(join(f.root,'drivers/settings-scenario.mjs'),'export const state="ready";');
++  writeFileSync(join(f.root,'drivers/workflows-model.mjs'),'export const version=1;');
++  f.suite.cases=[{...f.suite.cases[0],driver:'drivers/web-unix.mjs'},{...f.suite.cases[0],id:'settings',group:'settings',driver:'drivers/settings-unix.mjs'}];
++  writeFileSync(join(f.root,'Suite.json'),JSON.stringify(f.suite));
++  assert.equal((await f.launch('run')).code,0);assert.equal(f.calls().length,2);
++  writeFileSync(join(f.root,'drivers/workflows-model.mjs'),'export const version=2;');
++  const next=join(f.directory,'unrelated');assert.equal((await f.launch('run','--output='+next,'--inherit-from='+f.output)).code,0);
++  assert.equal(f.calls().length,2);assert(read(join(next,'Report.json')).cases.every(row=>row.inheritedFrom===f.output));
++  writeFileSync(join(f.root,'drivers/settings-scenario.mjs'),'throw Error("injected scenario failure");');
++  const failed=join(f.directory,'changed');assert.equal((await f.launch('run','--output='+failed,'--inherit-from='+f.output)).code,1);
++  const report=read(join(failed,'Report.json'));
++  assert.equal(report.cases.find(row=>row.id==='life').inheritedFrom,f.output);
++  assert.equal(report.cases.find(row=>row.id==='settings').status,'failed');
++  assert.equal(report.cases.find(row=>row.id==='settings').inheritedFrom,undefined);
++ }finally{f.dispose();}
++});
 diff --git a/windows-queue.mjs b/windows-queue.mjs
 --- a/windows-queue.mjs
 +++ b/windows-queue.mjs
@@ -1182,7 +1223,7 @@ diff --git a/workflow.mjs b/workflow.mjs
 +    assert(manifest.build?.inputDigest&&manifest.build?.outputDigest,'Missing build identity');
 +    return {status:'passed',path,sha256:createHash('sha256').update(readFileSync(path)).digest('hex'),checks:manifest.checks};
 +  }
-@@ -106,0 +118,21 @@
+@@ -106,0 +118,26 @@
 +/** Keep a version on one worker. Native macOS cases also share one foreground desktop. */
 +export function unixCaseLanes(platform, cases, jobs) {
 +  if (jobs === 1 || cases.some(row => row.dependsOn?.length)) return [cases];
@@ -1202,23 +1243,31 @@ diff --git a/workflow.mjs b/workflow.mjs
 +}
 +
 +const lifecycleDrivers = new Set(['drivers/web-unix.mjs', 'drivers/desktop-macos.mjs', 'drivers/web-windows.mjs', 'drivers/desktop-windows.mjs', 'drivers/next-windows.mjs']);
++const uiDependencies = new Map([
++  ['drivers/settings-unix.mjs', new Set(['drivers/settings-unix.mjs', 'drivers/ui-unix.mjs', 'drivers/settings-scenario.mjs', 'drivers/settings-observer.mjs'])],
++  ['drivers/workflows-unix.mjs', new Set(['drivers/workflows-unix.mjs', 'drivers/ui-unix.mjs', 'drivers/settings-observer.mjs', 'drivers/workflows-scenario.mjs', 'drivers/workflows-model.mjs', 'drivers/workflows-files.mjs', 'drivers/verify-installed-archive.py'])],
++]);
++const uiFiles = new Set([...uiDependencies.values()].flatMap(files => [...files]));
 +const windowsLifecycleFiles = new Set(['windows-queue.mjs', 'windows-inputs.mjs', 'ConsoleChild.cs', 'ConsoleChild.ps1', 'continue-next-directory-r2.ps1', 'lifecycle-fixture-windows.mjs']);
 +
-@@ -109 +141 @@
+@@ -109 +146 @@
 -  const shared = new Set(['run.mjs','run-batch.mjs','catalog.mjs','events.mjs','timing.mjs','scheduler.mjs','workflow.mjs','preflight.mjs']);
 +  const shared = new Set(['run.mjs','run-batch.mjs','host-leases.mjs','summary.mjs','catalog.mjs','events.mjs','timing.mjs','scheduler.mjs','workflow.mjs','preflight.mjs']);
-@@ -117 +149,9 @@
+@@ -117 +154,12 @@
 -    if (row.execution === 'remote') return name.startsWith('remote/') || name === 'cleanup-success.mjs';
 +    if (row.execution === 'remote') return name.startsWith('remote/') || ['cleanup-success.mjs','desktop-host.mjs','desktop-package.mjs'].includes(name);
 +    if (row.execution === 'lifecycle') {
 +      if (name === row.driver) return true;
++      const ui = uiDependencies.get(row.driver);
++      if (uiFiles.has(name) && (ui || lifecycleDrivers.has(row.driver))) return ui?.has(name) ?? false;
++      if (ui && lifecycleDrivers.has(name)) return false;
 +      // Only these entry points are known to run independently. Keep unknown helpers.
 +      if (lifecycleDrivers.has(row.driver) && lifecycleDrivers.has(name)) return false;
 +      if (name.startsWith('windows/') || windowsLifecycleFiles.has(name)) return row.platform === 'win32';
 +      if (name === 'worker.mjs' || name === 'lifecycle-fixture.mjs') return row.platform !== 'win32';
 +      if (name === 'linux-pool.mjs' || name === 'export-volume.py') return row.platform === 'linux';
 +    }
-@@ -130,0 +171,16 @@
+@@ -130,0 +179,16 @@
 +
 +/** Reuse candidate-bound, hash-verified source results without dispatching a host. */
 +export function sourceRequirementEvidence(row, source) {

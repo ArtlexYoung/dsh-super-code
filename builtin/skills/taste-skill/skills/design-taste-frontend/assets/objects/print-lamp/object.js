@@ -175,6 +175,7 @@ float floorEmit(vec3 w) {
 `;
 
 export default definePrint({
+  posterFormat: 'webp',
   id: 'print-lamp',
   name: 'Desk lamp',
   label: 'A balanced-arm desk lamp; it switches on when chosen',

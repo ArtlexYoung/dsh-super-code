@@ -3,7 +3,7 @@
   "photos": [
     {
       "key": "lamp",
-      "file": "photos/lamp.jpg",
+      "file": "photos/lamp.avif",
       "kind": "product",
       "libraryId": "d88",
       "set": "interior-and-table",
@@ -24,7 +24,7 @@
     },
     {
       "key": "room",
-      "file": "photos/room.jpg",
+      "file": "photos/room.avif",
       "kind": "room",
       "libraryId": 625,
       "set": "interior-and-table",
@@ -45,7 +45,7 @@
     },
     {
       "key": "platform",
-      "file": "photos/platform.jpg",
+      "file": "photos/platform.avif",
       "kind": "person from behind",
       "libraryId": 821,
       "set": "people",
@@ -67,7 +67,7 @@
     },
     {
       "key": "concrete",
-      "file": "photos/concrete.jpg",
+      "file": "photos/concrete.avif",
       "kind": "place",
       "libraryId": 942,
       "set": "architecture",

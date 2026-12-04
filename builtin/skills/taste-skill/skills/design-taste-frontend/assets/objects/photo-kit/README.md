@@ -43,7 +43,7 @@ largest `srcset` size), keeps its `alt`, and takes its `object-position` as the 
 
 ```html
 <div class="print-frame" style="aspect-ratio: 4 / 5; border-radius: var(--radius-card)">
-  <img src="assets/img/photo-d88.jpg" srcset="..." sizes="(max-width: 1023px) 100vw, 50vw"
+  <img src="assets/img/photo-d88.avif" srcset="..." sizes="(max-width: 1023px) 100vw, 50vw"
        width="1280" height="1757" alt="Cream ceramic table lamp in low sun" loading="lazy" decoding="async"
        style="object-position: 50% 40%">
 </div>

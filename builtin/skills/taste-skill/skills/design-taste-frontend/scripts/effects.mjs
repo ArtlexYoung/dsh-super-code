@@ -279,7 +279,7 @@ async function gallery(a) {
   It writes nothing into assets/.
 */
 const PUBLISH_PARTS = ['system.css', 'effects', 'ui', 'components', 'objects'];
-const PUBLISH_EXT = new Set(['.js', '.json', '.css', '.html', '.png', '.jpg', '.jpeg', '.webp', '.svg', '.woff2']);
+const PUBLISH_EXT = new Set(['.js', '.json', '.css', '.html', '.png', '.jpg', '.jpeg', '.webp', '.avif', '.svg', '.woff2']);
 // pages and notes for people working on a part, never loaded by the gallery
 const PUBLISH_SKIP = [
   /(^|\/)_lab(\/|\.html$)/, /(^|\/)demo\.(html|css|js)$/, /(^|\/)make-fallbacks\.html$/, /(^|\/)README\.md$/,

@@ -2,7 +2,7 @@
  "note": "Credits for the photographs in this folder (the demo pages' placeholders; a shipped scene uses the client's own pictures). Print them in the page's one footer credits line, and write \"adapted\" after any photograph shown through an effect or a grade.",
  "photos": [
   {
-   "file": "photo-809.jpg",
+   "file": "photo-809.avif",
    "id": "809",
    "alt": "Rocky mountain peak breaking through thick white clouds",
    "by": "Namphuong Van",
@@ -15,7 +15,7 @@
    ]
   },
   {
-   "file": "photo-c393.jpg",
+   "file": "photo-c393.avif",
    "id": "c393",
    "alt": "White farmhouse with red roofs on a green fjord shore, dark mountains and golden evening cloud behind",
    "where": "Lyngen, Norway",
@@ -29,7 +29,7 @@
    ]
   },
   {
-   "file": "photo-c391.jpg",
+   "file": "photo-c391.avif",
    "id": "c391",
    "alt": "Lofoten harbour bay with red fishing cabins on stilts below snowy peaks under brooding storm cloud",
    "where": "Lofoten, Norway",
@@ -43,7 +43,7 @@
    ]
   },
   {
-   "file": "photo-507.jpg",
+   "file": "photo-507.avif",
    "id": "507",
    "alt": "Long fjord between steep green-grey walls seen from a high rocky edge under big white cumulus cloud",
    "where": "Lysefjord, Norway",
@@ -57,7 +57,7 @@
    ]
   },
   {
-   "file": "concrete.jpg",
+   "file": "concrete.avif",
    "id": "942",
    "alt": "White angular concrete building against a black sky",
    "by": "Carl Nenzen Loven",
@@ -72,12 +72,12 @@
  ],
  "stills": [
   {
-   "file": "globe.png",
+   "file": "globe.webp",
    "what": "assets/objects/print-globe rendered once (shoot.mjs still): the object-through-giant-type demo's still",
    "by": "the skill's own object"
   },
   {
-   "file": "cards.png",
+   "file": "cards.webp",
    "what": "assets/objects/print-cards rendered once (shoot.mjs still): the fixed-hero-object demo's still",
    "by": "the skill's own object"
   }

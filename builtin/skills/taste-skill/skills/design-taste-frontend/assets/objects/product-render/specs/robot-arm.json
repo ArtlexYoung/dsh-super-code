@@ -1,5 +1,6 @@
 {
   "id": "robot-arm",
+  "legacyPosterFormat": "webp",
   "name": "Robot arm",
   "label": "A robot arm with three joints and a gripper",
   "units": "m",

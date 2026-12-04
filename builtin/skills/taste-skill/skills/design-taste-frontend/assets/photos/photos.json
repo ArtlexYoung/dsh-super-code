@@ -1,5 +1,5 @@
 {
- "about": "Vetted photographs for place and product pages, dealt by scripts/photos.mjs. Unsplash photographs are served by Lorem Picsum (picsum.photos) under the Unsplash License; a Wikimedia Commons file keeps the licence it names (CC0, CC BY, CC BY-SA, or the Public Domain Mark, whose licenceUrl is the Mark's own page). The two later ingests (sets ingest-001-* and ingest-002-*), looked at again at full size by two reviewers each (27 dropped from ingest 1; of the 8 that ingest 2 kept, 1 is dealt, the cafe tamping hands, and 3 office rooms are weak with no file), hold Commons photographs of bread ovens, florists' benches, smithies, roasteries, bike parts, guesthouse details and Nordic land: their WebP files ship in assets/photos/img (always a 1200, some also a 1600, 1800, 2144 or 2400, none over the weight caps in a srcset) and fetch copies them, so a build needs no network for those. Every entry keeps its photographer (by), licence and source page: photos.mjs credits prints them as one footer line that opens the list. A photograph is a library frame: stock of another place, a detail or process slot at most (references/photos.md), never the client's room, product, shopfront or people. Looked at photograph by photograph: no faces, whole figures, animals, vehicles, landmarks, logos or violet; a photograph of a trade shows its subject (the oven, the roasting, the stems), never mood. A whole figure is flagged (people: figure) and never dealt; a photograph rated below 7 is never dealt. A trade's held counts are never written in this file: photos.mjs list prints them live (detail frames dealt by default, land, leads).",
+ "about": "Vetted photographs for place and product pages, dealt by scripts/photos.mjs. Unsplash photographs are served by Lorem Picsum (picsum.photos) under the Unsplash License; a Wikimedia Commons file keeps the licence it names (CC0, CC BY, CC BY-SA, or the Public Domain Mark, whose licenceUrl is the Mark's own page). The two later ingests (sets ingest-001-* and ingest-002-*), looked at again at full size by two reviewers each (27 dropped from ingest 1; of the 8 that ingest 2 kept, 1 is dealt, the cafe tamping hands, and 3 office rooms are weak with no file), hold Commons photographs of bread ovens, florists' benches, smithies, roasteries, bike parts, guesthouse details and Nordic land: the Super Code bundle has one AVIF up to 768 pixels wide per photograph in assets/photos/img and fetch copies those files, so a build needs no network for those. Every entry keeps its photographer (by), licence and source page: photos.mjs credits prints them as one footer line that opens the list. A photograph is a library frame: stock of another place, a detail or process slot at most (references/photos.md), never the client's room, product, shopfront or people. Looked at photograph by photograph: no faces, whole figures, animals, vehicles, landmarks, logos or violet; a photograph of a trade shows its subject (the oven, the roasting, the stems), never mood. A whole figure is flagged (people: figure) and never dealt; a photograph rated below 7 is never dealt. A trade's held counts are never written in this file: photos.mjs list prints them live (detail frames dealt by default, land, leads).",
  "fields": {
   "subject": "what kind of picture it is, for placing it: bar (the bar at work: espresso, milk, a grinder, a tray, hands or backs only), roast (roasting and green beans), drink, breakfast, food, hands, detail (a room or table detail that belongs to no one), desk, street, road, landscape, building, texture, sky, plant, bike (a whole bicycle), part (a bicycle part), load (what a bike carries)",
   "motif": "the main thing in it, so one deal never repeats it",
@@ -24,7 +24,7 @@
   "house": "one house stands alone in it and would pass for the client's own: never dealt to a hotel or guesthouse",
   "weak": "below the set, or a mood frame the skill forbids (a curtain or plant shadows, a sky, fog, an aurora, a waterfall, an animal, a vehicle, a recognisable viewpoint: PH-03). Kept with its credit and its why for the record, no file on disk, never dealt; a whole room (a meeting room, a lounge, a breakfast room) is weak for the same reason a whole room is never dealt",
   "needsSetting": "a frame that reads as one kind of place (a snowy fjord from the air, a snowy ridge in a window): dealt only when --setting names all its terrain, and a land frame only with --own-land and its named place",
-  "files": "local WebP files, smallest first: [{ w: real width, file: path under assets/photos }]. fetch copies them (no download): 1200 always, some also 1600, 1800, 2144 or 2400. A file over the cap (hero 400 KB, other 250 KB) is left out of the srcset. The hero's 2x at 1440 (2880) is not in the library",
+  "files": "local AVIF files: [{ w: real width, file: path under assets/photos }]. The bundled offline gallery holds one rendition up to 768 pixels wide per photograph. Use the full kit or client assets for high-resolution heroes.",
   "lqip": "a 24 px WebP data URI of the picture: fetch --lqip puts it behind the <img> so a slow connection shows its colours, never an empty frame",
   "craft": "the craft it shows (smith, weaving, printing, wood, instrument, bookbinding): another business's work unless the brief names that craft. A craft in --trade (blacksmith, loom, letterpress, bindery) deals only that craft; no craft named deals none of them (a smithy is never a weaver's bench, a bookshop never shows a bookbinder's hands)",
   "licenceTag": "the Commons licence tag as the file page prints it (PD-author-FlickrPDM): the licence is the Public Domain Mark 1.0, licenceUrl its page; no permission is needed, the photographer is still named",
@@ -12091,12 +12091,8 @@
    "light": "overcast, cool daylight",
    "files": [
     {
-     "w": 1200,
-     "file": "img/m108358720-1200.webp"
-    },
-    {
-     "w": 2400,
-     "file": "img/m108358720-2400.webp"
+     "w": 768,
+     "file": "img/m108358720-768.avif"
     }
    ],
    "lqip": "data:image/webp;base64,UklGRnoAAABXRUJQVlA4IG4AAAAQBACdASoYAA4APtFapEwoJSOiMAgBABoJYwC7AB9iv20tQ58lQZ+6AAD+8N+vylVBiZiF8Iu4UXAE7BBhp6G9Qgbk8EpE63cSVtaH/X3G6E+sU1ci5GX/OT476YdACXRIyt4zwG3QKHsmmjUAAA=="
@@ -12141,12 +12137,8 @@
    "light": "low light through cloud, soft contrast",
    "files": [
     {
-     "w": 1200,
-     "file": "img/m111881197-1200.webp"
-    },
-    {
-     "w": 2400,
-     "file": "img/m111881197-2400.webp"
+     "w": 768,
+     "file": "img/m111881197-768.avif"
     }
    ],
    "lqip": "data:image/webp;base64,UklGRnoAAABXRUJQVlA4IG4AAAAQBACdASoYAAwAPtFUpEuoJKOhsAgBABoJQBbZA9EkdZaE4hwi75Q+QADieZAcJzHKpVj/LyXS0PqGimYRQzqCVOcAeGN68RbKU+7r1lpCfeLoTSmiuFWI8VeiTh+x2xId9V0yYzrg6wKVb8ngAA=="
@@ -12192,16 +12184,8 @@
    "light": "low sun raking through broken cloud, wet road glare",
    "files": [
     {
-     "w": 1200,
-     "file": "img/m113462760-1200.webp"
-    },
-    {
-     "w": 1800,
-     "file": "img/m113462760-1800.webp"
-    },
-    {
-     "w": 2400,
-     "file": "img/m113462760-2400.webp"
+     "w": 768,
+     "file": "img/m113462760-768.avif"
     }
    ],
    "lqip": "data:image/webp;base64,UklGRrAAAABXRUJQVlA4IKQAAAAQBACdASoYABAAPtFUo0uoJKMhsAgBABoJQBbZBD0doeH98bGu2yN8AAD+9N67wrUoDZoYInr9URHn1c9WEtTO+4X1TF6j/IWcNwKEy24IXE0fUD7tPQLahl7kRVxGgcWuEaWWaYQUjXL6fDqiDlPOMt2kwmqN2jmgHnRqZdTdjC4iwACN5b0NnlTX7f+AExr5k/dIIzNyjuZLbZS2RYKOP8AAAA=="
@@ -12249,12 +12233,8 @@
    "light": "dim overcast with a squall, cool blue cast",
    "files": [
     {
-     "w": 1200,
-     "file": "img/m21913761-1200.webp"
-    },
-    {
-     "w": 2144,
-     "file": "img/m21913761-2400.webp"
+     "w": 768,
+     "file": "img/m21913761-768.avif"
     }
    ],
    "lqip": "data:image/webp;base64,UklGRm4AAABXRUJQVlA4IGIAAACwAwCdASoYAAoAPtFWpEuoJKOhsAgBABoJYwCw7B5ZvsFrpprAAADJLQAKM0bn/fzR0k2CkC+S6R+EwnkC1ElTLbEKbGlJAE0gc0BerdYXKv8CKIO1bHXXYPm+bLzOTzAAAA=="
@@ -12302,12 +12282,8 @@
    "light": "soft overcast, even and cool",
    "files": [
     {
-     "w": 1200,
-     "file": "img/m44931831-1200.webp"
-    },
-    {
-     "w": 2400,
-     "file": "img/m44931831-2400.webp"
+     "w": 768,
+     "file": "img/m44931831-768.avif"
     }
    ],
    "lqip": "data:image/webp;base64,UklGRqoAAABXRUJQVlA4IJ4AAAAQBACdASoYABAAPtFUo0uoJKMhsAgBABoJagCsACPNOdd8BdW+fytuAAD5QcOP6XkYP8vbIMI8y648MelLXb3b8GQm3kObEp42BragiRVdbTvXLI4HA6Jg9LupY8QX5cdCvdUSR4snmyZizro1dJPNjf8HOm0rDxeROJRImvRpcrmw0y0SqCy8SQV4fOhpsL3wO4uL6rFcOmmuqwAAAA=="
@@ -12397,12 +12373,8 @@
    "light": "pale overcast, even and diffuse",
    "files": [
     {
-     "w": 1200,
-     "file": "img/m164989354-1200.webp"
-    },
-    {
-     "w": 2400,
-     "file": "img/m164989354-2400.webp"
+     "w": 768,
+     "file": "img/m164989354-768.avif"
     }
    ],
    "lqip": "data:image/webp;base64,UklGRooAAABXRUJQVlA4IH4AAADQAwCdASoYABAAPtFUo0uoJKMhsAgBABoJZwDCgCHNo8E1NG/7+AgA/PwkbLFgO0A/gCOSHFw5lDUCOb/ss2kwtkmpKz+jsVIxfgWc5L2hnyjbPH1hiF03kPHrYP35LiH6Jn2Pz8fC7D3g9ixqHOYsFZ+JjznbcnDh44p5wAA="
@@ -12448,12 +12420,8 @@
    "light": "low flat cloud, dim and neutral",
    "files": [
     {
-     "w": 1200,
-     "file": "img/m175976897-1200.webp"
-    },
-    {
-     "w": 2400,
-     "file": "img/m175976897-2400.webp"
+     "w": 768,
+     "file": "img/m175976897-768.avif"
     }
    ],
    "lqip": "data:image/webp;base64,UklGRnYAAABXRUJQVlA4IGoAAABQBACdASoYAA4APtFUo0uoJKMhsAgBABoJZwC7ACLJjJfltEQueU/TQ0zAAMtO+Ff4zOgrBI5vuSJexFbb2ge4lZEFC9d/qUTl+rWN7UvqobE01tae/j9n2hRPTbDwfV2p8My9nTwFdYAA"
@@ -12501,12 +12469,8 @@
    "light": "soft overcast, diffuse and neutral",
    "files": [
     {
-     "w": 1200,
-     "file": "img/m40088587-1200.webp"
-    },
-    {
-     "w": 1600,
-     "file": "img/m40088587-1600.webp"
+     "w": 768,
+     "file": "img/m40088587-768.avif"
     }
    ],
    "lqip": "data:image/webp;base64,UklGRpgAAABXRUJQVlA4IIwAAACQBACdASoYABAAPtFUpEuoJKOhsAgBABoJYgCdL1ABPKc8jtYh7jTSZWRAy4AA4nBtSqpP3qJcMFJUXurfvbpLXq+INfOJpuHg/V/Go7ETRz9Q2UY1oj3R2J4uh+Re2bbZXYKuGN+nul88vQyDS97y+E4z15kwL4WioZONFM5UnKd5SGdeZlFlOQAAAA=="
@@ -12552,12 +12516,8 @@
    "light": "flat overcast, soft and even",
    "files": [
     {
-     "w": 1200,
-     "file": "img/m41582884-1200.webp"
-    },
-    {
-     "w": 2400,
-     "file": "img/m41582884-2400.webp"
+     "w": 768,
+     "file": "img/m41582884-768.avif"
     }
    ],
    "lqip": "data:image/webp;base64,UklGRrIAAABXRUJQVlA4IKYAAACwBACdASoYABIAPtFWpk2oJCOiMBgIAQAaCWNMAAAQtVC4hTBawOsnXblapreQAP5XccwGvKIK5q/OxzE0ij295EC0+a8RZncfax5TBXoyrYIQfBx2yi6Mtj0BY8V0wLGbglsDnqnZ8JQOM8+qSaDaEmQ1x4VWVnauKqqUDWyfn8R8pd+GT7iJkPtxvB3WQW4F8Tn7XpjmXhv/0m7+gnv1ydZwAAAA"
@@ -12595,12 +12555,8 @@
    "light": "soft even daylight from the left, warm wood tones",
    "files": [
     {
-     "w": 1200,
-     "file": "img/m138547195-1200.webp"
-    },
-    {
-     "w": 2400,
-     "file": "img/m138547195-2400.webp"
+     "w": 768,
+     "file": "img/m138547195-768.avif"
     }
    ],
    "craft": "instrument"
@@ -12639,12 +12595,8 @@
    "light": "available daylight on dark clothing and iron, a hot orange glow at the point of the blow",
    "files": [
     {
-     "w": 1200,
-     "file": "img/m19113729-1200.webp"
-    },
-    {
-     "w": 2400,
-     "file": "img/m19113729-2400.webp"
+     "w": 768,
+     "file": "img/m19113729-768.avif"
     }
    ],
    "lqip": "data:image/webp;base64,UklGRgwBAABXRUJQVlA4IAABAAAQBwCdASoYACQAPtFco0yoJSMiKqwBABoJZQC/PAt+W2V7uxWKXNb7Rd269eNwKMWYiUbeZOG07/NOc4kV0eZ9AAD+8rKggZiN6kwYASKwiDrvU7LvLrHy6BzmSI2WOCmTOO5gcwZIuaVQZ3egRWfXE0s7F6fzqHV4w8F/8RDlL/bU+J3a19t9Eu4zSzBULxAf6yYG3Bt7Q61QEl+rGMUmkrxFh3ISbNVrkrlaDl1+geYL06cqJQn+2s13buQBXwdQIxqWAXByTDy4HclISux1SRZnM4tsON7YxEBxWKJTOUJkqZz+/TRcnYtn3pw5DY0v09kHr/ZCmENj+Ang8AAA"
@@ -12683,12 +12635,8 @@
    "light": "soft overcast daylight outdoors",
    "files": [
     {
-     "w": 1200,
-     "file": "img/m94781083-1200.webp"
-    },
-    {
-     "w": 2400,
-     "file": "img/m94781083-2400.webp"
+     "w": 768,
+     "file": "img/m94781083-768.avif"
     }
    ],
    "lqip": "data:image/webp;base64,UklGRu4AAABXRUJQVlA4IOIAAACwBgCdASoYACQAPtFWpUyoJKOiMBqoAQAaCWUAw6mMgHmj4hdjuFog01jW3Dj9C/Hp8r+wOmTfVJrMtja6AAD+BAWLrXSKZO13zIFrcpjid/OkRibs7fPrfRTco02csB/I67X+VYyWMerOrSLb0XE8BQUaYvAVAJgv0vOuyp7JhWkGZencgLQJgUqH3wOt0TY8QFAIuGd63rclEIGfpVrvCyEoDeJTfhyUJcHPHbHYKUGNYAk0NBoOYuC9OSGKzlF7qJVPsviu0uYLXaoxQ4s0JOxkaaNXosBBEeLZfBN68eAA"
@@ -12726,16 +12674,8 @@
    "light": "soft indoor daylight with one shaft of sun on the brick floor",
    "files": [
     {
-     "w": 1200,
-     "file": "img/m130857602-1200.webp"
-    },
-    {
-     "w": 1800,
-     "file": "img/m130857602-1800.webp"
-    },
-    {
-     "w": 2400,
-     "file": "img/m130857602-2400.webp"
+     "w": 768,
+     "file": "img/m130857602-768.avif"
     }
    ],
    "lqip": "data:image/webp;base64,UklGRs4AAABXRUJQVlA4IMIAAADwBQCdASoYABIAPtFcpk6oJSOiKAqpABoJQBOl8dKwxOMCwDU841A1cmjI+77dT6UjLFIslg1NCAD+rcuHwW7kQN+46fWk8QZbGhm8JZogrcJLPsS1FofQpxaRfmWGQ/dbHl35QIutRVetgc+4/vTfO9I7xQZQbtdUtVbfZwtK31qFwLIAVfvapMysvcNmYKJcp4wNg81F1IulKlrdOl/QSTUfbc38m1sg/jAjHjIx4/ZaGaUfaByvaAe5ETlRryBwAA=="
@@ -12775,16 +12715,8 @@
    "light": "soft overcast daylight outdoors, with the iron's orange glow as the single accent",
    "files": [
     {
-     "w": 1200,
-     "file": "img/m19113721-1200.webp"
-    },
-    {
-     "w": 1800,
-     "file": "img/m19113721-1800.webp"
-    },
-    {
-     "w": 2400,
-     "file": "img/m19113721-2400.webp"
+     "w": 768,
+     "file": "img/m19113721-768.avif"
     }
    ],
    "lqip": "data:image/webp;base64,UklGRqIAAABXRUJQVlA4IJYAAABQBACdASoYABAAPtFUo0uoJKMhsAgBABoJZwDCgdwA74Pqqm3NU0/qIDoAAP710QoGPhDhrKfX5AwGs7mOGc/dAsSSQ5lVk+HdMYaxIxar8/5PcH5mNVeeoHAKOj823Xi955vqYAs19RfAvHujW16SD9joe4T6JWGfRRMBTNjDWY3eUnc2jxNNyolr2RQnSp5GCIkyAAA="
@@ -12821,16 +12753,8 @@
    "light": "soft daylight, dark oven interior",
    "files": [
     {
-     "w": 1200,
-     "file": "img/m33603672-1200.webp"
-    },
-    {
-     "w": 1800,
-     "file": "img/m33603672-1800.webp"
-    },
-    {
-     "w": 2400,
-     "file": "img/m33603672-2400.webp"
+     "w": 768,
+     "file": "img/m33603672-768.avif"
     }
    ],
    "lqip": "data:image/webp;base64,UklGRrYAAABXRUJQVlA4IKoAAACQBACdASoYABAAPtFWpEuoJKOhsAgBABoJZAC7IE3J/gNpkfBO1mYWpbccrXAA/cSqWdMJ0rgG1m0Awt3oyxUkgok71hD523uOtWIEWPwBSSS/UPU4Pxs5le5ujxzLQ3RVaJ+tz3LY/+Bz4Rw2ISuH7d5FMc0n516fenNm0Q8XWi7EJyOta5wJyH6K55i1PfH2FW27UbXHICiTwihMWhMNlC1YoZDRx4AAAA=="
@@ -12867,12 +12791,8 @@
    "light": "flat daylight, overcast",
    "files": [
     {
-     "w": 1200,
-     "file": "img/m33603558-1200.webp"
-    },
-    {
-     "w": 2400,
-     "file": "img/m33603558-2400.webp"
+     "w": 768,
+     "file": "img/m33603558-768.avif"
     }
    ],
    "lqip": "data:image/webp;base64,UklGRsgAAABXRUJQVlA4ILwAAACwBACdASoYABAAPtFUo0uoJKMhsAgBABoJYgC7AYv+7Zbz0RT+K+1CNX+1TxEAAPwS22Mlu6/cVrDjcjv9VH/LQ0D7YRmt1FpzQmZta5bUIhMf0K5113EDCCRtSuNoAXtgkvLj3uWNpRqACEuj/7NZmuW4Kz/v/zMkEiwtoOpa6diMtJVjk9+BOsoOEmCayoMbLt9CGY0MeAsB3V184EIAd47i5PQMZ92NlSGVhUvZMzZX456AeiYYDwAAAA=="
@@ -12909,12 +12829,8 @@
    "light": "indoor tungsten and flash, flat",
    "files": [
     {
-     "w": 1200,
-     "file": "img/m11317510-1200.webp"
-    },
-    {
-     "w": 2400,
-     "file": "img/m11317510-2400.webp"
+     "w": 768,
+     "file": "img/m11317510-768.avif"
     }
    ],
    "lqip": "data:image/webp;base64,UklGRsgAAABXRUJQVlA4ILwAAACQBACdASoYABAAPtFUo0uoJKMhsAgBABoJagC1FwG4AjwPeeWUUI/VfC+hFV4A8AwfQ6yCGBWynWwmgwHm3/EJX05cNLjaQNFQhs8U//ZrzWhGHk35mzRZjOW8lgF/rHpPMI4rCvNPxA5Uanc4As7tzpUexchtSUik6UrQmBnNzPJOwzSmp/8dPc+r0hQXk+lMipvm9dZFRlERRSZLY/3E4RFyLcSB1ZdVFuCDTBCtZTVxZ05ZokSegAAAAA=="
@@ -12951,12 +12867,8 @@
    "light": "soft open daylight",
    "files": [
     {
-     "w": 1200,
-     "file": "img/m37164269-1200.webp"
-    },
-    {
-     "w": 2400,
-     "file": "img/m37164269-2400.webp"
+     "w": 768,
+     "file": "img/m37164269-768.avif"
     }
    ],
    "lqip": "data:image/webp;base64,UklGRsQAAABXRUJQVlA4ILgAAAAQBQCdASoYABIAPtFepU6oJSMiKAqpABoJZwC84A3eqx2rE1BWOhHcLNQDkTOWVzwAAP2aC7Mjx0+bPwW0kzSfGIXu+CNRiab9Q52dIsnZ0ZGABwZwA7n6dulUsnE12YsFyjV/7wx3wN9+WyEpRZvdCpMER3oX0G9zipN5I735KCD22D5lUp8fqAKzyBmkpqnXUcidqiWAjKkW3jB1GNBmggdK+p4R4mnKym2OF8wPP9JEwWqlQAAA"
@@ -12995,12 +12907,8 @@
    "light": "warm window and shop light, mid-key, glints on steel",
    "files": [
     {
-     "w": 1200,
-     "file": "img/m28989985-1200.webp"
-    },
-    {
-     "w": 2400,
-     "file": "img/m28989985-2400.webp"
+     "w": 768,
+     "file": "img/m28989985-768.avif"
     }
    ],
    "lqip": "data:image/webp;base64,UklGRvIAAABXRUJQVlA4IOYAAABwBQCdASoYABIAPtFgqE+oJSOiKAgBABoJQBYdsZAMxBYw8PTti++UR06BmatxP4HyUPQAAP7drc2lPdGbq0yGT+oG0KpFO5xQZKnjA7OCNln5kfTFYlfz1CmFL16EKqXRU+2ONh5ayUhQhWGD6W67SlFTDMq0/keK2UcfhQ19cm/SLSlnf/3wDqXJKIzNUAmrVmK0kX6Xekp6S4TuhTC4B/U2nJsK8uVNtazWZRZ279off67RFe2IQ//bW3OOp1LB7onlYWK5F11QWEOLXFgP2o3v5tCiTM5hP8FNhSNcFExBYuoAAA=="
@@ -13038,16 +12946,8 @@
    "light": "soft natural window light, mid-key, warm cream wall",
    "files": [
     {
-     "w": 1200,
-     "file": "img/m147143894-1200.webp"
-    },
-    {
-     "w": 1800,
-     "file": "img/m147143894-1800.webp"
-    },
-    {
-     "w": 2400,
-     "file": "img/m147143894-2400.webp"
+     "w": 768,
+     "file": "img/m147143894-768.avif"
     }
    ],
    "lqip": "data:image/webp;base64,UklGRroAAABXRUJQVlA4IK4AAABwBACdASoYABAAPtFUo0uoJKMhsAgBABoJYgCdMoCiAStQiHe0DT5G07+mAAD+11BJ5qk4rzHGnRZ+JfeoFwA9oWq4+9jD2dZiICl7jly7MPVGUZuUW2Ti25BIaDBTYxgOVKblMp/j9rpgUbigq48Qflk7S65kBbupHY1nwYow0eezxLY2fuVSA7p9dCb8sLddrfZZmqK6avPjBBUIOeEQdufh/4o2BB5PWRLuAAA="
@@ -13085,12 +12985,8 @@
    "light": "low-key, warm highlights on steel, soft dark background",
    "files": [
     {
-     "w": 1200,
-     "file": "img/m147143898-1200.webp"
-    },
-    {
-     "w": 2400,
-     "file": "img/m147143898-2400.webp"
+     "w": 768,
+     "file": "img/m147143898-768.avif"
     }
    ],
    "lqip": "data:image/webp;base64,UklGRo4AAABXRUJQVlA4IIIAAABQBACdASoYABAAPtFUo0uoJKMhsAgBABoJZQCdACP9B3UzKCODnY4wurAqAP7slDnA9SyPknsAehMQaake6zMMT6OQOF8YEBaMSjzqXE/0ERPcOySUh/yb/l3tHrFPfPyKC6T/BPPaLAjuH1Xf51fyWfrGB4vM0m01thvx6THJoAAA"
@@ -13127,12 +13023,8 @@
    "light": "soft daylight, close and even",
    "files": [
     {
-     "w": 1200,
-     "file": "img/m117663639-1200.webp"
-    },
-    {
-     "w": 2400,
-     "file": "img/m117663639-2400.webp"
+     "w": 768,
+     "file": "img/m117663639-768.avif"
     }
    ],
    "soft": true
@@ -13171,12 +13063,8 @@
    "light": "soft overcast daylight, even and diffuse",
    "files": [
     {
-     "w": 1200,
-     "file": "img/m155271467-1200.webp"
-    },
-    {
-     "w": 2400,
-     "file": "img/m155271467-2400.webp"
+     "w": 768,
+     "file": "img/m155271467-768.avif"
     }
    ],
    "lqip": "data:image/webp;base64,UklGRkABAABXRUJQVlA4IDQBAABQBwCdASoYACQAPtFgqE4oJaOiKqgBABoJQBTo8Hg3mgds458RNsFD6jnl4tpE6gX87aR5+IR4LzMxEjznJ+auz4AAAPqC4lRWTeklNJ5GMBRP9zC9qERjxnNK/S/wV/bzLqeiGVpSeFwhubwRaH09m12FSgSI/ozzQv8NrOHB1Pi2o92zFk54e31Q8EvfgOyEbFcihdemrf1xgMiIni+i17rtb7YyDRPNMOfO07jQQIElrfngJ0mR2Dis/lk5ZohoI2XRzJjFsRqpX9NuEm2V5WWbgVwv4sXRGb8KunxXzmpNp2UIwplatHow5WUE4mJ6f/EDTYX5FR4Tv3arbHtqRWN+9GEDv3/qs3+/k4nrFBrGaquGgudYH+y8zk1A0rsohULWaG6MkIzSXL2rmsN2H8AAAA=="
@@ -13219,16 +13107,8 @@
    "light": "low winter sun, clear blue sky, honest daylight",
    "files": [
     {
-     "w": 1200,
-     "file": "img/m179564041-1200.webp"
-    },
-    {
-     "w": 1800,
-     "file": "img/m179564041-1800.webp"
-    },
-    {
-     "w": 2400,
-     "file": "img/m179564041-2400.webp"
+     "w": 768,
+     "file": "img/m179564041-768.avif"
     }
    ],
    "lqip": "data:image/webp;base64,UklGRrIAAABXRUJQVlA4IKYAAADwBACdASoYABIAPtFaqk2oJSQiKAqpABoJYwDNxAgAh6m22R0UeBir2wFoufzLfAAA8nSMWKyTwl+8/FdJ75+0nKn3vxcy7Bx9o7BE1Iq6ZF6Yqy/AHB61cozj53BRiLVXkblZRT/y2qRelH+4dt5U7wjZ2PhVkJOpw0vGLJ57PrdCMgXL21kJbXcDNSmHQPL2DLnGPDnAQf5Q3JsKuao26QjgAAAA"
@@ -13301,12 +13181,8 @@
    "light": "even indoor daylight, cool and neutral with warm wood",
    "files": [
     {
-     "w": 1200,
-     "file": "img/m162973523-1200.webp"
-    },
-    {
-     "w": 2400,
-     "file": "img/m162973523-2400.webp"
+     "w": 768,
+     "file": "img/m162973523-768.avif"
     }
    ],
    "lqip": "data:image/webp;base64,UklGRj4BAABXRUJQVlA4IDIBAADQBgCdASoYACAAPtFapE0oJSOiMBgIAQAaCWQAsR8y98J/2L43GfAwcI7Ls1rS/209Wpb/6/Twg6u04VWYWgAA/vV0f3kqEHfgpMqAiujne66qT8SVTPQaT61XIAYB8ih0EDWvhogCFwzmubGkKsfsVEvHTFgx9sm7RkJHRRm4ZylIkdh11+5VzVgno5IDAqp21cHwgKzL/ZRhp6FjGQP/HRQguj0VghAK4ZEe4n4mC5Xx/8v0mNqcRJcaXG61j+9qiBIJ+I3GBX/3R8MmdOcbgD2Ksal4prQA4xurp3yJztp50ZThdho6zvJVHkDY6C/8wT0ikhJTJmOhJl9xwjeq30+ToN17jxiBxo1b4rbjPNAW71hmhaue5Z1iYSO+MqsQcFPvhMz2sDyq3uEbOGt6wAA=",
@@ -13346,16 +13222,8 @@
    "light": "soft even indoor daylight",
    "files": [
     {
-     "w": 1200,
-     "file": "img/m138226685-1200.webp"
-    },
-    {
-     "w": 1800,
-     "file": "img/m138226685-1800.webp"
-    },
-    {
-     "w": 2400,
-     "file": "img/m138226685-2400.webp"
+     "w": 768,
+     "file": "img/m138226685-768.avif"
     }
    ],
    "lqip": "data:image/webp;base64,UklGRtoAAABXRUJQVlA4IM4AAACwBACdASoYABAAPtFUo0uoJKMhsAgBABoJZACdIEyDgbRxA85nKf+OBPgXA8gAAP7kQOH+qwAwuc+zPromfcn4JUuMigLKMR4tb5e4GKJF0ueRHAKtN92W21ieHB3Hn8bdQAC3WSjEhTq/QPg8mf1J4ehFFmAO2g84XNFDn0iM6I9B3ZZiUv1ED615Z0ra8iT8Pty8n6qXpa05qq0KaEe/EccVv12zFLdxgrwNp0N1FjqcX3yB79sJubTomcjFIvN2OirscXWpz5wdK4AAAA=="
@@ -13395,16 +13263,8 @@
    "light": "soft window daylight, muted",
    "files": [
     {
-     "w": 1200,
-     "file": "img/m138226686-1200.webp"
-    },
-    {
-     "w": 1800,
-     "file": "img/m138226686-1800.webp"
-    },
-    {
-     "w": 2400,
-     "file": "img/m138226686-2400.webp"
+     "w": 768,
+     "file": "img/m138226686-768.avif"
     }
    ],
    "lqip": "data:image/webp;base64,UklGRt4AAABXRUJQVlA4INIAAADQBACdASoYABAAPtFUo0uoJKMhsAgBABoJQBbdCbk1Ra4a6tz0kZ9QALIkGXZ9wADifkP9TTrqnlQkAlD3AXNbmYrdMVD0UnVXJ7+sOCH2n8yoPd0W/eH1K/Er68urJQgKt/YDW9XUXaT5+whp7iJxLqbsWX/dLtJLdXVLinzADewreShK/xDLouiA4rkTNtmXFcppp+vU+gp59SEHUpwR8+OBDjQQPAA=="
@@ -13442,12 +13302,8 @@
    "light": "warm low indoor shop light",
    "files": [
     {
-     "w": 1200,
-     "file": "img/m183016636-1200.webp"
-    },
-    {
-     "w": 2400,
-     "file": "img/m183016636-2400.webp"
+     "w": 768,
+     "file": "img/m183016636-768.avif"
     }
    ],
    "lqip": "data:image/webp;base64,UklGRhABAABXRUJQVlA4IAQBAACQBgCdASoYABIAPtFepE6oJSMiKAqpABoJbACdMuz1t+NX4GkCZ3DLv4fe//7InO9EQQiF25UsbPNsgY4AAPsjk2l8X87Kn9SabX5GULGrwVUOhcuN9/pByOEUxA0qBjNgRoYE7H0u63/w0qlADBhyGciDUJde8tERvn6+JZbj15kpIVvW8ixmfLFKadg168f/0WpEYyKLYDuL1pzmlXlEJkqIdf8jc5nMXvlZnz45lKMbRxETD2m72xfH5nVH5hv6cKsf6UE3iSVuJwHAOcDrmF0VBSh7fY1YMDxR/iqchinMCHy4S74Z/otF9/EzBYt70gQIcXFHsaBPO62UQviDogAAAA=="
@@ -13485,12 +13341,8 @@
    "light": "soft window light, neutral",
    "files": [
     {
-     "w": 1200,
-     "file": "img/m187311853-1200.webp"
-    },
-    {
-     "w": 2400,
-     "file": "img/m187311853-2400.webp"
+     "w": 768,
+     "file": "img/m187311853-768.avif"
     }
    ],
    "lqip": "data:image/webp;base64,UklGRtQAAABXRUJQVlA4IMgAAABwBACdASoYABAAPtFUo0uoJKMhsAgBABoJbACdMoAlqAqIc6CMpF67NJungAD+3fQQkBlc6PreBbvP/2mIPp3hpZ+4r+1ZK9sk8ajDJAte83Oc/VSywYnoGYox9vq+U4iUi9n9N1aJuCPSP0xqzinE/ZVcAPjVMbEPhH94PYUUw7Q0gM20z1lIMm7DF0BgBVCmeVXLmK2otlMWs8T2CZQs/gcPlpKgvQP/uslmqR9JLTCy81wHS0mpJU6/JHYfjPGzoymoLIAAAA==",

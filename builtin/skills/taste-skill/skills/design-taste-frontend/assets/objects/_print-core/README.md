@@ -129,6 +129,8 @@ it full screen with switches for the picture and the paper.
 
 ## Posters
 
+The bundled objects declare `posterFormat: 'webp'`. Encode their generated PNG posters as lossless WebP to replace them.
+
 `make-fallbacks.html` makes every object's posters (open `?ids=print-cup` for one): `fallback.png`
 and `fallback-dark.png` are print plates (red ink, green accent, blue the silhouette);
 `fallback-render.png` and `fallback-render-dark.png` are twice as wide: the plates on the left (red

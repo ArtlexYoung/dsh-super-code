@@ -400,7 +400,7 @@ export default {
         // stills rendered by this object on a clear ground (make-fallbacks.html): ink for light pages,
         // light for dark ones, one pair per form
         const im = document.createElement('img');
-        im.src = new URL(`./fallback-${NAMES[form]}-${T.dark ? 'dark' : 'light'}.png`, import.meta.url).href;
+        im.src = new URL(`./fallback-${NAMES[form]}-${T.dark ? 'dark' : 'light'}.webp`, import.meta.url).href;
         im.alt = '';
         im.onerror = () => im.remove();
         Object.assign(im.style, { position: 'absolute', inset: '0', width: '100%', height: '100%', objectFit: 'contain', imageRendering: 'pixelated' });

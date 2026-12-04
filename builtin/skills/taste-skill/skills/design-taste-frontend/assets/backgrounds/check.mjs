@@ -82,7 +82,7 @@ const kill = () => { if (child.exitCode != null) return; try { execFileSync('tas
 // the page is served over http on 127.0.0.1 (5965-5969, --port), never opened from file://
 const PORT = +opt('port', 5967);
 if (PORT < 5965 || PORT > 5969) { console.error('check: --port must be 5965-5969'); process.exit(1); }
-const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.jpg': 'image/jpeg', '.png': 'image/png', '.svg': 'image/svg+xml', '.webp': 'image/webp' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.jpg': 'image/jpeg', '.avif': 'image/avif', '.png': 'image/png', '.svg': 'image/svg+xml', '.webp': 'image/webp' };
 const srv = http.createServer((req, res) => {
   const file = path.join(SKILL, decodeURIComponent(new URL(req.url, 'http://x').pathname));
   if (!file.startsWith(SKILL) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); return res.end(); }

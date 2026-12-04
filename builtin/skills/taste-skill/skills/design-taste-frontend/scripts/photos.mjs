@@ -55,7 +55,7 @@
   has no trade here). A photograph marked moodOnly (its file names a business, or it is another's named room) is
   never the lead and never dealt to a trade that has the client's own room, counter or product.
   --commons-only: Wikimedia Commons files only (--detail-only is accepted and does nothing: it is the default).
-  fetch copies a library file (assets/photos/img: WebP, always a 1200, some also 1600, 1800, 2144 or 2400) or downloads
+  fetch copies a library file (assets/photos/img: the bundled kit includes one AVIF up to 768 pixels wide per photo) or downloads
   the older ones (500, 960 and 1280 wide, the --hero one 1920; WebP when ffmpeg is on the path, else JPEG), keeps every
   file inside the weight caps (a hero 400 KB, any other 250 KB: a larger one is left out of the srcset; the page's
   images together stay under 2,400 KiB at 1440, the figure perf.mjs FAILs above: fetch prints the estimate), writes
@@ -873,7 +873,7 @@ async function fetchCmd() {
     let files = [], names = [], srcName, srcW;
     try {
       if (p.files) {
-        // a file of the library: copied, no download. The hero gets every size, any other photograph its 1200 (and the largest with --big)
+        // Library files are copied without downloading. The hero gets all available sizes.
         const have = p.files.filter((f) => fs.existsSync(path.join(LIB_DIR, f.file)));
         if (!have.length) throw new Error('its files are missing from assets/photos/img');
         let use = isHero ? have : have.filter((f) => f.w <= 1280);

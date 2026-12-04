@@ -2,7 +2,7 @@
  "note": "Credits for the photographs in this folder. Print them on the page (a credits line or an Image credits dialog), and write \"adapted\" after any photograph shown through an effect or a colour grade.",
  "photos": [
   {
-   "file": "photo-465.jpg",
+   "file": "photo-465.avif",
    "id": "465",
    "alt": "Dark rocky peak emerging from thick white cloud",
    "by": "Paula Vermeulen",
@@ -12,7 +12,7 @@
    "source": "Unsplash"
   },
   {
-   "file": "photo-1081.jpg",
+   "file": "photo-1081.avif",
    "id": "1081",
    "alt": "Stepped white modern building corner rising into a pale blue sky",
    "by": "Julien Moreau",
@@ -22,7 +22,7 @@
    "source": "Unsplash"
   },
   {
-   "file": "photo-c8.jpg",
+   "file": "photo-c8.avif",
    "id": "c8",
    "alt": "Milk poured into a cream cup of latte art held in one hand, warm bokeh behind",
    "by": "Kim Sanso",
@@ -32,7 +32,7 @@
    "source": "Wikimedia Commons"
   },
   {
-   "file": "photo-d88.jpg",
+   "file": "photo-d88.avif",
    "id": "d88",
    "alt": "Cream ceramic table lamp on a glossy side table, low sun throwing long shadows across a white wall",
    "by": "LoMit",
@@ -42,7 +42,7 @@
    "source": "Wikimedia Commons"
   },
   {
-   "file": "photo-855.jpg",
+   "file": "photo-855.avif",
    "id": "855",
    "alt": "Small figure walking past a huge bright yellow wall",
    "by": "Rodion Kutsaev",
@@ -52,7 +52,7 @@
    "source": "Unsplash"
   },
   {
-   "file": "photo-1068.jpg",
+   "file": "photo-1068.avif",
    "id": "1068",
    "alt": "Small plant in a vase on a white table against a blue wall",
    "by": "Padurariu Alexandru",
@@ -62,7 +62,7 @@
    "source": "Unsplash"
   },
   {
-   "file": "photo-c823.jpg",
+   "file": "photo-c823.avif",
    "id": "c823",
    "alt": "Overlapping sheets of pale grey-green card scattered at angles, seen from above, with soft shadows along their edges",
    "by": "Brandi Redd",
@@ -72,7 +72,7 @@
    "source": "Wikimedia Commons"
   },
   {
-   "file": "photo-c7.jpg",
+   "file": "photo-c7.avif",
    "id": "c7",
    "alt": "Close-up of rosetta latte art in a white cup and saucer on a grey slate table",
    "by": "Drew Coffman",
@@ -82,7 +82,7 @@
    "source": "Wikimedia Commons"
   },
   {
-   "file": "photo-c166.jpg",
+   "file": "photo-c166.avif",
    "id": "c166",
    "alt": "Cappuccino dusted with cinnamon in a white cup on a square saucer, croissant and water glass behind, window light",
    "by": "Katerina Pavlickova",
@@ -92,7 +92,7 @@
    "source": "Wikimedia Commons"
   },
   {
-   "file": "photo-c96.jpg",
+   "file": "photo-c96.avif",
    "id": "c96",
    "alt": "Hot water poured from a copper gooseneck kettle into a pour-over dripper, jars and cups on a pale table, seen from above",
    "by": "Kim Sanso",
@@ -102,7 +102,7 @@
    "source": "Wikimedia Commons"
   },
   {
-   "file": "photo-c70.jpg",
+   "file": "photo-c70.avif",
    "id": "c70",
    "alt": "Three white bowls of coffee beans, dark to light roast, in a row on a white surface, seen from above",
    "by": "Alorin",
@@ -112,7 +112,7 @@
    "source": "Wikimedia Commons"
   },
   {
-   "file": "photo-d540.jpg",
+   "file": "photo-d540.avif",
    "id": "d540",
    "alt": "Orange gravel road bending through autumn forest under a stormy grey sky",
    "by": "Tony Webster from Minneapolis, Minnesota, United States",
@@ -122,7 +122,7 @@
    "source": "Wikimedia Commons"
   },
   {
-   "file": "photo-m61660576.jpg",
+   "file": "photo-m61660576.avif",
    "id": "m61660576",
    "alt": "Copper wire basket of courgettes, yellow squash and tomatoes on a dark wooden counter",
    "by": "Brooke Cagle",
@@ -132,7 +132,7 @@
    "source": "Wikimedia Commons"
   },
   {
-   "file": "photo-d534.jpg",
+   "file": "photo-d534.avif",
    "id": "d534",
    "alt": "Tree-lined forest lane under an arch of golden autumn beeches, with soft mist and leaves on the road",
    "by": "Dietmar Rabich",
@@ -142,7 +142,7 @@
    "source": "Wikimedia Commons"
   },
   {
-   "file": "photo-m61757972.jpg",
+   "file": "photo-m61757972.avif",
    "id": "m61757972",
    "alt": "Woven basket of groceries on a dark floor: asparagus, avocados, yellow peppers and tomatoes",
    "by": "Leonie Wise",
@@ -152,7 +152,7 @@
    "source": "Wikimedia Commons"
   },
   {
-   "file": "photo-559.jpg",
+   "file": "photo-559.avif",
    "id": "559",
    "alt": "Snow-covered lane lined with bare frosted trees",
    "by": "Ali Inay",
@@ -162,7 +162,7 @@
    "source": "Unsplash"
   },
   {
-   "file": "photo-c400.jpg",
+   "file": "photo-c400.avif",
    "id": "c400",
    "alt": "Tiered waterfall spreading in veils over dark basalt steps above a mossy green slope, Westfjords of Iceland",
    "where": "Westfjords, Iceland",
@@ -173,7 +173,7 @@
    "source": "Wikimedia Commons"
   },
   {
-   "file": "photo-beans-hand.jpg",
+   "file": "photo-beans-hand.avif",
    "id": "commons-beans-hand",
    "alt": "A hand reaching for a heap of roasted coffee beans on a white table",
    "by": "www.Pixel.la Free Stock Photos",
@@ -183,9 +183,9 @@
    "source": "Wikimedia Commons"
   },
   {
-   "file": "photo-949.jpg",
+   "file": "photo-949.avif",
    "files": [
-    "photo-949.jpg"
+    "photo-949.avif"
    ],
    "id": "949",
    "alt": "White spiral atrium with a glass dome skylight, seen from below",
@@ -196,9 +196,9 @@
    "source": "Unsplash"
   },
   {
-   "file": "photo-954.jpg",
+   "file": "photo-954.avif",
    "files": [
-    "photo-954.jpg"
+    "photo-954.avif"
    ],
    "id": "954",
    "alt": "Narrow opening in a white wall revealing a white staircase",
@@ -209,9 +209,9 @@
    "source": "Unsplash"
   },
   {
-   "file": "photo-887.jpg",
+   "file": "photo-887.avif",
    "files": [
-    "photo-887.jpg"
+    "photo-887.avif"
    ],
    "id": "887",
    "alt": "White apartment block facade with repeating balconies and windows",

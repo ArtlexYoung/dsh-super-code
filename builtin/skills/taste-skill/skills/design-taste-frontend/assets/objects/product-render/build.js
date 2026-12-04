@@ -969,6 +969,8 @@ export function build(spec0, { base, view, scene, color, grounds } = {}) {
   // a view's posters carry its name (and the scene's, and a colourway's that changes materials)
   const posterName = fit ? `${posterName0}-${variantKey({ view: vw.name, scene, color: colorOf(spec0, color)?.materials ? color : null })}` : posterName0;
   const made = fit ? (grounds || []) : ['light', 'dark'];
+  const legacyPosterFormat = spec.legacyPosterFormat === 'webp' ? 'webp' : 'png';
+  const posterFormat = fit ? 'png' : legacyPosterFormat;
   const def = {
     id: spec.id || 'product',
     name,
@@ -1008,8 +1010,8 @@ export function build(spec0, { base, view, scene, color, grounds } = {}) {
     // the posters beside the spec: <poster>.fallback-render.png / .fallback-render-dark.png (a print: .fallback.png / .fallback-dark.png); print3d reads "fallback-render" in the name as a render poster
     // a view whose posters were not made falls back to the spec's own turntable poster (<poster>.fallback-render.png, when the
     // spec ships one), so a page without WebGL still shows the product; a print view without posters shows nothing until it draws
-    poster: (palette, dark, render) => (made.length ? `./${posterName}.fallback${render ? '-render' : ''}${dark && made.includes('dark') ? '-dark' : ''}.png`
-      : fit && render ? `./${posterName0}.fallback-render${dark ? '-dark' : ''}.png` : CLEAR_PX),
+    poster: (palette, dark, render) => (made.length ? `./${posterName}.fallback${render ? '-render' : ''}${dark && made.includes('dark') ? '-dark' : ''}.${posterFormat}`
+      : fit && render ? `./${posterName0}.fallback-render${dark ? '-dark' : ''}.${legacyPosterFormat}` : CLEAR_PX),
     posterPrint: 'halftone',
   };
   if (fit) {

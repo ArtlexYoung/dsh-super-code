@@ -122,7 +122,7 @@ node <skill>/scripts/photos.mjs credits --out . --write     # the footer line an
 
 - **Order and places.** `pick` prints its follow-up `fetch` with the script's absolute path (forward slashes, quoted when it holds a
   space) and `--out .`, so it runs as printed from the site folder (from elsewhere, give `--out` the site's path). `fetch` writes the files into `assets/img/` under `--out` (the project's own folder, `--dir` changes it; `--out .` from the
-  project root, so the markup says `assets/img/photo-<id>-1200.webp`), and prints the `<img>` or `<picture>` to paste; if the
+  project root, so the markup uses `assets/img/photo-<id>-<width>.<format>`), and prints the `<img>` or `<picture>` to paste; if the
   folder it prints differs, use that one. `credits` reads the page, so run it last, after the markup references the
   photographs: before that it exits 1 with "none of the fetched photographs is on the page".
 
@@ -200,14 +200,12 @@ node <skill>/scripts/photos.mjs credits --out . --write     # the footer line an
 
 ## Show them
 
-- Paste the `<img>` fetch prints. **What a library file is:** WebP, always a 1200 wide, some also a 1600, 1800, 2144
-  or 2400 (list them with `list --trade`; the largest is the frame's own pixel width). The older Unsplash and Commons
-  frames are downloaded at 500, 960 and 1280 (1920 for the hero) and converted to WebP when `ffmpeg` is on the path,
-  else kept as JPEG. `fetch` leaves any file over its cap out of the `srcset` (hero 400 KB, any other 250 KB) and says so,
-  so the 2400 of a busy frame often does not ship; it then prints the page estimate against 2,400 KiB, the figure
-  `perf.mjs` FAILs above. **The hero's 2x at 1440 (2880 wide,
-  PH-27) is not in the library**: the library hero is the largest file within 400 KB (1200 to 1800) and looks soft on a
-  retina desktop. Another reason to replace it with the client's own.
+- Paste the `<img>` that `fetch` prints. The Super Code library keeps one offline AVIF per photograph, up to 768 pixels wide.
+  Use these files for drafts or small detail images. Use the client's assets or the full kit for a desktop hero.
+  The older Unsplash and Commons frames are downloaded at 500, 960 and 1280 (1920 for the hero) and converted to WebP
+  when `ffmpeg` is on the path, else kept as JPEG. `fetch` leaves files over the cap out of the `srcset` when a smaller
+  file fits (400 KB for the hero, 250 KB for other photographs). It also prints the estimated total against the
+  2,400 KiB limit enforced by `perf.mjs`.
 - A hero (`--hero id`): `sizes="100vw"` (Recipe 3's top photograph is full width; never a vh term, which sends a tablet
   and a 3x phone to the largest file), `fetchpriority="high"`, eager, and a 780x975 (4:5) crop for the phone in a `<picture>`
   `<source media="(max-width: 639px)">` (needs `ffmpeg`; subject inside the middle 342 px via the frame's `focus`;

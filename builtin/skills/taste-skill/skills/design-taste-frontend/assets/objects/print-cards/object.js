@@ -102,6 +102,7 @@ void surf(float id, vec3 p, vec3 n, inout Surf s) {
 `;
 
 export default definePrint({
+  posterFormat: 'webp',
   id: 'print-cards',
   name: 'Playing cards',
   label: 'A stack of playing cards; it fans out when chosen',

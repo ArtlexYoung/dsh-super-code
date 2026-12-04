@@ -1062,7 +1062,8 @@ function mountPrint(el, def, schema, opts) {
     const own = def.poster && def.poster(palette, dark, isRender());
     const f = own || (isRender() ? (dark ? './fallback-render-dark.png' : './fallback-render.png')
       : dark ? def.fallbackDark || './fallback-dark.png' : def.fallback || './fallback.png');
-    return new URL(f, def.base).href;
+    const file = def.posterFormat === 'webp' ? f.replace(/\.png$/, '.webp') : f;
+    return new URL(file, def.base).href;
   }
   // force: the palette changed, so a kept frame is stale and the poster (in the new colours) replaces it
   function loadPoster(force = false) {

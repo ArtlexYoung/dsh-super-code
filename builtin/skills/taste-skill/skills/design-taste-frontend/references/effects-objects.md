@@ -243,7 +243,7 @@ is not there, an `in` naming no group, more than 90 parts, a shader word a lapto
 else, in one headless, software-rendered Chrome, writes for each variant (`make.variants` or
 `--variants`) and ground `<poster>-<variant>.fallback-render[-dark].png` (its poster), one
 transparent still per colourway in `stills/` and `<poster>.stills.json`; `--legacy` adds the old
-turntable posters. The poster shows at once and stays for good when WebGL2 is missing, a shader
+turntable posters. The bundled print objects and stock product turntables use lossless WebP posters. The poster shows at once and stays for good when WebGL2 is missing, a shader
 fails or a frame comes out empty; a spec without posters shows nothing until WebGL draws. One to
 four minutes a variant for 60-90 parts on a CPU renderer (20-30 parts: under a minute); each variant
 is written as soon as it is made, so `--timeout <minutes>` cuts a run without losing the done ones,

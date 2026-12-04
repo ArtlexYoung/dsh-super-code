@@ -137,6 +137,7 @@ function landMask() {
 }
 
 export default definePrint({
+  posterFormat: 'webp',
   id: 'print-globe',
   name: 'Desk globe',
   label: 'A desk globe turning on its tilted axis',

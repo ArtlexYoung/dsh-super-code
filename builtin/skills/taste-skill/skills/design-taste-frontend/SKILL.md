@@ -20,6 +20,8 @@ every screen, and looks made for this client, not from a template and not like a
 figma.com and x.ai are the bar (in words: `layout-v4.md` section 1).
 
 `<skill>` is this folder. It needs Node 22+ and Chrome, Edge or Chromium (ffmpeg optional).
+The Super Code bundle includes 29 offline draft photographs up to 768 pixels wide and compact demo images.
+Use client photographs or the full kit for high-resolution hero images. See `../../UPSTREAM.md` for the full kit.
 
 ## House rules
 

@@ -107,6 +107,7 @@ void surf(float id, vec3 p, vec3 n, inout Surf s) {
 `;
 
 export default definePrint({
+  posterFormat: 'webp',
   id: 'print-wheel',
   name: 'Bicycle wheel',
   label: 'A road bicycle wheel turning on its axle',

@@ -1,5 +1,6 @@
 {
   "id": "city-bike",
+  "legacyPosterFormat": "webp",
   "name": "City bicycle",
   "label": "A city bicycle with a front basket and a rear rack",
   "units": "m",

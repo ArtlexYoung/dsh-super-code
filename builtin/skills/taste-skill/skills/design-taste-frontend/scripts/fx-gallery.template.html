@@ -691,7 +691,7 @@
   const ORDER = Object.keys(FAMILIES);
   const famIndex = f => (ORDER.includes(f) ? ORDER.indexOf(f) : 99);
   const tiles = [];
-  const photoSrc = A('objects/photo-kit/photos/room.jpg');
+  const photoSrc = A('objects/photo-kit/photos/room.avif');
   function tileSpec(t) {
     const k = kindFor(t.meta);
     t.stage.dataset.fxPalette = JSON.stringify(FXP[k]);

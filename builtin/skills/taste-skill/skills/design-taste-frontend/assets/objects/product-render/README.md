@@ -93,8 +93,10 @@ cropped to the product and its shadow), `<id>-<variant>.fallback-render[-dark].p
 poster) and `<id>.stills.json` (what was made, where the product and a close-up's framed parts sit, and
 which sides a close-up cuts). A colourway costs no render: the accent part is lit again in each colour.
 Each variant is written as soon as it is made; a CPU takes one to four minutes a variant for 60-90
-parts, so pass `--variants` a few at a time. `--legacy` also writes the turntable's four posters. A view
-with no still renders itself once on the page (`still` mode) and frees its context.
+parts, so pass `--variants` a few at a time. `--legacy` also writes the turntable's four posters.
+The three bundled specs set `legacyPosterFormat` to `webp`. To replace their turntable posters,
+convert the PNG output from `--legacy` to lossless WebP or remove the field to use PNG.
+New view posters use the generated PNG files. A view with no still renders itself once on the page (`still` mode) and frees its context.
 
 ## The spec
 

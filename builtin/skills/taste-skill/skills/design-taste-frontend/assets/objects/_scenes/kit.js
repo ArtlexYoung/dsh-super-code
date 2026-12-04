@@ -124,7 +124,7 @@ export function ratioOf(p, fallback = 1.5) {
   A photograph -> a URL at about `width` px wide. It takes:
   - a URL or a path (relative to the page): 'assets/img/bench.jpg'
   - { src } (a URL or a page-relative path) with the credit fields beside it
-  - an entry of photo-kit/photos.json as it is ({ key, file: 'photos/lamp.jpg', ... }): the file is
+  - an entry of photo-kit/photos.json as it is ({ key, file: 'photos/lamp.avif', ... }): the file is
     read from photo-kit; { file, base } resolves the file against base instead
   - a Wikimedia Commons entry { url: 'https://upload.wikimedia.org/...' } (a thumbnail is used)
   - a Lorem Picsum entry { id, ratio } (Unsplash photographs)

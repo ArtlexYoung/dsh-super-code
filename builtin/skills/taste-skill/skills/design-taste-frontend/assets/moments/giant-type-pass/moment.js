@@ -6,7 +6,7 @@
   photographs is too pale for a letter). Under reduced motion and without script the photograph
   stands still in the letters; without a picture the words are plain ink.
 
-    <section class="section" data-moment="giant-type-pass" data-moment-opts='{"image": "assets/img/photo-702.jpg", "travel": 60}'>
+    <section class="section" data-moment="giant-type-pass" data-moment-opts='{"image": "assets/img/photo-702.avif", "travel": 60}'>
       <div class="container">
         <h2 class="mo-gt__type">Ride<br>higher</h2>
         <div class="mo-gt__row"><p>…one or two lines…</p><a class="link" href="#">…</a></div>

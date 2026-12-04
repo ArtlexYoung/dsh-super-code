@@ -111,6 +111,7 @@ void surf(float id, vec3 p, vec3 n, inout Surf s) {
 `;
 
 export default definePrint({
+  posterFormat: 'webp',
   id: 'print-cup',
   name: 'Cup and saucer',
   label: 'A cup of coffee on its saucer',

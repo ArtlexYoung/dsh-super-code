@@ -2,10 +2,12 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { existsSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { gzipSync } from 'node:zlib'
 
 test('npm ships every runtime resource once and retains public exports and third-party notices', { timeout: 90000 }, async () => {
   const root = fileURLToPath(new URL('../../', import.meta.url))
@@ -61,6 +63,34 @@ test('npm ships every runtime resource once and retains public exports and third
     const distribution = JSON.parse(await readFile(new URL(`../../${prefix}distribution.json`, import.meta.url), 'utf8'))
     for (const { path } of Object.values(distribution.files) as { path: string }[]) assert.ok(files.has(prefix + path), pack + '/' + path)
     for (const name of ['LICENSE', 'UPSTREAM.md', 'distribution.json']) assert.ok(files.has(prefix + name), pack + '/' + name)
+  }
+  const tastePrefix = 'builtin/skills/taste-skill/'
+  const tasteFiles = [...files].filter(path => path.startsWith(tastePrefix))
+  const tasteContents = new Map(await Promise.all(tasteFiles.map(async path => [
+    path.slice(tastePrefix.length), await readFile(join(root, path)),
+  ] as const)))
+  const tasteDistribution = JSON.parse(tasteContents.get('distribution.json')!.toString('utf8')) as {
+    files: Record<string, { path: string; sha256: string }>
+  }
+  const tasteResources = Object.values(tasteDistribution.files)
+  assert.deepEqual(tasteFiles.map(path => path.slice(tastePrefix.length)).sort(),
+    [...tasteResources.map(record => record.path), 'distribution.json', 'UPSTREAM.md'].sort())
+  for (const { path, sha256 } of tasteResources) {
+    assert.equal(createHash('sha256').update(tasteContents.get(path)!).digest('hex'), sha256, path)
+  }
+  // Approximate the compressed contribution using npm's listed contents, with room for tar headers.
+  const compressedTaste = gzipSync(Buffer.concat([...tasteContents].flatMap(([path, contents]) => [
+    Buffer.from(path + '\0'), contents,
+  ])), { level: 9 }).byteLength
+  assert.ok(compressedTaste < 4_900_000, `Taste Skill gzip payload exceeds 4.9 MB: ${compressedTaste} bytes`)
+  const photosRoot = 'skills/design-taste-frontend/assets/photos/'
+  const { photos } = JSON.parse(tasteContents.get(photosRoot + 'photos.json')!.toString('utf8')) as {
+    photos: { files?: { file: string; w: number }[] }[]
+  }
+  const offlinePhotos = photos.flatMap(photo => photo.files ?? [])
+  assert.equal(offlinePhotos.length, 29)
+  for (const { file, w } of offlinePhotos) {
+    assert.ok(file.endsWith('.avif') && w <= 768 && tasteContents.has(photosRoot + file), file)
   }
   const prefix = 'builtin/skills/pstack/'
   const manifest = JSON.parse(await readFile(new URL(`../../${prefix}dsh/adaptation.json`, import.meta.url), 'utf8'))

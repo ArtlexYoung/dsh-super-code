@@ -5,7 +5,7 @@
     {
       "path": "acceptance.test.mjs",
       "before": "5ebc343648ae5c67851704996d129c2938c542a07af94b366fd2b4fd8078cf12",
-      "after": "994de53871e8ee5268af3ddcb1a864a4ae466d17c50329d24213bd95dcb5cf4e",
+      "after": "eef00702c6d10c63f218fee895fbdea7e100f3d9f732ed6601743ad1ca860b51",
       "beforeLines": 196,
       "afterLines": 176
     },
@@ -33,7 +33,7 @@
     {
       "path": "maintainability.test.mjs",
       "before": null,
-      "after": "3966dc31b902b0fba160a79c397377bb15b523f0b5a25af991b773186e53eef9",
+      "after": "cf50586ff961fbda8f9d5833ffe82aed3c1c701bb0546fba33a919e9f7383059",
       "beforeLines": 0,
       "afterLines": 170
     },
@@ -89,21 +89,21 @@
     {
       "path": "unified.test.mjs",
       "before": "268193e9c25d7b502e7e25745733b1b2c371ac30a41c2b6a5547d679d9e02286",
-      "after": "56d7ed5ceaf9fe3d4c4820a37f813c89ddeb36914e0d6e66cf600d0c50da0e75",
+      "after": "5a17e084ac706c2f41d5478283d9a57effd02bc145e6d931c8df96ee10df3719",
       "beforeLines": 595,
       "afterLines": 771
     },
     {
       "path": "windows-queue.mjs",
       "before": "6e1c91e5e07393ceb0712ab41efaf3d32f0f9521ab4ecd2e23cce106c69887e1",
-      "after": "999d68be46d0fb194f577c8a722bbc45faa96e9740224424194402a6d09ad53f",
+      "after": "3e7b3d6f6761c3e940ca0257a4c22e30e87c927855daebe191211367cb582d63",
       "beforeLines": 136,
       "afterLines": 142
     },
     {
       "path": "workflow.mjs",
       "before": "8f3960938f59f8991a8955f17fe494f4c6e94e5fde825f450ed6be0bd64ed50d",
-      "after": "18ce2289c4bceaa503be39d7449024a1b64976210f0fe8310bccf7dc2d577c1c",
+      "after": "bf9dc98b5ca0a32a2101f458d257c39f44f128aa7b4bd49e452526d0f78135ed",
       "beforeLines": 130,
       "afterLines": 186
     },
@@ -232,6 +232,20 @@
       "after": "14fd3a46aae9b31ddb4b17e0a7df41a047c5bd77aa54f5fa39171568081e6243",
       "beforeLines": 0,
       "afterLines": 102
+    },
+    {
+      "path": "windows-inputs.mjs",
+      "before": null,
+      "after": "9d7555cc2b2f8e4c3a788cab072dfceb2a3c4bc1173071bebb260db34335c5e4",
+      "beforeLines": 0,
+      "afterLines": 24
+    },
+    {
+      "path": "windows-inputs.test.mjs",
+      "before": null,
+      "after": "1ad080100e3514c8935cdf65674aeaa8568a159f963fdb2c54e322d0808ac5df",
+      "beforeLines": 0,
+      "afterLines": 65
     }
   ],
   "baseNote": "mobile/queue.mjs base reconstructed from saved snapshot by reversing the documented initial lease hook"

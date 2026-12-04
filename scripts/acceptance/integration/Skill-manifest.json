@@ -26,9 +26,9 @@
     {
       "path": "references/implemented-runner.md",
       "before": null,
-      "after": "c4d1583f2bab0014852f6e955441fea63808b52b9a00b65c5196bdaadbaaf8c1",
+      "after": "30fc28a67a75d0155694443d83d2c368c0887b928a2b7854c864b4c16ba81225",
       "beforeLines": 0,
-      "afterLines": 78
+      "afterLines": 80
     },
     {
       "path": "references/resource-lifecycle.md",

@@ -62,7 +62,7 @@ diff --git a/references/implemented-runner.md b/references/implemented-runner.md
 new file mode 100644
 --- /dev/null
 +++ b/references/implemented-runner.md
-@@ -0,0 +1,78 @@
+@@ -0,0 +1,80 @@
 +# 已实现的统一入口
 +
 +适用：目标工作区含 `scripts/checks/run.mjs`，外层含 `acceptance/run.mjs`、`summary.mjs`、`host-leases.mjs`。先核对文件和当前分支，旧分支仍按已有入口执行。下例 `repo` 是插件仓库，`project` 是包含 `source/compatibility_package` 的外层目录；均使用实际绝对路径。
@@ -115,6 +115,8 @@ new file mode 100644
 +## 宿主与资源
 +
 +按系统和 DSH 版本独占，同版本不同通道串行；不同版本按需并行。Windows 使用 shared 模式，直接使用已登记的规范可写磁盘；不为每轮创建 overlay，也不为同版本建立 isolated/parallel 虚拟机副本。Linux 生命周期、Go SSH、AA 和 Relay 的官方宿主共用同一规范只读卷；AA 桥接插件单独进入测试 profile，不能保留另一套宿主作为手机专用安装。候选、脚本和证据外置，插件迭代不重建镜像。离线池与手机池的网络能力不同，各自持久复用，同一个版本仍共用独占锁。
++
++Windows的候选tgz按包SHA共用，执行脚本目录按文件名与内容摘要共用，pnpm缓存独立于并发数和用例选择。查看Windows环境收据的 `inputs` 和 `filePreparation`：相同文件应记录命中，换候选只增加对应包；输入损坏由现有摘要检查重新传输。`filePreparation` 只统计准备执行脚本与候选包的读取、校验和传输，控制消息、宿主清点与结果回传另计；命中不能直接写成整轮零传输或稳定提速。保留规范安装和旧证据，不为了复用清空用户目录或已有缓存。
 +
 +有官方 Desktop 的系统和版本，以登记的桌面应用内置 Harness 作为 Web、桌面的共同安装。macOS 将已登记归档解包到持久缓存，后续核对签名及摘要。Windows 读取规范磁盘上的官方应用。同版本共用路径和版本锁。旧测试安装保留作历史证据。
 +

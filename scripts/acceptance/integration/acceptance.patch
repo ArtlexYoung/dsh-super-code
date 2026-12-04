@@ -7,7 +7,7 @@ diff --git a/acceptance.test.mjs b/acceptance.test.mjs
 @@ -100,2 +100,2 @@
 -    for(const name of ['run.mjs','run-batch.mjs','linux-storage.mjs','export-volume.py','preflight.mjs','workflow.mjs','scheduler.mjs','reports.mjs','catalog.mjs','worker.mjs','desktop-package.mjs','ConsoleChild.cs','ConsoleChild.ps1','cleanup-success.mjs','windows-queue.mjs','queue.mjs','events.mjs','timing.mjs','lifecycle-fixture.mjs','lifecycle-fixture-windows.mjs','windows'])cpSync(new URL(name,import.meta.url),join(root,name),{recursive:true,filter:path=>!path.includes('/windows/')||/\.(mjs|py)$/.test(path)});
 -    mkdirSync(join(root,'mobile'),{recursive:true});for(const name of ['ports.mjs','leases.mjs','queue.mjs','case-modules.mjs','phases.mjs'])cpSync(new URL('./mobile/'+name,import.meta.url),join(root,'mobile',name));
-+    for(const name of ['host-leases.mjs','linux-pool.mjs','summary.mjs','run.mjs','run-batch.mjs','linux-storage.mjs','export-volume.py','preflight.mjs','workflow.mjs','scheduler.mjs','reports.mjs','catalog.mjs','browser-evidence.mjs','worker.mjs','desktop-package.mjs','desktop-host.mjs','ConsoleChild.cs','ConsoleChild.ps1','cleanup-success.mjs','windows-queue.mjs','queue.mjs','events.mjs','timing.mjs','lifecycle-fixture.mjs','lifecycle-fixture-windows.mjs','windows'])cpSync(new URL(name,import.meta.url),join(root,name),{recursive:true,filter:path=>!path.includes('/windows/')||/\.(mjs|py)$/.test(path)});
++    for(const name of ['host-leases.mjs','linux-pool.mjs','summary.mjs','run.mjs','run-batch.mjs','linux-storage.mjs','export-volume.py','preflight.mjs','workflow.mjs','scheduler.mjs','reports.mjs','catalog.mjs','browser-evidence.mjs','worker.mjs','desktop-package.mjs','desktop-host.mjs','ConsoleChild.cs','ConsoleChild.ps1','cleanup-success.mjs','windows-queue.mjs','windows-inputs.mjs','queue.mjs','events.mjs','timing.mjs','lifecycle-fixture.mjs','lifecycle-fixture-windows.mjs','windows'])cpSync(new URL(name,import.meta.url),join(root,name),{recursive:true,filter:path=>!path.includes('/windows/')||/\.(mjs|py)$/.test(path)});
 +    mkdirSync(join(root,'mobile'),{recursive:true});for(const name of ['ports.mjs','leases.mjs','queue.mjs','case-modules.mjs','phases.mjs','host-identity.mjs'])cpSync(new URL('./mobile/'+name,import.meta.url),join(root,'mobile',name));
 @@ -105 +105 @@
 -      writeFileSync(join(packageRoot,'package.json'),JSON.stringify({name:'@deepseek-ai/'+name,version:'test'}));writeFileSync(join(packageRoot,'lib/bin.js'),'');
@@ -371,12 +371,12 @@ new file mode 100644
 +
 +test('lifecycle fingerprints retain platform helpers, the selected driver and unknown inputs', async () => {
 + const {executionFiles}=await import('./workflow.mjs');
-+ const files=['drivers/web-unix.mjs','drivers/web-windows.mjs','drivers/desktop-macos.mjs','drivers/desktop-windows.mjs','windows/offline.sb','windows/electron-web.mjs','linux-pool.mjs','worker.mjs','desktop-host.mjs','new-helper.mjs'];
++ const files=['drivers/web-unix.mjs','drivers/web-windows.mjs','drivers/desktop-macos.mjs','drivers/desktop-windows.mjs','windows/offline.sb','windows/electron-web.mjs','windows-inputs.mjs','linux-pool.mjs','worker.mjs','desktop-host.mjs','new-helper.mjs'];
 + const hashes=Object.fromEntries(files.map(file=>[file,'hash']));
 + const forHost=(platform,driver)=>executionFiles({platform,driver,execution:'lifecycle'},hashes).map(([name])=>name);
 + assert.deepEqual(forHost('darwin',files[2]),[files[2],'worker.mjs','desktop-host.mjs','new-helper.mjs']);
 + assert.deepEqual(forHost('linux',files[0]),[files[0],'linux-pool.mjs','worker.mjs','desktop-host.mjs','new-helper.mjs']);
-+ assert.deepEqual(forHost('win32',files[1]),[files[1],'windows/offline.sb','windows/electron-web.mjs','desktop-host.mjs','new-helper.mjs']);
++ assert.deepEqual(forHost('win32',files[1]),[files[1],'windows/offline.sb','windows/electron-web.mjs','windows-inputs.mjs','desktop-host.mjs','new-helper.mjs']);
 + assert(forHost('win32','custom.mjs').includes('drivers/desktop-windows.mjs'));
 +});
 +
@@ -804,7 +804,7 @@ diff --git a/unified.test.mjs b/unified.test.mjs
 +import {readdirSync,mkdtempSync,mkdirSync,cpSync,writeFileSync,readFileSync,existsSync,rmSync,realpathSync} from 'node:fs';
 @@ -12 +12 @@
 - for(const name of ['run.mjs','run-batch.mjs','linux-storage.mjs','build-candidate.mjs','preflight.mjs','workflow.mjs','scheduler.mjs','reports.mjs','catalog.mjs','worker.mjs','desktop-package.mjs','cleanup-success.mjs','windows-queue.mjs','queue.mjs','events.mjs','timing.mjs'])cpSync(new URL(name,import.meta.url),join(root,name));
-+ for(const name of ['host-leases.mjs','linux-pool.mjs','summary.mjs','run.mjs','run-batch.mjs','linux-storage.mjs','build-candidate.mjs','preflight.mjs','workflow.mjs','scheduler.mjs','reports.mjs','catalog.mjs','browser-evidence.mjs','worker.mjs','desktop-package.mjs','desktop-host.mjs','cleanup-success.mjs','windows-queue.mjs','queue.mjs','events.mjs','timing.mjs'])cpSync(new URL(name,import.meta.url),join(root,name));
++ for(const name of ['host-leases.mjs','linux-pool.mjs','summary.mjs','run.mjs','run-batch.mjs','linux-storage.mjs','build-candidate.mjs','preflight.mjs','workflow.mjs','scheduler.mjs','reports.mjs','catalog.mjs','browser-evidence.mjs','worker.mjs','desktop-package.mjs','desktop-host.mjs','cleanup-success.mjs','windows-queue.mjs','windows-inputs.mjs','queue.mjs','events.mjs','timing.mjs'])cpSync(new URL(name,import.meta.url),join(root,name));
 @@ -14 +14 @@
 - for(const name of ['ports.mjs','leases.mjs','queue.mjs','case-modules.mjs','phases.mjs'])cpSync(new URL('./mobile/'+name,import.meta.url),join(root,'mobile',name));
 + for(const name of ['host-identity.mjs','ports.mjs','leases.mjs','queue.mjs','case-modules.mjs','phases.mjs'])cpSync(new URL('./mobile/'+name,import.meta.url),join(root,'mobile',name));
@@ -1091,36 +1091,65 @@ diff --git a/unified.test.mjs b/unified.test.mjs
 diff --git a/windows-queue.mjs b/windows-queue.mjs
 --- a/windows-queue.mjs
 +++ b/windows-queue.mjs
-@@ -30 +30,2 @@
+@@ -5,0 +6 @@
++import {windowsInputPlan} from './windows-inputs.mjs';
+@@ -23 +24 @@
+-  const {winRoot, hosts} = prepared;
++  const {winRoot, hosts, inputs} = prepared;
+@@ -25 +26 @@
+-  const execute = (row, lane) => scheduler.run('windows/' + row.id, {cpu: 1}, () => runCase(row, lane, {context, out, vmOut, winRoot, host: hosts.get(row.version), dispatch, report}), context.resources.mobile?.nextPipeline ? 1 : 0);
++  const execute = (row, lane) => scheduler.run('windows/' + row.id, {cpu: 1}, () => runCase(row, lane, {context, out, vmOut, winRoot, inputs, host: hosts.get(row.version), dispatch, report}), context.resources.mobile?.nextPipeline ? 1 : 0);
+@@ -30 +31,2 @@
 -  await runQueue(selected.filter(row => row.channel === 'web'), windowsJobs, execute, stopped);
 +  const web=selected.filter(row=>row.channel==='web');
 +  await runQueue([...new Set(web.map(row=>row.version))],windowsJobs,async(version,lane)=>{for(const row of web.filter(row=>row.version===version)){if(stopped())break;await execute(row,lane);}},stopped);
-@@ -37,0 +39 @@
+@@ -35 +37 @@
+-  const {root,resources,candidate,fingerprint,mode,read,stopped,windowsJobs}=context;
++  const {root,resources,candidate,mode,read,stopped,windowsJobs}=context;
+@@ -37,0 +40 @@
 +  const desktops = Object.fromEntries(versions.filter(version=>context.windowsDesktopReleases?.[version]).map(version=>[version,context.windowsDesktopReleases[version]]));
-@@ -41 +43 @@
+@@ -41 +44 @@
 -  const probeFiles = ['probe.mjs', 'Windows-hosts.json'].map(name => upload(name, join(root, name === 'probe.mjs' ? 'windows/probe.mjs' : name), 'C:/DSHAcceptance/' + name));
 +  const probeFiles = ['probe.mjs', 'Windows-hosts.json', 'desktop-host.mjs'].map(name => upload(name, join(root, name === 'probe.mjs' ? 'windows/probe.mjs' : name), 'C:/DSHAcceptance/' + name));
-@@ -43 +45 @@
+@@ -43 +46 @@
 -    const result = await dispatch({id, cwd: 'C:/DSHAcceptance', argv: [resources.windows.node, 'C:/DSHAcceptance/probe.mjs',JSON.stringify(versions),JSON.stringify(archives)], files: probeFiles, artifacts: [{name: 'Probe.json', path: 'C:/DSHAcceptance/Probe.json'}]});
 +    const result = await dispatch({id, cwd: 'C:/DSHAcceptance', argv: [resources.windows.node, 'C:/DSHAcceptance/probe.mjs',JSON.stringify(versions),JSON.stringify(archives),JSON.stringify(desktops)], files: probeFiles, artifacts: [{name: 'Probe.json', path: 'C:/DSHAcceptance/Probe.json'}]});
-@@ -53 +55 @@
+@@ -53 +56 @@
 -    if (!archive || stopped()) continue;
 +    if (!archive || desktops[version] || stopped()) continue;
-@@ -79,2 +81,2 @@
+@@ -79,2 +82,2 @@
 -  const hosts = new Map(probe.rows.filter(row => !row.missing).map(row => [row.version, row.path]));
 -  const missing = probe.rows.filter(row => row.missing).map(row => ({version: row.version, reason: preparationFailures.get(row.version) ?? 'Installed Windows host was not found'}));
 +  const hosts = new Map(probe.rows.filter(row => !row.missing).map(row => [row.version, row]));
 +  const missing = probe.rows.filter(row => row.missing).map(row => ({version: row.version, reason: row.reason ?? preparationFailures.get(row.version) ?? 'Installed Windows host was not found'}));
-@@ -93 +95 @@
+@@ -92,6 +95,4 @@
+-  const winRoot = `${guestWorkRoot}/inputs/${fingerprint.slice(0,16)}`;
 -  const common = ['Windows-hosts.json', 'lifecycle-fixture-windows.mjs', 'ConsoleChild.cs', 'ConsoleChild.ps1', 'continue-next-directory-r2.ps1', 'cleanup-success.mjs', 'events.mjs', 'timing.mjs', 'workbench-release.mjs'];
-+  const common = ['desktop-host.mjs','Windows-hosts.json', 'lifecycle-fixture-windows.mjs', 'ConsoleChild.cs', 'ConsoleChild.ps1', 'continue-next-directory-r2.ps1', 'cleanup-success.mjs', 'events.mjs', 'timing.mjs', 'workbench-release.mjs'];
-@@ -95,0 +98 @@
-+  if (Object.keys(desktops).length) uploads.push(upload('electron-web.mjs',join(root,'windows/electron-web.mjs'),winRoot+'/electron-web.mjs'));
-@@ -106 +109,2 @@
+-  const uploads = common.map(name => upload(name, join(root, name), winRoot + '/' + name));
+-  uploads.push(upload('candidate.tgz', candidate, winRoot + '/candidate.tgz'));
+-  uploads.push(upload('prepare.mjs',join(root,'windows/prepare.mjs'),winRoot+'/prepare.mjs'));
+-  for (const driver of new Set(selected.map(row => row.driver))) uploads.push(upload(driver.split('/').at(-1), join(root, driver), winRoot + '/' + driver.split('/').at(-1)));
++  const inputs = windowsInputPlan({root, selected, desktops, candidate, candidateSha256: report.candidate.sha256, hash: context.hash});
++  const winRoot = inputs.scriptRoot;
++  const uploads = inputs.files.map(file => ({...upload(file.name, file.source, file.target, file.sha256), group: file.group}));
++  environment.inputs = {scripts: winRoot, candidate: inputs.candidatePath, store: inputs.store, scriptDigest: inputs.digest};
+@@ -100 +101,3 @@
+-  const prepared = await timer.measure('prepare-tools',()=>dispatch({id: 'prepare-tools', cwd: winRoot, argv: [resources.windows.node,winRoot+'/prepare.mjs',winRoot,JSON.stringify(preparation)], files: uploads,artifacts:[{name:'Preparation.json',path:winRoot+'/Preparation.json'}]})).finally(()=>timer.finish());
++  const prepared = await timer.measure('prepare-tools',()=>dispatch({id: 'prepare-tools', measureFiles: true, cwd: winRoot, argv: [resources.windows.node,winRoot+'/prepare.mjs',winRoot,JSON.stringify(preparation)], files: uploads,artifacts:[{name:'Preparation.json',path:winRoot+'/Preparation.json'}]})).finally(()=>timer.finish());
++  environment.filePreparation = prepared.filePreparation;
++  environment.filePreparationEvidence = join(vmOut, 'prepare-tools.result.json');
+@@ -102 +105 @@
+-  return {winRoot, hosts};
++  return {winRoot, hosts, inputs};
+@@ -106,2 +109,3 @@
 -  const {context, out, vmOut, winRoot, host, dispatch, report} = state;
-+  const {context, out, vmOut, winRoot, host: installation, dispatch, report} = state;
+-  const {resources, candidateVersion, fingerprint, read, save, persist} = context;
++  const {context, out, vmOut, winRoot, inputs, host: installation, dispatch, report} = state;
 +  const host = installation.path;
-@@ -118,0 +123 @@
++  const {resources, candidateVersion, read, save, persist} = context;
+@@ -118 +122,2 @@
+-    const env = {SC_HOST: host, SC_ROOT: winRoot, SC_OUTPUT: task, SC_PACKAGE: winRoot + '/candidate.tgz', SC_PACKAGE_VERSION: candidateVersion, SC_FIXTURE: 'lifecycle-fixture-windows.mjs', SC_PNPM: resources.windows.pnpm, SC_PNPM_STORE: winRoot + '/pnpm-store', SC_PLAYWRIGHT: resources.windows.playwright, SC_PORT: String(27484 + lane * 10), PATH: `T:/SuperCodeWorkbenchAcceptance-20261119/lifecycle-continuation/bin;${runtime.slice(0,runtime.lastIndexOf('/'))};C:/Windows/System32;C:/Windows;C:/SuperCodeTools/Git/cmd`};
++    const env = {SC_HOST: host, SC_ROOT: winRoot, SC_OUTPUT: task, SC_PACKAGE: inputs.candidatePath, SC_PACKAGE_VERSION: candidateVersion, SC_FIXTURE: 'lifecycle-fixture-windows.mjs', SC_PNPM: resources.windows.pnpm, SC_PNPM_STORE: inputs.store, SC_PLAYWRIGHT: resources.windows.playwright, SC_PORT: String(27484 + lane * 10), PATH: `T:/SuperCodeWorkbenchAcceptance-20261119/lifecycle-continuation/bin;${runtime.slice(0,runtime.lastIndexOf('/'))};C:/Windows/System32;C:/Windows;C:/SuperCodeTools/Git/cmd`};
 +    if (installation.desktop) env.SC_DESKTOP_HOST = JSON.stringify(installation.desktop);
 @@ -125,0 +131 @@
 +  assert(final.passed,'Stop and inspect the failed Windows case before reusing its host: '+row.id);
@@ -1162,7 +1191,7 @@ diff --git a/workflow.mjs b/workflow.mjs
 +}
 +
 +const lifecycleDrivers = new Set(['drivers/web-unix.mjs', 'drivers/desktop-macos.mjs', 'drivers/web-windows.mjs', 'drivers/desktop-windows.mjs', 'drivers/next-windows.mjs']);
-+const windowsLifecycleFiles = new Set(['windows-queue.mjs', 'ConsoleChild.cs', 'ConsoleChild.ps1', 'continue-next-directory-r2.ps1', 'lifecycle-fixture-windows.mjs']);
++const windowsLifecycleFiles = new Set(['windows-queue.mjs', 'windows-inputs.mjs', 'ConsoleChild.cs', 'ConsoleChild.ps1', 'continue-next-directory-r2.ps1', 'lifecycle-fixture-windows.mjs']);
 +
 @@ -109 +141 @@
 -  const shared = new Set(['run.mjs','run-batch.mjs','catalog.mjs','events.mjs','timing.mjs','scheduler.mjs','workflow.mjs','preflight.mjs']);
@@ -2235,3 +2264,102 @@ new file mode 100644
 + });
 + return {browser:browser.path,browserSha256:browser.sha256,scripts};
 +}
+diff --git a/windows-inputs.mjs b/windows-inputs.mjs
+new file mode 100644
+--- /dev/null
++++ b/windows-inputs.mjs
+@@ -0,0 +1,24 @@
++import assert from 'node:assert/strict';
++import {createHash} from 'node:crypto';
++import {join} from 'node:path';
++
++const guestRoot = 'C:/DSHAcceptance';
++
++// Scheduling choices do not change executable bytes or the candidate archive.
++export function windowsInputPlan({root, selected, desktops, candidate, candidateSha256, hash}) {
++  assert.match(candidateSha256, /^[a-f0-9]{64}$/);
++  const sources = new Map(['desktop-host.mjs', 'Windows-hosts.json', 'lifecycle-fixture-windows.mjs', 'ConsoleChild.cs', 'ConsoleChild.ps1', 'continue-next-directory-r2.ps1', 'cleanup-success.mjs', 'events.mjs', 'timing.mjs', 'workbench-release.mjs'].map(name => [name, name]));
++  sources.set('prepare.mjs', 'windows/prepare.mjs');
++  if (Object.keys(desktops).length) sources.set('electron-web.mjs', 'windows/electron-web.mjs');
++  for (const {driver} of selected) {
++    const name = driver.split('/').at(-1);
++    assert(!sources.has(name) || sources.get(name) === driver, 'Conflicting Windows driver names: ' + name);
++    sources.set(name, driver);
++  }
++  const scripts = [...sources].sort(([a], [b]) => a.localeCompare(b)).map(([name, source]) => ({name, source: join(root, source), sha256: hash(join(root, source))}));
++  const digest = createHash('sha256').update(JSON.stringify(scripts.map(({name, sha256}) => ({name, sha256})))).digest('hex');
++  const scriptRoot = guestRoot + '/inputs/scripts/' + digest;
++  const candidatePath = guestRoot + '/inputs/candidates/' + candidateSha256 + '.tgz';
++  return {scriptRoot, candidatePath, store: guestRoot + '/cache/pnpm-store', digest,
++    files: [...scripts.map(file => ({...file, target: scriptRoot + '/' + file.name, group: 'fixed'})), {name: 'candidate.tgz', source: candidate, target: candidatePath, sha256: candidateSha256, group: 'perRun'}]};
++}
+diff --git a/windows-inputs.test.mjs b/windows-inputs.test.mjs
+new file mode 100644
+--- /dev/null
++++ b/windows-inputs.test.mjs
+@@ -0,0 +1,65 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {createHash} from 'node:crypto';
++import {windowsInputPlan} from './windows-inputs.mjs';
++const digest=text=>createHash('sha256').update(text).digest('hex');
++const base={root:'/test/runner',selected:[{version:'one',driver:'drivers/web-windows.mjs'}],desktops:{},candidate:'/test/candidate.tgz',candidateSha256:digest('candidate'),hash:digest};
++test('scheduling and plugin updates reuse scripts and package store while candidate bytes have one path',()=>{
++ const first=windowsInputPlan(base),schedule=windowsInputPlan({...base,selected:[{version:'two',driver:'drivers/web-windows.mjs'},{version:'one',driver:'drivers/web-windows.mjs'}],fingerprint:'changed',windowsJobs:2});
++ assert.deepEqual(schedule,first);
++ const next=windowsInputPlan({...base,candidate:'/other/new.tgz',candidateSha256:digest('new')});
++ assert.equal(next.scriptRoot,first.scriptRoot);assert.equal(next.store,first.store);assert.notEqual(next.candidatePath,first.candidatePath);
++ assert(first.files.every(file=>file.target!==file.source));assert.equal(first.files.filter(file=>file.group==='perRun').length,1);
++});
++test('driver or mapping changes invalidate script root without duplicating candidate or package store',()=>{
++ const first=windowsInputPlan(base);
++ for(const name of ['web-windows.mjs','Windows-hosts.json']){
++  const changed=windowsInputPlan({...base,hash:path=>digest(path+(path.endsWith(name)?'changed':''))});
++  assert.notEqual(changed.scriptRoot,first.scriptRoot);assert.equal(changed.candidatePath,first.candidatePath);assert.equal(changed.store,first.store);
++ }
++ const desktop=windowsInputPlan({...base,desktops:{one:{path:'desktop'}}});
++ assert(desktop.files.some(row=>row.name==='electron-web.mjs'));
++ assert.equal(desktop.candidatePath,first.candidatePath);
++});
++test('different source roots with identical bytes share identity and conflicting basenames are rejected',()=>{
++ const options={...base,hash:path=>digest(path.split('/').at(-1))};
++ assert.equal(windowsInputPlan(options).scriptRoot,windowsInputPlan({...options,root:'/another/runner'}).scriptRoot);
++ assert.throws(()=>windowsInputPlan({...base,selected:[...base.selected,{driver:'other/web-windows.mjs'}]}),/Conflicting Windows driver/);
++ assert.throws(()=>windowsInputPlan({...base,candidateSha256:'../invalid'}));
++});
++
++test('Windows queue sends content-addressed inputs and shares its package store across selections',async t=>{
++ const {mkdtemp,mkdir,writeFile,rm}=await import('node:fs/promises');
++ const {readFileSync}=await import('node:fs');
++ const {tmpdir}=await import('node:os');
++ const {join}=await import('node:path');
++ const {runWindows}=await import('./windows-queue.mjs');
++ const directory=await mkdtemp(join(tmpdir(),'windows-queue-inputs-'));t.after(()=>rm(directory,{recursive:true,force:true}));
++ const roots=[];
++ async function execute(name,windowsJobs,version,candidate){
++  const out=join(directory,name),vmOut=join(out,'vm');await mkdir(vmOut,{recursive:true});
++  const jobs=[],candidateHash=digest(candidate),row={id:'win32-web-'+version,platform:'win32',channel:'web',version,driver:'drivers/web-windows.mjs'};
++  const session={directory:vmOut,start:async()=>({concurrency:2}),upload:(source,path,id,sha256=digest(source))=>({source,path,id,sha256}),dispatch:async job=>{
++   jobs.push(job);
++   if(job.id==='environment')await writeFile(join(vmOut,'environment.Probe.json'),JSON.stringify({rows:[{version,path:'C:/Hosts/'+version}]}));
++   if(job.id===row.id)await writeFile(join(vmOut,row.id+'.artifact-Result.json'),JSON.stringify({passed:true,archiveSha256:candidateHash}));
++   return {code:0,filePreparation:job.measureFiles?{fixed:{hits:12},perRun:{hits:1}}:undefined};
++  }};
++  const report={candidate:{sha256:candidateHash},environment:[],rows:[],cleanup:[]};
++  // Production callbacks publish synchronously; retain that contract in the fixture.
++  const {writeFileSync}=await import('node:fs');
++  const context={root:'/runner',resources:{windows:{node:'C:/Node/node.exe',pnpm:'C:/pnpm.cjs'}},candidate,candidateVersion:'0.5.0',fingerprint:name,mode:'run',session,windowsJobs,stopped:()=>false,scheduler:{run:(_id,_budget,operation)=>operation()},hash:digest,
++   read:file=>file.endsWith('Windows-hosts.json')?{[version]:'C:/Hosts/'+version}:JSON.parse(readFileSync(file)),save:(file,value)=>writeFileSync(file,JSON.stringify(value)),persist:()=>{}};
++  await runWindows(context,out,[row],report);
++  assert.equal(report.rows[0].passed,true);assert(report.cleanup.every(row=>row.passed));
++  const preparation=jobs.find(job=>job.id==='prepare-tools'),actual=jobs.find(job=>job.id===row.id);
++  assert.equal(preparation.measureFiles,true);assert.equal(preparation.files.filter(file=>file.group==='perRun').length,1);
++  assert.equal(actual.env.SC_PACKAGE,preparation.files.find(file=>file.id==='candidate.tgz').path);
++  assert.equal(actual.env.SC_ROOT,preparation.cwd);assert.equal(report.environment[0].inputs.store,actual.env.SC_PNPM_STORE);
++  roots.push({preparation,actual,report});
++ }
++ await execute('one',1,'version-one','candidate-a');await execute('different-selection',2,'version-two','candidate-a');await execute('new-candidate',1,'version-one','candidate-b');
++ assert.equal(roots[0].actual.env.SC_ROOT,roots[1].actual.env.SC_ROOT);assert.equal(roots[0].actual.env.SC_ROOT,roots[2].actual.env.SC_ROOT);
++ assert.equal(roots[0].actual.env.SC_PACKAGE,roots[1].actual.env.SC_PACKAGE);assert.notEqual(roots[0].actual.env.SC_PACKAGE,roots[2].actual.env.SC_PACKAGE);
++ assert.equal(new Set(roots.map(row=>row.actual.env.SC_PNPM_STORE)).size,1);
++});

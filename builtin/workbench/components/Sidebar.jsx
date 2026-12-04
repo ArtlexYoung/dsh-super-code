@@ -40,7 +40,7 @@ export function Sidebar({ workbench, Button, Select, t, layout, persistLayout, c
       {key === 'quick' ? <QuickConversations items={items} workbench={workbench} Button={Button} t={t} open={open.quick} toggle={() => toggle(key)} />
         : key === 'changes' ? <FileChanges workbench={workbench} Button={Button} Select={Select} t={t} expanded={open.changes} toggle={() => toggle(key)} />
         : <>{key === 'conversation' ? <div className="sc-wb-conversation-heading">{collapse}
-          <ConversationTypography layout={layout} pane={conversationPane} persist={persistLayout} t={t} />
+          <ConversationTypography layout={layout} persist={persistLayout} t={t} />
         </div> : collapse}
           <div id={`${id}-${key}-content`} hidden={!open[key]} ref={key === 'conversation' ? conversationPane : undefined}
             className={key === 'conversation' ? 'sc-wb-right-content sc-wb-conversation-pane' : 'sc-wb-right-content'}>{key === 'conversation' ? conversation : learning}</div></>}

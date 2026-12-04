@@ -3,7 +3,7 @@ import { conversationTextLimits } from '../layout.js';
 import { message } from '../locales.js';
 import { Icon } from './Icon.jsx';
 
-function TypographyInput({ label, value, limit, automaticValue, change, t }) {
+function TypographyInput({ label, value, limit, change, t }) {
   const [draft, setDraft] = useState(null);
   const field = useRef(null);
   const { min, max, step } = limit;
@@ -15,9 +15,13 @@ function TypographyInput({ label, value, limit, automaticValue, change, t }) {
   }, [change, min, max, step]);
   const adjust = useCallback(direction => {
     const parsed = draft?.trim() ? Number(draft.replace(',', '.')) : NaN;
-    const current = Number.isFinite(parsed) ? parsed : value ?? automaticValue();
-    commit(current + direction * step);
-  }, [draft, value, automaticValue, commit, step]);
+    const current = Number.isFinite(parsed) ? parsed : value;
+    if (current === null) return commit(direction > 0 ? min : null);
+    const minimumStep = Math.round(min / step);
+    const currentStep = Math.max(minimumStep, Math.min(Math.round(max / step), Math.round(current / step)));
+    const nextStep = currentStep + direction;
+    commit(nextStep < minimumStep ? null : nextStep * step);
+  }, [draft, value, commit, min, max, step]);
 
   useEffect(() => {
     const element = field.current;
@@ -52,7 +56,7 @@ function TypographyInput({ label, value, limit, automaticValue, change, t }) {
   </div>;
 }
 
-export function ConversationTypography({ layout, pane, persist, t }) {
+export function ConversationTypography({ layout, persist, t }) {
   const typography = useSyncExternalStore(layout.subscribe, () => layout.snapshot().conversationText);
   const update = (patch) => {
     const current = layout.snapshot().conversationText;
@@ -60,12 +64,11 @@ export function ConversationTypography({ layout, pane, persist, t }) {
     layout.change({ conversationText: patch });
     persist();
   };
-  const automaticValue = (property, fallback) => () => parseFloat(pane.current.style.getPropertyValue(property)) || fallback;
   return <div className="sc-wb-conversation-typography" role="group" aria-label={t('conversationTextSettings')}>
     <TypographyInput label={t('conversationFontSize')} value={typography.fontSize} limit={conversationTextLimits.fontSize}
-      automaticValue={automaticValue('--wb-conversation-font-size', 14)} change={fontSize => update({ fontSize })} t={t} />
+      change={fontSize => update({ fontSize })} t={t} />
     <TypographyInput label={t('conversationLineHeight')} value={typography.lineHeight} limit={conversationTextLimits.lineHeight}
-      automaticValue={automaticValue('--wb-conversation-line-height', 1.6)} change={lineHeight => update({ lineHeight })} t={t} />
+      change={lineHeight => update({ lineHeight })} t={t} />
     {(typography.fontSize !== null || typography.lineHeight !== null) && <button type="button" className="sc-wb-conversation-auto"
       title={t('conversationTextReset')} aria-label={t('conversationTextReset')} onClick={() => update({ fontSize: null, lineHeight: null })}><Icon name="refresh" /></button>}
   </div>;

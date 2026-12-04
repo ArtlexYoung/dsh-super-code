@@ -158,16 +158,38 @@ try {
       assert.equal(await font.inputValue(), '');
       assert.equal(await spacing.inputValue(), '');
       await heading.getByRole('button', { name: '增大字号' }).click();
-      assert.equal(await font.inputValue(), '13');
-      await font.hover();
-      await page.mouse.wheel(0, -120);
-      await page.waitForFunction(() => document.querySelector('.sc-wb-conversation-adjustment input').value === '14');
+      assert.equal(await font.inputValue(), '10');
+      await heading.getByRole('button', { name: '减小字号' }).click();
+      assert.equal(await font.inputValue(), '');
+      const wheelValue = async (field, index, delta, value) => {
+        await field.hover();
+        await page.mouse.wheel(0, delta);
+        await page.waitForFunction(({ index, value }) =>
+          document.querySelectorAll('.sc-wb-conversation-adjustment input')[index].value === value, { index, value });
+      };
+      await wheelValue(font, 0, -120, '10');
+      await wheelValue(font, 0, -120, '11');
+      await wheelValue(font, 0, 120, '10');
+      await wheelValue(font, 0, 120, '');
+      await wheelValue(spacing, 1, -120, '1');
+      const answer = page.locator('.fixture-markdown p').filter({ hasText: '回答正文' });
+      await page.waitForFunction(() => {
+        const style = getComputedStyle(document.querySelector('.fixture-chat .fixture-markdown p'));
+        return parseFloat(style.lineHeight) === parseFloat(style.fontSize);
+      });
+      await page.reload();
+      await spacing.waitFor();
+      assert.equal(await spacing.inputValue(), '1');
+      await wheelValue(spacing, 1, 120, '');
+      await spacing.press('ArrowUp');
+      assert.equal(await spacing.inputValue(), '1');
+      await spacing.press('ArrowDown');
+      assert.equal(await spacing.inputValue(), '');
+      await font.fill('14');
+      await font.press('Enter');
       await spacing.fill('1.9');
       await spacing.press('Enter');
-      await spacing.hover();
-      await page.mouse.wheel(0, 120);
-      await page.waitForFunction(() => document.querySelectorAll('.sc-wb-conversation-adjustment input')[1].value === '1.8');
-      const answer = page.locator('.fixture-markdown p').filter({ hasText: '回答正文' });
+      await wheelValue(spacing, 1, 120, '1.8');
       await answer.evaluate(node => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       const computed = await answer.evaluate(node => ({ font: getComputedStyle(node).fontSize, line: parseFloat(getComputedStyle(node).lineHeight) }));
       assert.equal(computed.font, '14px');

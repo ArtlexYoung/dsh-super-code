@@ -5,7 +5,7 @@ const paneDefaults = { conversation: true, quick: false, changes: false, learnin
 export const sidebarMinimum = 70;
 export const conversationTextLimits = {
   fontSize: { min: 10, max: 32, step: 1 },
-  lineHeight: { min: 1.2, max: 2.4, step: .1 },
+  lineHeight: { min: 1, max: 2.4, step: .1 },
 };
 const autoConversationText = { fontSize: null, lineHeight: null };
 

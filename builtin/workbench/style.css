@@ -337,6 +337,15 @@ body[data-ds-dark-theme] .sc-workbench[data-palette=vscode]{
 }
 .sc-wb-host-chat{min-width:0;font:var(--dsw-font-body,normal var(--wb-host-chat-size,14px)/1.5 system-ui);color:var(--dsw-alias-label-primary,inherit);overflow-wrap:anywhere}
 .sc-wb-host-chat > :where(:only-child){flex:1;min-width:0;min-height:0}
+/* Keep the native rail in the gutter shared with the composer. */
+.sc-wb-host-chat :has(> nav[data-wb-turn-rail]){display:block}
+.sc-wb-host-chat nav[data-wb-turn-rail]{display:block;right:1px;width:14px}
+.sc-wb-host-chat nav[data-wb-turn-rail=inside]{right:calc(1px - (var(--dsh-composer-side-clearance, 16px) + 16px))}
+[data-wb-inset-aligned] .sc-wb-host-chat nav[data-wb-turn-rail=inside]{right:calc(1px - var(--wb-transcript-right))}
+.sc-wb-host-chat nav[data-wb-turn-rail] button,
+.sc-wb-host-chat nav[data-wb-turn-rail] button::before,
+.sc-wb-host-chat nav[data-wb-turn-rail] button::after{max-inline-size:100%}
+.sc-wb-host-chat nav[data-wb-turn-rail]>[role=tooltip]{width:min(300px,calc(100cqw - 48px))}
 [data-wb-inset-aligned] [data-wb-chat-transcript] {
   padding-left: var(--wb-transcript-left);
   padding-right: var(--wb-transcript-right);
@@ -441,9 +450,11 @@ body[data-ds-dark-theme] .sc-workbench[data-palette=vscode]{
 .sc-wb-code-history .sc-wb-git-notice{flex:none;margin:0;display:flex;align-items:center;gap:8px}
 .sc-wb-conversation .dsh-super-code-detail-message summary .dsh-super-code-detail-entry-label{font-size:10px}
 .sc-wb-question-nav{display:flex;align-items:center;gap:6px;flex:none;min-width:0;padding:5px 9px;border-bottom:1px solid var(--wb-line);background:var(--wb-chrome)}
+.sc-wb-question-label{flex:none;white-space:nowrap;color:var(--wb-muted);font-size:11px}
 .sc-wb-question-nav>.dsh-super-code-select{flex:1;min-width:0}
 .sc-wb-question-nav>button{flex:none;font-size:11px;min-height:26px;padding:3px 6px}
 .sc-wb-question-nav .dsh-super-code-select .dsh-super-code-select-trigger{height:26px;min-height:26px;font-size:10.5px;padding-block:3px}
+.sc-wb-question-nav .dsh-super-code-select-option>span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .sc-wb-conversation .sc-wb-question>summary{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 6px}
 .sc-wb-question>summary .dsh-super-code-detail-entry-label,.sc-wb-question-preview{grid-column:1 / -1}
 .sc-wb-question-preview{font-size:var(--wb-chat-size);line-height:1.65;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}

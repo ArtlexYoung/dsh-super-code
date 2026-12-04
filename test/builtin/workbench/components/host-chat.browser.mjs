@@ -28,6 +28,15 @@ body {
 .fixture-transcript {flex:1;min-height:0;overflow:auto;scrollbar-width:none;padding-inline:24px}
 .fixture-transcript > [data-chat-flow] {width:100%;max-width:448px;margin-inline:auto}
 .fixture-input {box-sizing:border-box;align-self:center;width:calc(100% - 16px);max-width:480px}
+.fixture-chat[data-fixture-rail] {container-type:inline-size;position:relative;--dsh-composer-side-clearance:8px}
+.fixture-rail-slot {height:0;z-index:1;pointer-events:none}
+[data-fixture-rail=inside] .fixture-rail-slot {position:sticky;top:0}
+[data-fixture-rail=outside] .fixture-rail-slot {position:absolute;inset:0 0 auto}
+.fixture-turn-rail {--turn-rail-band:200px;position:absolute;top:60px;right:12px;width:28px;pointer-events:auto}
+.fixture-turn-rail button {display:block;width:100%;padding:0}
+@container (max-width:900px){
+  [data-fixture-rail=inside] .fixture-rail-slot,[data-fixture-rail=outside] .fixture-turn-rail {display:none}
+}
 .fixture-user,.fixture-input {font-size:var(--dsh-content-font-size,14px)}
 .fixture-status {font-size:var(--dsh-content-font-size-secondary,13px)}
 .fixture-markdown {font:var(--dsw-font-markdown-base)}
@@ -52,6 +61,51 @@ try {
   const engine = process.env.SC_TEST_BROWSER === 'webkit' ? webkit : chromium;
   const browser = await engine.launch({ headless: true });
   try {
+    for (const placement of ['outside', 'inside']) {
+      await test(`对话记录可搜索，宿主轮次导航可在窄栏跳转（${placement}）`, async () => {
+        const page = await browser.newPage({ viewport: { width: 1400, height: 750 }, reducedMotion: 'reduce' });
+        try {
+          await page.goto(`http://127.0.0.1:${server.address().port}/?host-chat&rail=${placement}`);
+          const chat = page.locator('.sc-wb-host-chat');
+          const transcript = chat.locator('.fixture-transcript');
+          const history = page.getByRole('combobox', { name: '对话记录' });
+          const rail = chat.getByRole('navigation', { name: '轮次导航' });
+          for (const width of [420, 260]) {
+            await page.evaluate(width => window.test.controller.layout.change({ reading: width, conversationText: { answerInset: 0 } }), width);
+            await page.waitForFunction(width => document.querySelector('.sc-wb-host-chat').clientWidth === width &&
+              document.querySelector('.sc-wb-conversation-pane').hasAttribute('data-wb-inset-aligned'), width);
+            const bounds = await chat.evaluate(node => {
+              const flow = node.querySelector('[data-chat-flow]').getBoundingClientRect();
+              const input = node.querySelector('textarea').getBoundingClientRect();
+              const rail = node.querySelector('nav').getBoundingClientRect();
+              const scrollport = node.querySelector('.fixture-transcript');
+              return { left: flow.left - input.left, right: flow.right - input.right,
+                clearance: node.getBoundingClientRect().right - rail.right, width: rail.width,
+                overflow: scrollport.scrollWidth - scrollport.clientWidth };
+            });
+            assert.deepEqual(bounds, { left: 0, right: 0, clearance: 1, width: 14, overflow: 0 });
+          }
+          await history.click();
+          const filter = page.getByRole('searchbox', { name: '搜索已载入的提问' });
+          await filter.fill('找不到的提问');
+          await page.getByText('没有找到匹配的提问').waitFor();
+          await filter.fill('末尾关键词');
+          assert.equal(await page.getByRole('option').count(), 1);
+          await filter.press('Enter');
+          assert.equal(await history.getAttribute('data-value'), 'history-2');
+          const offset = key => transcript.evaluate((node, key) =>
+            node.querySelector(`[data-chat-anchor-key="${key}"]`).getBoundingClientRect().top - node.getBoundingClientRect().top, key);
+          assert.ok(Math.abs(await offset('history-2') - 24) <= 1);
+          await page.getByRole('button', { name: '查看回复', exact: true }).click();
+          assert.ok(Math.abs(await offset('reply-2') - 24) <= 1);
+          await rail.getByRole('button', { name: '第 1 轮' }).click();
+          await page.waitForFunction(() => document.querySelector('.sc-wb-question-nav [role=combobox]').dataset.value === 'history-1');
+          assert.ok(Math.abs(await offset('history-1') - 24) <= 1);
+        } finally {
+          await page.close();
+        }
+      });
+    }
     await test('宿主会话随侧栏宽度调整字号，并保留正常的输入和滚动', async () => {
       const page = await browser.newPage({ viewport: { width: 1400, height: 850 }, reducedMotion: 'reduce' });
       const errors = [];

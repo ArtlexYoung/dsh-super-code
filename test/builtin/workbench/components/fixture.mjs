@@ -5,9 +5,11 @@ import{createWorkspaceSession}from'./builtin/workbench/session.js';
 import{searchMatches,locationBatches,searchPathFilter,searchText}from'./src/workbench/search-query.ts';
 import{Workbench}from'./builtin/workbench/components/Workbench.jsx';import{createWorkbench}from'./builtin/workbench/controller.js';
 import{SafeMarkdown}from'./builtin/workbench/windows/markdown.jsx';import{zh,en}from'./builtin/workbench/locales.js';import css from'./builtin/workbench/style.css';import fontStyles from './builtin/workbench/fonts/style.js';
+import{zh as sharedZh,en as sharedEn}from'./builtin/ui/locale.js';
 const style=document.createElement('style');style.textContent=fontStyles+css;document.head.append(style);let language='zh';const answerRequests=[];
 const query=new URLSearchParams(location.search);
 const t=k=>(language==='zh'?zh:en)[k]||k;
+const conversationT=k=>(language==='zh'?sharedZh:sharedEn)[k]||k;
 const texts={'a.ts':'/** Adds an amount. @param value the amount */\\nexport function add(value: number): number { return value + 1; }\\nadd(2);',
 'b.ts':'/** Another add. */\\nexport function add(value: string): string { return value; }', 'folder/test.py':'def example():\\n    return 1'};
 if(query.has('recovery')){texts['a.ts']+='\\n'+'// long file '+('reading '.repeat(35)+'\\n').repeat(200);for(const [path,value]of Object.entries(JSON.parse(sessionStorage.getItem('recovery-test-disk')||'{}'))){if(value===null)delete texts[path];else texts[path]=value}}
@@ -82,8 +84,14 @@ const diagram = ${JSON.stringify(`token → embed(2048) → repeat×4 (8192)
 └───────────────────────────────────────────────┘
   ↓
 GR混合(只读) → 2048 → 预测头`)};
-function HostChat(){return <article className='fixture-chat'>
-  <div className='fixture-transcript'><div data-chat-flow=''>
+function TurnRail(){return <div className='fixture-rail-slot'><nav aria-label='轮次导航' className='fixture-turn-rail'>
+  {[1,2].map(turn=><button key={turn} aria-label={'第 '+turn+' 轮'} onClick={event=>{
+    const transcript=event.currentTarget.closest('article').querySelector('.fixture-transcript');
+    const target=transcript.querySelector('[data-chat-anchor-key="history-'+turn+'"]');
+    transcript.scrollTop+=target.getBoundingClientRect().top-transcript.getBoundingClientRect().top-24;
+  }}>−</button>)}
+</nav></div>}
+function HostChat(){const rail=query.get('rail');const rows=<>
     <p className='fixture-user'>用户消息</p>
     <div className='fixture-markdown'><h2>回答标题</h2><p>回答正文</p>
       <p>{'unbroken_link_'.repeat(40)}</p>
@@ -92,11 +100,20 @@ function HostChat(){return <article className='fixture-chat'>
       {query.has('diagram') && <><SafeMarkdown text={diagram}/><pre><code>{diagram}</code></pre>
         <div data-message-bubble=""><span>{diagram}</span></div></>}
     </div>
-    {Array.from({length:25},(_,i)=><p key={i}>历史消息 {i}</p>)}
+    {Array.from({length:rail ? 45 : 25},(_,i)=>{
+      if(rail && i===2) return <p key={i} data-chat-flow-kind='user' data-chat-anchor-key='history-1'>第一个历史问题</p>;
+      if(rail && i===15) return <p key={i} data-chat-flow-kind='user' data-chat-anchor-key='history-2'>{'很长的提问内容'.repeat(15)} 搜索末尾关键词</p>;
+      if(rail && i===18) return <p key={i} data-chat-flow-kind='assistant-step' data-chat-anchor-key='reply-2'>第二个问题的回复</p>;
+      return <p key={i}>历史消息 {i}</p>;
+    })}
     <p className='fixture-status'>工具状态</p>
+  </>;return <article className='fixture-chat' data-fixture-rail={rail}>
+  {rail==='outside' && <TurnRail/>}
+  <div className='fixture-transcript'>{rail==='inside' && <TurnRail/>}<div data-chat-flow=''>
+    {rail==='outside' ? <div data-slot='conversation.chat.flow'>{rows}</div> : rows}
   </div></div>
   <textarea aria-label='宿主输入框' className='fixture-input' data-composer-card=''/>
 </article>}
-function render(){root.render(<Workbench workbench={controller} Button={Button} Select={Select} Conversation={Conversation} hostChat={query.has('host-chat') ? <HostChat/> : undefined} MarkdownText={SafeMarkdown} sessionId='demo' t={t}/>)}render();
+function render(){root.render(<Workbench workbench={controller} Button={Button} Select={Select} Conversation={Conversation} conversationT={conversationT} hostChat={query.has('host-chat') ? <HostChat/> : undefined} MarkdownText={SafeMarkdown} sessionId='demo' t={t}/>)}render();
 window.draftWrite={hold:()=>{draftWrite=Promise.withResolvers()},release:()=>{draftWrite?.resolve();draftWrite=null}};
 window.test={controller,texts,draftStore:query.has('drafts')?createDraftStore(query.get('drafts')):null,readAborted:path=>readSignals.get(path)?.aborted,holdSave:()=>{let release;saveStarted=false;const promise=new Promise(resolve=>{release=resolve});saveGate={promise,release}},saveStarted:()=>saveStarted,releaseSave:()=>{saveGate?.release();saveGate=null},holdRead:path=>{let release;const promise=new Promise(resolve=>{release=resolve});readGates.set(path,{promise,release})},releaseReads:()=>{for(const gate of readGates.values())gate.release();readGates.clear()},external:(path,text)=>{texts[path]=text;versions[path]='v'+(++revision)},answerRequests,answer:result=>answerRequests.at(-1).resolve(result||{kind:'ask',text:'选区返回加法的结果。'}),theme:(palette,dark)=>{document.body.toggleAttribute('data-ds-dark-theme',dark);return controller.settings({...controller.snapshot().preferences,palette})},locale:()=>{language='en';render()},dispose:()=>{root.unmount();controller.dispose()}};`;

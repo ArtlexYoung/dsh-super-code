@@ -31,13 +31,16 @@ export function questionAtPosition(log, questions, destination) {
   return questions[Math.max(0, first - 1)]?.seq
 }
 
-export function QuestionNavigation({ questions, selected, jump, t }) {
+export function QuestionNavigation({ questions, selected, jump, t, label }) {
   if (!questions.length) return null
-  const current = questions.find(item => String(item.seq) === selected) || questions[0]
-  return React.createElement('nav', { className: 'sc-wb-question-nav', 'aria-label': text(t, 'workbench.questions') },
-    React.createElement(SelectControl, { label: text(t, 'workbench.questions'), value: String(current.seq),
-      choices: questions.map((item, index) => [String(item.seq), `${index + 1}. ${item.text.replace(/\s+/g, ' ').slice(0, 72)}`]),
-      onChange: value => jump(Number(value), Number(value)) }),
+  const current = questions.find(item => item.seq === selected || String(item.seq) === selected) || questions[0]
+  const name = label ?? text(t, 'workbench.questions')
+  return React.createElement('nav', { className: 'sc-wb-question-nav', 'aria-label': name },
+    label && React.createElement('span', { className: 'sc-wb-question-label', 'aria-hidden': true }, label),
+    React.createElement(SelectControl, { label: name, value: current.seq,
+      searchPlaceholder: text(t, 'workbench.searchQuestions'), emptyText: text(t, 'workbench.noMatchingQuestions'),
+      choices: questions.map((item, index) => [item.seq, `${index + 1}. ${item.text.replace(/\s+/g, ' ').trim()}`]),
+      onChange: value => jump(value, value) }),
     React.createElement(ActionButton, { type: 'button', disabled: current.replySeq === undefined,
       title: text(t, current.replySeq === undefined ? 'workbench.noReply' : 'workbench.replyHint'),
       onClick: () => jump(current.replySeq, current.seq) }, text(t, 'workbench.viewReply')))

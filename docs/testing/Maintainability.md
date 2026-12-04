@@ -53,6 +53,8 @@
 
 `status --output=/运行目录` 只读短摘要。`finished + incomplete` 表示就绪任务已结束而验收有缺口；相同条件继续请求不再重开环境。恢复前先记录条件变化，使用 `--resume-condition=/条件.json`；明确失败用 `--retry=ID,...`。行为输入变化使用新目录，保留旧证据。`Recovery.json` 和导出暂存目录要求先核对副作用，不能盲目删除。
 
+手机队列恢复专项可使用 `--interrupt-after=phone-allow`，在已选择场景的成功完整收据写入后暂停派发。外部监督程序等待通道目录的 `InterruptionReady.json`，再向本轮统一入口发送SIGTERM；30秒内未收到信号会失败。确认中断退出和清理成功后，保留原候选、场景、参数及输出目录，加真实的 `--resume-condition` 续跑；原收据应保持不变，完成后再次执行不新增attempt。这个开关不用于普通验收。当前恢复实测保存在独立证据中，历史 `queue-resume` 总项尚未接入统一汇总，仍保留缺口。
+
 查看本次可执行矩阵，用 `plan --scope=current --compact`；执行同一矩阵，用 `run --scope=current`。两者均沿用相同的候选和源码证据参数。包含 macOS 原生桌面时加 `--allow-foreground`。摘要列出当前用例数和范围外的历史定义数，完整清单可省略 `--compact` 查看。默认 `--scope=all` 也列出缺执行器的历史用例。
 
 Windows输入分别保存：候选tgz使用完整包SHA作为名称，脚本使用内容摘要作为目录，pnpm缓存由验收环境共用。改变并发数或所选用例不会复制同一个候选；改变候选不会重建未变脚本和缓存。Windows环境收据的 `inputs`、`filePreparation` 记录路径、命中及下载字节；该计量只覆盖执行脚本与候选包，控制消息、宿主清点及结果回传另计。旧测试目录和证据保留。

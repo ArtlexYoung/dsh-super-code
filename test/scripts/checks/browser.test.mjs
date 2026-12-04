@@ -94,9 +94,11 @@ test('unified browser checks bind external files before reuse and detect changes
   assert.equal(reused.checks[0].execution, 'reused');
   await writeFile(style, 'broken');
   const changed = await runChecks({ root: workspace, mode: 'browser', output: join(workspace, 'changed'), previous: first.reportPath });
+  t.after(() => rm(changed.testRoot, { recursive: true, force: true }));
   assert.equal(changed.outcome, 'failed'); assert.equal(changed.checks[0].execution, 'fresh');
   await writeFile(style, 'expected'); process.env.SC_TEST_MUTATE = '1';
   const during = await runChecks({ root: workspace, mode: 'browser', output: join(workspace, 'during'), previous: first.reportPath });
+  t.after(() => rm(during.testRoot, { recursive: true, force: true }));
   assert.equal(during.outcome, 'failed'); assert.match(during.error, /Browser inputs changed during checks/);
   assert.equal(summarize(during).browserReuse.eligible, false);
 });

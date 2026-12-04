@@ -225,8 +225,11 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
     const stillCurrent = () => diskRequest === request && current === file && project === target && target.documents.get(file) === doc && doc.version === version;
     try {
       const encoding = doc.large?.encoding ?? doc.encoding;
-      const result = await untilAborted(() => readForRefresh(file, doc, encoding, request.signal), request.signal);
-      if (!stillCurrent() || result.version === version) return;
+      const result = await untilAborted(async () => {
+        const changed = await api.openChangedFile?.(file, version, encoding === 'gbk' ? encoding : undefined, request.signal);
+        return changed === undefined ? readForRefresh(file, doc, encoding, request.signal) : changed;
+      }, request.signal);
+      if (!stillCurrent() || !result || result.version === version) return;
       // A keystroke or another view can change the buffer while the disk read is in flight.
       // Keep those edits on their original save version so the normal comparison can merge them.
       if (doc.dirty) {
@@ -585,13 +588,18 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
     const abort = new AbortController();
     projectWatcher = abort;
     let watching = false, ready = false;
-    const focused = () => { if (ready && !watching) refreshFromWatcher(); };
+    const focused = () => { if (ready && !watching) { files.reset(); refreshFromWatcher(); } };
     globalThis.addEventListener?.('focus', focused, { signal: abort.signal });
     void (async () => {
       try {
         for await (const event of api.projectChanges(abort.signal)) {
           if (event.kind === 'ready') { ready = true; watching = event.watching; }
-          if (event.kind === 'invalidate') { watching = event.watching ?? watching; refreshFromWatcher(); }
+          if (event.kind === 'invalidate') {
+            watching = event.watching ?? watching;
+            if (event.names) files.invalidate(event.names);
+            else files.reset();
+            if (event.indexChanged !== false) refreshFromWatcher();
+          }
         }
       } catch { /* 刷新仍可通过窗口焦点和手动入口向宿主请求当前状态。 */ }
       if (!abort.signal.aborted) watching = false;
@@ -600,7 +608,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
   async function refresh(force = true) {
     if (operation) throw new Error('WORKBENCH_FILE_BUSY');
     if (sharedIndex) { await list(''); await updateIndex(); return; }
-    files.reset();
+    if (force) files.reset();
     scanning?.abort(); const abort = new AbortController(); scanning = abort;
     const target = project;
     const waitForFileChanges = async () => {
@@ -908,7 +916,11 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
           const paths = fileEdit ? [input.path] : [...target.documents.keys()];
           try { await syncGitFiles(target, paths); }
           catch (error) { if (project === target && binding === ready) publish({ error: message(t, 'gitSyncFailed', { error: errorText(error, t) }) }); }
-          finally { if (project === target && binding === ready) files.reset(); }
+          finally {
+            if (project === target && binding === ready) {
+              if (fileEdit) files.invalidate(paths); else files.reset();
+            }
+          }
         }
       }
     });
@@ -1018,7 +1030,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
     const abort = new AbortController(), finished = new Promise(resolve => { finish = resolve; });
     operation = { abort, finished };
     const target = project, destination = 'destination' in input ? input.destination : input.path;
-    let attempted = false;
+    let attempted = false, completed = false;
     try {
       await navigation; await saving; abort.signal.throwIfAborted();
       if (project !== target || binding !== ready) throw new Error('WORKBENCH_PROJECT_CHANGED');
@@ -1027,15 +1039,20 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
         assistant.switchFile(); editor?.readonly(true);
       }
       attempted = true;
-      return await operateFiles(editing, input, abort.signal);
+      const result = await operateFiles(editing, input, abort.signal);
+      completed = true;
+      return result;
     } finally {
-      if (attempted && !abort.signal.aborted && project === target && binding === ready) {
+      if (attempted && !abort.signal.aborted && project === target && binding === ready &&
+          !(completed && ['trash', 'move'].includes(input.action))) {
         for (const path of new Set([input.path, destination].map(path => path.split('/').slice(0, -1).join('/')))) {
           try { await list(path, abort.signal); } catch (error) { fail(error); }
-          if (input.action !== 'move') target.publish({ kind: 'directory', path, source: origin });
+          if (input.action !== 'move') target.publish({ kind: 'directory', path, names: input.action === 'format' ? undefined : [destination], source: origin });
         }
-        files.reset(); changes.invalidate();
+        if (input.action === 'move') files.invalidate([input.path, destination]);
+        else if (input.action !== 'format') files.invalidate([destination]);
       }
+      if (attempted && project === target && binding === ready) changes.invalidate();
       operation = null;
       if (editor?.view) editor.readonly(project?.locked);
       publish({ tabs: tabs(), back: at > 0, forward: at < history.length - 1 });
@@ -1140,7 +1157,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
   }
   function projectChanged(event) {
     if (event.kind === 'beforeMove') { scanning?.abort(); clearTimeout(timer); publish({ indexing: false }); return; }
-    if (event.kind === 'move') { moveViewFile(event.from, event.to); return; }
+    if (event.kind === 'move') { moveViewFile(event.from, event.to); files.invalidate([event.from, event.to]); return; }
     if (event.kind === 'environment') { publish({ environmentPaths: project.environment.snapshot().paths }); return; }
     if (event.kind === 'fileFormat') {
       const doc = documents.get(event.path);
@@ -1174,10 +1191,10 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
         if (!buffer.large && current === event.path) void showTextBuffer(event.path, buffer).catch(fail);
       }
     }
-    if (event.kind === 'files') { forgetFiles(event.path); files.reset(); }
+    if (event.kind === 'files') { forgetFiles(event.path); files.invalidate([event.path]); }
     if (event.kind === 'directory') {
       if (directories.has(event.path) || listings.has(event.path)) void list(event.path).catch(fail);
-      files.reset();
+      if (event.names) files.invalidate(event.names);
     }
     if (['files', 'directory', 'saved', 'git'].includes(event.kind)) changes.invalidate();
     if (event.kind === 'text' && current === event.path && editor?.view) {
@@ -1219,7 +1236,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
       if (project !== target) return;
       forgetFiles(path);
       try { await list(path.split('/').slice(0, -1).join('/')); } catch (error) { fail(error); }
-      files.reset();
+      files.invalidate([path]);
     },
   };
   async function undo(direction = 'undo') {

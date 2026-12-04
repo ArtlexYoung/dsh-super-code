@@ -23,7 +23,7 @@ const DIRECTORY_COPY_BATCH_SIZE = 6
 async function copy(root: string, source: string, destination: string, signal: AbortSignal): Promise<void> {
   const info = await native.lstat(source)
   if (info.isSymbolicLink() || !info.isFile() && !info.isDirectory()) throw new Error('WORKBENCH_FILE_LINK')
-  if (info.isFile()) { await native.copyFile(source, destination, constants.COPYFILE_EXCL); return }
+  if (info.isFile()) { await native.copyFile(source, destination, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE); return }
   const origin = await native.realpath(source)
   const target = join(await native.realpath(dirname(destination)), basename(destination))
   if (!containsPath(root, origin) || !containsPath(root, target)) throw new Error('WORKBENCH_PATH')
@@ -50,7 +50,7 @@ async function copy(root: string, source: string, destination: string, signal: A
             return { origin, target, mode: item.mode }
           }
           if (!item.isFile()) throw new Error('WORKBENCH_FILE_LINK')
-          await native.copyFile(origin, target, constants.COPYFILE_EXCL)
+          await native.copyFile(origin, target, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE)
           await native.chmod(target, item.mode)
         }))
         for (const result of results) {

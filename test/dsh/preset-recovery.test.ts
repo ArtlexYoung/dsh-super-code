@@ -677,3 +677,36 @@ test('recovery retries a metadata-only directory but never adopts user content',
   assert.equal(await readFile(prepared.modulePath, 'utf8'), 'export const name = "fixture"')
   for (const name of ['.DS_Store', 'Thumbs.db', 'desktop.ini']) assert.equal(await readFile(join(directory, name), 'utf8'), 'OS metadata')
 })
+
+test('历史恢复复用同一持久化清单和未变版本，只重读发生变化的会话', async t => {
+  const f = await fixture(t), a = f.agent('stored-a', 'standard'), b = f.agent('stored-b', 'standard')
+  a.session.append('agent-preset/selected', { agentPreset: 'renamed-code' })
+  const revisions = new Map([[a.session.id, '1'], [b.session.id, '1']])
+  const agents = new Map([[a.session.id, a], [b.session.id, b]])
+  const reads: string[] = []
+  let lists = 0
+  const sample = (id: typeof a.session.id) => ({ header: agents.get(id)!.session.header, revision: revisions.get(id)! })
+  f.ctx.provide('sessionPersistence', {
+    list: async () => { lists++; return [...agents.keys()].map(sample) },
+    stat: async (id: typeof a.session.id) => sample(id),
+    async open(id: typeof a.session.id) {
+      reads.push(id)
+      const { session } = agents.get(id)!
+      return { header: session.header, read: async () => ({ events: session.snapshotEvents() }), close: async () => {} }
+    },
+  })
+  f.ctx.provide('sessionQuery', {
+    listSessions: async () => { throw new Error('unexpected session listing') },
+    readSession: async () => { throw new Error('unexpected history query') },
+  })
+  await f.service.backfill(['renamed-code'])
+  assert.equal(lists, 1)
+  assert.deepEqual(reads.splice(0).sort(), ['stored-a', 'stored-b'])
+  await f.service.backfill(['renamed-code'])
+  assert.deepEqual(reads, [])
+  b.session.append('agent-preset/selected', { agentPreset: 'renamed-code' })
+  revisions.set(b.session.id, '2')
+  await f.service.backfill(['renamed-code'])
+  assert.deepEqual(reads, ['stored-b'])
+  assert.deepEqual(Object.keys((await RecoveryState.open(f.config.statePath)).value.sessions).sort(), ['stored-a', 'stored-b'])
+})

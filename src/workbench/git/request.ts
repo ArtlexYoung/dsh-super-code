@@ -19,7 +19,7 @@ export const gitRequestSchema: z.ZodType<GitRequest> = z.discriminatedUnion('act
   z.object({ action: z.literal('stageHunk'), path, hunk: z.number().int().min(0).max(20000), version }).strict(),
   z.object({ action: z.literal('conflict'), path, version }).strict(),
   z.object({ action: z.literal('resolveConflict'), path, text: z.string().refine(value => !value.includes('\0') && Buffer.byteLength(value) <= 2 * 1024 * 1024).nullable(), version }).strict(),
-  z.object({ action: z.literal('stats'), paths: paths.max(64), version }).strict(),
+  z.object({ action: z.literal('stats'), paths: paths.max(64), version, visible: z.boolean().optional() }).strict(),
   z.object({ action: z.literal('init'), branch }).strict(),
   z.object({ action: z.literal('stage'), paths, version }).strict(),
   z.object({ action: z.literal('unstage'), paths, version }).strict(),
@@ -44,7 +44,7 @@ export type GitRequest =
   | { action: 'stageHunk'; path: string; hunk: number; version: string }
   | { action: 'conflict'; path: string; version: string }
   | { action: 'resolveConflict'; path: string; text: string | null; version: string }
-  | { action: 'stats'; paths: string[]; version: string }
+  | { action: 'stats'; paths: string[]; version: string; visible?: boolean | undefined }
   | { action: 'init'; branch: string }
   | { action: 'stage' | 'unstage'; paths: string[]; version: string }
   | { action: 'commitFiles'; oid: string; version: string }
@@ -60,6 +60,7 @@ export type GitRequest =
 
 export interface GitChange { path: string; head: number; worktree: number; stage: number; conflict?: boolean }
 export interface GitState {
+  visibleStats?: true
   exists: boolean; version: string; branch: string | null; head: string | null; writable: boolean
   changes: GitChange[]; branches: string[]; remotes: { remote: string; url: string }[]
   history: { oid: string; message: string; author: string; timestamp: number }[]

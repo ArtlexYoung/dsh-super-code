@@ -30,12 +30,27 @@ export function parseJsonConfig(text: string): Record<string, any> {
   return value as Record<string, any>
 }
 
+const configTexts = new WeakMap<FileSystem, Map<string, { version: string; text: string }>>()
+
 export async function readOptional(fs: FileSystem, path: string, cwd: string, signal: AbortSignal): Promise<string | undefined> {
   try {
     const target = await fs.resolve(path, { cwd, signal }), info = await fs.stat(target, signal)
     if (!info || info.type !== 'file') return undefined
     if ((info.size || 0) > MAX_FILE_BYTES) throw new Error('WORKBENCH_FILE_SIZE')
-    return new TextDecoder('utf8', { fatal: true }).decode(await fs.readBytes(target, signal, MAX_FILE_BYTES))
+    const texts = configTexts.get(fs) ?? new Map<string, { version: string; text: string }>()
+    configTexts.set(fs, texts)
+    const key = target.targetKey, cached = texts.get(key)
+    if (cached?.version === info.version) {
+      signal.throwIfAborted()
+      return cached.text
+    }
+    const text = new TextDecoder('utf8', { fatal: true }).decode(await fs.readBytes(target, signal, MAX_FILE_BYTES))
+    if (text.length <= 128 * 1024 && (await fs.stat(target, signal))?.version === info.version) {
+      texts.delete(key)
+      texts.set(key, { version: info.version, text })
+      if (texts.size > 32) texts.delete(texts.keys().next().value!)
+    }
+    return text
   } catch (error) { signal.throwIfAborted(); if (absent(error)) return undefined; throw error }
 }
 

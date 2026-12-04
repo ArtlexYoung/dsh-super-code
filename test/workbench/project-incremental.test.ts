@@ -54,7 +54,7 @@ test('同目录跨会话复用元数据，只重新枚举通知命中的目录�
   await writeFile(join(root, 'main/nested/code.ts'), 'export const code = 200')
   changed(join('main', 'nested', 'code.ts'))
   const notification = stream.next()
-  assert.deepEqual((await notification).value, { kind: 'invalidate', watching: true })
+  assert.deepEqual((await notification).value, { kind: 'invalidate', watching: true, names: [] })
   const modified = await snapshot('one', initial.revision)
   assert.deepEqual(modified.changes.map(file => file.path), ['main/nested/code.ts'])
   assert.deepEqual(lists.splice(0), [join('main', 'nested')])
@@ -95,7 +95,10 @@ test('真实系统监听能捕获在工作台之外写入的文件', { timeout: 
   const before = snapshotOf(await Array.fromAsync(files.projectSnapshot('watch', undefined, false, active.signal)))
   const invalidated = stream.next()
   await writeFile(file, 'export const value = 234')
-  assert.deepEqual((await invalidated).value, { kind: 'invalidate', watching: true })
+  const change = (await invalidated).value
+  assert.ok(change?.kind === 'invalidate' && change.watching)
+  // Some native watchers report writeFile as a rename, even when the path stays put.
+  assert.ok(change.names?.every(path => path === 'code.ts'))
   const after = snapshotOf(await Array.fromAsync(files.projectSnapshot('watch', before.revision, false, active.signal)))
   assert.deepEqual(after.changes.map(file => file.path), ['code.ts'])
   assert.notEqual(after.changes[0]?.version, before.changes[0]?.version)

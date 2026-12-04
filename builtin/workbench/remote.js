@@ -1,6 +1,6 @@
 const schema = { parse(value) { if (typeof value !== 'string') throw new Error('Expected string'); return value; } };
 const codec = { mode: 'strict', typeSymbol: 'string', schema, create: () => schema };
-export const descriptors = Object.entries({ browserAvailability: ['sessionId'], browserConnect: ['sessionId'], browserCommand: ['sessionId', 'id', 'content'], browserFrames: ['sessionId', 'id'], list: ['sessionId', 'path'], read: ['sessionId', 'path'], openFile: ['sessionId', 'path'], openEncodedFile: ['sessionId', 'path', 'encoding'], largeBlock: ['sessionId', 'path', 'content'], largeLine: ['sessionId', 'path', 'content'], saveLarge: ['sessionId', 'path', 'content'], formatJson: ['sessionId', 'path', 'content'], save: ['sessionId', 'content'], project: ['sessionId'], projectSnapshot: ['sessionId', 'content'], projectChanges: ['sessionId'], storeIndex: ['sessionId', 'content'], environments: ['sessionId', 'content'], languageSources: ['sessionId', 'content'], searchProject: ['sessionId', 'content'], fileOperation: ['sessionId', 'content'], directory: ['sessionId'], recoverDirectory: ['sessionId', 'content'], assist: ['sessionId', 'content'], translate: ['sessionId', 'content'], models: ['sessionId'], fonts: ['sessionId'], git: ['sessionId', 'content'], reading: ['sessionId', 'content'], openWindow: ['sessionId', 'native'], windowEvents: ['sessionId', 'id'], windowMessage: ['sessionId', 'id', 'content'], closeWindow: ['sessionId', 'id'] }).map(([method, names]) => ({
+export const descriptors = Object.entries({ browserAvailability: ['sessionId'], browserConnect: ['sessionId'], browserCommand: ['sessionId', 'id', 'content'], browserFrames: ['sessionId', 'id'], list: ['sessionId', 'path'], read: ['sessionId', 'path'], openFile: ['sessionId', 'path'], openEncodedFile: ['sessionId', 'path', 'encoding'], openChangedFile: ['sessionId', 'path', 'content'], largeBlock: ['sessionId', 'path', 'content'], largeLine: ['sessionId', 'path', 'content'], saveLarge: ['sessionId', 'path', 'content'], formatJson: ['sessionId', 'path', 'content'], save: ['sessionId', 'content'], project: ['sessionId'], projectSnapshot: ['sessionId', 'content'], projectChanges: ['sessionId'], storeIndex: ['sessionId', 'content'], environments: ['sessionId', 'content'], languageSources: ['sessionId', 'content'], searchProject: ['sessionId', 'content'], fileOperation: ['sessionId', 'content'], directory: ['sessionId'], recoverDirectory: ['sessionId', 'content'], assist: ['sessionId', 'content'], translate: ['sessionId', 'content'], models: ['sessionId'], fonts: ['sessionId'], git: ['sessionId', 'content'], reading: ['sessionId', 'content'], openWindow: ['sessionId', 'native'], windowEvents: ['sessionId', 'id'], windowMessage: ['sessionId', 'id', 'content'], closeWindow: ['sessionId', 'id'] }).map(([method, names]) => ({
   id: `dsh-super-code:superCodeWorkbench/${method}`, service: 'superCodeWorkbench', namespace: 'superCodeWorkbench', method,
   ...(['assist', 'translate', 'git', 'reading', 'projectSnapshot', 'projectChanges', 'searchProject', 'languageSources', 'windowEvents', 'browserFrames'].includes(method) ? { mode: 'stream' } : {}),
   invocation: { kind: 'direct' }, parameters: names.map(name => ({ name, wire: name, source: 'json', codec })),
@@ -59,6 +59,14 @@ export function workspaceApi(remote, sessionId) {
       }
     },
     openEncodedFile: (path, encoding, signal) => call('openEncodedFile', [path, encoding], signal),
+    async openChangedFile(path, version, encoding, signal) {
+      if (typeof remote.openChangedFile !== 'function') return;
+      try { return await call('openChangedFile', [path, JSON.stringify({ version, encoding })], signal); }
+      catch (error) {
+        signal?.throwIfAborted();
+        if (!missingStream(error) && !error?.message?.endsWith('transport failure for /api/superCodeWorkbench/openChangedFile: HTTP 404')) throw error;
+      }
+    },
     largeBlock: (path, content, signal) => call('largeBlock', [path, JSON.stringify(content)], signal),
     largeLine: (path, content, signal) => call('largeLine', [path, JSON.stringify(content)], signal),
     saveLarge: (path, content, signal) => call('saveLarge', [path, JSON.stringify(content)], signal),

@@ -3,7 +3,7 @@ import { addAbortListener } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import { setImmediate } from 'node:timers/promises'
 import { z } from 'zod'
-import type { FileSystem, FsTarget } from '@deepseek-ai/dsh-fs'
+import type { FileSystem, FsInfo, FsTarget } from '@deepseek-ai/dsh-fs'
 import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
 import { INDEX_DIRECTORY, indexEntries } from './project-index.js'
 import { describeLargeFile, FILE_BLOCK_BYTES, largeBlockSchema, largeChangesSchema, largeFileVersion, largeText, readLargeBlock, rewriteLargeFile, saveLargeBlocks } from './large-file.js'
@@ -33,11 +33,14 @@ const saveSchema = z.object({ path: pathSchema.min(1), version: z.string().min(1
 
 export interface WorkbenchRoot { cwd: string; policy?: SandboxExecutionPolicy }
 export interface WorkbenchFile { path: string; text: string; version: string; encoding?: FileEncoding }
+export type OpenWorkbenchFile = WorkbenchFile | (Omit<WorkbenchFile, 'text'> & { large: LargeFileInfo })
 export type JsonFormatResult = { text: string } | ({ version: string; size: number } & ({ large: LargeFileInfo } | { text: string; encoding: FileEncoding }))
 export interface WorkbenchEntry { name: string; path: string; type: 'file' | 'directory'; size?: number }
 
 export class WorkbenchFiles {
   private readonly lines: LargeFileLines
+  private readonly texts = new Map<string, { version: string; file?: Omit<WorkbenchFile, 'path'>; cost: number }>()
+  private textBytes = 0
   private readonly indexes = new Map<string, { result: Promise<ProjectIndexSet>; signal?: AbortSignal }>()
   private readonly directorySnapshots = new Map<string, ProjectDirectories>()
   private readonly projectRevisions = new Map<string, { root: string; files: Map<string, string | undefined> }>()
@@ -78,6 +81,8 @@ export class WorkbenchFiles {
     for (const directories of this.directorySnapshots.values()) directories.dispose()
     this.directorySnapshots.clear()
     this.indexes.clear()
+    this.texts.clear()
+    this.textBytes = 0
     this.projectRevisions.clear()
   }
 
@@ -162,11 +167,17 @@ export class WorkbenchFiles {
     return { entries, truncated: false }
   }
 
-  async open(sessionId: string, path: string, signal?: AbortSignal, encoding?: 'gbk'): Promise<WorkbenchFile | (Omit<WorkbenchFile, 'text'> & { large: LargeFileInfo })> {
+  async open(sessionId: string, path: string, signal?: AbortSignal, encoding?: 'gbk'): Promise<OpenWorkbenchFile> {
+    return (await this.openIfChanged(sessionId, path, undefined, signal, encoding))!
+  }
+
+  async openIfChanged(sessionId: string, path: string, version: string | undefined, signal?: AbortSignal, encoding?: 'gbk'): Promise<OpenWorkbenchFile | null> {
     const { root, target, policy } = await this.locate(sessionId, pathSchema.min(1).parse(path), signal)
     const info = await this.fs.stat(target, signal)
     if (!info || info.type !== 'file') throw new Error('WORKBENCH_NOT_FILE')
-    if ((info.size ?? 0) <= MAX_FILE_BYTES) return this.read(sessionId, path, signal, root, encoding)
+    signal?.throwIfAborted()
+    if (version === info.version) return null
+    if ((info.size ?? 0) <= MAX_FILE_BYTES) return this.readText(target, path, info, signal, encoding)
     return { path, version: info.version, large: await describeLargeFile(this.fs, root, target, policy, info.version, signal, encoding) }
   }
 
@@ -186,7 +197,7 @@ export class WorkbenchFiles {
     const changes = largeChangesSchema.parse(input)
     const { root, target, policy } = await this.locate(sessionId, pathSchema.min(1).parse(path), signal)
     const result = await saveLargeBlocks(this.fs, root, target, policy, changes, signal)
-    this.invalidate(root, path)
+    if (result.version !== changes.version) this.invalidate(root, path)
     return result
   }
 
@@ -246,6 +257,19 @@ export class WorkbenchFiles {
     const target = projectRoot ? await this.resolveTarget(projectRoot, path, signal) : (await this.locate(sessionId, path, signal)).target
     const info = await this.fs.stat(target, signal)
     if (!info || info.type !== 'file') throw new Error('WORKBENCH_NOT_FILE')
+    return this.readText(target, path, info, signal, encodingOverride)
+  }
+
+  private async readText(target: FsTarget, path: string, info: FsInfo, signal?: AbortSignal, encodingOverride?: 'gbk'): Promise<WorkbenchFile> {
+    signal?.throwIfAborted()
+    const key = JSON.stringify([target.targetKey, encodingOverride])
+    const cached = this.texts.get(key)
+    if (cached?.version === info.version) {
+      this.texts.delete(key)
+      this.texts.set(key, cached)
+      if (!cached.file) throw new Error('WORKBENCH_NOT_TEXT')
+      return { path, ...cached.file }
+    }
     if (info.size !== undefined && info.size > MAX_FILE_BYTES) throw new Error('WORKBENCH_FILE_SIZE')
     let bytes: Uint8Array
     try { bytes = await this.fs.readBytes(target, signal, MAX_FILE_BYTES) }
@@ -253,9 +277,33 @@ export class WorkbenchFiles {
       if (error instanceof Error && 'code' in error && error.code === 'FS_TOO_LARGE') throw new Error('WORKBENCH_FILE_SIZE', { cause: error })
       throw error
     }
-    const { text, encoding } = decodeFile(bytes, encodingOverride)
     if ((await this.fs.stat(target, signal))?.version !== info.version) throw new Error('WORKBENCH_CONFLICT')
-    return { path, text, version: info.version, ...(encoding === 'utf8' ? {} : { encoding }) }
+    signal?.throwIfAborted()
+    let file: Omit<WorkbenchFile, 'path'> | undefined
+    try {
+      const { text, encoding } = decodeFile(bytes, encodingOverride)
+      file = { text, version: info.version, ...(encoding === 'utf8' ? {} : { encoding }) }
+    } catch (error) {
+      if (!(error instanceof Error) || error.message !== 'WORKBENCH_NOT_TEXT') throw error
+      this.rememberText(key, info.version)
+      throw error
+    }
+    this.rememberText(key, info.version, file)
+    return { path, ...file }
+  }
+
+  private rememberText(key: string, version: string, file?: Omit<WorkbenchFile, 'path'>): void {
+    // Bound decoded text independently of the on-disk symbol index.
+    this.textBytes -= this.texts.get(key)?.cost ?? 0
+    this.texts.delete(key)
+    const cost = (file?.text.length ?? 0) * 2 + key.length * 2 + version.length * 2 + 256
+    this.texts.set(key, { version, ...(file ? { file } : {}), cost })
+    this.textBytes += cost
+    while (this.textBytes > 48 * 1024 ** 2) {
+      const oldest = this.texts.keys().next().value!
+      this.textBytes -= this.texts.get(oldest)!.cost
+      this.texts.delete(oldest)
+    }
   }
 
   async save(sessionId: string, content: unknown, signal?: AbortSignal): Promise<WorkbenchFile> {

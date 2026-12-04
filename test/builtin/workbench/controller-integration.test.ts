@@ -1874,3 +1874,37 @@ test('切换 Git 分支会同步已打开的大文件和 GBK 文件给两个视�
   assert.equal(text(second), '隆2')
   assert.equal(second.snapshot().fileFormat.encoding, 'gbk')
 })
+
+test('标签用版本接口核对磁盘，外部更新期间输入的草稿不会被覆盖', async t => {
+  const { create, files, api, write } = await fixture(t, { 'a.ts': 'original' })
+  let comparisons = 0, fullReads = 0, block = false
+  const received = Promise.withResolvers<void>(), release = Promise.withResolvers<void>()
+  t.after(() => release.resolve())
+  const view = await create({
+    read: (path: string, signal: AbortSignal) => { fullReads++; return api.read(path, signal) },
+    async openChangedFile(path: string, version: string, encoding: 'gbk' | undefined, signal: AbortSignal) {
+      comparisons++
+      const result = await files.openIfChanged('demo', path, version, signal, encoding)
+      if (block) { received.resolve(); await release.promise }
+      return result
+    },
+  })
+  await view.visit({ file: 'a.ts' })
+  fullReads = 0
+  await view.checkCurrentFile()
+  assert.equal(comparisons, 1)
+  assert.equal(fullReads, 0)
+  await write('a.ts', 'external')
+  await view.checkCurrentFile()
+  assert.equal(text(view), 'external')
+  await write('a.ts', 'external again')
+  block = true
+  const check = view.checkCurrentFile()
+  await received.promise
+  edit(view, 0, 0, 'draft ')
+  release.resolve()
+  await check
+  assert.equal(text(view), 'draft external')
+  assert.equal(view.snapshot().saveConflict, 'a.ts')
+  assert.equal(fullReads, 0)
+})

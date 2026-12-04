@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { lstat, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
+import { setImmediate } from 'node:timers/promises'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
@@ -23,6 +24,16 @@ interface Presets {
 interface Query {
   listSessions(): Promise<{ header: SessionHeader }[]>
   readSession(id: SessionHeader['id']): Promise<{ session: SessionHeader; events: readonly SessionEvent[] }>
+}
+interface StoredSession { header: SessionHeader; revision: string }
+interface Persistence {
+  list(): Promise<readonly StoredSession[]>
+  stat(id: SessionHeader['id']): Promise<StoredSession | undefined>
+  open(id: SessionHeader['id'], access: 'read'): Promise<{
+    header: SessionHeader
+    read(): Promise<{ events: readonly SessionEvent[] }>
+    close(): Promise<void>
+  }>
 }
 interface Record { preset: string; createdAt: number; cwd?: string; fingerprint: string }
 interface State { plugin: 'dsh-super-code'; format: 1; sessions: { [id: string]: Record } }
@@ -99,21 +110,30 @@ export async function compositionContent(ctx: Context, id: string): Promise<stri
   return entries.length === 1 ? JSON.stringify((entries[0]!.options.config as { plugins: unknown }).plugins) : ''
 }
 
-async function recoveryContent(path: string): Promise<string | false> {
+async function recoveryVersion(path: string): Promise<string | false> {
   try {
-    const stat = await lstat(path)
-    if (!stat.isFile() || stat.isSymbolicLink()) throw new Error('Unsafe recovery record')
-    return await readFile(path, 'utf8')
+    const stat = await lstat(path, { bigint: true })
+    if (!stat.isFile()) throw new Error('Unsafe recovery record')
+    return [stat.dev, stat.ino, stat.size, stat.ctimeNs, stat.mtimeNs].join(':')
   } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false; throw error }
+}
+
+async function recoveryContent(path: string): Promise<{ version: string | false; content: string | false }> {
+  const version = await recoveryVersion(path)
+  if (!version) return { version, content: false }
+  const content = await readFile(path, 'utf8')
+  if (await recoveryVersion(path) !== version) throw new Error('Recovery record changed while reading')
+  return { version, content }
 }
 
 /** Invalid or unrelated records fail closed; never replace them with an empty ownership record. */
 export class RecoveryState {
   private tail: Promise<void> = Promise.resolve()
+  private batch?: { records: Map<string, Record>; done: Promise<void> }
   private constructor(readonly path: string, readonly value: State, private content: string | false) {}
   static async open(path: string, required = false): Promise<RecoveryState> {
     let value: State = { plugin: 'dsh-super-code', format: 1, sessions: {} }
-    const content = await recoveryContent(path)
+    const { content } = await recoveryContent(path)
     if (content === false && required) throw new Error('Missing recovery record')
     if (content !== false) {
       const data = JSON.parse(content) as State
@@ -127,23 +147,33 @@ export class RecoveryState {
     }
     return new RecoveryState(path, value, content)
   }
-  async save(id: string, record: Record): Promise<void> {
-    const next = this.tail.then(async () => {
-      if (JSON.stringify(this.value.sessions[id]) === JSON.stringify(record)) return
-      const value: State = { ...this.value, sessions: { ...this.value.sessions, [id]: record } }
-      if (await recoveryContent(this.path) !== this.content) throw new Error('Recovery record changed since loading')
+  save(id: string, record: Record): Promise<void> {
+    if (this.batch) {
+      this.batch.records.set(id, record)
+      return this.batch.done
+    }
+    const records = new Map([[id, record]])
+    const done = this.tail.then(async () => {
+      await setImmediate()
+      this.batch = undefined
+      const changed = [...records].filter(([key, row]) => JSON.stringify(this.value.sessions[key]) !== JSON.stringify(row))
+      if (!changed.length) return
+      const value: State = { ...this.value, sessions: { ...this.value.sessions, ...Object.fromEntries(changed) } }
+      const observed = await recoveryContent(this.path)
+      if (observed.content !== this.content) throw new Error('Recovery record changed since loading')
       const stage = await mkdtemp(join(dirname(this.path), '.state-'))
       try {
         const file = join(stage, 'state.json'), content = JSON.stringify(value)
         await writeFile(file, content, { mode: 0o600 })
-        if (await recoveryContent(this.path) !== this.content) throw new Error('Recovery record changed during save')
+        if (await recoveryVersion(this.path) !== observed.version) throw new Error('Recovery record changed during save')
         await rename(file, this.path)
         this.content = content
         this.value.sessions = value.sessions
       } finally { await rm(stage, { recursive: true, force: true }) }
     })
-    this.tail = next.catch(() => {})
-    await next
+    this.batch = { records, done }
+    this.tail = done.catch(() => {})
+    return done
   }
   async flush(): Promise<void> { await this.tail }
 }
@@ -186,6 +216,17 @@ export function installRecovery(ctx: Context, state: RecoveryState, config: Reco
     try { await operation }
     finally { if (pending.get(id) === operation) pending.delete(id) }
   }
+  const observations = new WeakMap<Persistence, Map<string, { revision: string; preset?: string }>>()
+  const latestPreset = (header: SessionHeader, events: readonly SessionEvent[]): string | undefined => {
+    // Preset selection depends only on the last selection event, not on the model surface.
+    for (let i = events.length - 1; i >= 0; i--) {
+      const event = events[i]!
+      if (event.type === 'agent-preset/selected') return event.data.agentPreset
+    }
+    return header.agentPreset
+  }
+  const sameHeader = (left: SessionHeader, right: SessionHeader): boolean => left.id === right.id
+    && left.createdAt === right.createdAt && left.cwd === right.cwd && left.agentPreset === right.agentPreset
   const service: RecoveryService = {
     async remember(agent) {
       await update(agent.session.id, async () => {
@@ -199,20 +240,66 @@ export function installRecovery(ctx: Context, state: RecoveryState, config: Reco
     async backfill(presets) {
       const query = ctx.get('sessionQuery') as Query | undefined
       if (!active || !query || !presets.length) return
-      const owned = new Set(presets)
-      for (const { header } of await query.listSessions()) {
-        if (!active) return
-        // A blank conversation can switch from an official preset before its
-        // first turn; its immutable header then differs from the selected one.
-        try {
-          await update(header.id, async () => {
-            const history = await query.readSession(header.id)
-            let preset = history.session.agentPreset
-            for (const event of history.events) if (event.type === 'agent-preset/selected') preset = event.data.agentPreset
-            if (preset && owned.has(preset)) await rememberHeader(history.session, preset)
-          })
-        } catch { ctx.logger.warn('A historical Super Code session could not be registered for uninstall recovery.') }
+      const owned = new Set(presets), fingerprints = new Map<string, Promise<string>>()
+      const register = async (header: SessionHeader, preset: string | undefined): Promise<void> => {
+        if (!active || !preset || !owned.has(preset) || official.has(preset)) return
+        let work = fingerprints.get(preset)
+        if (!work) {
+          work = documentHash(preset)
+          fingerprints.set(preset, work)
+        }
+        const hash = await work
+        if (active && hash) await state.save(header.id, { preset, createdAt: header.createdAt,
+          ...(header.cwd === undefined ? {} : { cwd: header.cwd }), fingerprint: hash })
       }
+      const persistence = ctx.get('sessionPersistence') as Persistence | undefined
+      const stored = typeof persistence?.list === 'function' && typeof persistence.open === 'function' && typeof persistence.stat === 'function'
+        ? await persistence.list().catch(() => undefined) : undefined
+      const modern = persistence && stored?.every(row => row.header && typeof row.revision === 'string') ? persistence : undefined
+      const sessions = modern ? ctx.get('sessions') : undefined
+      const live = sessions?.list() ?? []
+      const revisions = new Map(modern ? stored!.map(row => [row.header.id, row]) : [])
+      const rows = modern ? new Map([...stored!.map(row => [row.header.id, row.header] as const),
+        ...live.map(session => [session.id, session.header] as const)]) : new Map((await query.listSessions()).map(row => [row.header.id, row.header]))
+      const remembered = modern ? observations.get(modern) ?? new Map() : undefined
+      const next = new Map<string, { revision: string; preset?: string }>()
+      const headers = [...rows.values()]
+      for (let offset = 0; offset < headers.length && active; offset += 8) {
+        await Promise.all(headers.slice(offset, offset + 8).map(async header => {
+          try {
+            await update(header.id, async () => {
+              const attached = sessions?.get(header.id)
+              if (attached) { await register(attached.header, selected(attached, ctx)); return }
+              const row = revisions.get(header.id)
+              if (!modern || !row) {
+                const history = await query.readSession(header.id)
+                await register(history.session, latestPreset(history.session, history.events))
+                return
+              }
+              const previous = remembered?.get(header.id)
+              if (previous?.revision === row.revision) {
+                await register(row.header, previous.preset)
+                next.set(header.id, previous)
+                return
+              }
+              const handle = await modern.open(header.id, 'read')
+              let preset: string | undefined
+              try {
+                if (!sameHeader(handle.header, row.header)) throw new Error('Historical session changed')
+                preset = latestPreset(handle.header, (await handle.read()).events)
+              } finally { await handle.close() }
+              const current = sessions?.get(header.id)
+              if (current) { await register(current.header, selected(current, ctx)); return }
+              await register(handle.header, preset)
+              // Reuse the projection only within this mounted persistence service and only when the read matched its revision.
+              if ((await modern.stat(header.id))?.revision === row.revision) {
+                next.set(header.id, { revision: row.revision, ...(preset === undefined ? {} : { preset }) })
+              }
+            })
+          } catch { ctx.logger.warn('A historical Super Code session could not be registered for uninstall recovery.') }
+        }))
+      }
+      if (modern) observations.set(modern, next)
     },
   }
   const resolve: Presets['resolve'] = async function (this: Presets, id) {

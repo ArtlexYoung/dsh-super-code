@@ -70,6 +70,9 @@ export function createDraftStore(sessionId, factory = globalThis.indexedDB) {
       const next = draftRecord(entries, revision);
       return transact(root, 'readwrite', ({ store, key, current, finish, abort }) => {
         if ((current?.revision || 0) !== revision) throw new Error('WORKBENCH_RECOVERY_CHANGED');
+        // An existing record was admitted under the same quota. A record that does not
+        // grow cannot exceed it, so this transaction only needs to check its revision.
+        if (current && next.bytes <= current.bytes) { store.put(next, key); finish(next); return; }
         let bytes = next.bytes;
         const request = store.index('bytes').openKeyCursor();
         request.onsuccess = () => {

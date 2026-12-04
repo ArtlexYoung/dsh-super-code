@@ -1,3 +1,4 @@
+import { addAbortListener } from 'node:events'
 import type { FileSystem, FsTarget } from '@deepseek-ai/dsh-fs'
 import { z } from 'zod'
 import { FILE_BLOCK_BYTES, MAX_BLOCK_FILE_BYTES, largeBlockSchema, largeFileVersion, readLargeBlocks } from './large-file.js'
@@ -12,7 +13,7 @@ export const largeLineSchema: z.ZodType<LineRequest> = largeBlockSchema.pick({ v
   }).strict()).max(128),
 }).strict()
 export interface LargeLineLocation { block: number; line: number }
-interface LineIndex { version: string; encoding?: 'gbk' | undefined; blocks: BlockLines[] }
+interface LineIndex { version: string; encoding?: 'gbk' | undefined; blocks: BlockLines[]; extending?: Promise<void> }
 const READ_BLOCKS = 32
 
 export class LargeFileLines {
@@ -22,7 +23,7 @@ export class LargeFileLines {
   async locate(target: FsTarget, { version, encoding, line, edits }: z.infer<typeof largeLineSchema>, signal?: AbortSignal): Promise<LargeLineLocation> {
     const { size } = await largeFileVersion(this.fs, target, version, signal)
     const key = target.targetKey, cached = this.indexes.get(key)
-    const index = cached?.version === version && cached.encoding === encoding ? cached : { version, encoding, blocks: [] }
+    const index: LineIndex = cached?.version === version && cached.encoding === encoding ? cached : { version, encoding, blocks: [] }
     this.indexes.delete(key); this.indexes.set(key, index)
     if (this.indexes.size > 4) this.indexes.delete(this.indexes.keys().next().value!)
     const changes = new Map(edits.map(edit => [edit.offset / FILE_BLOCK_BYTES, edit]))
@@ -35,7 +36,17 @@ export class LargeFileLines {
         await largeFileVersion(this.fs, target, version, signal)
         return { block, line: 0 }
       }
-      if (block === index.blocks.length && size) await this.extend(target, index, size, signal)
+      if (block === index.blocks.length && size) {
+        // Each shared read covers at most 2 MiB. Cancelling one view must not cancel the other.
+        index.extending ??= this.extend(target, index, size).finally(() => { index.extending = undefined })
+        if (!signal) await index.extending
+        if (signal) {
+          let listener: ReturnType<typeof addAbortListener> | undefined
+          const cancelled = new Promise<never>((_resolve, reject) => { listener = addAbortListener(signal, () => reject(signal.reason)) })
+          try { await Promise.race([index.extending, cancelled]) }
+          finally { listener?.[Symbol.dispose]() }
+        }
+      }
       const data = changes.get(block) ?? index.blocks[block]
       if (!data || data.empty) continue
       const joinedCRLF = endsWithCR && data.startsWithLF ? 1 : 0
@@ -49,9 +60,9 @@ export class LargeFileLines {
     throw new Error('WORKBENCH_LARGE_LINE_RANGE')
   }
 
-  private async extend(target: FsTarget, index: LineIndex, size: number, signal?: AbortSignal): Promise<void> {
+  private async extend(target: FsTarget, index: LineIndex, size: number): Promise<void> {
     const block = index.blocks.length, offset = block * FILE_BLOCK_BYTES
-    const blocks = await readLargeBlocks(this.fs, target, offset, Math.min(READ_BLOCKS, Math.ceil((size - offset) / FILE_BLOCK_BYTES)), index.version, signal, index.encoding)
+    const blocks = await readLargeBlocks(this.fs, target, offset, Math.min(READ_BLOCKS, Math.ceil((size - offset) / FILE_BLOCK_BYTES)), index.version, undefined, index.encoding)
     if (index.blocks.length !== block) return
     for (const { text } of blocks) {
       let breaks = 0, previous = -1

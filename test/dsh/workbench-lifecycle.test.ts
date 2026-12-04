@@ -16,7 +16,8 @@ async function fixture(t: TestContext, action: 'list' | 'read' | 'save' | 'proje
   new SessionStore(ctx)
   await ctx.plugin(LocalFS, { cwd: root, diffBasisMaxBytes: 1024 })
   ctx.provide('sandboxPolicy', { resolve: () => ({ mode: 'workspace-write', workspaceRoot: root }) })
-  await writeFile(join(root, 'main.ts'), 'const value = 1\n')
+  const text = 'const value = 1\n'
+  await writeFile(join(root, 'main.ts'), text)
   const session = ctx.sessions.create(SessionId('unload'), { meta: { cwd: root } })
   let modelCalls = 0
   ctx.provide('llm', { async *stream() { modelCalls++; throw new Error('不得触发模型') } })
@@ -24,7 +25,10 @@ async function fixture(t: TestContext, action: 'list' | 'read' | 'save' | 'proje
   let api!: SuperCodeWorkbench
   const feature = ctx.plugin({ inject: ['fs', 'sessions', 'llm', 'agentDefaultModel'], apply(owner: Context) { api = new SuperCodeWorkbench(owner) } })
   await feature
-  const caller = new AbortController(), signal = caller.signal, original = await api.read(session.id, 'main.ts', signal)
+  const caller = new AbortController(), signal = caller.signal
+  // Seed the save version only for the case that uses it. The read and assist
+  // cases must reach the underlying file read to exercise cancellation there.
+  const original = action === 'save' ? await api.read(session.id, 'main.ts', signal) : { text }
   let armed = true
   const wait = async () => {
     if (armed) { armed = false; entered.resolve(); await release.promise }
@@ -46,7 +50,7 @@ async function fixture(t: TestContext, action: 'list' | 'read' | 'save' | 'proje
 }
 
 for (const action of ['list', 'read', 'save', 'project', 'assist', 'root'] as const) {
-  for (const unload of [false, true]) test(`${unload ? '卸载工作台' : '调用方取消'}会取消正在执行的 ${action} 请求，不继续读取或保存`, async t => {
+  for (const unload of [false, true]) test(`${unload ? '卸载工作台' : '调用方取消'}会取消正在执行的 ${action} 请求，不继续读取或保存`, { timeout: 8000 }, async t => {
     const f = await fixture(t, action)
     const waiting = action === 'list' ? f.api.list(f.session.id, '', f.signal)
       : action === 'read' ? f.api.read(f.session.id, 'main.ts', f.signal)

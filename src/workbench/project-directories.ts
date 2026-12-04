@@ -1,6 +1,6 @@
 import { watch } from 'node:fs'
 import { addAbortListener } from 'node:events'
-import { isAbsolute, posix, relative, sep } from 'node:path'
+import { basename, isAbsolute, join, posix, relative, sep } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { FileSystem, FsDirEntry, FsTarget } from '@deepseek-ai/dsh-fs'
 import { INDEX_DIRECTORY } from './project-index.js'
@@ -8,15 +8,16 @@ import { INDEX_DIRECTORY } from './project-index.js'
 const FALLBACK_REFRESH_MS = 5 * 60_000
 const SNAPSHOT_MAX_AGE_MS = 30 * 60_000
 const MAX_CACHED_ENTRIES = 250_000
+const MAX_DIRECTORY_WATCHERS = 2048
+const MAX_PENDING_NAMES = 256
 
-export type ProjectChange = { kind: 'ready' | 'invalidate'; watching: boolean }
+export type ProjectChange = { kind: 'ready'; watching: boolean }
+  | { kind: 'invalidate'; watching: boolean; names?: string[]; indexChanged?: false }
 export type WatchProject = (directory: string, changed: (path?: string, renamed?: boolean) => void, failed: () => void) => (() => void) | undefined
 interface DirectoryRead { revision: number; result: Promise<FsDirEntry[]>; abort: AbortController; users: number }
 
-export const watchProject: WatchProject = (directory, changed, failed) => {
-  // Node 在其他平台用同步目录遍历模拟递归监听，会先扫过包含依赖在内的整棵目录树。
-  if (process.platform !== 'darwin' && process.platform !== 'win32') return
-  const watcher = watch(directory, { recursive: true, persistent: false }, (kind, path) => changed(path ?? undefined, kind === 'rename'))
+export const watchProject = (directory: string, changed: Parameters<WatchProject>[1], failed: Parameters<WatchProject>[2], recursive = true): (() => void) => {
+  const watcher = watch(directory, { recursive, persistent: false }, (kind, path) => changed(path ?? undefined, kind === 'rename'))
   watcher.on('error', failed)
   watcher.on('close', failed)
   return () => { watcher.off('close', failed); watcher.close() }
@@ -26,7 +27,12 @@ export const watchProject: WatchProject = (directory, changed, failed) => {
 export class ProjectDirectories {
   private readonly entries = new Map<string, FsDirEntry[]>()
   private readonly reading = new Map<string, DirectoryRead>()
-  private readonly listeners = new Set<() => void>()
+  private readonly listeners = new Set<(event?: ProjectChange) => void>()
+  private readonly directoryWatchers = new Map<string, () => void>()
+  private readonly names = new Set<string>()
+  private namesUnknown = false
+  private indexChanged = false
+  private perDirectory = false
   private stopWatching?: () => void
   private revision = 0
   private manifest?: Map<string, string | undefined>
@@ -41,15 +47,40 @@ export class ProjectDirectories {
     // 只有文件系统明确确认宿主路径和执行环境路径相同时，才交给 Node 监听。
     if (!isAbsolute(this.rootPath) || fs.processPathFromHostPath?.(this.rootPath) !== this.rootPath) return
     try {
+      this.perDirectory = start === watchProject && process.platform !== 'darwin' && process.platform !== 'win32'
+      // Node 在部分平台用同步遍历模拟递归监听，只为实际读取过的目录建立非递归监听。
+      if (this.perDirectory) {
+        this.watchDirectory('')
+        this.stopWatching = () => {
+          for (const stop of this.directoryWatchers.values()) stop()
+          this.directoryWatchers.clear()
+        }
+        return
+      }
       this.stopWatching = start(this.rootPath, (path, renamed) => {
         if (path === undefined) this.invalidate()
         else this.changed(path.split(sep).join('/'), renamed)
-      }, () => {
-        this.stopWatching?.()
-        this.stopWatching = undefined
-        this.invalidate()
-      })
+      }, () => this.watchFailed())
     } catch { /* 当前文件系统不支持监听，后续使用实时的元数据。 */ }
+  }
+
+  private watchDirectory(directory: string): void {
+    if (this.directoryWatchers.has(directory)) return
+    if (this.directoryWatchers.size >= MAX_DIRECTORY_WATCHERS) throw new Error('Directory watch limit')
+    const path = join(this.rootPath, directory)
+    const stop = watchProject(path, (name, renamed) => {
+      if (name === undefined) { this.invalidate(); return }
+      // A nonrecursive watcher may report a rename of the watched directory itself.
+      if (renamed && name === basename(path)) { this.watchFailed(); return }
+      this.changed(posix.join(directory, name.split(sep).join('/')), renamed)
+    }, () => this.watchFailed(), false)
+    this.directoryWatchers.set(directory, stop)
+  }
+
+  private watchFailed(): void {
+    this.stopWatching?.()
+    this.stopWatching = undefined
+    this.invalidate()
   }
 
   get watching(): boolean { return Boolean(this.stopWatching) }
@@ -81,16 +112,25 @@ export class ProjectDirectories {
     this.entryCount = 0
   }
 
-  private notify(): void {
-    if (this.holdoff || this.disposed) return
+  private notify(indexChanged: boolean, name?: string | null): void {
+    if (this.disposed) return
+    this.indexChanged ||= indexChanged
+    if (name === null || this.names.size >= MAX_PENDING_NAMES) this.namesUnknown = true
+    if (name && !this.namesUnknown) this.names.add(name)
+    if (this.holdoff) return
     this.holdoff = setTimeout(() => {
       this.holdoff = undefined
-      for (const listener of this.listeners) listener()
+      const event: ProjectChange = { kind: 'invalidate', watching: this.watching,
+        ...(this.namesUnknown ? {} : { names: [...this.names] }), ...(this.indexChanged ? {} : { indexChanged: false }) }
+      this.names.clear()
+      this.namesUnknown = false
+      this.indexChanged = false
+      for (const listener of this.listeners) listener(event)
     }, 125)
     this.holdoff.unref()
   }
 
-  invalidate(): void { this.clear(); this.notify() }
+  invalidate(): void { this.clear(); this.notify(true, null) }
 
   changed(path: string, renamed = false): void {
     if (!path || path === '.' || path.split('/').some(part => !part || part === '.' || part === '..')) {
@@ -103,18 +143,28 @@ export class ProjectDirectories {
     const directory = parent === '.' ? '' : parent
     const previous = this.entries.get(directory)
     this.remove(directory)
-    if (renamed && (this.entries.has(path) || !previous || previous.some(entry => entry.type === 'directory' && entry.name === posix.basename(path)))) {
+    if (renamed && (this.entries.has(path) || this.directoryWatchers.has(path) || !previous || previous.some(entry => entry.type === 'directory' && entry.name === posix.basename(path)))) {
       for (const folder of this.entries.keys()) if (folder === path || folder.startsWith(path + '/')) this.remove(folder)
+      for (const [folder, stop] of this.directoryWatchers) {
+        if (folder !== path && !folder.startsWith(path + '/')) continue
+        stop()
+        this.directoryWatchers.delete(folder)
+      }
     }
-    if (path.split('/').some(part => this.skipped.has(part))) return
-    this.manifest = undefined
-    this.notify()
+    const indexChanged = !path.split('/').some(part => this.skipped.has(part))
+    if (indexChanged) this.manifest = undefined
+    if (indexChanged || renamed) this.notify(indexChanged, renamed ? path : undefined)
   }
 
   async list(target: FsTarget, signal: AbortSignal): Promise<FsDirEntry[]> {
     signal.throwIfAborted()
     if (!this.watching) return this.fs.listDir(target, signal)
     const directory = relative(this.rootPath, this.fs.processPath(target)).split(sep).join('/')
+    if (this.perDirectory && directory) {
+      if (directory === '..' || directory.startsWith('../')) return this.fs.listDir(target, signal)
+      try { this.watchDirectory(directory) }
+      catch { this.watchFailed(); return this.fs.listDir(target, signal) }
+    }
     const cached = this.entries.get(directory)
     if (cached) return cached
     let reading = this.reading.get(directory)
@@ -158,10 +208,15 @@ export class ProjectDirectories {
   }
 
   async *changes(signal: AbortSignal): AsyncGenerator<ProjectChange> {
-    let wake: () => void
+    const queued: ProjectChange[] = []
+    let wake = () => {}
     const notification = () => new Promise<void>(resolve => { wake = resolve })
     let next = notification()
-    const changed = () => wake()
+    const changed = (event?: ProjectChange) => {
+      if (event && queued.length < 8) queued.push(event)
+      else if (event) queued.splice(0, queued.length, { kind: 'invalidate', watching: this.watching })
+      wake()
+    }
     this.listeners.add(changed)
     // 监听正常时，空闲项目只等待文件事件或取消。无监听的文件系统定期核对。
     try {
@@ -177,7 +232,12 @@ export class ProjectDirectories {
           fallback?.abort()
         }
         next = notification()
-        if (!signal.aborted && !this.disposed) yield { kind: 'invalidate', watching: this.watching }
+        if (!signal.aborted && !this.disposed) {
+          const events = queued.splice(0)
+          if (!events.length) yield { kind: 'invalidate', watching: this.watching }
+          for (const event of events) yield event
+        }
+        if (queued.length) wake()
       }
     } finally { this.listeners.delete(changed) }
   }

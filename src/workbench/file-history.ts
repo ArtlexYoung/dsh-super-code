@@ -36,9 +36,13 @@ function formattedPaths(items: FormatBatchItem[], undo = false): Pick<FileOperat
 const FILE_HISTORY_BATCH_SIZE = 6
 const BUFFERED_FINGERPRINT_LIMIT = 64n * 1024n
 
+type KnownDigests = Map<string, { version: string; checksum: string }>
+const fileVersion = (info: import('node:fs').BigIntStats): string =>
+  [info.dev, info.ino, info.mode, info.size, info.mtimeNs, info.ctimeNs].join(':')
+
 interface FingerprintPart { metadata: string; names?: string[]; content?: string }
 
-async function fingerprintPart(path: string, relative: string, signal: AbortSignal): Promise<FingerprintPart | null> {
+async function fingerprintPart(path: string, relative: string, signal: AbortSignal, known: KnownDigests): Promise<FingerprintPart | null> {
   const current = relative ? join(path, relative) : path
   let info
   try { info = await native.lstat(current, { bigint: true }) }
@@ -50,6 +54,8 @@ async function fingerprintPart(path: string, relative: string, signal: AbortSign
   if (!info.isDirectory() && !info.isFile()) throw new Error('WORKBENCH_FILE_LINK')
   const metadata = JSON.stringify([relative, info.isDirectory(), String(info.mode), info.isFile() ? String(info.size) : null])
   if (info.isDirectory()) return { metadata, names: (await native.readdir(current)).sort() }
+  const version = fileVersion(info), cached = known.get(current)
+  if (cached?.version === version) return { metadata, content: cached.checksum }
   const content = createHash('sha256')
   if (info.size <= BUFFERED_FINGERPRINT_LIMIT) {
     const file = await native.open(current, 'r')
@@ -68,20 +74,24 @@ async function fingerprintPart(path: string, relative: string, signal: AbortSign
   if (info.size > BUFFERED_FINGERPRINT_LIMIT) {
     for await (const chunk of createReadStream(current, { signal })) content.update(chunk)
   }
-  const after = await native.stat(current, { bigint: true })
-  if (info.size !== after.size || info.mtimeNs !== after.mtimeNs || info.ino !== after.ino) throw new Error('WORKBENCH_UNDO_CONFLICT')
-  return { metadata, content: content.digest('hex') }
+  const after = await native.lstat(current, { bigint: true })
+  if (fileVersion(after) !== version) throw new Error('WORKBENCH_UNDO_CONFLICT')
+  const checksum = content.digest('hex')
+  known.delete(current)
+  known.set(current, { version, checksum })
+  if (known.size > 8192) known.delete(known.keys().next().value!)
+  return { metadata, content: checksum }
 }
 
 /** 内容指纹忽略复制后的时间戳，覆盖二进制、空目录和权限。 */
-async function fingerprint(path: string, signal: AbortSignal): Promise<string | null> {
+async function fingerprint(path: string, signal: AbortSignal, known: KnownDigests): Promise<string | null> {
   const hash = createHash('sha256'), queue = ['']
   // 同时读取一批路径，按固定的目录顺序汇总，与磁盘返回顺序无关。
   for (let cursor = 0; cursor < queue.length;) {
     signal.throwIfAborted()
     const batch = queue.slice(cursor, cursor + FILE_HISTORY_BATCH_SIZE)
     cursor += batch.length
-    const parts = await Promise.allSettled(batch.map(relative => fingerprintPart(path, relative, signal)))
+    const parts = await Promise.allSettled(batch.map(relative => fingerprintPart(path, relative, signal, known)))
     signal.throwIfAborted()
     for (const [index, result] of parts.entries()) {
       if (result.status === 'rejected') throw result.reason
@@ -102,7 +112,7 @@ async function copyExclusive(source: string, target: string, signal: AbortSignal
   signal.throwIfAborted()
   const info = await native.lstat(source)
   if (info.isSymbolicLink() || !info.isDirectory() && !info.isFile()) throw new Error('WORKBENCH_FILE_LINK')
-  if (info.isFile()) { await native.copyFile(source, target, constants.COPYFILE_EXCL); await native.chmod(target, info.mode); return }
+  if (info.isFile()) { await native.copyFile(source, target, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE); await native.chmod(target, info.mode); return }
   await native.mkdir(target, { mode: 0o700 })
   const queue = [{ source, target, mode: info.mode }]
   for (let cursor = 0; cursor < queue.length; cursor++) {
@@ -117,7 +127,7 @@ async function copyExclusive(source: string, target: string, signal: AbortSignal
         if (item.isSymbolicLink()) { await native.symlink(await native.readlink(from), to); return }
         if (!item.isDirectory() && !item.isFile()) throw new Error('WORKBENCH_FILE_LINK')
         if (item.isDirectory()) { await native.mkdir(to, { mode: 0o700 }); return { source: from, target: to, mode: item.mode } }
-        await native.copyFile(from, to, constants.COPYFILE_EXCL)
+        await native.copyFile(from, to, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE)
         await native.chmod(to, item.mode)
       }))
       for (const entry of copied) {
@@ -132,6 +142,7 @@ async function copyExclusive(source: string, target: string, signal: AbortSignal
 /** 恢复令牌只在本次宿主进程内有效，备份放在项目之外。 */
 export class FileHistory {
   private readonly records = new Map<string, FileRecord | MoveRecord | FormatRecord>()
+  private readonly digests: KnownDigests = new Map()
   private pending: Promise<unknown> = Promise.resolve()
   private closed = false
   constructor(private readonly fs: FileSystem, private readonly storage: string = tmpdir(), private readonly trash: typeof moveToTrash = moveToTrash) {}
@@ -175,10 +186,10 @@ export class FileHistory {
     let before: string | null = null
     try {
       if (input.action === 'trash') {
-        before = await fingerprint(target, signal)
+        before = await fingerprint(target, signal, this.digests)
         if (before === null) throw new Error('WORKBENCH_UNDO_CONFLICT')
         await copyExclusive(target, join(backup, 'content'), signal)
-        if (await fingerprint(target, signal) !== before || await fingerprint(join(backup, 'content'), signal) !== before) throw new Error('WORKBENCH_UNDO_CONFLICT')
+        if (await fingerprint(target, signal, this.digests) !== before || await fingerprint(join(backup, 'content'), signal, this.digests) !== before) throw new Error('WORKBENCH_UNDO_CONFLICT')
       }
       const folder = input.action === 'trash' && (await native.lstat(target)).isDirectory()
       signal.throwIfAborted()
@@ -189,9 +200,9 @@ export class FileHistory {
         if (bytes.length > MAX_IMPORT_BYTES) throw new Error('WORKBENCH_IMPORT_SIZE')
         const content = join(backup, 'content')
         await native.writeFile(content, bytes)
-        const after = await fingerprint(content, signal)
+        const after = await fingerprint(content, signal, this.digests)
         signal.throwIfAborted()
-        try { await native.copyFile(content, target, constants.COPYFILE_EXCL) }
+        try { await native.copyFile(content, target, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE) }
         catch (error) {
           if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw new Error('WORKBENCH_FILE_EXISTS', { cause: error })
           throw error
@@ -203,7 +214,7 @@ export class FileHistory {
       const result = input.action === 'trash'
         ? (await this.trash(target, folder, completed), { path: input.path })
         : await operateFile(this.fs, root, input, completed)
-      const after = await fingerprint(target, completed)
+      const after = await fingerprint(target, completed, this.digests)
       if (input.action !== 'trash') await copyExclusive(target, join(backup, 'content'), completed)
       const token = randomUUID()
       this.records.set(token, { root: base, path, backup, before, after, undone: false })
@@ -238,10 +249,10 @@ export class FileHistory {
     }
     const target = await this.writable(root, base, entry.path, signal)
     const expected = entry.undone ? entry.before : entry.after, next = entry.undone ? entry.after : entry.before
-    if (await fingerprint(target, signal) !== expected) throw new Error('WORKBENCH_UNDO_CONFLICT')
+    if (await fingerprint(target, signal, this.digests) !== expected) throw new Error('WORKBENCH_UNDO_CONFLICT')
     if (next !== null) {
       if (expected !== null) throw new Error('WORKBENCH_UNDO_CONFLICT')
-      if (await fingerprint(join(entry.backup, 'content'), signal) !== next) throw new Error('WORKBENCH_UNDO_CONFLICT')
+      if (await fingerprint(join(entry.backup, 'content'), signal, this.digests) !== next) throw new Error('WORKBENCH_UNDO_CONFLICT')
     }
     const folder = next === null && (await native.lstat(target)).isDirectory()
     signal.throwIfAborted()

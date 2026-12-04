@@ -135,15 +135,22 @@ export class NativeGit {
     hash.update(JSON.stringify([state.head, state.branch, state.branches, state.remoteBranches, state.remotes, state.merging]))
     hash.update(refs)
     for (const name of ['index', 'config', 'MERGE_HEAD']) hash.update(await fs.readFile(join(gitdir, name)).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return Buffer.alloc(0); throw error }))
-    await updateFileVersions(hash, this.root, state.changes, path => fs.lstat(path), this.signal)
+    await updateFileVersions(hash, this.root, state, path => fs.lstat(path), this.signal)
     state.version = hash.digest('hex'); return state
+  }
+
+  async currentHead(): Promise<string | null> {
+    const result = await this.run(['rev-parse', '--verify', '--quiet', 'HEAD'], { optional: true })
+    if (result.code === 1) return null // Unborn branch.
+    if (result.code) throw new Error('WORKBENCH_GIT_STALE')
+    return result.stdout.toString('utf8').trim()
   }
 
   async contents(file: string, side: 'staged' | 'worktree' | 'total', state: GitState): Promise<{ before: Buffer; after: Buffer }> {
     const entry = state.changes.find(change => change.path === file)
     if (!entry) throw new Error('WORKBENCH_GIT_STALE')
     const staged = side === 'total' ? Buffer.alloc(0) : entry.conflict ? await this.blob(`HEAD:${file}`, true) : entry.stage ? await this.blob(`:${file}`) : Buffer.alloc(0)
-    const before = side === 'staged' || side === 'total' ? entry.head ? await this.blob(`HEAD:${file}`) : Buffer.alloc(0) : staged
+    const before = side === 'staged' || side === 'total' ? entry.head ? await this.blob(`${state.head}:${file}`) : Buffer.alloc(0) : staged
     let after = staged
     if (side !== 'staged') {
       const info = await fs.lstat(join(this.root, file)).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error })

@@ -145,3 +145,21 @@ for (const boundary of ['count', 'bytes'] as const) test(`Git observations discl
   assert.equal(recovered.available, true)
   assert.equal(recovered.changedSinceStart, false)
 })
+
+test('并发工作区检查共享一次状态查询，只有未跟踪文件时不额外扫描或执行 diff', async t => {
+  const f = await fixture(t)
+  await writeFile(join(f.root, '未跟踪.txt'), 'contents')
+  const baseline = await gitSnapshot(f.root)
+  const trace = await mkdtemp(join(tmpdir(), 'super-code-git-trace-'))
+  t.after(() => rm(trace, { recursive: true, force: true }))
+  const log = join(trace, 'commands.jsonl')
+  const previous = process.env.GIT_TRACE2_EVENT
+  process.env.GIT_TRACE2_EVENT = log
+  t.after(() => { if (previous === undefined) delete process.env.GIT_TRACE2_EVENT; else process.env.GIT_TRACE2_EVENT = previous })
+  const states = await Promise.all(Array.from({ length: 4 }, () => workspaceChanges(f.root, baseline)))
+  assert.ok(states.every(row => row.available && !row.changedSinceStart && !row.diffStat))
+  const argv: string[][] = (await readFile(log, 'utf8')).trim().split('\n').map(line => JSON.parse(line))
+    .flatMap(row => row.event === 'start' ? [row.argv] : [])
+  assert.equal(argv.filter(args => args.includes('status')).length, 1)
+  assert.equal(argv.filter(args => args.includes('ls-files') || args.includes('diff')).length, 0)
+})

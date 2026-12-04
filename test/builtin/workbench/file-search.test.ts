@@ -192,3 +192,27 @@ test('空目录正常完成，销毁取消请求且不再通知订阅者', async
   assert.equal(notifications, 1)
   assert.deepEqual(search.snapshot().files, [])
 })
+
+test('文件改名只查询父目录，目录替换仅重读该子树，保留其他文件', async () => {
+  const calls: string[] = []
+  const tree = new Map([
+    ['', listing([directory('src'), directory('images')])],
+    ['src', listing([file('src/before.ts')])],
+    ['images', listing([file('images/keep.png')])],
+  ])
+  const search = createFileSearch(async (path: string) => { calls.push(path); return tree.get(path)! })
+  search.activate(true); await finished(search)
+  assert.equal(calls.splice(0).length, 3)
+  search.invalidate([])
+  assert.deepEqual(calls, [])
+  tree.set('src', listing([file('src/after.png')]))
+  search.invalidate(['src/before.ts', 'src/after.png']); await finished(search)
+  assert.deepEqual(calls.splice(0), ['src'])
+  assert.deepEqual(search.snapshot().files.slice().sort(), ['images/keep.png', 'src/after.png'])
+  tree.set('', listing([directory('next'), directory('images')]))
+  tree.set('next', listing([file('next/after.png')]))
+  search.invalidate(['src', 'next']); await finished(search)
+  assert.deepEqual(calls, ['', 'next'])
+  assert.deepEqual(search.snapshot().files.slice().sort(), ['images/keep.png', 'next/after.png'])
+  search.dispose()
+})

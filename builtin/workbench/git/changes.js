@@ -57,7 +57,7 @@ export function createChanges(git, describe) {
         const paths = [...wanted].filter(path => !snapshot.stats.has(path)).slice(0, 16);
         if (!paths.length) { wanted.clear(); break; }
         paths.forEach(path => wanted.delete(path));
-        const result = await git({ action: 'stats', paths, version }, abort.signal);
+        const result = await git({ action: 'stats', paths, version, ...(snapshot.state.visibleStats ? { visible: true } : {}) }, abort.signal);
         if (abort.signal.aborted || snapshot.state.version !== result.version) return;
         const stats = new Map(snapshot.stats);
         for (const value of result.stats) stats.set(value.path, value);

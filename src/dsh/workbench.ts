@@ -9,7 +9,7 @@ import { z } from 'zod'
 import type { LargeLineLocation } from '../workbench/large-lines.js'
 import type { LargeBlock, LargeFileInfo } from '../workbench/large-file.js'
 import { WorkbenchFiles, MAX_FILE_BYTES } from '../workbench/files.js'
-import type { JsonFormatResult, WorkbenchEntry, WorkbenchFile, WorkbenchRoot, WorkbenchProject } from '../workbench/files.js'
+import type { JsonFormatResult, OpenWorkbenchFile, WorkbenchEntry, WorkbenchFile, WorkbenchRoot, WorkbenchProject } from '../workbench/files.js'
 import type { ProjectSnapshotEvent } from '../workbench/files.js'
 import { watchProject } from '../workbench/project-directories.js'
 import type { ProjectChange } from '../workbench/project-directories.js'
@@ -161,6 +161,13 @@ export class SuperCodeWorkbench extends TypertRemoteService {
   }
 
   @Remote
+  async openChangedFile(sessionId: string, path: string, content: string, signal: AbortSignal): Promise<OpenWorkbenchFile | null> {
+    const { version, encoding } = z.object({ version: z.string().min(1).max(4096), encoding: z.literal('gbk').optional() })
+      .strict().parse(JSON.parse(z.string().max(25000).parse(content)))
+    return this.files.openIfChanged(sessionId, path, version, AbortSignal.any([signal, this.lifetime.signal]), encoding)
+  }
+
+  @Remote
   async largeBlock(sessionId: string, path: string, content: string, signal: AbortSignal): Promise<LargeBlock> {
     return this.files.largeBlock(sessionId, path, JSON.parse(z.string().max(8192).parse(content)), AbortSignal.any([signal, this.lifetime.signal]))
   }
@@ -243,7 +250,7 @@ export class SuperCodeWorkbench extends TypertRemoteService {
     const active = AbortSignal.any([signal, this.lifetime.signal]), options = await this.rootOf(sessionId, active)
     const result = await this.fileHistory.run(options, input, active)
     if (result.token || result.paths?.length) {
-      for (const path of result.paths ?? [result.path, result.previousPath]) if (path !== undefined) this.files.invalidate(options.target, path, true)
+      for (const path of result.paths ?? [result.path, result.previousPath]) if (path !== undefined) this.files.invalidate(options.target, path, result.paths === undefined)
     }
     return result
   }

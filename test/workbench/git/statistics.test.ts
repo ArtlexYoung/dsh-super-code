@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as fs from 'node:fs/promises'
 import { join } from 'node:path'
+import { execFileSync } from 'node:child_process'
 import { GitRepository } from '../../../src/workbench/git/repository.js'
 import { validationRoot } from '../../validation-root.js'
 
@@ -57,4 +58,37 @@ for (const backend of ['native', 'builtin'] as const) test(`${backend}：无初�
   assert.equal(stats.kind, 'stats'); if (stats.kind === 'stats') assert.equal(stats.stats[0]?.added, 1)
   const diff = await repo.execute({ action: 'diff', path: 'new.txt', side: 'total', version: state.state.version }, undefined, signal)
   assert.equal(diff.kind === 'diff' && diff.diff.before, '')
+})
+
+test('可见文件分批计算统计复用状态，不重扫工作树，已改变的可见文件仍会失效', { skip: process.platform === 'win32' }, async t => {
+  await fs.mkdir(validationRoot, { recursive: true })
+  const directory = await fs.mkdtemp(join(validationRoot, 'git-visible-statistics-')), root = join(directory, 'repo')
+  await fs.mkdir(root)
+  t.after(() => fs.rm(directory, { recursive: true, force: true }))
+  const executable = join(directory, 'git-probe'), log = join(directory, 'git-calls.jsonl')
+  const git = execFileSync('which', ['git'], { encoding: 'utf8' }).trim()
+  await fs.writeFile(executable, `#!${process.execPath}
+const fs = require('node:fs');
+const { spawnSync } = require('node:child_process');
+const args = process.argv.slice(2);
+fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(args) + '\\n');
+const result = spawnSync(${JSON.stringify(git)}, args, { stdio: 'inherit' });
+process.exit(result.status ?? 1);
+`, { mode: 0o700 })
+  const repo = new GitRepository(root, executable), signal = new AbortController().signal
+  const run = (input: unknown) => repo.execute(input, undefined, signal)
+  await run({ action: 'init', branch: 'main' })
+  await fs.writeFile(join(root, 'a.txt'), 'a\n')
+  await fs.writeFile(join(root, 'b.txt'), 'b\n')
+  const status = await run({ action: 'status' })
+  assert.equal(status.kind, 'state'); if (status.kind !== 'state') return
+  assert.equal(status.state.visibleStats, true)
+  await fs.writeFile(log, '')
+  const stats = (paths: string[]) => run({ action: 'stats', version: status.state.version, paths, visible: true })
+  assert.equal((await stats(['a.txt'])).kind, 'stats')
+  assert.equal((await stats(['b.txt'])).kind, 'stats')
+  const commands: string[][] = (await fs.readFile(log, 'utf8')).trim().split('\n').map(line => JSON.parse(line))
+  assert.equal(commands.filter(args => args.includes('status')).length, 0)
+  await fs.writeFile(join(root, 'b.txt'), 'new\n')
+  await assert.rejects(stats(['b.txt']), /WORKBENCH_GIT_STALE/)
 })

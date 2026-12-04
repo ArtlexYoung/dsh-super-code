@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import { Context } from '@deepseek-ai/cordis'
 import { SkillRegistry } from '@deepseek-ai/dsh-skill'
 import { FileSystemSkillProvider } from '@deepseek-ai/dsh-skill-filesystem'
+import nativeFs from 'node:fs/promises'
+import { syncBuiltinESMExports } from 'node:module'
 import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile, cp } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -352,4 +354,28 @@ test('Skill 同步区分父路径不可用、同名冲突和写入失败，并�
   await service.synchronize()
   assert.equal(service.status().state, 'ready')
   assert.deepEqual(service.status().issues, [])
+})
+
+test('Skill 冷同步只核对资源元数据，修改同长度文件后仍保留用户版本', async t => {
+  await mkdir(validationRoot, { recursive: true })
+  const base = await mkdtemp(join(validationRoot, 'skill-digest-cache-'))
+  t.after(() => rm(base, { recursive: true, force: true }))
+  const source = join(base, 'source'), library = join(base, 'library')
+  const original = join(source, 'SKILL.md'), installed = join(library, 'sample', 'SKILL.md')
+  await mkdir(source); await writeFile(original, 'bundled')
+  await prepareSkillDirectory(library)
+  assert.deepEqual(await synchronizeSkillCopy(library, 'sample', source, true), { available: true })
+  const calls: string[] = [], read = nativeFs.readFile
+  const watchRead = t.mock.method(nativeFs, 'readFile', (...args: Parameters<typeof read>) => {
+    if (args[0] === original || args[0] === installed) calls.push(String(args[0]))
+    return read(...args)
+  })
+  syncBuiltinESMExports()
+  t.after(() => { watchRead.mock.restore(); syncBuiltinESMExports() })
+  assert.deepEqual(await synchronizeSkillCopy(library, 'sample', source, true), { available: true })
+  assert.deepEqual(calls, [])
+  await writeFile(installed, 'changed')
+  assert.deepEqual(await synchronizeSkillCopy(library, 'sample', source, false), { available: false, error: 'modified' })
+  assert.deepEqual(calls, [installed])
+  assert.equal(await read(installed, 'utf8'), 'changed')
 })

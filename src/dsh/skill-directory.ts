@@ -41,6 +41,7 @@ export class SkillDirectory {
   private request = 0
   private closed = false
   private readonly installed = new Set<string>()
+  private readonly synchronized = new Map<string, boolean>()
   private readonly listeners = new Set<() => void>()
   private current: SkillDirectoryStatus = { state: 'syncing', canOpen: this.canOpen(), issues: [] }
   constructor(readonly directory: string, private readonly source: string, private readonly configuration: () => Configuration) {}
@@ -74,15 +75,18 @@ export class SkillDirectory {
       try { await prepareSkillDirectory(this.directory) }
       catch (error) {
         this.installed.clear()
+        this.synchronized.clear()
         issues.push({ id: 'dsh-super-code', error: skillCopyError(error) })
         finish()
         return
       }
       for (const [id, active] of enabled) {
         if (this.closed) return
+        if (this.synchronized.get(id) === active) continue
         const result = await synchronizeSkillCopy(this.directory, id, join(this.source, id), active)
         if (result.available) this.installed.add(id); else this.installed.delete(id)
-        if (result.error) issues.push({ id, error: result.error })
+        if (result.error) { this.synchronized.delete(id); issues.push({ id, error: result.error }) }
+        else this.synchronized.set(id, active)
       }
       finish()
     })

@@ -13,7 +13,7 @@ import { repositoryDiff, repositoryContents, textStat, commitFiles, commitDiff }
 import { mergeHead, conflictPaths, mergeBranch, abortMerge, clearMerge } from './merge.js'
 import { detectGit, NativeGit } from './native.js'
 import type { ConfineGit } from './native.js'
-import { updateFileVersions } from './version.js'
+import { gitPathVersion, observedGitPath, updateFileVersions } from './version.js'
 import { resetBuiltinIndex } from './index-reset.js'
 import { builtinHistory, type HistoryReader } from './history-reader.js'
 import { lineHistory, lineHistoryDiff } from './history.js'
@@ -106,7 +106,7 @@ async function snapshot(options: Options, writable: boolean, signal: AbortSignal
     if (details && state.head) state.history = (await git.log({ ...options, depth: 30 })).map(({ oid, commit }) => ({ oid, message: commit.message, author: commit.author.name, timestamp: commit.author.timestamp }))
     if (details) state.author = { name: await git.getConfig({ ...options, path: 'user.name' }) || '', email: await git.getConfig({ ...options, path: 'user.email' }) || '' }
     for (const file of ['.git/HEAD', INDEX_PATH, '.git/config', '.git/MERGE_HEAD']) hash.update(file === INDEX_PATH ? index : await optionalFile(options, file))
-    await updateFileVersions(hash, options.dir, state.changes, path => options.fs.promises.lstat(path), signal)
+    await updateFileVersions(hash, options.dir, state, path => options.fs.promises.lstat(path), signal)
   }
   hash.update(JSON.stringify([state.head, state.branch, state.branches, state.remoteBranches, state.remotes, state.merging]))
   state.version = hash.digest('hex')
@@ -137,6 +137,7 @@ export class GitRepository {
   private readonly readers = new Set<Promise<unknown>>()
   private readonly nativeAvailable: Promise<boolean>
   private cache: object = {}
+  private lastStatus?: { root: string; state: GitState }
   constructor(private readonly root: string, private readonly executable: string = 'git', private readonly confine: ConfineGit | undefined = undefined) { this.nativeAvailable = detectGit(executable) }
 
   async execute(input: unknown, policy: SandboxExecutionPolicy | undefined, signal: AbortSignal): Promise<GitResult> {
@@ -161,17 +162,30 @@ export class GitRepository {
     const read = (details = true) => engine ? engine.snapshot(writable, details) : snapshot(options, writable, signal, details)
     if (!engine && writable && isMutation(request)) {
       await this.mutateBuiltin(request, options, signal)
-      return { kind: 'state', state: await read() }
+      const state = await read()
+      state.visibleStats = true
+      this.lastStatus = { root, state }
+      return { kind: 'state', state }
     }
-    const state = await read(!['diff', 'conflict', 'stats', 'lineHistory', 'lineHistoryDiff'].includes(request.action))
+    const visible = request.action === 'stats' && request.visible
+    const previous = this.lastStatus
+    const reusable = visible && previous?.root === root && previous.state.version === request.version
+    const state = reusable ? previous.state : await read(!['diff', 'conflict', 'stats', 'lineHistory', 'lineHistoryDiff'].includes(request.action))
     signal.throwIfAborted()
-    if (request.action === 'status') return { kind: 'state', state }
+    if (request.action === 'status') {
+      state.visibleStats = true
+      this.lastStatus = { root, state }
+      return { kind: 'state', state }
+    }
     if (request.action === 'init') {
       if (state.exists) throw new Error('WORKBENCH_GIT_EXISTS')
       if (!writable) throw new Error('WORKBENCH_GIT_READONLY')
       if (engine) await engine.mutate(request, state)
       else await git.init({ ...options, defaultBranch: request.branch })
-      return { kind: 'state', state: await read() }
+      const initialized = await read()
+      initialized.visibleStats = true
+      this.lastStatus = { root, state: initialized }
+      return { kind: 'state', state: initialized }
     }
     validateVersion(state, request.version)
     if (request.action === 'conflict') {
@@ -188,8 +202,17 @@ export class GitRepository {
       return result
     }
     if (request.action === 'stats') {
-      const changed = new Set(state.changes.map(file => file.path))
-      if (request.paths.some(path => !changed.has(path))) throw new Error('WORKBENCH_GIT_STALE')
+      if (request.paths.some(path => observedGitPath(state, path) === undefined)) throw new Error('WORKBENCH_GIT_STALE')
+      const verifyVisible = async (): Promise<void> => {
+        const [head, ...versions] = await Promise.all([
+          engine ? engine.currentHead() : builtinHead(options),
+          ...request.paths.map(path => gitPathVersion(join(root, path), file => options.fs.promises.lstat(file))),
+        ])
+        if (head !== state.head || versions.some((version, index) => version !== observedGitPath(state, request.paths[index]!))) {
+          throw new Error('WORKBENCH_GIT_STALE')
+        }
+      }
+      if (reusable) await verifyVisible()
       const stats = []
       for (const path of request.paths) {
         signal.throwIfAborted()
@@ -201,6 +224,7 @@ export class GitRepository {
           stats.push({ path, added: 0, removed: 0, binary: false, limited: true })
         }
       }
+      if (reusable) await verifyVisible()
       return { kind: 'stats', version: state.version, stats }
     }
     if (request.action === 'diff') {
@@ -218,7 +242,10 @@ export class GitRepository {
     if (!state.writable || !engine) throw new Error('WORKBENCH_GIT_READONLY')
     validatePaths(state, request)
     await engine.mutate(request, state)
-    return { kind: 'state', state: await read() }
+    const modified = await read()
+    modified.visibleStats = true
+    this.lastStatus = { root, state: modified }
+    return { kind: 'state', state: modified }
   }
 
   private async mutateBuiltin(request: MutationRequest, options: Options, signal: AbortSignal): Promise<void> {

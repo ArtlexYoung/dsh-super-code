@@ -47,7 +47,7 @@ export async function describeLargeFile(fs: FileSystem, root: FsTarget, target: 
   return { size, blockBytes: FILE_BLOCK_BYTES, writable, ...(encoding === 'utf8' ? {} : { encoding }) }
 }
 
-interface LargeText { version: string; encoding: FileEncoding; gbkBoundaries: number[] }
+interface LargeText { version: string; encoding: FileEncoding; gbkBoundaries: number[]; blocks: Map<number, LargeBlock> }
 const textStates = new WeakMap<FileSystem, Map<string, LargeText>>()
 
 export async function largeText(fs: FileSystem, target: FsTarget, version: string, size: number, signal?: AbortSignal, encodingOverride?: 'gbk'): Promise<LargeText> {
@@ -58,7 +58,7 @@ export async function largeText(fs: FileSystem, target: FsTarget, version: strin
   if (cached?.version === version) return cached
   const head = !encodingOverride && size ? await fs.readByteRange(target, { offset: 0, length: Math.min(size, FILE_BLOCK_BYTES) }, signal) : new Uint8Array()
   const encoding = encodingOverride ?? detectEncoding(head, head.length === size)
-  const state = { version, encoding, gbkBoundaries: [0] }
+  const state: LargeText = { version, encoding, gbkBoundaries: [0], blocks: new Map() }
   states.delete(key)
   states.set(key, state)
   if (states.size > 4) states.delete(states.keys().next().value!)
@@ -106,6 +106,13 @@ export async function readLargeBlocks(fs: FileSystem, target: FsTarget, offset: 
   if (offset >= size) throw new Error('WORKBENCH_FILE_SIZE')
   const state = await largeText(fs, target, version, size, signal, encodingOverride)
   const { encoding } = state
+  const cached = count === 1 ? state.blocks.get(offset) : undefined
+  if (cached) {
+    signal?.throwIfAborted()
+    state.blocks.delete(offset)
+    state.blocks.set(offset, cached)
+    return [{ ...cached }]
+  }
   const first = offset / FILE_BLOCK_BYTES, last = Math.min(first + count, Math.ceil(size / FILE_BLOCK_BYTES))
   if (encoding === 'gbk') await gbkBoundaries(fs, target, state, size, last, signal)
   const start = encoding === 'gbk' ? state.gbkBoundaries[first]! : Math.max(0, offset - 4)
@@ -121,6 +128,10 @@ export async function readLargeBlocks(fs: FileSystem, target: FsTarget, offset: 
     blocks.push({ offset: nominal, start: begin, end: finish, text })
   }
   await largeFileVersion(fs, target, version, signal)
+  if (count === 1 && blocks[0]) {
+    state.blocks.set(offset, { ...blocks[0] })
+    if (state.blocks.size > 32) state.blocks.delete(state.blocks.keys().next().value!)
+  }
   return blocks
 }
 
@@ -174,12 +185,22 @@ export async function saveLargeBlocks(fs: FileSystem, root: FsTarget, target: Fs
   if (changes.some((item, index) => item.offset === changes[index - 1]?.offset)) throw new Error('WORKBENCH_RANGE')
   const { size } = await largeFileVersion(fs, target, input.version, signal)
   const { encoding } = await largeText(fs, target, input.version, size, signal, input.encoding)
+  const replacements: { start: number; end: number; bytes: Buffer }[] = []
+  for (const change of changes) {
+    const { start, end, text } = await readLargeBlock(fs, target, change.offset, input.version, signal, input.encoding)
+    if (text === change.text) continue
+    replacements.push({ start, end, bytes: encodeFile(change.text, encoding,
+      change.offset === 0 && (encoding === 'utf16le' || encoding === 'utf16be')) })
+  }
+  if (!replacements.length) {
+    await writablePath(fs, root, target, policy, signal)
+    return largeFileVersion(fs, target, input.version, signal)
+  }
   return rewriteLargeFile(fs, root, target, policy, input.version, async function* (source) {
     let previous = 0
-    for (const change of changes) {
-      const { start, end } = await readLargeBlock(fs, target, change.offset, input.version, signal, input.encoding)
+    for (const { start, end, bytes } of replacements) {
       if (previous < start) yield* source(previous, start)
-      yield encodeFile(change.text, encoding, change.offset === 0 && (encoding === 'utf16le' || encoding === 'utf16be'))
+      yield bytes
       previous = end
     }
     yield* source(previous)

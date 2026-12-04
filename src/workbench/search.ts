@@ -101,7 +101,7 @@ export async function* searchProject(fs: FileSystem, files: WorkbenchFiles, root
           }
           const { file } = result
           scanned++
-          cache.set({ path, version: file.version, filter: cached?.version === file.version ? cached.filter : Array.from(textFilter(file.text)) })
+          if (cached?.version !== file.version) cache.set({ path, version: file.version, filter: Array.from(textFilter(file.text)) })
           if (input.locations) {
             if (buffers.has(path)) yield { kind: 'matches', path, version: file.version, matches: [] }
             else for (const matches of locationBatches(file.text, input.search, input.caseSensitive, input)) {

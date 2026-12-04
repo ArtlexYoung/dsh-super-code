@@ -121,6 +121,7 @@ test('索引元数据走所选会话的普通请求，保留取消和持久化�
     return { ok: true, value: { persisted: false } }
   } }
   assert.deepEqual(await workspaceApi(remote, 'session').storeIndex(entries, signal), { persisted: false })
+  assert.deepEqual(await workspaceApi(remote, 'session').storeIndex(JSON.stringify(entries), signal), { persisted: false })
 })
 
 test('语言环境与源码查询传递会话和配置，流缺少结束或结束后继续均拒绝',async()=>{

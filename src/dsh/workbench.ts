@@ -188,14 +188,18 @@ export class SuperCodeWorkbench extends TypertRemoteService {
   }
 
   @Remote
-  async project(sessionId: string, signal: AbortSignal): Promise<WorkbenchProject> {
+  async project(sessionId: string, signal: AbortSignal): Promise<WorkbenchProject & { deferredIndexWrite: boolean }> {
     signal.throwIfAborted()
-    return this.files.project(sessionId, AbortSignal.any([signal, this.lifetime.signal]))
+    return { ...await this.files.project(sessionId, AbortSignal.any([signal, this.lifetime.signal])), deferredIndexWrite: true }
   }
 
   @Remote
   async storeIndex(sessionId: string, content: string, signal: AbortSignal): Promise<{ persisted: boolean }> {
-    return this.files.storeIndex(sessionId, JSON.parse(z.string().max(INDEX_BYTES).parse(content)), AbortSignal.any([signal, this.lifetime.signal]))
+    const value: unknown = JSON.parse(z.string().max(INDEX_BYTES).parse(content))
+    const active = AbortSignal.any([signal, this.lifetime.signal])
+    if (Array.isArray(value)) return this.files.storeIndex(sessionId, value, active)
+    const { pending } = z.object({ pending: z.array(z.unknown()) }).strict().parse(value)
+    return this.files.storeIndex(sessionId, pending, active, 'defer')
   }
 
   @Remote

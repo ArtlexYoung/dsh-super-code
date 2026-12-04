@@ -61,7 +61,7 @@ export function workspaceApi(remote, sessionId) {
     read: (path, signal) => call('read', [path], signal),
     save: (content, signal) => call('save', [JSON.stringify(content)], signal),
     project: signal => call('project', [], signal),
-    storeIndex: (entries, signal) => call('storeIndex', [JSON.stringify(entries)], signal),
+    storeIndex: (entries, signal) => call('storeIndex', [typeof entries === 'string' ? entries : JSON.stringify(entries)], signal),
     environments: (paths, signal) => call('environments', [JSON.stringify(paths)], signal),
     async *languageSources(content, signal) {
       let complete = false;

@@ -71,7 +71,7 @@ export class ProjectIndex {
   private bytes = 0
   private symbolBytes = 0
   private dirty = false
-  private writeFailed = false
+  private writePending = false
   private writable = true
   private version?: FsVersion
   private pending: Promise<unknown> = Promise.resolve()
@@ -131,8 +131,12 @@ export class ProjectIndex {
     for (const path of this.entries.keys()) if (!paths.has(path)) this.remove(path)
   }
 
+  deferWrite(): void {
+    if (this.dirty) this.writePending = true
+  }
+
   retryWrite(root: WorkbenchRoot, signal: AbortSignal): void {
-    if (this.writeFailed) void this.flush(root, signal).catch(() => {})
+    if (this.writePending) void this.flush(root, signal).catch(() => {})
   }
 
   flush(root: WorkbenchRoot, signal: AbortSignal): Promise<boolean> {
@@ -148,11 +152,11 @@ export class ProjectIndex {
         const header = JSON.stringify({ owner: OWNER, format: FORMAT, root: digest(this.base.targetKey), checksum: digest(entries) })
         const content = `${header.slice(0, -1)},"entries":${entries}}`
         this.dirty = false
+        this.writePending = false
         const result = await this.fs.writeText(target, content, this.version ? { kind: 'replaceIfVersion', version: this.version } : { kind: 'createIfAbsent' }, signal, root.policy)
         this.version = result.version
-        this.writeFailed = false
         return true
-      } catch { this.dirty = true; this.writeFailed = true; signal.throwIfAborted(); return false }
+      } catch { this.dirty = true; this.writePending = true; signal.throwIfAborted(); return false }
     })
     this.pending = work.catch(() => {})
     return work

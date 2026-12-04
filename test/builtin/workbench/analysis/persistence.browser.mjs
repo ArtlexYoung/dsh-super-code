@@ -22,7 +22,7 @@ for(const[path,text]of Object.entries(texts))await writeFile(join(root,path),tex
 const fixture=`import{createWorkbench}from'./builtin/workbench/controller.js';import{analyze}from'./builtin/workbench/analysis/index.js';
 let calls=0,stored=0;const reads=[],stores=[];const api={list:async()=>({entries:[],truncated:false}),fileOperation:async()=>({path:'/demo'}),project:async signal=>(await fetch('/project',{signal})).json(),
 read:async(path,signal)=>{reads.push({path,signal});return (await fetch('/read?path='+encodeURIComponent(path),{signal})).json()},
-storeIndex:async(entries,signal)=>{stores.push({entries,signal});const result=await (await fetch('/store',{method:'POST',body:JSON.stringify(entries),signal})).json();stored++;return result}};
+storeIndex:async(content,signal)=>{stores.push({content,signal});const result=await (await fetch('/store',{method:'POST',body:content,signal})).json();stored++;return result}};
 const c=createWorkbench(api,k=>k);const original=c.index.analyzer;c.index.analyzer=(...args)=>{calls++;return original(...args)};
 window.test={c,reads,stores,stored:()=>stored,calls:()=>calls,ready:c.attach(document.getElementById('editor'),document.body),dispose:()=>c.dispose()};`;
 const worker=await build({entryPoints:[join(repo,'builtin/workbench/analysis/worker.js')],bundle:true,write:false,format:'iife',platform:'browser'});
@@ -31,13 +31,19 @@ let firstReadGate, storeGate;
 const server=createServer(async(req,res)=>{
   try{
     const url=new URL(req.url,'http://localhost');res.setHeader('content-type','application/json');
-    if(url.pathname==='/project')res.end(JSON.stringify(await files.project('demo')));
+    if(url.pathname==='/project')res.end(JSON.stringify({...await files.project('demo'),deferredIndexWrite:true}));
     else if(url.pathname==='/read'){const path=url.searchParams.get('path');reads.push(path);const gate=firstReadGate;firstReadGate=undefined;if(gate)await gate;res.end(JSON.stringify(await files.read('demo',path)))}
     else if(url.pathname==='/store'){
       const chunks=[];for await(const chunk of req)chunks.push(chunk);
       const abort=new AbortController();res.on('close',()=>abort.abort());
       const gate=storeGate;storeGate=undefined;if(gate)await gate;
-      if(!abort.signal.aborted)res.end(JSON.stringify(await files.storeIndex('demo',JSON.parse(Buffer.concat(chunks).toString()),abort.signal)));
+      if(!abort.signal.aborted){
+        const value=JSON.parse(Buffer.concat(chunks).toString());
+        const result=Array.isArray(value)
+          ? await files.storeIndex('demo',value,abort.signal)
+          : await files.storeIndex('demo',value.pending,abort.signal,'defer');
+        res.end(JSON.stringify(result));
+      }
     }
     else if(url.pathname==='/app.js'){res.setHeader('content-type','text/javascript');res.end(app.outputFiles[0].contents)}
     else{res.setHeader('content-type','text/html');res.end('<!doctype html><div id="editor" style="height:600px"></div><script type="module" src="/app.js"></script>')}
@@ -139,5 +145,46 @@ try{
     const described=await page.evaluate(()=>window.test.c.index.describe(window.test.c.index.candidates('main.ts','replacement')));
     assert.match(described[0].documentation.description,/新说明/);
     await page.evaluate(()=>window.test.dispose());await page.close();assert.deepEqual(errors,[]);
+  });
+  await test('大项目索引分小批上传，只在最后一批原子写入磁盘', async () => {
+    files = createFiles();
+    await rm(join(root, '.dsh-super-code'), { recursive: true, force: true });
+    const page = await browser.newPage(), write = ctx.fs.writeText;
+    let writes = 0, release;
+    firstReadGate = new Promise(resolve => { release = resolve; });
+    ctx.fs.writeText = function (...args) { writes++; return write.apply(this, args); };
+    try {
+      await page.goto(`http://127.0.0.1:${server.address().port}`);
+      await page.waitForFunction(() => window.test?.reads.length === 3);
+      await page.evaluate(() => {
+        const { c } = window.test;
+        const keys = new Map();
+        const symbols = Array.from({ length: 1600 }, (_, offset) => ({
+          name: `${'函数名'.repeat(32)}_${offset}`, offset, line: offset, character: 0, kind: 'function',
+        }));
+        const filter = Array(64).fill(0);
+        c.index.change = async path => {
+          if (!keys.has(path)) keys.set(path, `ts:${String(keys.size).padStart(64, '0')}`);
+          c.index.restore(path, { key: keys.get(path), filter, symbols });
+        };
+      });
+      release();
+      await page.waitForFunction(() => window.test?.stored() === 3);
+      const uploads = await page.evaluate(() => window.test.stores.map(({ content }) => ({
+        deferred: !Array.isArray(JSON.parse(content)), bytes: new TextEncoder().encode(content).length,
+      })));
+      assert.deepEqual(uploads.map(upload => upload.deferred), [true, true, false]);
+      assert.ok(uploads.every(upload => upload.bytes < 1024 ** 2));
+      assert.equal(writes, 1);
+      const cached = (await createFiles().project('demo')).cached;
+      assert.deepEqual(Object.keys(cached).sort(), Object.keys(texts).sort());
+      assert.ok(Object.values(cached).every(entry => entry.symbols.length === 1600));
+    } finally {
+      release();
+      firstReadGate = undefined;
+      ctx.fs.writeText = write;
+      await page.evaluate(() => window.test?.dispose());
+      await page.close();
+    }
   });
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));await ctx.fiber.dispose();await rm(root,{recursive:true,force:true})}

@@ -646,25 +646,35 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
       await new Promise(resolve => setTimeout(resolve, 0));
       if (target.locked) await waitForFileChanges();
       const encoder = new TextEncoder(), uploadLimit = 8 * 1024 * 1024;
+      const deferWrite = listing.deferredIndexWrite === true;
+      const batchTarget = deferWrite ? 1024 * 1024 : uploadLimit;
       let batch = [], bytes = 2;
+      yielding = performance.now();
       for (const { path, version, key } of metadata) {
+        if (performance.now() - yielding >= 8) {
+          await new Promise(resolve => setTimeout(resolve, 0));
+          yielding = performance.now();
+        }
         abort.signal.throwIfAborted();
         const entry = index.files.get(path);
         if (entry?.key !== key) continue;
         const value = { path, version, key, filter: Array.from(entry.filter), symbols: index.declarations(path).map(({ name, offset, line, character, kind }) => ({ name, offset, line, character, kind })) };
-        const size = encoder.encode(JSON.stringify(value)).length;
+        const serialized = JSON.stringify(value), size = encoder.encode(serialized).length;
         if (size + 2 > uploadLimit) continue;
-        if (bytes + size + Number(batch.length > 0) > uploadLimit) {
+        // RPC 会再编码整个请求。支持延迟落盘时，分小批传输，最后一批统一写入。
+        if (batch.length && bytes + size + 1 > batchTarget) {
           if (target.locked) await waitForFileChanges();
-          await api.storeIndex(batch, abort.signal);
+          const encoded = `[${batch.join(',')}]`;
+          await api.storeIndex(deferWrite ? `{"pending":${encoded}}` : encoded, abort.signal);
           batch = []; bytes = 2;
+          yielding = performance.now();
         }
-        bytes += size + Number(batch.length > 0); batch.push(value);
+        bytes += size + Number(batch.length > 0); batch.push(serialized);
       }
       abort.signal.throwIfAborted();
       if (batch.length) {
         if (target.locked) await waitForFileChanges();
-        await api.storeIndex(batch, abort.signal);
+        await api.storeIndex(`[${batch.join(',')}]`, abort.signal);
       }
     } catch (error) { if (!abort.signal.aborted) fail(error); }
     finally { if (scanning === abort && index.snapshot().indexing) index.progress({ indexing: false }); }

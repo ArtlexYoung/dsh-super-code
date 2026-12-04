@@ -28,18 +28,21 @@ export interface WorkbenchEntry { name: string; path: string; type: 'file' | 'di
 
 export class WorkbenchFiles {
   private readonly lines: LargeFileLines
-  private readonly indexes = new Map<string, { result: Promise<ProjectIndex>; signal: AbortSignal }>()
+  private readonly indexes = new Map<string, { result: Promise<ProjectIndex>; signal?: AbortSignal }>()
   constructor(private readonly fs: FileSystem, private readonly rootOf: (sessionId: string, signal?: AbortSignal) => Promise<WorkbenchRoot>) { this.lines = new LargeFileLines(fs) }
 
   async index(root: WorkbenchRoot, signal: AbortSignal): Promise<ProjectIndex> {
     const { targetKey } = await this.fs.resolve(root.cwd, { signal }).catch((error: unknown) => { signal.throwIfAborted(); throw error })
     signal.throwIfAborted()
     let work = this.indexes.get(targetKey)
-    if (!work || work.signal.aborted) {
+    if (!work || work.signal?.aborted) {
       const result = ProjectIndex.open(this.fs, root, signal)
-      work = { result, signal }
-      const entry = work
-      void result.catch(() => { if (this.indexes.get(targetKey) === entry) this.indexes.delete(targetKey) })
+      const entry: { result: Promise<ProjectIndex>; signal?: AbortSignal } = { result, signal }
+      work = entry
+      void result.then(() => {
+        // 请求只拥有正在读取的缓存。读取结束后，后续批次继续复用这份索引。
+        entry.signal = undefined
+      }, () => { if (this.indexes.get(targetKey) === entry) this.indexes.delete(targetKey) })
       this.indexes.set(targetKey, work)
       // 只限制可复用缓存的项目数，项目扫描不受影响。
       if (this.indexes.size > 4) this.indexes.delete(this.indexes.keys().next().value!)
@@ -56,12 +59,12 @@ export class WorkbenchFiles {
       signal.throwIfAborted()
       if (this.indexes.get(targetKey) === work) this.indexes.delete(targetKey)
       // A remaining caller can restart a read owned by a cancelled request.
-      if (work.signal.aborted) return this.index(root, signal)
+      if (work.signal?.aborted) return this.index(root, signal)
       throw error
     } finally { listener?.[Symbol.dispose]() }
   }
 
-  async storeIndex(sessionId: string, value: unknown, signal: AbortSignal): Promise<{ persisted: boolean }> {
+  async storeIndex(sessionId: string, value: unknown, signal: AbortSignal, mode: 'defer' | 'persist' = 'persist'): Promise<{ persisted: boolean }> {
     signal.throwIfAborted()
     const entries = indexEntries.parse(value), root = await this.rootOf(sessionId, signal), base = await this.fs.resolve(root.cwd, { signal }), index = await this.index(root, signal)
     const cwd = this.fs.processPath(base), verified: IndexEntry[] = []
@@ -79,6 +82,10 @@ export class WorkbenchFiles {
     } catch { signal.throwIfAborted(); return { persisted: false } }
     signal.throwIfAborted()
     for (const entry of verified) index.set(entry)
+    if (mode === 'defer') {
+      index.deferWrite()
+      return { persisted: false }
+    }
     return { persisted: await index.flush(root, signal) }
   }
 

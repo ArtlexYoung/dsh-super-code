@@ -243,6 +243,25 @@ test('重开时继续使用内存里的有效符号，并重试之前失败的�
   assert.deepEqual((await create().project('demo', signal)).cached?.['main.ts'], value)
 })
 
+test('取消索引上传后，下次扫描复用并落盘先前校验通过的批次', { timeout: 3000 }, async t => {
+  const { root, ctx, create } = await fixture(t), files = create()
+  await writeFile(join(root, 'main.ts'), 'export const queued = 1')
+  const value = await metadata(files, 'main.ts'), upload = new AbortController()
+  assert.deepEqual(await files.storeIndex('demo', [value], upload.signal, 'defer'), { persisted: false })
+  upload.abort()
+  await assert.rejects(files.storeIndex('demo', [], upload.signal), { name: 'AbortError' })
+  assert.equal((await create().project('demo', signal)).cached, undefined)
+  const written = Promise.withResolvers<void>(), write = ctx.fs.writeText.bind(ctx.fs)
+  ctx.fs.writeText = async (...args) => {
+    const result = await write(...args)
+    written.resolve()
+    return result
+  }
+  assert.deepEqual((await files.project('demo', signal)).cached?.['main.ts'], value)
+  await written.promise
+  assert.deepEqual((await create().project('demo', signal)).cached?.['main.ts'], value)
+})
+
 test('校验和不符和其他项目的缓存均不复用，仍可完整搜索', async t => {
   const { root, ctx, options, create } = await fixture(t)
   await writeFile(join(root, 'main.ts'), 'export const value = 1')

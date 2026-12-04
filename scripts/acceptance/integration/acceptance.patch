@@ -7,7 +7,7 @@ diff --git a/acceptance.test.mjs b/acceptance.test.mjs
 @@ -100,2 +100,2 @@
 -    for(const name of ['run.mjs','run-batch.mjs','linux-storage.mjs','export-volume.py','preflight.mjs','workflow.mjs','scheduler.mjs','reports.mjs','catalog.mjs','worker.mjs','desktop-package.mjs','ConsoleChild.cs','ConsoleChild.ps1','cleanup-success.mjs','windows-queue.mjs','queue.mjs','events.mjs','timing.mjs','lifecycle-fixture.mjs','lifecycle-fixture-windows.mjs','windows'])cpSync(new URL(name,import.meta.url),join(root,name),{recursive:true,filter:path=>!path.includes('/windows/')||/\.(mjs|py)$/.test(path)});
 -    mkdirSync(join(root,'mobile'),{recursive:true});for(const name of ['ports.mjs','leases.mjs','queue.mjs','case-modules.mjs','phases.mjs'])cpSync(new URL('./mobile/'+name,import.meta.url),join(root,'mobile',name));
-+    for(const name of ['host-leases.mjs','linux-pool.mjs','summary.mjs','run.mjs','run-batch.mjs','linux-storage.mjs','export-volume.py','preflight.mjs','workflow.mjs','scheduler.mjs','reports.mjs','catalog.mjs','browser-evidence.mjs','upstream-evidence.mjs','worker.mjs','desktop-package.mjs','desktop-host.mjs','ConsoleChild.cs','ConsoleChild.ps1','cleanup-success.mjs','windows-queue.mjs','windows-inputs.mjs','queue.mjs','events.mjs','timing.mjs','lifecycle-fixture.mjs','lifecycle-fixture-windows.mjs','windows'])cpSync(new URL(name,import.meta.url),join(root,name),{recursive:true,filter:path=>!path.includes('/windows/')||/\.(mjs|py)$/.test(path)});
++    for(const name of ['host-leases.mjs','linux-pool.mjs','summary.mjs','run.mjs','run-batch.mjs','linux-storage.mjs','export-volume.py','preflight.mjs','workflow.mjs','scheduler.mjs','reports.mjs','catalog.mjs','browser-evidence.mjs','upstream-evidence.mjs','component-evidence.mjs','component-inventory.py','component-sources.json','worker.mjs','desktop-package.mjs','desktop-host.mjs','ConsoleChild.cs','ConsoleChild.ps1','cleanup-success.mjs','windows-queue.mjs','windows-inputs.mjs','queue.mjs','events.mjs','timing.mjs','lifecycle-fixture.mjs','lifecycle-fixture-windows.mjs','windows'])cpSync(new URL(name,import.meta.url),join(root,name),{recursive:true,filter:path=>!path.includes('/windows/')||/\.(mjs|py)$/.test(path)});
 +    mkdirSync(join(root,'mobile'),{recursive:true});for(const name of ['ports.mjs','leases.mjs','queue.mjs','case-modules.mjs','phases.mjs','host-identity.mjs'])cpSync(new URL('./mobile/'+name,import.meta.url),join(root,'mobile',name));
 @@ -105 +105 @@
 -      writeFileSync(join(packageRoot,'package.json'),JSON.stringify({name:'@deepseek-ai/'+name,version:'test'}));writeFileSync(join(packageRoot,'lib/bin.js'),'');
@@ -588,33 +588,34 @@ diff --git a/mobile/queue.mjs b/mobile/queue.mjs
 diff --git a/run.mjs b/run.mjs
 --- a/run.mjs
 +++ b/run.mjs
-@@ -0,0 +1,6 @@
+@@ -0,0 +1,7 @@
 +import {withHostLeases,assertHostsIdle} from './host-leases.mjs';
 +import {readBrowserEvidence,browserRequirementEvidence} from './browser-evidence.mjs';
 +import {readUpstreamEvidence,upstreamRequirementEvidence} from './upstream-evidence.mjs';
++import {readComponentEvidence,componentRequirementEvidence} from './component-evidence.mjs';
 +import {checkReleased,macDesktopExecutable,prepareDesktopHost} from './desktop-package.mjs';
 +import {ensureLinuxPool,exportPoolEvidence} from './linux-pool.mjs';
 +import {compactSummary,runOutcome} from './summary.mjs';
-@@ -2 +7,0 @@
+@@ -2 +8,0 @@
 -import {exportVolume} from './linux-storage.mjs';
-@@ -4 +9 @@
+@@ -4 +10 @@
 -import {executionFiles,caseBudget,createWorkflowExecution,dependencyOrder,expandSessionSelection} from './workflow.mjs';
 +import {unixCaseLanes,executionFiles,caseBudget,createWorkflowExecution,dependencyOrder,expandSessionSelection} from './workflow.mjs';
-@@ -6 +11 @@
+@@ -6 +12 @@
 -import {workflowPlan,readSourceEvidence} from './workflow.mjs';
 +import {workflowPlan,readSourceEvidence,sourceRequirementEvidence} from './workflow.mjs';
-@@ -11,0 +17 @@
+@@ -11,0 +18 @@
 +import {mobileHostVersion} from './mobile/host-identity.mjs';
-@@ -28,0 +35,2 @@
+@@ -28,0 +36,2 @@
 +const windowsDesktopReleases=Object.fromEntries(suite.cases.filter(row=>row.platform==='win32'&&row.channel?.startsWith('desktop-')&&row.executable).map(row=>[row.version,row.executable]));
 +const macDesktopReleases=Object.fromEntries(suite.cases.filter(row=>row.platform==='darwin'&&row.desktopArchiveSha256).map(row=>[row.version,{version:row.version,sha256:row.desktopArchiveSha256}]));
-@@ -30,0 +39,2 @@
+@@ -30,0 +40,2 @@
 +if(['run','probe','plan'].includes(mode))assert(option('candidate')||option('build-workspace'),'Specify --candidate=<tgz> or --build-workspace=<registered id> before preparing environments');
 +if(mode==='status'){const directory=option('output');assert(directory,'status requires --output');const path=resolve(directory,'Report.json');console.log(JSON.stringify(existsSync(path)?compactSummary(read(path),path):{state:'not-started',report:path}));process.exit(0);}
-@@ -55 +65 @@
+@@ -55 +66 @@
 -assert(['shared','isolated','parallel'].includes(windowsMode),'Windows mode must be shared, isolated or parallel');
 +assert(windowsMode==='shared','Unique-host acceptance requires --windows-mode=shared');
-@@ -63 +73,6 @@
+@@ -63 +74,6 @@
 -const requested=catalog.filter(row=>(!platforms.length||platforms.includes(row.platform))&&(!groups.length||groups.includes(row.group))&&(!only.length||only.includes(row.id)));
 +const scope=option('scope','all');
 +assert(['all','current'].includes(scope),'Choose --scope=all or --scope=current');
@@ -622,13 +623,13 @@ diff --git a/run.mjs b/run.mjs
 +const scopedCatalog=scope==='current'?catalog.filter(row=>currentIds.has(row.id)):catalog;
 +const selectionScope=scope==='current'?{name:scope,historicalCasesOutsideScope:catalog.length-scopedCatalog.length}:undefined;
 +const requested=scopedCatalog.filter(row=>(!platforms.length||platforms.includes(row.platform))&&(!groups.length||groups.includes(row.group))&&(!only.length||only.includes(row.id)));
-@@ -83 +98 @@
+@@ -83 +99 @@
 -for(const row of cases)assert(existsSync(join(root,row.driver)),`Missing driver: ${row.id}`);
 +for(const row of cases.filter(row=>row.execution!=='checks'))assert(existsSync(join(root,row.driver)),`Missing driver: ${row.id}`);
-@@ -85,0 +101,2 @@
+@@ -85,0 +102,2 @@
 +const hostLeaseDirectory=join(root,'host-leases');
 +const leaseHosts=(platform,versions,operation)=>withHostLeases(hostLeaseDirectory,[...new Set(versions)].map(version=>({system:platform,version})),{run:explicitOutput??'acceptance'},operation,{before:()=>{assertHostsIdle(platform,versions,{resources,maps});if(platform==='darwin')for(const version of versions.filter(version=>macDesktopReleases[version])){const executable=macDesktopExecutable(version);if(existsSync(executable))checkReleased(resolve(executable,'../../..'));}}});
-@@ -155,4 +172,3 @@
+@@ -155,4 +173,3 @@
 -const windowsResumeBase=option('windows-resume-base');
 -const windowsBase=!needsWindows?undefined:windowsResumeBase
 - ?(await import('./windows/resume.mjs')).readWindowsResumeBase(windowsResumeBase)
@@ -636,93 +637,101 @@ diff --git a/run.mjs b/run.mjs
 +assert(!option('windows-resume-base'),'Unique-host acceptance reuses the canonical Windows disks; resume clones are not a second installation');
 +// The canonical mutable disks are already registered under windows/. Do not clone per candidate.
 +const windowsBase=undefined;
-@@ -195 +211 @@
+@@ -195 +212 @@
 -function sourceFiles(directory){return readdirSync(directory,{withFileTypes:true}).flatMap(entry=>entry.isFile()&&/\.(mjs|py|cs|ps1|java)$/.test(entry.name)?[join(directory,entry.name)]:[])}
-+function sourceFiles(directory){return readdirSync(directory,{withFileTypes:true}).flatMap(entry=>entry.isFile()&&/\.(mjs|py|cs|ps1|java|sb)$/.test(entry.name)?[join(directory,entry.name)]:[])}
-@@ -196,0 +213,2 @@
++function sourceFiles(directory){return readdirSync(directory,{withFileTypes:true}).flatMap(entry=>entry.isFile()&&(/\.(mjs|py|cs|ps1|java|sb)$/.test(entry.name)||entry.name==='component-sources.json')?[join(directory,entry.name)]:[])}
+@@ -196,0 +214,3 @@
 +const browserEvidence=readBrowserEvidence(option('browser-evidence'),sourceEvidence);
 +const upstreamEvidence=readUpstreamEvidence(option('upstream-evidence'));
-@@ -212,3 +230,3 @@
++const componentsEvidence=readComponentEvidence(option('components-evidence'));
+@@ -212,3 +232,3 @@
 -if(linuxMobileChannels.length&&resources.mobile?.linuxHosts){
 - const versions=Object.fromEntries(linuxMobileChannels.map(channel=>[channel,channel==='aa'?'0.2.2-rc.3':'0.2.2-rc.5']));
 - const hosts=Object.fromEntries(linuxMobileChannels.map(channel=>[versions[channel],channel==='aa'?mobileChannels.aa.host:maps.linux[versions[channel]]]));
 +if(linuxMobileChannels.length&&resources.linuxHosts){
 + const versions=Object.fromEntries(linuxMobileChannels.map(channel=>[channel,mobileHostVersion(channel,resources)]));
 + const hosts=Object.fromEntries(linuxMobileChannels.map(channel=>[versions[channel],maps.linux[versions[channel]]]));
-@@ -216 +234 @@
+@@ -216 +236 @@
 - const layer=readLinuxHostLayer(resolve(root,resources.mobile.linuxHosts),resources.linuxImage,hosts);
 + const layer=readLinuxHostLayer(resolve(root,resources.linuxHosts),resources.linuxImage,hosts);
-@@ -242,0 +261,4 @@
+@@ -242,0 +263,4 @@
 +const browserInputs=Object.fromEntries([...new Set(cases.filter(row=>row.group==='settings'||row.browser).map(row=>row.platform))].map(platform=>{
 + const file=resources.browsers?.[platform];assert(file&&existsSync(file),'Missing registered browser for '+platform);
 + return [platform,{path:realpathSync(file),sha256:hash(file)}];
 +}));
-@@ -246 +268 @@
+@@ -246 +270 @@
 - const inputs={...(row.platform==='win32'||row.channel==='next'?{windowsExecution}:{}),...(row.platform==='linux'&&row.execution==='lifecycle'&&linuxHostLayer?{linuxHostLayer:{image:linuxHostLayer.image,volume:linuxHostLayer.volume,volumeIdentity:linuxHostLayer.volumeIdentity,host:linuxHostLayer.hosts[row.version]}}:{}),budget:caseBudget(row,budget),candidate:identity.sha256,version:candidateVersion,definition,files,environment:row.execution==='mobile'?mobileIdentity[row.channel??'go-ssh']:row.execution==='remote'?{resources,maps,remoteIdentity,node:process.version}:{resources,maps,windowsJobs,linuxJobs,darwinJobs,linuxStorage,node:process.version}};
-+ const inputs={...(row.execution==='checks'?{sourceEvidence,...(row.browserRequirements?{browserEvidence}:{}),...(row.upstreamRequirements?{upstreamEvidence}:{})}:{}),...((row.group==='settings'||row.browser)?{browser:browserInputs[row.platform]}:{}),...(row.platform==='win32'&&windowsDesktopReleases[row.version]?{desktopExecutable:windowsDesktopReleases[row.version]}:{}),...(row.platform==='darwin'&&macDesktopReleases[row.version]?{desktopRelease:macDesktopReleases[row.version]}:{}),...(row.platform==='win32'||row.channel==='next'?{windowsExecution}:{}),...(row.platform==='linux'&&row.execution==='lifecycle'&&linuxHostLayer?{linuxHostLayer:{image:linuxHostLayer.image,volume:linuxHostLayer.volume,volumeIdentity:linuxHostLayer.volumeIdentity,host:linuxHostLayer.hosts[row.version]}}:{}),budget:caseBudget(row,budget),candidate:identity.sha256,version:candidateVersion,definition,files,environment:row.execution==='mobile'?mobileIdentity[row.channel??'go-ssh']:row.execution==='remote'?{resources,maps,remoteIdentity,node:process.version}:{resources,maps,windowsJobs,linuxJobs,darwinJobs,linuxStorage,node:process.version}};
-@@ -249 +271 @@
++ const inputs={...(row.execution==='checks'?{sourceEvidence,...(row.browserRequirements?{browserEvidence}:{}),...(row.upstreamRequirements?{upstreamEvidence}:{}),...(row.componentsRequirements?{componentsEvidence}:{})}:{}),...((row.group==='settings'||row.browser)?{browser:browserInputs[row.platform]}:{}),...(row.platform==='win32'&&windowsDesktopReleases[row.version]?{desktopExecutable:windowsDesktopReleases[row.version]}:{}),...(row.platform==='darwin'&&macDesktopReleases[row.version]?{desktopRelease:macDesktopReleases[row.version]}:{}),...(row.platform==='win32'||row.channel==='next'?{windowsExecution}:{}),...(row.platform==='linux'&&row.execution==='lifecycle'&&linuxHostLayer?{linuxHostLayer:{image:linuxHostLayer.image,volume:linuxHostLayer.volume,volumeIdentity:linuxHostLayer.volumeIdentity,host:linuxHostLayer.hosts[row.version]}}:{}),budget:caseBudget(row,budget),candidate:identity.sha256,version:candidateVersion,definition,files,environment:row.execution==='mobile'?mobileIdentity[row.channel??'go-ssh']:row.execution==='remote'?{resources,maps,remoteIdentity,node:process.version}:{resources,maps,windowsJobs,linuxJobs,darwinJobs,linuxStorage,node:process.version}};
+@@ -249 +273 @@
 -const fingerprint=createHash('sha256').update(JSON.stringify({candidate:identity,selected,resources,maps,windowsJobs,linuxJobs,darwinJobs,linuxStorage,linuxHostLayer,sourceHashes,mobileIdentity,remoteIdentity,budget,sourceEvidence,windowsExecution})).digest('hex');
-+const fingerprint=createHash('sha256').update(JSON.stringify({candidate:identity,selected,selectionScope,resources,maps,windowsJobs,linuxJobs,darwinJobs,linuxStorage,linuxHostLayer,sourceHashes,mobileIdentity,remoteIdentity,browserInputs,budget,sourceEvidence,browserEvidence,upstreamEvidence,windowsExecution})).digest('hex');
-@@ -272 +294,2 @@
++const fingerprint=createHash('sha256').update(JSON.stringify({candidate:identity,selected,selectionScope,resources,maps,windowsJobs,linuxJobs,darwinJobs,linuxStorage,linuxHostLayer,sourceHashes,mobileIdentity,remoteIdentity,browserInputs,budget,sourceEvidence,browserEvidence,upstreamEvidence,componentsEvidence,windowsExecution})).digest('hex');
+@@ -272 +296,2 @@
 - const directory=claim&&existsSync(claim)?read(claim).output:batch?.directory;
 + const assigned=active?readShared(join(batch.directory,'Lanes.json'))?.[row.id]:undefined;
 + const directory=claim&&existsSync(claim)?read(claim).output:assigned??batch?.directory;
-@@ -305,0 +329,2 @@
+@@ -305,0 +331,2 @@
 +}else if(mode==='plan'&&args.includes('--compact')){
 + console.log(JSON.stringify({candidate:identity.sha256,selectionScope:selectionScope??{name:'all'},selected:selected.length,runnable:cases.length,blocked:unavailable.length,platforms:summarize(selected.map(row=>({status:row.platform}))),source:sourceEvidence.status}));
-@@ -307 +332 @@
+@@ -307 +334 @@
 - console.log(JSON.stringify({entry:import.meta.filename,candidate:identity,fingerprint,output,budget,workflow,windowsExecution,linuxJobs,darwinJobs,windowsJobs,linuxHostLayer,mobileFixedHosts,mobileDeviceAdmission,mobileAndroid,counts:summarize(selected.map(row=>({...row,status:unavailable.includes(row)?'blocked':'runnable'}))),cases:selected,resources,scope:'Historical evidence retains its original candidate; it is never a current-candidate pass.'},null,2));
 + console.log(JSON.stringify({selectionScope,entry:import.meta.filename,candidate:identity,fingerprint,output,budget,workflow,windowsExecution,linuxJobs,darwinJobs,windowsJobs,linuxHostLayer,mobileFixedHosts,mobileDeviceAdmission,mobileAndroid,counts:summarize(selected.map(row=>({...row,status:unavailable.includes(row)?'blocked':'runnable'}))),cases:selected,resources,scope:'Historical evidence retains its original candidate; it is never a current-candidate pass.'},null,2));
-@@ -310,0 +336,3 @@
+@@ -310,0 +338,3 @@
 +}else if(mode==='run'&&prior?.state==='finished'&&!prior.executionComplete&&!retry.length&&!option('resume-condition')){
 + assert.equal(prior.fingerprint,fingerprint,'Inputs changed; use a new output directory and inherit intact evidence');
 + console.log(JSON.stringify(compactSummary(prior,reportFile)));process.exitCode=prior.outcome==='passed'?0:1;
-@@ -317 +345 @@
+@@ -317 +347 @@
 - console.log(JSON.stringify(prior,null,2));process.exitCode=prior.complete?0:1;
 + console.log(JSON.stringify(compactSummary(prior,reportFile)));process.exitCode=prior.outcome==='passed'?0:1;
-@@ -323 +351 @@
+@@ -323 +353 @@
 - else save(join(output,'Inputs.json'),{fingerprint,caseFingerprints,cases:selected,candidate:identity});
 + else save(join(output,'Inputs.json'),{fingerprint,caseFingerprints,cases:selected,candidate:identity,browserInputs});
-@@ -325,0 +354,2 @@
+@@ -325,0 +356,2 @@
 + const condition=option('resume-condition')?hash(resolve(option('resume-condition'))):undefined;
 + if(condition&&prior)assert.notEqual(condition,prior.resumeCondition,'Resume condition has not changed; inspect the previous blocker');
-@@ -327 +357 @@
+@@ -327 +359 @@
 - const report={workflow,executionContext:{budget,linuxJobs,darwinJobs,windowsJobs,linuxStorage,windowsExecution,linuxHostLayer,mobileFixedHosts,mobileDeviceAdmission,mobileAndroid},reportVersion:sourceHashes['reports.mjs'],activeAttempt:{id:attemptRecord.id,evidence:attemptRecord.evidence},attempts:attemptRecord.previous,fingerprint,caseFingerprints,mode,candidate:identity,startedAt:new Date().toISOString(),environment:[],rows:[],cleanup:[],complete:false,executionComplete:false,scope:'Selected requirements; blocked historical scenarios remain visible and are not passes.'};
 + const report={selectionScope,resumeCondition:condition,workflow,executionContext:{budget,linuxJobs,darwinJobs,windowsJobs,linuxStorage,windowsExecution,linuxHostLayer,browserInputs,mobileFixedHosts,mobileDeviceAdmission,mobileAndroid},reportVersion:sourceHashes['reports.mjs'],activeAttempt:{id:attemptRecord.id,evidence:attemptRecord.evidence},attempts:attemptRecord.previous,fingerprint,caseFingerprints,mode,candidate:identity,startedAt:new Date().toISOString(),environment:[],rows:[],cleanup:[],complete:false,executionComplete:false,scope:'Selected requirements; blocked historical scenarios remain visible and are not passes.'};
-@@ -384,0 +415,9 @@
+@@ -383,0 +416,6 @@
++  function checkProof(row) {
++   if(row.componentsRequirements)return componentRequirementEvidence(componentsEvidence,sourceEvidence,identity);
++   if(row.upstreamRequirements)return upstreamRequirementEvidence(upstreamEvidence,sourceEvidence);
++   if(row.browserRequirements)return browserRequirementEvidence(row.browserRequirements,browserEvidence);
++   return sourceRequirementEvidence(row,sourceEvidence);
++  }
+@@ -384,0 +423,9 @@
 +   checks:({directory,cases,report})=>{
 +    report.environment.push({platform:'checks',passed:true,scope:'Verified candidate-bound check receipts; no runtime started'});
 +    for(const row of cases){
 +     const evidence=join(directory,row.id+'-evidence.json');
-+     try{const proof=row.upstreamRequirements?upstreamRequirementEvidence(upstreamEvidence,sourceEvidence):row.browserRequirements?browserRequirementEvidence(row.browserRequirements,browserEvidence):sourceRequirementEvidence(row,sourceEvidence);save(evidence,{passed:true,candidate:identity.sha256,...proof});report.rows.push({id:row.id,passed:true,evidence});}
++     try{const proof=checkProof(row);save(evidence,{passed:true,candidate:identity.sha256,...proof});report.rows.push({id:row.id,passed:true,evidence});}
 +     catch(error){save(evidence,{passed:false,candidate:identity.sha256,error:error.message});report.rows.push({id:row.id,passed:false,evidence,reason:error.message});}
 +    }
 +    report.cleanup.push({platform:'checks',passed:true,scope:'No host or browser resources acquired'});
 +   },
-@@ -386,2 +425,2 @@
+@@ -386,2 +433,2 @@
 -   remote:({directory,cases,report,check})=>mode==='probe'?report.environment.push({platform:'remote',...check}):scheduler.run('remote',{memory:2,cpu:1},()=>remote(directory,cases,report)),
 -   win32:({directory,cases,report,persist},{taskIds,executeTask})=>runWindows({root,resources,suite,candidate,candidateVersion,fingerprint,mode,read,save,hash,stopped:()=>cancelled,persist,windowsJobs,scheduler,session:sessionFor('win32'),prepareWindows:taskIds.includes('windows/prepare')?operation=>executeTask('windows/prepare',operation):operation=>operation()},directory,cases,report),
 +   remote:({directory,cases,report,check})=>mode==='probe'?report.environment.push({platform:'remote',...check}):leaseHosts('darwin',cases.map(row=>row.version).filter(Boolean),()=>scheduler.run('remote',{memory:2,cpu:1},()=>remote(directory,cases,report))),
 +   win32:({directory,cases,report,persist},{taskIds,executeTask})=>leaseHosts('win32',cases.map(row=>row.version),()=>runWindows({root,windowsDesktopReleases,resources,suite,candidate,candidateVersion,fingerprint,mode,read,save,hash,stopped:()=>cancelled,persist,windowsJobs,scheduler,session:sessionFor('win32'),prepareWindows:taskIds.includes('windows/prepare')?operation=>executeTask('windows/prepare',operation):operation=>operation()},directory,cases,report)),
-@@ -391 +430 @@
+@@ -391 +438 @@
 -    return runMobile({root,output,identity,resources,aaWeb,webInputs,nextPayload,apkSha256,mobileFixedHosts,read,save,command,scheduler,session:sessionFor('mobile'),isolatedWindows,parallelWindows,attemptId:attemptRecord.id,executeTask,stopped:()=>cancelled},{out:directory,selected:cases,report,persist});
 +    return runMobile({root,output,identity,resources,aaWeb,webInputs,nextPayload,apkSha256,mobileFixedHosts,read,save,command,scheduler,session:sessionFor('mobile'),isolatedWindows,parallelWindows,attemptId:attemptRecord.id,executeTask,leaseHosts,bridgeIdentity:createHash('sha256').update(JSON.stringify(channelInputs.aa??null)).digest('hex'),stopped:()=>cancelled},{out:directory,selected:cases,report,persist});
-@@ -402 +441 @@
+@@ -402 +449 @@
 -  };let result;try{result=await (lane==='mobile'?perform():executeTask(lane,perform));return result;}catch(error){const blocked={environment:[{platform:lane,passed:false,reason:error.message}],rows:[],cleanup:[{platform:lane,passed:true,notStarted:true}]};const out=join(output,lane);mkdirSync(out,{recursive:true});save(join(out,'Platform-report.json'),blocked);report.environment.push(...blocked.environment);report.cleanup.push(...blocked.cleanup);}finally{
 +  };let result;try{result=await (lane==='mobile'?perform():executeTask(lane,perform));return result;}catch(error){const blocked={environment:[{platform:lane,passed:false,reason:error.message}],rows:[],cleanup:[{platform:lane,passed:false,reason:'Lane failed; inspect the retained host lease and owned resources'}]};const out=join(output,lane);mkdirSync(out,{recursive:true});save(join(out,'Platform-report.json'),blocked);report.environment.push(...blocked.environment);report.cleanup.push(...blocked.cleanup);}finally{
-@@ -422,2 +461,2 @@
+@@ -422,2 +469,2 @@
 -  finishAttempt(report,attemptRecord);delete report.activeAttempt;save(reportFile,report);
 -  console.log(JSON.stringify({output,status:report.status,counts:report.counts,durationMs:report.durationMs,complete:report.complete,executionComplete:report.executionComplete,problems:[...report.environment,...report.cleanup].filter(row=>!row.passed)},null,2));process.exitCode=report.complete?0:1;
 +  finishAttempt(report,attemptRecord);delete report.activeAttempt;Object.assign(report,runOutcome(report));save(reportFile,report);
 +  console.log(JSON.stringify(compactSummary(report,reportFile)));process.exitCode=(mode==='probe'?report.executionComplete:report.outcome==='passed')?0:1;
-@@ -431,0 +471,2 @@
+@@ -431,0 +479,2 @@
 +  const release=macDesktopReleases[row.version];
 +  const desktop=release?prepareDesktopHost(root,release):undefined;
-@@ -433 +474,2 @@
+@@ -433 +482,2 @@
 -  const exit=await command([process.execPath,join(root,row.driver),row.version],root,{SC_ROOT:root,SC_PRODUCT:resources.product,SC_OUTPUT:task,SC_PACKAGE:candidate,SC_PACKAGE_VERSION:candidateVersion},join(out,row.id+'.log'));
 +  const exit=await command([process.execPath,join(root,row.driver),row.version],root,{SC_ROOT:root,SC_PRODUCT:resources.product,SC_OUTPUT:task,SC_PACKAGE:candidate,SC_PACKAGE_VERSION:candidateVersion,...(desktop?{SC_DESKTOP_HOST:JSON.stringify(desktop)}:{})},join(out,row.id+'.log'));
 +  if(desktop)checkReleased(desktop.directory);
-@@ -436,2 +478,13 @@
+@@ -436,2 +486,13 @@
 -  save(join(out,row.id+'.json'),receipt);report.rows.push(receipt);report.cleanup.push({platform:'darwin',group:'remote',passed:result?.containerRemoved===true&&result?.hostExits?.every(value=>value.code===0),evidence});
 -  if(receipt.passed)await command([process.execPath,join(root,'cleanup-success.mjs'),task],root,{});
 +  const released=result?.containerRemoved===true && result.hostExits?.length>0 && result.hostExits.every(value=>value.code===0 && !value.signal);
@@ -738,7 +747,7 @@ diff --git a/run.mjs b/run.mjs
 +  }
 +  save(join(out,row.id+'.json'),receipt);report.rows.push(receipt);report.cleanup.push(cleanup);
 +  assert(cleanup.passed,receipt.reason);
-@@ -441,10 +494,11 @@
+@@ -441,10 +502,11 @@
 - const jobs=platform==='linux'?linuxJobs:selected.every(row=>row.channel==='web')?darwinJobs:1;
 - if(mode==='run'&&jobs>1&&selected.length>1&&!selected.some(row=>row.dependsOn?.length)){
 -  const queue=join(out,'claims');mkdirSync(queue,{recursive:true});
@@ -760,15 +769,15 @@ diff --git a/run.mjs b/run.mjs
 +  return leaseHosts(platform,rows.map(row=>row.version),()=>unixWorker(platform,directory,rows,report,undefined,ports[index]));
 + }));
 + const failure=settled.find(result=>result.status==='rejected');if(failure)throw failure.reason;
-@@ -460,0 +515 @@
+@@ -460,0 +523 @@
 + assert(!existsSync(join(out,'Storage.json'))||read(join(out,'Storage.json')).status!=='retained-export-failed','Inspect retained Linux storage before replay');
-@@ -465,2 +520,3 @@
+@@ -465,2 +528,3 @@
 - save(join(out,'Jobs.json'),{platform,queue,port,hosts,hostManifests,mode,candidate,candidateVersion,cases:selected,allowForeground,product:resources.product,cancelFile:join(output,'Cancel.request'),webNodeOverrides:resources.webNodeOverrides?.[platform]});
 - const worker=join(root,'worker.mjs');let volume,container;let argv=[process.execPath,worker,root,out];
 + save(join(out,'Jobs.json'),{platform,queue,port,hosts,hostManifests,desktopReleases:platform==='darwin'?macDesktopReleases:undefined,mode,candidate,candidateVersion,cases:selected,allowForeground,product:resources.product,cancelFile:join(output,'Cancel.request'),webNodeOverrides:resources.webNodeOverrides?.[platform]});
 + const worker=join(root,'worker.mjs');let pool,work;
 + let argv=[process.execPath,worker,root,out];
-@@ -468,13 +524,5 @@
+@@ -468,13 +532,5 @@
 -  assert.equal(execFileSync(resources.docker,['image','inspect',image,'--format','{{.Id}}'],{encoding:'utf8'}).trim(),image);
 -  const storage=queue?['--mount',`type=bind,source=${queue},target=${queue}`]:[];
 -  if(fixed?.kind==='volume')storage.push('--mount',`type=volume,source=${fixed.volume},target=/dsh-acceptance-hosts,readonly`);
@@ -787,16 +796,16 @@ diff --git a/run.mjs b/run.mjs
 +  work='/acceptance-work/'+createHash('sha256').update(out).digest('hex').slice(0,24);
 +  argv=[resources.docker,'exec','--env','SC_WORK_ROOT='+work,pool.name,'node',worker,root,out];
 +  save(join(out,'Storage.json'),{...pool,work,output:out,status:'reused-persistent-environment'});
-@@ -482 +529,0 @@
+@@ -482 +537,0 @@
 - if(volume)save(join(out,'Storage.json'),{volume,container,output:out,status:'running'});
-@@ -484 +530,0 @@
+@@ -484 +538,0 @@
 - if(volume)save(join(out,'Storage.json'),{volume,container,output:out,status:'awaiting-export'});
-@@ -486 +532,3 @@
+@@ -486 +540,3 @@
 - if(volume)try{exportVolume({root,resources,save,volume,container,out,selected,rows:r.rows})}catch(error){report.cleanup.push({platform,passed:false,reason:'Inspect retained Linux storage: '+join(out,'Storage.json')});throw error}
 + if(pool){
 +  exportPoolEvidence({pool,work,out,rows:r.rows,save,copy:args=>execFileSync(resources.docker,args,{stdio:'pipe'})});
 + }
-@@ -490 +538,3 @@
+@@ -490 +546,3 @@
 - report.cleanup.push({platform,passed:(exit.code===0||interrupted||completedWithFailedCase)&&!exit.signal,interrupted,exit});
 + const cleaned=(exit.code===0||interrupted||completedWithFailedCase)&&!exit.signal;
 + report.cleanup.push({platform,passed:cleaned,interrupted,exit});
@@ -833,7 +842,7 @@ diff --git a/unified.test.mjs b/unified.test.mjs
 +import {readdirSync,mkdtempSync,mkdirSync,cpSync,writeFileSync,readFileSync,existsSync,rmSync,realpathSync} from 'node:fs';
 @@ -12 +12 @@
 - for(const name of ['run.mjs','run-batch.mjs','linux-storage.mjs','build-candidate.mjs','preflight.mjs','workflow.mjs','scheduler.mjs','reports.mjs','catalog.mjs','worker.mjs','desktop-package.mjs','cleanup-success.mjs','windows-queue.mjs','queue.mjs','events.mjs','timing.mjs'])cpSync(new URL(name,import.meta.url),join(root,name));
-+ for(const name of ['host-leases.mjs','linux-pool.mjs','summary.mjs','run.mjs','run-batch.mjs','linux-storage.mjs','build-candidate.mjs','preflight.mjs','workflow.mjs','scheduler.mjs','reports.mjs','catalog.mjs','browser-evidence.mjs','upstream-evidence.mjs','worker.mjs','desktop-package.mjs','desktop-host.mjs','cleanup-success.mjs','windows-queue.mjs','windows-inputs.mjs','queue.mjs','events.mjs','timing.mjs'])cpSync(new URL(name,import.meta.url),join(root,name));
++ for(const name of ['host-leases.mjs','linux-pool.mjs','summary.mjs','run.mjs','run-batch.mjs','linux-storage.mjs','build-candidate.mjs','preflight.mjs','workflow.mjs','scheduler.mjs','reports.mjs','catalog.mjs','browser-evidence.mjs','upstream-evidence.mjs','component-evidence.mjs','component-inventory.py','component-sources.json','worker.mjs','desktop-package.mjs','desktop-host.mjs','cleanup-success.mjs','windows-queue.mjs','windows-inputs.mjs','queue.mjs','events.mjs','timing.mjs'])cpSync(new URL(name,import.meta.url),join(root,name));
 @@ -14 +14 @@
 - for(const name of ['ports.mjs','leases.mjs','queue.mjs','case-modules.mjs','phases.mjs'])cpSync(new URL('./mobile/'+name,import.meta.url),join(root,'mobile',name));
 + for(const name of ['host-identity.mjs','ports.mjs','leases.mjs','queue.mjs','case-modules.mjs','phases.mjs'])cpSync(new URL('./mobile/'+name,import.meta.url),join(root,'mobile',name));
@@ -1212,7 +1221,7 @@ diff --git a/workflow.mjs b/workflow.mjs
 +++ b/workflow.mjs
 @@ -12 +12 @@
 -    dependsOn: row.dependsOn ?? [], requires: row.execution === 'mobile' ? ['prepared-host', 'connected-phone', 'idle-session'] : ['prepared-host'], resources: row.execution === 'mobile' ? ['host:' + (row.channel ?? 'go-ssh'), 'phone'] : [row.platform],
-+    dependsOn: row.dependsOn ?? [], requires: row.execution === 'checks' ? ['verified-source-evidence',...(row.browserRequirements?['verified-browser-evidence']:[]),...(row.upstreamRequirements?['verified-upstream-evidence']:[])] : row.execution === 'mobile' ? ['prepared-host', 'connected-phone', 'idle-session'] : ['prepared-host'], resources: row.execution === 'checks' ? [] : row.execution === 'mobile' ? ['host:' + (row.channel ?? 'go-ssh'), 'phone'] : [row.platform],
++    dependsOn: row.dependsOn ?? [], requires: row.execution === 'checks' ? ['verified-source-evidence',...(row.browserRequirements?['verified-browser-evidence']:[]),...(row.upstreamRequirements?['verified-upstream-evidence']:[]),...(row.componentsRequirements?['verified-components-evidence']:[])] : row.execution === 'mobile' ? ['prepared-host', 'connected-phone', 'idle-session'] : ['prepared-host'], resources: row.execution === 'checks' ? [] : row.execution === 'mobile' ? ['host:' + (row.channel ?? 'go-ssh'), 'phone'] : [row.platform],
 @@ -96,0 +97,11 @@
 +  if (manifest.schema === 1 && manifest.mode === 'full' && manifest.candidate) {
 +    assert.equal(manifest.candidate.sha256, identity.sha256, 'Source evidence candidate differs');
@@ -1255,9 +1264,10 @@ diff --git a/workflow.mjs b/workflow.mjs
 @@ -109 +146 @@
 -  const shared = new Set(['run.mjs','run-batch.mjs','catalog.mjs','events.mjs','timing.mjs','scheduler.mjs','workflow.mjs','preflight.mjs']);
 +  const shared = new Set(['run.mjs','run-batch.mjs','host-leases.mjs','summary.mjs','catalog.mjs','events.mjs','timing.mjs','scheduler.mjs','workflow.mjs','preflight.mjs']);
-@@ -114,0 +152 @@
+@@ -114,0 +152,2 @@
 +    if (name === 'upstream-evidence.mjs') return !!row.upstreamRequirements;
-@@ -117 +155,12 @@
++    if (['component-evidence.mjs','component-inventory.py','component-sources.json'].includes(name)) return !!row.componentsRequirements;
+@@ -117 +156,12 @@
 -    if (row.execution === 'remote') return name.startsWith('remote/') || name === 'cleanup-success.mjs';
 +    if (row.execution === 'remote') return name.startsWith('remote/') || ['cleanup-success.mjs','desktop-host.mjs','desktop-package.mjs'].includes(name);
 +    if (row.execution === 'lifecycle') {
@@ -1271,7 +1281,7 @@ diff --git a/workflow.mjs b/workflow.mjs
 +      if (name === 'worker.mjs' || name === 'lifecycle-fixture.mjs') return row.platform !== 'win32';
 +      if (name === 'linux-pool.mjs' || name === 'export-volume.py') return row.platform === 'linux';
 +    }
-@@ -130,0 +180,16 @@
+@@ -130,0 +181,16 @@
 +
 +/** Reuse candidate-bound, hash-verified source results without dispatching a host. */
 +export function sourceRequirementEvidence(row, source) {
@@ -1346,7 +1356,7 @@ diff --git a/catalog.mjs b/catalog.mjs
 + const current=suite.cases.filter(row=>!isRetired(row)).map(row=>({...row,group:row.group??'lifecycle',execution:row.execution??'lifecycle',history:[]}));
 @@ -5,0 +55 @@
 +  if(isRetired(original))continue;
-@@ -12,0 +63,12 @@
+@@ -12,0 +63,13 @@
 +  if(original.group==='settings' && ['darwin','linux'].includes(original.platform) && suite.versions.includes(original.version)){
 +   historical.push({id:original.id,group:'settings',platform:original.platform,version:original.version,channel:'web',execution:'lifecycle',driver:'drivers/settings-unix.mjs',history:[history]});
 +   continue;
@@ -1356,6 +1366,7 @@ diff --git a/catalog.mjs b/catalog.mjs
 +   continue;
 +  }
 +  const checkRequirements=historicalCheckRequirements[original.id];
++  if(original.id==='main-full-20261125--components'){historical.push({id:original.id,group:'components',platform:'source',stage:'source',execution:'checks',componentsRequirements:true,history:[history]});continue;}
 +  if(['main-full-20261125--upstream','main-full-20261125--dependencies-recheck'].includes(original.id)){historical.push({id:original.id,group:'dependencies',platform:'source',stage:'source',execution:'checks',upstreamRequirements:true,history:[history]});continue;}
 +  if(original.id==='main-full-20261125--browser-workbench'){historical.push({id:original.id,group:'browser',platform:'source',stage:'functional',execution:'checks',browserRequirements:historicalBrowserRequirements,history:[history]});continue;}
 +  if(checkRequirements){historical.push({id:original.id,group:original.group??'historical',platform:'source',stage:'source',execution:'checks',checkRequirements,history:[history]});continue;}
@@ -2734,4 +2745,336 @@ new file mode 100644
 + assert.throws(()=>upstreamRequirementEvidence(undefined,source),/upstream-evidence/);
 + const rows=catalogFor({versions:[],cases:[],historicalCases:['main-full-20261125--upstream','main-full-20261125--dependencies-recheck'].map(id=>({id})),historicalManifest:{path:'history'}});
 + assert.equal(rows.length,2);for(const row of rows){assert.equal(row.execution,'checks');assert.equal(row.upstreamRequirements,true);}
++});
+diff --git a/component-inventory.py b/component-inventory.py
+new file mode 100644
+--- /dev/null
++++ b/component-inventory.py
+@@ -0,0 +1,166 @@
++import argparse
++import concurrent.futures
++import datetime
++import hashlib
++import json
++import os
++from pathlib import Path, PurePosixPath
++import re
++import subprocess
++import tarfile
++import time
++
++
++POLICY = Path(__file__).with_name('component-sources.json')
++
++
++def digest(data):
++    return hashlib.sha256(data).hexdigest()
++
++
++def file_hash(path):
++    with Path(path).open('rb') as source:
++        return hashlib.file_digest(source, 'sha256').hexdigest()
++
++
++def scan_content(name, data, secret_values):
++    findings = []
++    if any(value in data for value in secret_values):
++        findings.append(dict(path=name, kind='exact-environment-secret'))
++    if name.startswith('node_modules/') or len(data) >= 10_000_000:
++        return findings
++    if os.fsencode(str(Path.home()) + os.sep) in data or re.search(rb'C:\\Users\\', data):
++        findings.append(dict(path=name, kind='absolute-user-path'))
++    if PurePosixPath(name).name in ['.env', '.env.local', 'credentials.json', 'id_rsa', 'id_ed25519']:
++        findings.append(dict(path=name, kind='sensitive-filename'))
++    return findings
++
++
++def inventory(archive, secret_values=()):
++    files, packages, findings = {}, [], []
++    with tarfile.open(archive) as source:
++        for member in source:
++            path = PurePosixPath(member.name)
++            if not member.isfile():
++                if member.isdir():
++                    continue
++                raise ValueError('Unsupported archive entry: ' + member.name)
++            if not member.name.startswith('package/') or '..' in path.parts or '\\' in member.name:
++                raise ValueError('Unsafe archive path: ' + member.name)
++            name = member.name.removeprefix('package/')
++            if name in files:
++                raise ValueError('Duplicate archive file: ' + name)
++            data = source.extractfile(member).read()
++            files[name] = digest(data)
++            if name == 'package.json' or ('/node_modules/' in '/' + name and name.endswith('/package.json')):
++                manifest = json.loads(data)
++                installed = name == 'package.json' or bool(re.search(r'(?:^|/)node_modules/(?:@[^/]+/)?[^/]+/package\.json$', name))
++                packages.append(dict(path=name, installed=installed, name=manifest.get('name'), version=manifest.get('version'),
++                                     license=manifest.get('license'), sha256=files[name]))
++            findings.extend(scan_content(name, data, secret_values))
++    if 'package.json' not in files:
++        raise ValueError('Missing package manifest')
++    return files, packages, findings
++
++
++def query(item):
++    kind, name = item
++    deadline = time.monotonic() + 40
++    selection = 'dist-tags' if kind == 'npm' else 'latest-stable-release'
++    argv = ['npm', 'view', name, 'dist-tags', '--json'] if kind == 'npm' else [
++        'gh', 'api', 'repos/' + name + '/releases/latest', '--jq',
++        '{tag:.tag_name,published:.published_at,url:.html_url,assets:[.assets[]|{name,size,digest}]}']
++    try:
++        result = subprocess.run(argv, capture_output=True, text=True, timeout=40)
++        if kind == 'github' and result.returncode and 'HTTP 404' in result.stderr:
++            # GitHub /latest excludes prereleases; the official DSH repository publishes alpha releases.
++            argv[2] = 'repos/' + name + '/releases?per_page=1'
++            argv[-1] = '[.[]|{tag:.tag_name,prerelease,published:.published_at,url:.html_url,assets:[.assets[]|{name,size,digest}]}]'
++            selection = 'release-list-including-prereleases'
++            result = subprocess.run(argv, capture_output=True, text=True, timeout=max(0.001, deadline - time.monotonic()))
++        if result.returncode:
++            return dict(source=kind, name=name, error='Official metadata query failed', exitCode=result.returncode)
++        return dict(source=kind, name=name, selection=selection, result=json.loads(result.stdout))
++    except (subprocess.TimeoutExpired, ValueError, OSError) as error:
++        return dict(source=kind, name=name, error=type(error).__name__)
++
++
++def collect(candidate, baseline, source_path, output):
++    policy_bytes = POLICY.read_bytes()
++    policy = json.loads(policy_bytes)
++    targets = policy['upstream']
++    collector_sha = file_hash(__file__)
++    source_bytes = source_path.read_bytes()
++    source = json.loads(source_bytes)
++    candidate_sha, baseline_sha = file_hash(candidate), file_hash(baseline)
++    if source.get('candidate', {}).get('sha256') != candidate_sha or source.get('outcome') != 'passed':
++        raise ValueError('Provide successful source evidence for this candidate')
++    lock_path = Path(source['root']) / 'package-lock.json'
++    lock_bytes = lock_path.read_bytes()
++    expected = next(row['sha256'] for row in source['inputs']['files'] if row['path'] == 'package-lock.json')
++    if digest(lock_bytes) != expected:
++        raise ValueError('Workspace lock differs from the candidate source evidence')
++    lock = json.loads(lock_bytes)
++    secrets = [v.encode() for k, v in os.environ.items() if re.search(r'API_KEY|ACCESS_TOKEN|SECRET_KEY', k) and len(v) > 16]
++    files, packages, findings = inventory(candidate, secrets)
++    reviewed, unreviewed = [], []
++    examples = {(row['path'], row['kind'], row['sha256']): row for row in policy['reviewedPathExamples']}
++    for finding in findings:
++        match = examples.get((finding['path'], finding['kind'], files[finding['path']]))
++        if match:
++            reviewed.append(match)
++            continue
++        unreviewed.append(finding)
++    old, _, _ = inventory(baseline)
++    mismatches = []
++    for package in packages:
++        if not package['installed']:
++            continue
++        key = package['path'].removesuffix('/package.json') if package['path'] != 'package.json' else ''
++        if lock['packages'].get(key, {}).get('version') != package['version']:
++            mismatches.append(dict(path=package['path'], actual=package['version'], locked=lock['packages'].get(key, {}).get('version')))
++    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
++        upstream = list(pool.map(query, [(kind, name) for kind, names in targets.items() for name in names]))
++    identities = {candidate: candidate_sha, baseline: baseline_sha, source_path: digest(source_bytes),
++                  lock_path: digest(lock_bytes), POLICY: digest(policy_bytes), Path(__file__): collector_sha}
++    if {path: file_hash(path) for path in identities} != identities:
++        raise ValueError('Component inspection inputs or code changed during the check')
++    file_manifest = output / 'CandidateFiles.json'
++    file_manifest.write_text(json.dumps(files, indent=2) + '\n')
++    return dict(schema=1, collectorSha256=collector_sha, sourcePolicySha256=digest(policy_bytes), candidate=dict(path=str(candidate), sha256=candidate_sha),
++                source=dict(path=str(source_path), sha256=digest(source_bytes)),
++                fileInventory=dict(path=str(file_manifest), sha256=file_hash(file_manifest)),
++                packageFiles=len(files), packages=packages,
++                lock=dict(path=str(lock_path), sha256=expected, packages={path: dict(version=entry.get('version'), integrity=entry.get('integrity')) for path, entry in lock['packages'].items()}),
++                lockMismatches=mismatches,
++                comparison=dict(path=str(baseline), sha256=baseline_sha, files=len(old),
++                                changed=sorted(path for path in files.keys() | old.keys() if files.get(path) != old.get(path))),
++                sensitiveScan=dict(checkedEnvironmentSecretValuesWithoutRecording=True, findings=unreviewed, reviewedPathExamples=reviewed),
++                upstream=upstream, passed=not unreviewed and not mismatches and all('result' in row for row in upstream))
++
++
++def main():
++    parser = argparse.ArgumentParser(description='Inspect a frozen package without extracting or installing it')
++    for name in ['candidate', 'baseline', 'source-evidence', 'output']:
++        parser.add_argument('--' + name, type=Path, required=True)
++    args = parser.parse_args()
++    args.output = args.output.resolve()
++    args.output.mkdir(parents=True, exist_ok=False)
++    started = datetime.datetime.now(datetime.timezone.utc).isoformat()
++    try:
++        report = collect(args.candidate.resolve(), args.baseline.resolve(), args.source_evidence.resolve(), args.output)
++    except Exception as error:
++        report = dict(passed=False, error=str(error))
++    report.update(startedAt=started, finishedAt=datetime.datetime.now(datetime.timezone.utc).isoformat())
++    path = args.output / 'Components.json'
++    path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
++    print(json.dumps(dict(passed=report['passed'], report=str(path), files=report.get('packageFiles'),
++                         components=len(report.get('packages', [])), lockMismatches=len(report.get('lockMismatches', [])),
++                         findings=len(report.get('sensitiveScan', {}).get('findings', [])),
++                         upstreamErrors=[row['name'] for row in report.get('upstream', []) if 'result' not in row],
++                         error=report.get('error'))))
++    return 0 if report['passed'] else 1
++
++
++if __name__ == '__main__':
++    raise SystemExit(main())
+diff --git a/component-sources.json b/component-sources.json
+new file mode 100644
+--- /dev/null
++++ b/component-sources.json
+@@ -0,0 +1,32 @@
++{
++  "upstream": {
++    "npm": [
++      "@deepseek-ai/dsh",
++      "@fission-ai/openspec",
++      "@modelcontextprotocol/sdk",
++      "@codemirror/view",
++      "isomorphic-git",
++      "diff",
++      "dompurify",
++      "marked",
++      "zod",
++      "js-yaml",
++      "playwright",
++      "react"
++    ],
++    "github": [
++      "deepseek-ai/deepseek-harness",
++      "anywhere-labs/dsh-desktop",
++      "ccch1mneyyy/dsh-Go",
++      "liguobao/ds-harness-remote"
++    ]
++  },
++  "reviewedPathExamples": [
++    {
++      "path": "builtin/skills/ui-ux-pro-max/skills/ui-ux-pro-max/data/stacks/avalonia.csv",
++      "sha256": "442fca14675a020683473e7e49f08abb27b9df0765c80efe54aef61f1a4ac258",
++      "kind": "absolute-user-path",
++      "reason": "Avalonia documentation demonstrates a hard-coded C:\\Users\\data\\config.json path as a bad example; no local user path or credential."
++    }
++  ]
++}
+diff --git a/component-evidence.mjs b/component-evidence.mjs
+new file mode 100644
+--- /dev/null
++++ b/component-evidence.mjs
+@@ -0,0 +1,43 @@
++import assert from 'node:assert/strict';
++import {readFileSync} from 'node:fs';
++import {createHash} from 'node:crypto';
++import {resolve} from 'node:path';
++
++const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
++
++export function readComponentEvidence(file) {
++ if(!file)return;
++ const path=resolve(file);return {path,sha256:hash(readFileSync(path))};
++}
++
++export function componentRequirementEvidence(receipt,source,candidate) {
++ assert.equal(source?.status,'passed','Provide verified --source-evidence for component requirements');
++ assert(receipt,'Provide --components-evidence from component-inventory.py');
++ const bytes=readFileSync(receipt.path),sourceBytes=readFileSync(source.path);
++ assert.equal(hash(bytes),receipt.sha256,'Component report changed after validation');
++ assert.equal(hash(sourceBytes),source.sha256,'Source report changed after validation');
++ const report=JSON.parse(bytes),original=JSON.parse(sourceBytes);
++ assert.equal(report.schema,1);assert.equal(report.passed,true,'Component inspection failed; inspect the supplied report');
++ assert(!report.error,'Component inspection error');assert.equal(report.candidate.sha256,candidate.sha256,'Component candidate differs');
++ assert.equal(report.source.sha256,source.sha256,'Component source evidence differs');
++ assert.equal(report.collectorSha256,hash(readFileSync(new URL('./component-inventory.py',import.meta.url))),'Component collector changed');
++ const policy=readFileSync(new URL('./component-sources.json',import.meta.url));
++ assert.equal(report.sourcePolicySha256,hash(policy),'Component source policy changed');
++ const configuration=JSON.parse(policy),expected=Object.entries(configuration.upstream).flatMap(([kind,names])=>names.map(name=>kind+':'+name));
++ assert.deepEqual(report.upstream.map(row=>row.source+':'+row.name),expected,'Component upstream scope is incomplete');
++ assert(report.upstream.every(row=>row.result&&!row.error),'Component upstream queries failed');
++ const inventoryBytes=readFileSync(report.fileInventory.path);assert.equal(hash(inventoryBytes),report.fileInventory.sha256,'Component file inventory changed');
++ const files=JSON.parse(inventoryBytes);assert.equal(Object.keys(files).length,report.packageFiles);assert(files['package.json'],'Missing package manifest');
++ assert.equal(report.lock.sha256,original.inputs.files.find(row=>row.path==='package-lock.json')?.sha256,'Component lock differs');
++ assert.deepEqual(report.lockMismatches,[],'Bundled versions differ from the lock');
++ assert(report.packages.length>0,'Missing bundled components');
++ for(const row of report.packages){assert.equal(files[row.path],row.sha256,'Component manifest differs');const installed=row.path==='package.json'||/(?:^|\/)node_modules\/(?:@[^/]+\/)?[^/]+\/package\.json$/.test(row.path);assert.equal(row.installed,installed,'Component classification differs');if(installed){const key=row.path==='package.json'?'':row.path.slice(0,-13);assert.equal(row.version,report.lock.packages[key]?.version,'Component version differs: '+row.path);}}
++ assert.equal(report.sensitiveScan.checkedEnvironmentSecretValuesWithoutRecording,true);assert.deepEqual(report.sensitiveScan.findings,[],'Package contains sensitive content');
++ for(const example of report.sensitiveScan.reviewedPathExamples){assert.equal(files[example.path],example.sha256,'Reviewed path example changed');assert(configuration.reviewedPathExamples.some(row=>JSON.stringify(row)===JSON.stringify(example)),'Unreviewed path exception');}
++ assert(report.comparison.sha256&&Array.isArray(report.comparison.changed),'Missing baseline comparison');
++ assert.equal(hash(readFileSync(report.comparison.path)),report.comparison.sha256,'Component baseline changed');
++ assert(Number.isFinite(Date.parse(report.startedAt))&&Date.parse(report.finishedAt)>=Date.parse(report.startedAt),'Component inspection lacks completion time');
++ return {components:receipt.path,componentsSha256:receipt.sha256,fileInventory:report.fileInventory,files:report.packageFiles,
++  packageManifests:report.packages.length,upstreamQueries:report.upstream.length,checkedAt:report.finishedAt,baseline:report.comparison.sha256,
++  scope:'Archive inventory, lock versions, baseline differences and official metadata; no runtime compatibility claim'};
++}
+diff --git a/component-evidence.test.mjs b/component-evidence.test.mjs
+new file mode 100644
+--- /dev/null
++++ b/component-evidence.test.mjs
+@@ -0,0 +1,71 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {mkdtempSync,writeFileSync,readFileSync,rmSync} from 'node:fs';
++import {execFileSync} from 'node:child_process';
++import {tmpdir} from 'node:os';
++import {join} from 'node:path';
++import {fileURLToPath} from 'node:url';
++import {createHash} from 'node:crypto';
++import {readComponentEvidence,componentRequirementEvidence} from './component-evidence.mjs';
++
++const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
++const collector=fileURLToPath(new URL('./component-inventory.py',import.meta.url));
++const python=body=>execFileSync('python3',['-B','-c',`import importlib.util,json,io,tarfile,tempfile,pathlib,subprocess\nfrom unittest.mock import patch\nspec=importlib.util.spec_from_file_location('inventory',${JSON.stringify(collector)})\nm=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)\n${body}`],{encoding:'utf8'});
++
++test('archive inventory retains benchmark metadata, identifies real components and reports secrets without values',()=>{
++ const result=JSON.parse(python(`with tempfile.TemporaryDirectory() as root:
++ p=pathlib.Path(root)/'candidate.tgz'
++ secret=b'fixture-only-secret-not-a-real-credential'
++ files={'package/package.json':b'{"name":"dsh-super-code","version":"1"}','package/node_modules/tool/package.json':b'{"name":"tool","version":"2"}','package/node_modules/tool/benchmark/package.json':b'{"name":"benchmark","version":"3"}','package/notes.txt':secret}
++ with tarfile.open(p,'w:gz') as tar:
++  for name,data in files.items():
++   entry=tarfile.TarInfo(name);entry.size=len(data);tar.addfile(entry,io.BytesIO(data))
++ print(json.dumps(m.inventory(p,[secret])))`));
++ assert.equal(Object.keys(result[0]).length,4);
++ assert.deepEqual(result[1].map(row=>[row.name,row.installed]),[['dsh-super-code',true],['tool',true],['benchmark',false]]);
++ assert.deepEqual(result[2],[{path:'notes.txt',kind:'exact-environment-secret'}]);
++ assert(!JSON.stringify(result).includes('fixture-only-secret'));
++});
++
++test('archive inventory rejects duplicate and parent paths',()=>{
++ assert.equal(python(`with tempfile.TemporaryDirectory() as root:
++ for paths in [['package/package.json','package/package.json'],['package/../escape']]:
++  p=pathlib.Path(root)/'candidate.tgz'
++  with tarfile.open(p,'w:gz') as tar:
++   for name in paths:
++    entry=tarfile.TarInfo(name);entry.size=2;tar.addfile(entry,io.BytesIO(b'{}'))
++  try:m.inventory(p)
++  except ValueError:continue
++  raise AssertionError('unsafe archive accepted')
++ print('rejected')`).trim(),'rejected');
++});
++
++test('official prerelease lookup keeps its meaning and other failures remain failures',()=>{
++ const result=JSON.parse(python(`missing=subprocess.CompletedProcess([],1,'','HTTP 404')
++releases=subprocess.CompletedProcess([],0,'[{"tag":"dsh-v0.2.3-alpha.3","prerelease":true}]','')
++with patch.object(m.subprocess,'run',side_effect=[missing,releases]) as run:
++ success=m.query(('github','deepseek-ai/deepseek-harness'))
++ assert 'releases?per_page=1' in run.call_args.args[0][2]
++ assert run.call_args.kwargs['timeout']<=40
++with patch.object(m.subprocess,'run',return_value=subprocess.CompletedProcess([],1,'','HTTP 403')) as run:
++ failed=m.query(('github','deepseek-ai/deepseek-harness'));assert run.call_count==1
++print(json.dumps([success,failed]))`));
++ assert.equal(result[0].selection,'release-list-including-prereleases');assert.equal(result[0].result[0].prerelease,true);assert.equal(result[1].exitCode,1);
++});
++
++test('component receipts reject incomplete sources, different candidates, damaged inventories and unsafe exceptions',t=>{
++ const root=mkdtempSync(join(tmpdir(),'component-evidence-'));t.after(()=>rmSync(root,{recursive:true,force:true}));
++ const path=join(root,'source.json'),sourceBytes=JSON.stringify({inputs:{files:[{path:'package-lock.json',sha256:'locked'}]}});writeFileSync(path,sourceBytes);
++ const source={status:'passed',path,sha256:hash(sourceBytes)},candidate={sha256:'candidate'},file=join(root,'report.json');
++ const inventory=join(root,'files.json'),inventoryBytes=JSON.stringify({'package.json':'manifest'});writeFileSync(inventory,inventoryBytes);
++ const baseline=join(root,'baseline.tgz');writeFileSync(baseline,'baseline');
++ const policy=readFileSync(new URL('./component-sources.json',import.meta.url));
++ const report={schema:1,passed:true,candidate,source,collectorSha256:hash(readFileSync(collector)),sourcePolicySha256:hash(policy),
++  fileInventory:{path:inventory,sha256:hash(inventoryBytes)},packageFiles:1,packages:[{path:'package.json',sha256:'manifest',version:'1',installed:true}],lock:{sha256:'locked',packages:{'':{version:'1'}}},lockMismatches:[],
++  sensitiveScan:{checkedEnvironmentSecretValuesWithoutRecording:true,findings:[],reviewedPathExamples:[]},comparison:{path:baseline,sha256:hash('baseline'),changed:[]},
++  upstream:Object.entries(JSON.parse(policy).upstream).flatMap(([source,names])=>names.map(name=>({source,name,result:{tag:'fixture'}}))),startedAt:'2026-12-04T00:00:00Z',finishedAt:'2026-12-04T00:01:00Z'};
++ const receipt=value=>{writeFileSync(file,JSON.stringify(value));return readComponentEvidence(file);};
++ assert.equal(componentRequirementEvidence(receipt(report),source,candidate).files,1);
++ for(const bad of [{passed:false},{candidate:{sha256:'other'}},{upstream:report.upstream.slice(1)},{collectorSha256:'changed'},{sensitiveScan:{...report.sensitiveScan,findings:[{path:'private'}]}},{sensitiveScan:{...report.sensitiveScan,reviewedPathExamples:[{path:'package.json',sha256:'manifest'}]}},{lock:{...report.lock,packages:{'':{version:'2'}}}}])assert.throws(()=>componentRequirementEvidence(receipt({...report,...bad}),source,candidate));
++ const good=receipt(report);writeFileSync(inventory,'{}');assert.throws(()=>componentRequirementEvidence(good,source,candidate),/inventory changed/);
 +});

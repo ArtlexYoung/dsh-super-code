@@ -5,7 +5,7 @@
     {
       "path": "acceptance.test.mjs",
       "before": "5ebc343648ae5c67851704996d129c2938c542a07af94b366fd2b4fd8078cf12",
-      "after": "e1146742d142e569ead1264aa9f6e867e2ea7105f26320529e6220d3ccdab806",
+      "after": "65b4dbf4ac072966828fa11a0f653b99fabf22d4d2f771084b89034fb9b7e785",
       "beforeLines": 196,
       "afterLines": 176
     },
@@ -75,9 +75,9 @@
     {
       "path": "run.mjs",
       "before": "d497a78716fb0d6a6b2b7006774b65b750bb854ee1f289fece2b52800ef92e46",
-      "after": "a911194763998ad3ed0520ae04b966753b35332d634aa72db00c4ae55abf3876",
+      "after": "b06b579f042647a6e23dd56a13bbe24a022d77ea71a53a15257f818c111708bb",
       "beforeLines": 491,
-      "afterLines": 541
+      "afterLines": 549
     },
     {
       "path": "summary.mjs",
@@ -89,7 +89,7 @@
     {
       "path": "unified.test.mjs",
       "before": "268193e9c25d7b502e7e25745733b1b2c371ac30a41c2b6a5547d679d9e02286",
-      "after": "58e1dd54910f3d4ec987646fd2a15a2bf2bc37a3ab830f4e90a693b1d8a2ebb7",
+      "after": "9d798af4c6990a8b713f7fab787167ba88eb357fec489a63dccece92ec696b73",
       "beforeLines": 595,
       "afterLines": 796
     },
@@ -103,16 +103,16 @@
     {
       "path": "workflow.mjs",
       "before": "8f3960938f59f8991a8955f17fe494f4c6e94e5fde825f450ed6be0bd64ed50d",
-      "after": "7d3642959bbde3cce0723e6b2d1c99aee3e34716a6d0778f873c13dd54935ee3",
+      "after": "b520d11aa0b5ad8f9bdda8b96a0f6afcc8040f500b197538883ad3c46419aff6",
       "beforeLines": 130,
-      "afterLines": 195
+      "afterLines": 196
     },
     {
       "path": "catalog.mjs",
       "before": "27dd62264e9130a4d5e623871b004616ad676187cd31d1b93eb125b51bdb6fd5",
-      "after": "1b07129c785154afdd4ee081590cfb8ee8db2ec518cfa527e8a657dc82c3ef53",
+      "after": "6837aafab8b359dd7138fcfaf4048efd9a9f15cd35aa056ed1fcbc0be024ecbb",
       "beforeLines": 24,
-      "afterLines": 86
+      "afterLines": 87
     },
     {
       "path": "mobile/host-identity.mjs",
@@ -302,6 +302,34 @@
       "after": "2fd35da0f4dd5cbdc47e89daf79c7a7ef226b2c7992837431496d422c3c30c3f",
       "beforeLines": 0,
       "afterLines": 23
+    },
+    {
+      "path": "component-inventory.py",
+      "before": null,
+      "after": "7f2977cdfd81f31d3a71d08c91d843b56e6c41eb1dc3f1a9589027052094582d",
+      "beforeLines": 0,
+      "afterLines": 166
+    },
+    {
+      "path": "component-sources.json",
+      "before": null,
+      "after": "76fcb8f8c5c53642765be5b60d0f8a4c75a7b595e667f9f5c4dcc0ab08ba9717",
+      "beforeLines": 0,
+      "afterLines": 32
+    },
+    {
+      "path": "component-evidence.mjs",
+      "before": null,
+      "after": "e4964ecb08141005e5eeb2e2f0b927a1f4eeb1f05f0e56b7d5bbbb58f3020770",
+      "beforeLines": 0,
+      "afterLines": 43
+    },
+    {
+      "path": "component-evidence.test.mjs",
+      "before": null,
+      "after": "ea904a61bad900ebb6fa40e17a0bf5a4890335360292ff550c7585f35a661d49",
+      "beforeLines": 0,
+      "afterLines": 71
     }
   ],
   "baseNote": "mobile/queue.mjs base reconstructed from saved snapshot by reversing the documented initial lease hook"

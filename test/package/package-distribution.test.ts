@@ -71,27 +71,26 @@ test('npm ships every runtime resource once and retains public exports and third
   ] as const)))
   const tasteDistribution = JSON.parse(tasteContents.get('distribution.json')!.toString('utf8')) as {
     files: Record<string, { path: string; sha256: string }>
+    localFiles: { path: string; sha256: string }[]
   }
-  const tasteResources = Object.values(tasteDistribution.files)
+  const tasteResources = [...Object.values(tasteDistribution.files), ...tasteDistribution.localFiles]
   assert.deepEqual(tasteFiles.map(path => path.slice(tastePrefix.length)).sort(),
     [...tasteResources.map(record => record.path), 'distribution.json', 'UPSTREAM.md'].sort())
   for (const { path, sha256 } of tasteResources) {
     assert.equal(createHash('sha256').update(tasteContents.get(path)!).digest('hex'), sha256, path)
   }
+  const tasteSkill = 'skills/design-taste-frontend/'
+  assert.ok(!tasteFiles.some(path => /\/(assets|scripts)\//.test(path)), 'Taste Skill ships text guidance only')
+  assert.equal(tasteDistribution.files['skills/taste-skill/SKILL.md']?.path, tasteSkill + 'references/upstream-workflow.md')
+  const tasteEntry = tasteContents.get(tasteSkill + 'SKILL.md')!.toString('utf8')
+  for (const [, path] of tasteEntry.matchAll(/\]\(((?:references|library)\/[^)]+)\)/g)) {
+    assert.ok(tasteContents.has(tasteSkill + path), path)
+  }
   // Approximate the compressed contribution using npm's listed contents, with room for tar headers.
   const compressedTaste = gzipSync(Buffer.concat([...tasteContents].flatMap(([path, contents]) => [
     Buffer.from(path + '\0'), contents,
   ])), { level: 9 }).byteLength
-  assert.ok(compressedTaste < 4_900_000, `Taste Skill gzip payload exceeds 4.9 MB: ${compressedTaste} bytes`)
-  const photosRoot = 'skills/design-taste-frontend/assets/photos/'
-  const { photos } = JSON.parse(tasteContents.get(photosRoot + 'photos.json')!.toString('utf8')) as {
-    photos: { files?: { file: string; w: number }[] }[]
-  }
-  const offlinePhotos = photos.flatMap(photo => photo.files ?? [])
-  assert.equal(offlinePhotos.length, 29)
-  for (const { file, w } of offlinePhotos) {
-    assert.ok(file.endsWith('.avif') && w <= 768 && tasteContents.has(photosRoot + file), file)
-  }
+  assert.ok(compressedTaste < 250_000, `Taste Skill gzip payload exceeds 250 KB: ${compressedTaste} bytes`)
   const prefix = 'builtin/skills/pstack/'
   const manifest = JSON.parse(await readFile(new URL(`../../${prefix}dsh/adaptation.json`, import.meta.url), 'utf8'))
   for (const path of [...Object.keys(manifest.files), 'adaptation.json']) assert.ok(files.has(prefix + 'dsh/' + path), path)

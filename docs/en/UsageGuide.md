@@ -422,7 +422,7 @@ Open **Settings → Super Code → Preset Skills**. All packages are off by defa
 | Workflow | OpenSpec | Organize requirements, design, tasks, implementation and verification around specifications. | Off |
 | Frontend Skills | oil-ui | Design, improve and review frontend interfaces. | Off |
 | Frontend Skills | UI UX PRO MAX | Use `/ui-ux-pro-max` for UI styles, palettes, typography, and design system guidance. | Off |
-| Frontend Skills | taste-skill | Use `/design-taste-frontend` for art direction, visual references, and browser review. | Off |
+| Frontend Skills | taste-skill | Use `/design-taste-frontend` for model guidance on layout, palettes, copy, and review. | Off |
 | Frontend Skills | impeccable | Use `/impeccable` to design, critique, and refine interfaces. | Off |
 | Workflow | Matt Pocock Skills | Question requirements, plan, develop, test, debug and review code through complete engineering workflows. | Off |
 | Workflow | PStack | Collaborative architecture, development, verification and review workflows. | Off |
@@ -452,7 +452,7 @@ Each bundled package displays its own pinned version. The matching OpenSpec CLI 
 ## Frontend Skill
 
 - [UI UX PRO MAX](../../builtin/skills/ui-ux-pro-max/UPSTREAM.md) uses Python 3 to search its bundled catalog without additional Python libraries.
-- [taste-skill](../../builtin/skills/taste-skill/UPSTREAM.md) uses Node.js 22+ and Chrome, Chromium, or Edge for browser checks. Run the checks directly in DSH. The bundle has 29 offline photographs up to 768 px wide. See the linked full-kit instructions for high-resolution photographs and the icon gallery. Online photo and icon searches use the network.
+- [taste-skill](../../builtin/skills/taste-skill/UPSTREAM.md) bundles design guidance and text references. The model works with tools already available in DSH and the project. The full kit includes scripts, templates, images, and demos.
 - [impeccable](../../builtin/skills/impeccable/UPSTREAM.md) includes its DSH playbooks and reference files. The launcher can reuse an installed engine or download and verify the platform engine from GitHub Releases on first use. The Skill also describes how to inspect project context and review pages manually when the engine is unavailable.
 
 ### oil-ui

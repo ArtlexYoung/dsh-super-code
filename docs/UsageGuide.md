@@ -422,7 +422,7 @@ MCP 的任务和连接设置保存在 DSH 配置目录中。该目录应位于�
 | 工作流 | OpenSpec | 用规范组织需求、方案、任务、实现与验收。 | 关闭 |
 | 前端 Skill | oil-ui | 设计、改进与评审前端界面。 | 关闭 |
 | 前端 Skill | UI UX PRO MAX | `/ui-ux-pro-max` 查询界面风格、配色、字体和设计系统建议。 | 关闭 |
-| 前端 Skill | taste-skill | `/design-taste-frontend` 确定网页视觉方向、收集参考图并在浏览器中检查页面。 | 关闭 |
+| 前端 Skill | taste-skill | `/design-taste-frontend` 为模型提供网页排版、配色、文案和检查指南。 | 关闭 |
 | 前端 Skill | impeccable | `/impeccable` 设计、评审和打磨前端界面。 | 关闭 |
 | 工作流 | Matt Pocock Skills | 覆盖需求追问、规划、开发、测试、排错与代码评审的工程工作流。 | 关闭 |
 | 工作流 | PStack | 架构、开发、验证与评审的协作工作流。 | 关闭 |
@@ -452,7 +452,7 @@ PStack 的转换发行版适用于当前支持列表中的 **DSH `0.2.1` 与 `0.
 ## 前端 Skill
 
 - [UI UX PRO MAX](../builtin/skills/ui-ux-pro-max/UPSTREAM.md) 的本地查询脚本使用 Python 3，无需为查询安装额外的 Python 库。
-- [taste-skill](../builtin/skills/taste-skill/UPSTREAM.md) 的浏览器检查需要 Node.js 22+ 和 Chrome、Chromium 或 Edge。DSH 中可手动运行检查。内置 29 张宽度最高 768 px 的离线照片。高清照片和完整图标演示见上方链接中的完整版说明。在线检索图片和图标需要联网。
+- [taste-skill](../builtin/skills/taste-skill/UPSTREAM.md) 内置设计指引和文字资料。模型使用 DSH 和项目已有工具；附带脚本、模板、图片和演示见完整版。
 - [impeccable](../builtin/skills/impeccable/UPSTREAM.md) 自带 DSH 版设计指引和参考资料。使用引擎命令时，启动器可复用已有引擎，也可在首次运行时从 GitHub Releases 下载并校验对应平台的引擎。没有引擎时可按指引手动读取项目资料和检查页面。
 
 ### oil-ui

@@ -80,7 +80,7 @@ test('frontend packages install and load independently through the native regist
   const f = await fixture(t)
   for (const [key, id, name, resource] of [
     ['uiUxProMaxSkill', 'ui-ux-pro-max', 'ui-ux-pro-max', 'scripts/search.py'],
-    ['tasteSkill', 'taste-skill', 'design-taste-frontend', 'scripts/gate.mjs'],
+    ['tasteSkill', 'taste-skill', 'design-taste-frontend', 'references/upstream-workflow.md'],
     ['impeccableSkill', 'impeccable', 'impeccable', 'reference/craft-floor.md'],
   ] as const) {
     await f.change({ oilUiSkill: true, [key]: true })
@@ -91,6 +91,11 @@ test('frontend packages install and load independently through the native regist
     assert.equal(skill?.resourceBase?.kind, 'directory')
     if (skill.resourceBase?.kind !== 'directory') throw new Error('Missing resource base')
     assert.ok(await readFile(join(skill.resourceBase.path, resource)))
+    if (id === 'taste-skill') {
+      assert.match(skill.content, /This entry governs execution/)
+      assert.match(await readFile(join(skill.resourceBase.path, resource), 'utf8'), /# tasteskill 2\.5/)
+      assert.deepEqual((await readdir(skill.resourceBase.path)).sort(), ['SKILL.md', 'library', 'references'])
+    }
     await f.change({ oilUiSkill: true })
     assert.equal(await f.registry.get(name), undefined)
     await assert.rejects(readFile(join(f.directory, id, 'distribution.json')), { code: 'ENOENT' })

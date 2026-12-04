@@ -12,7 +12,7 @@
 |---|---|---|
 | oil-ui | [设计流程与配套资源](skills/oil-ui/SKILL.md) | [来源与改动](skills/oil-ui/UPSTREAM.md) · [MIT](skills/oil-ui/LICENSE) |
 | UI UX PRO MAX | [本地 UI/UX 查询和设计系统](skills/ui-ux-pro-max/skills/ui-ux-pro-max/SKILL.md) | [来源与适配](skills/ui-ux-pro-max/UPSTREAM.md) · [MIT](skills/ui-ux-pro-max/LICENSE) |
-| taste-skill | [网页设计、素材与浏览器检查](skills/taste-skill/skills/design-taste-frontend/SKILL.md) | [来源与适配](skills/taste-skill/UPSTREAM.md) · [MIT](skills/taste-skill/LICENSE) |
+| taste-skill | [网页设计指引](skills/taste-skill/skills/design-taste-frontend/SKILL.md) | [来源与适配](skills/taste-skill/UPSTREAM.md) · [MIT](skills/taste-skill/LICENSE) |
 | impeccable | [设计评审与打磨](skills/impeccable/skills/impeccable/SKILL.md) | [来源与适配](skills/impeccable/UPSTREAM.md) · [Apache-2.0](skills/impeccable/LICENSE) |
 | OpenSpec | [规范工作流](skills/openspec/skills/) | [来源](skills/openspec/UPSTREAM.md) · [MIT](skills/openspec/LICENSE) |
 | Matt Pocock Skills | [工程工作流](skills/mattpocock/skills/) | [来源](skills/mattpocock/UPSTREAM.md) · [MIT](skills/mattpocock/LICENSE) |

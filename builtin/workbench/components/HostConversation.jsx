@@ -21,7 +21,7 @@ function readQuestions(flow) {
   return { questions, targets };
 }
 
-export function HostConversation({ children, t }) {
+export function HostConversation({ children, historyTarget, t }) {
   const chat = useRef(null), navigate = useRef(null);
   const [questions, setQuestions] = useState([]), [selected, setSelected] = useState(null);
 
@@ -80,7 +80,7 @@ export function HostConversation({ children, t }) {
     };
   }, []);
 
-  return <><QuestionNavigation questions={questions} selected={selected} jump={(...args) => navigate.current?.(...args)}
+  return <><QuestionNavigation target={historyTarget} questions={questions} selected={selected} jump={(...args) => navigate.current?.(...args)}
     label={text(t, 'workbench.conversationHistory')} t={t} />
     <div ref={chat} className="sc-wb-conversation sc-wb-host-chat" data-sidebar-chat="">{children}</div>
   </>;

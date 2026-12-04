@@ -1,4 +1,5 @@
 import React from '../ui/react.js'
+import { createPortal } from 'react-dom'
 import { ActionButton, SelectControl } from '../ui/controls.js'
 import { text } from '../ui/locale.js'
 
@@ -31,11 +32,11 @@ export function questionAtPosition(log, questions, destination) {
   return questions[Math.max(0, first - 1)]?.seq
 }
 
-export function QuestionNavigation({ questions, selected, jump, t, label }) {
-  if (!questions.length) return null
+export function QuestionNavigation({ questions, selected, jump, t, label, target }) {
+  if (!questions.length || target === null) return null
   const current = questions.find(item => item.seq === selected || String(item.seq) === selected) || questions[0]
   const name = label ?? text(t, 'workbench.questions')
-  return React.createElement('nav', { className: 'sc-wb-question-nav', 'aria-label': name },
+  const navigation = React.createElement('nav', { className: 'sc-wb-question-nav', 'aria-label': name },
     label && React.createElement('span', { className: 'sc-wb-question-label', 'aria-hidden': true }, label),
     React.createElement(SelectControl, { label: name, value: current.seq,
       searchPlaceholder: text(t, 'workbench.searchQuestions'), emptyText: text(t, 'workbench.noMatchingQuestions'),
@@ -44,4 +45,5 @@ export function QuestionNavigation({ questions, selected, jump, t, label }) {
     React.createElement(ActionButton, { type: 'button', disabled: current.replySeq === undefined,
       title: text(t, current.replySeq === undefined ? 'workbench.noReply' : 'workbench.replyHint'),
       onClick: () => jump(current.replySeq, current.seq) }, text(t, 'workbench.viewReply')))
+  return target ? createPortal(navigation, target) : navigation
 }

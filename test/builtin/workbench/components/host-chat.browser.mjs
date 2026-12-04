@@ -55,6 +55,7 @@ const server = createServer((request, response) => {
   response.setHeader('content-type', 'text/html');
   response.end(html);
 });
+const chatSettings = page => page.getByRole('button', { name: '对话显示设置', exact: true });
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 
 try {
@@ -70,6 +71,7 @@ try {
           const transcript = chat.locator('.fixture-transcript');
           const history = page.getByRole('combobox', { name: '对话记录' });
           const rail = chat.getByRole('navigation', { name: '轮次导航' });
+          await page.locator('.sc-wb-conversation-heading').getByRole('combobox', { name: '对话记录' }).waitFor();
           for (const width of [420, 260]) {
             await page.evaluate(width => window.test.controller.layout.change({ reading: width, conversationText: { answerInset: 0 } }), width);
             await page.waitForFunction(width => document.querySelector('.sc-wb-host-chat').clientWidth === width &&
@@ -84,6 +86,9 @@ try {
                 overflow: scrollport.scrollWidth - scrollport.clientWidth };
             });
             assert.deepEqual(bounds, { left: 0, right: 0, clearance: 1, width: 14, overflow: 0 });
+            const [historyBounds, settingsBounds] = await Promise.all([history.boundingBox(), chatSettings(page).boundingBox()]);
+            assert.ok(historyBounds.width > 40 && historyBounds.x + historyBounds.width < settingsBounds.x);
+            assert.ok(Math.abs(historyBounds.y - settingsBounds.y) < 4);
           }
           await history.click();
           const filter = page.getByRole('searchbox', { name: '搜索已载入的提问' });
@@ -206,23 +211,28 @@ try {
       assert.equal(fits, true);
       await page.close();
     });
-    await test('对话标题可点击、滚动或输入来调节展示，重开后恢复选项', async () => {
+    await test('对话设置可折叠，支持点击、滚动和输入，刷新后恢复展开与折叠状态', async () => {
       const page = await browser.newPage({ viewport: { width: 1400, height: 850 } });
       await page.goto(`http://127.0.0.1:${server.address().port}/?host-chat`);
       const heading = page.locator('.sc-wb-conversation-heading');
       const collapse = heading.getByRole('button', { name: '对话', exact: true });
-      const font = heading.getByRole('textbox', { name: '字号' });
-      const spacing = heading.getByRole('textbox', { name: '行距' });
-      const reset = heading.getByRole('button', { name: '重置字号行距' });
+      const settings = chatSettings(page);
+      const controls = page.getByRole('group', { name: '对话显示设置', exact: true });
+      const font = controls.getByRole('textbox', { name: '字号' });
+      const spacing = controls.getByRole('textbox', { name: '行距' });
+      const reset = controls.getByRole('button', { name: '重置字号行距' });
+      assert.equal(await settings.getAttribute('aria-expanded'), 'false');
+      assert.equal(await controls.count(), 0);
+      await settings.click();
       await font.waitFor();
       assert.equal(await reset.getAttribute('title'), null);
       assert.equal(await reset.isDisabled(), true);
       assert.equal(await font.getAttribute('placeholder'), '自动');
       assert.equal(await font.inputValue(), '');
       assert.equal(await spacing.inputValue(), '');
-      await heading.getByRole('button', { name: '增大字号' }).click();
+      await controls.getByRole('button', { name: '增大字号' }).click();
       assert.equal(await font.inputValue(), '10');
-      await heading.getByRole('button', { name: '减小字号' }).click();
+      await controls.getByRole('button', { name: '减小字号' }).click();
       assert.equal(await font.inputValue(), '');
       const wheelValue = async (field, index, delta, value) => {
         await field.hover();
@@ -263,18 +273,23 @@ try {
       assert.ok(Math.abs(computed.line - 25.2) < .02);
       assert.equal(await collapse.getAttribute('aria-expanded'), 'true');
       await page.evaluate(() => window.test.controller.layout.change({ reading: 260, panes: { learning: true } }));
-      await page.locator('[data-wb-conversation-narrow]').waitFor();
-      const overlaps = await heading.evaluate(node => {
-        const controls = node.querySelector('.sc-wb-conversation-typography').getBoundingClientRect();
-        const expand = node.parentElement.querySelector('.sc-wb-pane-expand').getBoundingClientRect();
-        return controls.right > expand.left && controls.top < expand.bottom && controls.bottom > expand.top;
-      });
-      assert.equal(overlaps, false);
+      await page.waitForFunction(() => document.querySelector('.sc-wb-conversation-heading').clientWidth === 260);
+      const [headingBounds, controlsBounds, settingsBounds] = await Promise.all([heading.boundingBox(), controls.boundingBox(), settings.boundingBox()]);
+      assert.ok(controlsBounds.y >= headingBounds.y + headingBounds.height);
+      assert.ok(headingBounds.x + headingBounds.width - settingsBounds.x - settingsBounds.width <= 8);
       await page.reload();
       await font.waitFor();
       assert.equal(await font.inputValue(), '14');
       assert.equal(await spacing.inputValue(), '1.8');
-      const controlBounds = () => heading.evaluate(node => Array.from(
+      await page.locator('[data-toolbar-action=settings]').click();
+      const pageSettings = page.locator('.sc-wb-settings');
+      await pageSettings.getByRole('searchbox', { name: '搜索设置' }).fill('对话显示设置');
+      const settingsFont = pageSettings.getByRole('textbox', { name: '字号', exact: true });
+      assert.equal(await settingsFont.inputValue(), '14');
+      await settingsFont.fill('16'); await settingsFont.press('Enter');
+      assert.equal(await font.inputValue(), '16');
+      await page.evaluate(() => window.test.controller.panel(null));
+      const controlBounds = () => controls.evaluate(node => Array.from(
         node.querySelectorAll('.sc-wb-conversation-auto, .sc-wb-conversation-adjustment input'),
         control => ({ left: control.offsetLeft, width: control.offsetWidth }),
       ));
@@ -287,11 +302,16 @@ try {
       assert.equal(await spacing.inputValue(), '');
       assert.equal(await reset.isDisabled(), true);
       assert.deepEqual(await controlBounds(), manualBounds);
+      await settings.click();
+      await page.reload();
+      assert.equal(await settings.getAttribute('aria-expanded'), 'false');
+      assert.equal(await controls.count(), 0);
       await page.close();
     });
     await test('重置气泡在指针进入时即时出现，显示在按钮上方', async () => {
       const page = await browser.newPage({ viewport: { width: 1400, height: 850 }, reducedMotion: 'reduce' });
       await page.goto(`http://127.0.0.1:${server.address().port}/?host-chat`);
+      await chatSettings(page).click();
       const reset = page.getByRole('button', { name: '重置字号行距' });
       const bubble = page.getByRole('tooltip').filter({ hasText: '重置字号行距' });
       for (const dark of [false, true]) {
@@ -326,6 +346,7 @@ try {
     await test('留白相对宿主输入框的实际边缘调整，保存并恢复自动', async () => {
       const page = await browser.newPage({ viewport: { width: 1400, height: 850 }, reducedMotion: 'reduce' });
       await page.goto(`http://127.0.0.1:${server.address().port}/?host-chat`);
+      await chatSettings(page).click();
       const input = page.getByRole('textbox', { name: '留白' });
       const waitForInset = expected => page.waitForFunction(expected => {
         const composer = document.querySelector('[data-composer-card]')?.getBoundingClientRect();
@@ -366,6 +387,7 @@ try {
     await test('新一轮过程组与回答共用留白，展开工具后也只计算一次', async () => {
       const page = await browser.newPage({ viewport: { width: 1400, height: 850 }, reducedMotion: 'reduce' });
       await page.goto(`http://127.0.0.1:${server.address().port}/?host-chat`);
+      await chatSettings(page).click();
       const input = page.getByRole('textbox', { name: '留白' });
       await input.fill('0');
       await input.press('Enter');

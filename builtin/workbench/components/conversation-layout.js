@@ -82,7 +82,6 @@ export function adaptSidebarConversation(pane, layout) {
     }
     if (!pane.clientWidth) return;
 
-    if (refitAll) pane.parentElement.toggleAttribute('data-wb-conversation-narrow', pane.clientWidth <= 350);
     if (refitAll || typography.answerInset !== null && (!pane.contains(composer) || !pane.contains(transcript))) {
       updateAnswerInset();
     }
@@ -174,7 +173,6 @@ export function adaptSidebarConversation(pane, layout) {
     settings.disconnect();
     resize.disconnect();
     transcript?.removeAttribute('data-wb-chat-transcript');
-    pane.parentElement?.removeAttribute('data-wb-conversation-narrow');
     pane.removeAttribute('data-wb-inset-manual');
     pane.removeAttribute('data-wb-inset-aligned');
     for (const variable of ['--wb-conversation-inset', '--wb-transcript-left', '--wb-transcript-right']) pane.style.removeProperty(variable);

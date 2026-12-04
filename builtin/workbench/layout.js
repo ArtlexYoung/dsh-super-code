@@ -4,20 +4,20 @@ const rightDefaults = { conversation: 6, quick: 2, changes: 3, learning: 6 };
 const paneDefaults = { conversation: true, quick: false, changes: false, learning: false };
 export const sidebarMinimum = 70;
 export const conversationTextLimits = {
-  fontSize: { min: 10, max: 32, step: 1 },
-  lineHeight: { min: 1, max: 2.4, step: .1 },
-  answerInset: { min: 0, max: 32, step: 1 },
+  fontSize: { min: 10, max: 32, step: 1, label: 'conversationFontSize', hint: 'conversationTextInputHint' },
+  lineHeight: { min: 1, max: 2.4, step: .1, label: 'conversationLineHeight', hint: 'conversationTextInputHint' },
+  answerInset: { min: 0, max: 32, step: 1, label: 'conversationAnswerInset', hint: 'conversationAnswerInsetHint' },
 };
 const autoConversationText = { fontSize: null, lineHeight: null, answerInset: null };
 
 export function readLayout(storage) {
-  const defaults = { explorer: 200, reading: 380, files: 280, filesOpen: true, outlineOpen: true, explorerOpen: true, rightOpen: true, right: { ...rightDefaults }, panes: { ...paneDefaults }, conversationText: autoConversationText };
+  const defaults = { explorer: 200, reading: 380, files: 280, filesOpen: true, outlineOpen: true, explorerOpen: true, rightOpen: true, right: { ...rightDefaults }, panes: { ...paneDefaults }, conversationText: autoConversationText, conversationSettingsOpen: false };
   try {
     const value = JSON.parse(storage.getItem(KEY));
     if (!value || typeof value !== 'object') return defaults;
     return { ...Object.fromEntries(Object.entries(panelMinimum).map(([key, minimum]) => [key,
       Number.isFinite(value[key]) && value[key] >= minimum ? value[key] : defaults[key]])),
-      ...Object.fromEntries(['filesOpen', 'outlineOpen', 'explorerOpen', 'rightOpen'].map(key => [key, typeof value[key] === 'boolean' ? value[key] : defaults[key]])),
+      ...Object.fromEntries(['filesOpen', 'outlineOpen', 'explorerOpen', 'rightOpen', 'conversationSettingsOpen'].map(key => [key, typeof value[key] === 'boolean' ? value[key] : defaults[key]])),
       panes: Object.fromEntries(Object.entries(paneDefaults).map(([key, fallback]) => [key,
         typeof value.panes?.[key] === 'boolean' ? value.panes[key] : key === 'conversation' ? value.rightOpen !== false : fallback])),
       conversationText: Object.fromEntries(Object.entries(conversationTextLimits).map(([key, { min, max }]) => {

@@ -111,7 +111,7 @@ function workbenchConversationRows(records) {
   return rows.map(row => row.kind === 'tools' ? { kind: row.kind, key: row.key, items: row.items, tools: feedbackToolSummary(row.calls) } : row)
 }
 
-function AgentDetail({ useTabInfo, useSessions, useSessionStatus, sessionId, createInspector, detailStates, openMemory, compact = false, fileMentions, replyActions, t = key => zh[key] || key }) {
+function AgentDetail({ useTabInfo, useSessions, useSessionStatus, sessionId, createInspector, detailStates, openMemory, compact = false, historyTarget, fileMentions, replyActions, t = key => zh[key] || key }) {
   const { tab } = useTabInfo()
   const catalog = useSessions(s => s)
   const statuses = useSessionStatus ? useSessionStatus(s => s) : undefined
@@ -240,7 +240,8 @@ function AgentDetail({ useTabInfo, useSessions, useSessionStatus, sessionId, cre
           id !== view.root && task?.goal && task.goal !== title && React.createElement('p', { className: 'dsh-super-code-detail-task' }, task.goal),
           id === view.root && React.createElement(TaskMemoryPanel, { state: tasks, t }),
           featureView(MemoryActivity, { usage: projections.superCodeMemoryUsage, sessionId: id, openMemory, t })))),
-    compact && React.createElement(QuestionNavigation, { questions, selected: question, jump, t }),
+    compact && React.createElement(QuestionNavigation, { questions, selected: question, jump, t, target: historyTarget,
+      label: historyTarget ? text(t, 'workbench.conversationHistory') : undefined }),
     React.createElement('div', { ref: log, className: 'dsh-super-code-detail-log', 'aria-label': text(t, 'tree.title'), tabIndex: -1, onScroll: handleScroll },
       snapshot.conversationError && React.createElement('p', { role: 'alert' }, text(t, snapshot.conversationError)),
       historyFailed && React.createElement('p', { role: 'alert' }, text(t, 'detail.historyError')),

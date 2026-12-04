@@ -88,6 +88,25 @@ try {
       assert.equal(await page.evaluate(() => window.test.second.snapshot().preferences.stickyScroll), false);
       assert.equal(await page.evaluate(() => window.test.second.snapshot().preferences.chineseFontFamily), 'local:Songti SC');
     });
+    await t.test('对话字号、行距、留白在两个设置入口共用，支持搜索和恢复自动', async () => {
+      for (const [source, target, label, value] of [
+        [global, editor, '字号', '17'], [editor, global, '行距', '1.6'], [global, editor, '留白', '0'],
+      ]) {
+        const field = source.getByRole('textbox', { name: label, exact: true });
+        await field.fill(value); await field.press('Enter');
+        assert.equal(await target.getByRole('textbox', { name: label, exact: true }).inputValue(), value);
+      }
+      await page.reload();
+      const search = editor.getByRole('searchbox', { name: '搜索设置' });
+      await search.fill('对话显示设置 留白');
+      const inset = editor.getByRole('textbox', { name: '留白', exact: true });
+      assert.equal(await inset.inputValue(), '0');
+      assert.equal(await inset.isVisible(), true);
+      assert.equal(await editor.getByRole('textbox', { name: '行距', exact: true }).count(), 0);
+      await editor.getByRole('button', { name: '恢复默认：留白', exact: true }).click();
+      assert.equal(await global.getByRole('textbox', { name: '留白', exact: true }).inputValue(), '');
+      await search.fill('');
+    });
     await t.test('全局入口修改模型及思考，编辑器和另一会话即时同步', async () => {
       await select(global, '快速对话模型', 'Demo Fast'); await select(global, '快速对话思考', 'High');
       assert.match(await editor.getByRole('combobox', { name: '快速对话思考', exact: true }).innerText(), /High/);
@@ -127,8 +146,9 @@ try {
       assert.equal(await editor.locator('[data-setting=autoSave] mark').allTextContents().then(parts => parts.join('')), '自动保存');
       assert.equal(await editor.locator('.sc-wb-settings-nav button:visible').count(), 1);
       await search.fill('FONT size');
-      assert.equal(await editor.locator('[data-setting]:visible').count(), 1);
+      assert.equal(await editor.locator('[data-setting]:visible').count(), 2);
       assert.equal(await editor.getByRole('combobox', { name: '代码字号', exact: true }).isVisible(), true);
+      assert.equal(await editor.getByRole('textbox', { name: '字号', exact: true }).isVisible(), true);
       await search.fill('no-such-setting');
       assert.equal(await editor.getByText('没有匹配的设置', { exact: true }).isVisible(), true);
       await editor.getByRole('button', { name: '清除筛选', exact: true }).click();

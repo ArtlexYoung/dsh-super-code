@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useRef, useSyncExternalStore } from 'react';
+import React, { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { resizeSidebar, sidebarMinimum } from '../layout.js';
 import { FileChanges } from '../git/Changes.jsx';
 import { QuickConversations } from './QuickConversations.jsx';
@@ -18,6 +18,10 @@ export const rightPanels = [
 export function Sidebar({ workbench, Button, Select, t, layout, persistLayout, conversation, learning, open, toggle, expandedPane, expand, items, hidden, id, tools = rightPanels }) {
   const root = useRef(null), drag = usePointerDrag();
   const conversationPane = useRef(null);
+  const [historyTarget, setHistoryTarget] = useState(null);
+  const settingsOpen = useSyncExternalStore(layout.subscribe, () => layout.snapshot().conversationSettingsOpen === true);
+  const settingsId = `${id}-conversation-settings`;
+  const settingsLabel = t('conversationTextSettings');
   const hasConversation = tools.some(panel => panel.key === 'conversation');
   useLayoutEffect(() => {
     if (hasConversation) return adaptSidebarConversation(conversationPane.current, layout);
@@ -35,16 +39,22 @@ export function Sidebar({ workbench, Button, Select, t, layout, persistLayout, c
     const enlargeLabel = message(t, enlarged ? 'restoreToolArea' : 'expandToolArea', { name: labels[key] });
     const collapse = <Button className="sc-wb-section" aria-expanded={open[key]} aria-controls={`${id}-${key}-content`} title={labels[key]}
       onClick={() => toggle(key)}><Icon name="chevron" /><strong>{labels[key]}</strong></Button>;
+    const expandButton = active.length > 1 && <Button className="sc-wb-pane-expand" aria-pressed={enlarged} title={enlargeLabel} aria-label={enlargeLabel} onClick={() => expand(enlarged ? null : key)}><Icon name={enlarged ? 'restore' : 'maximize'} /></Button>;
     return <React.Fragment key={key}><section id={`${id}-${key}`} className="sc-wb-right-pane" data-pane={key} data-open={open[key]} hidden={!open[key] || Boolean(expandedPane && !enlarged)}
       style={{ flex: `${sizes[key]} 1 0px` }}>
       {key === 'quick' ? <QuickConversations items={items} workbench={workbench} Button={Button} t={t} open={open.quick} toggle={() => toggle(key)} />
         : key === 'changes' ? <FileChanges workbench={workbench} Button={Button} Select={Select} t={t} expanded={open.changes} toggle={() => toggle(key)} />
         : <>{key === 'conversation' ? <div className="sc-wb-conversation-heading">{collapse}
-          <ConversationTypography layout={layout} persist={persistLayout} t={t} />
+          <div ref={setHistoryTarget} className="sc-wb-conversation-history" />{expandButton}
+          <Button className="sc-wb-conversation-settings" title={settingsLabel} aria-label={settingsLabel} aria-expanded={settingsOpen}
+            aria-controls={settingsOpen ? settingsId : undefined} onClick={() => {
+              layout.change({ conversationSettingsOpen: !layout.snapshot().conversationSettingsOpen }); persistLayout();
+            }}><Icon name="settings" /></Button>
         </div> : collapse}
+          {key === 'conversation' && open[key] && settingsOpen && <ConversationTypography id={settingsId} layout={layout} persist={persistLayout} t={t} />}
           <div id={`${id}-${key}-content`} hidden={!open[key]} ref={key === 'conversation' ? conversationPane : undefined}
-            className={key === 'conversation' ? 'sc-wb-right-content sc-wb-conversation-pane' : 'sc-wb-right-content'}>{key === 'conversation' ? conversation : learning}</div></>}
-      {active.length > 1 && <Button className="sc-wb-pane-expand" aria-pressed={enlarged} title={enlargeLabel} aria-label={enlargeLabel} onClick={() => expand(enlarged ? null : key)}><Icon name={enlarged ? 'restore' : 'maximize'} /></Button>}
+            className={key === 'conversation' ? 'sc-wb-right-content sc-wb-conversation-pane' : 'sc-wb-right-content'}>{key === 'conversation' ? conversation(historyTarget) : learning}</div></>}
+      {key !== 'conversation' && expandButton}
     </section>{open[key] && next && <div className="sc-wb-splitter sc-wb-splitter-rows" role="separator" tabIndex={0}
       aria-orientation="horizontal" aria-label={`${t('resizeSections')} · ${labels[key]}`}
       aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(100 * sizes[key] / (sizes[key] + sizes[next]))}

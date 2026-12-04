@@ -10,6 +10,8 @@ import { ToolbarSettings } from './ToolbarSettings.jsx';
 import { ReadingSettings } from './ReadingSettings.jsx';
 import { LanguageSettings } from './LanguageSettings.jsx';
 import { Setting, SettingGroup, SettingText, SettingsContext } from './Setting.jsx';
+import { TypographyInput } from './ConversationTypography.jsx';
+import { conversationTextLimits } from '../layout.js';
 
 const emptyPaths = {}, emptySubscribe = () => () => {};
 
@@ -20,7 +22,9 @@ export function Settings({ workbench, preferences, Button, Select, t, general = 
   const toolbarHintId = useId();
   const change = useRef(0), sections = useRef({}), navigation = useRef(null), destination = useRef(null);
   const paths = useSyncExternalStore(workbench.subscribe || emptySubscribe, () => workbench.snapshot().environmentPaths || emptyPaths);
-  const entries = new Map(settingEntries(preferences, paths).filter(entry => !general || !['languageSettings', 'toolbar', 'shortcut'].includes(entry.group))
+  const layout = workbench.layout;
+  const conversationText = useSyncExternalStore(layout?.subscribe || emptySubscribe, () => layout?.snapshot().conversationText);
+  const entries = new Map(settingEntries(preferences, paths, conversationText).filter(entry => !general || !['languageSettings', 'toolbar', 'shortcut'].includes(entry.group))
     .map(entry => [entry.id, { ...entry, visible: settingMatches(entry, query, modifiedOnly, t) }]));
   const visible = [...entries.values()].filter(entry => entry.visible), groups = settingGroups.filter(group => visible.some(entry => entry.group === group));
   const selectedGroup = groups.includes(active) ? active : groups[0];
@@ -39,7 +43,12 @@ export function Settings({ workbench, preferences, Button, Select, t, general = 
     catch (error) { if (revision === change.current) { setSaveStatus(''); setError(errorText(error, t)); } return false; }
   };
   const apply = value => save(() => workbench.settings(value));
+  const applyConversationText = (key, value) => save(async () => {
+    await layout.change({ conversationText: { [key]: value } });
+    await layout.save();
+  });
   const reset = async id => {
+    if (id.startsWith('conversationText.')) return applyConversationText(id.slice('conversationText.'.length), null);
     const saved = await save(() => {
     const current = workbench.snapshot();
     if (id.startsWith('environment.')) { const paths = { ...current.environmentPaths }; delete paths[id.slice(12)]; return workbench.environmentPaths(paths); }
@@ -78,6 +87,11 @@ export function Settings({ workbench, preferences, Button, Select, t, general = 
     <Setting id="windowMode"><Select label={t('windowMode')} value={preferences.windowMode} choices={['internal', 'external'].map(value => [value, t(`windowMode_${value}`)])} onChange={windowMode => apply({ ...preferences, windowMode })} /></Setting>
     </SettingGroup>
     <SettingGroup id="readingSettings"><ReadingSettings workbench={workbench} preferences={preferences} apply={apply} Select={Select} Button={Button} t={t} /></SettingGroup>
+    {conversationText && <SettingGroup id="conversationTextSettings">
+      {Object.entries(conversationTextLimits).map(([key, limit]) => <Setting key={key} id={`conversationText.${key}`}>
+        <TypographyInput value={conversationText[key] ?? null} limit={limit} change={value => applyConversationText(key, value)} t={t} showLabel={false} />
+      </Setting>)}
+    </SettingGroup>}
     <SettingGroup id="editingSettings">
     {['followFile', 'previewTabs'].map(key => <Setting id={key} key={key}><span className="sc-wb-setting-toggle"><input aria-label={t(key)} type="checkbox" checked={preferences[key]} onChange={event => apply({ ...preferences, [key]: event.target.checked })} /></span></Setting>)}
     {[['markdownOpen', markdownOpenModes], ['tabRows', tabRowChoices], ['tabLimit', tabLimitChoices], ['jsonStyle', jsonStyles], ['rightMargin', rightMarginChoices]].map(([key, options]) => <Setting id={key} key={key}>

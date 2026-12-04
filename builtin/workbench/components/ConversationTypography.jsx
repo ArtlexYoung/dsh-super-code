@@ -4,10 +4,11 @@ import { conversationTextLimits } from '../layout.js';
 import { message } from '../locales.js';
 import { Icon } from './Icon.jsx';
 
-function TypographyInput({ label, value, limit, hint = 'conversationTextInputHint', change, t }) {
+export function TypographyInput({ value, limit, change, t, showLabel = true }) {
   const [draft, setDraft] = useState(null);
   const field = useRef(null);
   const { min, max, step } = limit;
+  const label = t(limit.label);
   const commit = useCallback(value => {
     setDraft(null);
     if (value === null || Number.isFinite(value)) {
@@ -40,8 +41,8 @@ function TypographyInput({ label, value, limit, hint = 'conversationTextInputHin
   const decrease = message(t, 'conversationTextDecrease', { name: label });
   const increase = message(t, 'conversationTextIncrease', { name: label });
   return <div className="sc-wb-conversation-adjustment">
-    <label><span>{label}</span><input ref={field} inputMode={step < 1 ? 'decimal' : 'numeric'}
-      title={t(hint)} placeholder={t('conversationTextAuto')} value={draft ?? value ?? ''}
+    <label>{showLabel && <span>{label}</span>}<input ref={field} inputMode={step < 1 ? 'decimal' : 'numeric'}
+      aria-label={label} title={t(limit.hint)} placeholder={t('conversationTextAuto')} value={draft ?? value ?? ''}
       onChange={event => setDraft(event.currentTarget.value)}
       onBlur={() => { if (draft !== null) commit(draft.trim() ? Number(draft.replace(',', '.')) : null); }}
       onKeyDown={event => {
@@ -58,7 +59,7 @@ function TypographyInput({ label, value, limit, hint = 'conversationTextInputHin
   </div>;
 }
 
-export function ConversationTypography({ layout, persist, t }) {
+export function ConversationTypography({ id, layout, persist, t }) {
   const typography = useSyncExternalStore(layout.subscribe, () => layout.snapshot().conversationText);
   const isAutomatic = typography.fontSize === null && typography.lineHeight === null;
   const resetLabel = t('conversationTextReset');
@@ -68,14 +69,10 @@ export function ConversationTypography({ layout, persist, t }) {
     layout.change({ conversationText: patch });
     persist();
   };
-  return <div className="sc-wb-conversation-typography" role="group" aria-label={t('conversationTextSettings')}>
+  return <div id={id} className="sc-wb-conversation-typography" role="group" aria-label={t('conversationTextSettings')}>
     <ActionButton type="button" className="sc-wb-conversation-auto" aria-label={resetLabel} aria-disabled={isAutomatic || undefined} tooltipDelay={0}
       onClick={() => update({ fontSize: null, lineHeight: null })}><Icon name="refresh" /></ActionButton>
-    <TypographyInput label={t('conversationFontSize')} value={typography.fontSize} limit={conversationTextLimits.fontSize}
-      change={fontSize => update({ fontSize })} t={t} />
-    <TypographyInput label={t('conversationLineHeight')} value={typography.lineHeight} limit={conversationTextLimits.lineHeight}
-      change={lineHeight => update({ lineHeight })} t={t} />
-    <TypographyInput label={t('conversationAnswerInset')} value={typography.answerInset} limit={conversationTextLimits.answerInset}
-      hint="conversationAnswerInsetHint" change={answerInset => update({ answerInset })} t={t} />
+    {Object.entries(conversationTextLimits).map(([key, limit]) => <TypographyInput key={key} value={typography[key]} limit={limit}
+      change={value => update({ [key]: value })} t={t} />)}
   </div>;
 }

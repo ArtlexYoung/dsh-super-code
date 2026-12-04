@@ -59,6 +59,7 @@ export function apply(ctx, { Button, Select, MarkdownText, Conversation, prefere
     const workbench = useMemo(() => ({
       models: workspaceApi(remote, '').models,
       fonts: workspaceApi(remote, '').fonts,
+      layout: layoutPreference,
       settings: value => editorPreference.save(value),
       snapshot: () => ({ preferences: editorPreference.snapshot().preferences }),
     }), [remote]);

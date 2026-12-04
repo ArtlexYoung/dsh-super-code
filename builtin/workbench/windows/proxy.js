@@ -147,7 +147,7 @@ export function createWindowProxy(send, t, { child, initial, canSplit = false } 
     },
     reading: { ...stores.reading, ...Object.fromEntries(['goal', 'plan', 'file', 'retry', 'step', 'stop', 'open', 'stopReference', 'verify'].map(method => [method, (...args) => call(`reading.${method}`, args).catch(fail)])) },
     files: { ...stores.files, activate: (...args) => invoke('files.activate', args), reset: () => invoke('files.reset') },
-    layout: { ...stores.layout, change: patch => invoke('layout.change', [patch]), save: () => call('layout.save') },
+    layout: { ...stores.layout, change: patch => call('layout.change', [patch]).catch(fail), save: () => call('layout.save') },
     git: (value, signal) => call('git', [value], { signal }),
     searchContext: (item, signal) => call('searchContext', [item], { signal }),
     compareFiles: (left, right, signal) => call('compareFiles', [left, right], { signal }),

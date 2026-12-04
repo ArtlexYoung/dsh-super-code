@@ -1643,23 +1643,32 @@ diff --git a/drivers/web-windows.mjs b/drivers/web-windows.mjs
 -   if(c.hostPid){await run(powershell,['-NoLogo','-NoProfile','-File',join(root,'ConsoleChild.ps1'),'interrupt',String(c.hostPid)],{timeout:15000,windowsHide:true});interrupted=true}
 +   if(runtime.desktop && c.connected){await new Promise((resolve,reject)=>c.send('shutdown',error=>error?reject(error):resolve()));interrupted=true}
 +   if(!runtime.desktop&&c.hostPid){await run(powershell,['-NoLogo','-NoProfile','-File',join(root,'ConsoleChild.ps1'),'interrupt',String(c.hostPid)],{timeout:15000,windowsHide:true});interrupted=true}
-@@ -95,0 +97 @@
+@@ -94,0 +96,2 @@
++ const startupStarted=performance.now(),startup={boot,startedAt:new Date().toISOString(),spawnedMs:null,firstOutputMs:null,pidReadyMs:null,authenticationUrlMs:null,authenticatedMs:null};
++ (result.hostStarts??=[]).push(startup);
+@@ -95,0 +99 @@
 + Object.assign(env,runtime.cliEnvironment);
-@@ -97,2 +99,5 @@
+@@ -97,3 +101,7 @@
 - const proc=spawn(powershell,['-NoLogo','-NoProfile','-File',join(root,'ConsoleChild.ps1'),'start',String(hostPort),process.execPath,req.resolve('@deepseek-ai/dsh/lib/bin.js')],{cwd:task,env,windowsHide:true,stdio:['pipe','pipe','pipe']});
 - child=proc;let hostPid,lines='';child.hostLog=log;child.exited=new Promise(r=>proc.once('exit',r));
+- for(const stream of [proc.stdout,proc.stderr])stream.on('data',b=>{lines+=b;let at;while((at=lines.indexOf('\n'))>=0){const line=lines.slice(0,at);lines=lines.slice(at+1);hostPid=Number(line.match(/^SC_CONSOLE_HOST_PID (\d+)/)?.[1])||hostPid;child.hostPid=hostPid;child.authUrl ||= line.match(new RegExp('http://127\\.0\\.0\\.1:'+hostPort+'/\\?[^\\s]+'))?.[0];void log.write(line.replace(/(token=)[^&\s]+/g,'$1<redacted>')+'\n')}});
 + const cli=runtime.resolve('@deepseek-ai/dsh/lib/bin.js');
 + const proc=runtime.desktop
 +  ? spawn(runtime.runtime,['--import',pathToFileURL(join(root,'electron-web.mjs')).href,cli,'--profile','web','--no-open','--port',String(hostPort)],{cwd:task,env,windowsHide:true,stdio:['ignore','pipe','pipe','ipc']})
 +  : spawn(powershell,['-NoLogo','-NoProfile','-File',join(root,'ConsoleChild.ps1'),'start',String(hostPort),runtime.runtime,cli],{cwd:task,env,windowsHide:true,stdio:['pipe','pipe','pipe']});
++ startup.spawnedMs=performance.now()-startupStarted;if(runtime.desktop)startup.pidReadyMs=startup.spawnedMs;
 + child=proc;let hostPid=runtime.desktop?proc.pid:undefined,lines='';child.hostPid=hostPid;child.hostLog=log;child.exited=new Promise(r=>proc.once('exit',r));
-@@ -169 +174 @@
++ for(const stream of [proc.stdout,proc.stderr])stream.on('data',b=>{startup.firstOutputMs??=performance.now()-startupStarted;lines+=b;let at;while((at=lines.indexOf('\n'))>=0){const line=lines.slice(0,at);lines=lines.slice(at+1);hostPid=Number(line.match(/^SC_CONSOLE_HOST_PID (\d+)/)?.[1])||hostPid;child.hostPid=hostPid;if(hostPid)startup.pidReadyMs??=performance.now()-startupStarted;child.authUrl ||= line.match(new RegExp('http://127\\.0\\.0\\.1:'+hostPort+'/\\?[^\\s]+'))?.[0];if(child.authUrl)startup.authenticationUrlMs??=performance.now()-startupStarted;void log.write(line.replace(/(token=)[^&\s]+/g,'$1<redacted>')+'\n')}});
+@@ -115 +123 @@
+- assert.ok(cookies.length,'Authentication bootstrap failed');nativeApi={origin:new URL(url).origin,cookie:cookies.map(c=>c.split(';')[0]).join('; ')};
++ assert.ok(cookies.length,'Authentication bootstrap failed');nativeApi={origin:new URL(url).origin,cookie:cookies.map(c=>c.split(';')[0]).join('; ')};startup.authenticatedMs=performance.now()-startupStarted;
+@@ -169 +177 @@
 - const cli=req.resolve('@deepseek-ai/dsh/lib/bin.js');
 + const cli=runtime.resolve('@deepseek-ai/dsh/lib/bin.js');
-@@ -173 +178 @@
+@@ -173 +181 @@
 - const fixture=join(profile,'Fixture.mjs');await writeFile(fixture,(await readFile(join(root,process.env.SC_FIXTURE||'lifecycle-fixture.mjs'),'utf8')).replaceAll('@@EVENTS@@',pathToFileURL(join(root,'events.mjs')).href).replaceAll('@@LLM@@',pathToFileURL(req.resolve('@deepseek-ai/dsh-llm')).href).replaceAll('@@SCOPE@@',pathToFileURL(req.resolve('@deepseek-ai/dsh-scope')).href).replaceAll('@@TOOLS@@',pathToFileURL(req.resolve('@deepseek-ai/dsh-tools')).href).replaceAll('@@TASK@@',task.replaceAll('\\','/')))
 + const fixture=join(profile,'Fixture.mjs');await writeFile(fixture,(await readFile(join(root,process.env.SC_FIXTURE||'lifecycle-fixture.mjs'),'utf8')).replaceAll('@@EVENTS@@',pathToFileURL(join(root,'events.mjs')).href).replaceAll('@@LLM@@',pathToFileURL(runtime.resolve('@deepseek-ai/dsh-llm')).href).replaceAll('@@SCOPE@@',pathToFileURL(runtime.resolve('@deepseek-ai/dsh-scope')).href).replaceAll('@@TOOLS@@',pathToFileURL(runtime.resolve('@deepseek-ai/dsh-tools')).href).replaceAll('@@TASK@@',task.replaceAll('\\','/')))
-@@ -311 +316 @@
+@@ -311 +319 @@
 - let removal;try{removal=await rpc('pluginManager/removeBundle',{name:'dsh-super-code'})}catch(error){if(!String(error).includes('HTTP 404'))throw error;await stop();const cli=await run(process.execPath,[req.resolve('@deepseek-ai/dsh/lib/bin.js'),'plugin','--profile','web','remove','dsh-super-code'],{cwd:profile,env:{...process.env,DSH_HOME:home,CI:'1',npm_config_offline:'true'},timeout:90000,maxBuffer:2e6});removal={via:'official-cli',...cli}};await writeFile(join(task,'Removal.json'),JSON.stringify(removal));
 + let removal;try{removal=await rpc('pluginManager/removeBundle',{name:'dsh-super-code'})}catch(error){if(!String(error).includes('HTTP 404'))throw error;await stop();const cli=await run(runtime.runtime,[runtime.resolve('@deepseek-ai/dsh/lib/bin.js'),'plugin','--profile','web','remove','dsh-super-code'],{cwd:profile,env:{...process.env,...runtime.cliEnvironment,DSH_HOME:home,CI:'1',npm_config_offline:'true'},timeout:90000,maxBuffer:2e6});removal={via:'official-cli',...cli}};await writeFile(join(task,'Removal.json'),JSON.stringify(removal));
 diff --git a/drivers/desktop-windows.mjs b/drivers/desktop-windows.mjs

@@ -32,9 +32,11 @@ async function fixture(t: any, efforts = ['off', 'high']) {
 
 test('快速对话提问与修改默认关闭思考，保持主对话模型和会话记录', async t => {
   const f = await fixture(t), before = f.session.snapshotEvents()
-  for (const mode of ['ask', 'edit']) {
+  for (const mode of ['ask', 'edit'] as const) {
     const results = await Array.fromAsync(f.service.assist(f.session.id, JSON.stringify({ ...f.input, mode }), f.signal))
-    assert.equal(results.length, 1)
+    assert.deepEqual(results, mode === 'ask'
+      ? [{ kind: 'delta', text: '这是变量名。' }, { kind: 'ask', text: '这是变量名。' }]
+      : [{ kind: 'delta', text: 'count' }, { kind: 'edit', replacement: 'count' }])
     assert.equal(f.requests.at(-1).reasoningEffort, 'off')
     assert.equal(f.requests.at(-1).model, 'current')
     assert.equal(f.requests.at(-1).tools, undefined)

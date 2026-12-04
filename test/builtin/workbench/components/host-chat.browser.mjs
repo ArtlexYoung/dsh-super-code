@@ -13,6 +13,7 @@ const bundle = await build({ absWorkingDir: repo, stdin: { contents: fixture, re
 const controlsStyles = await Promise.all(['theme.css', 'style.css'].map(name =>
   readFile(new URL(`../../../../builtin/ui/${name}`, import.meta.url), 'utf8'),
 ));
+const workbenchStyle = await readFile(new URL('../../../../builtin/workbench/style.css', import.meta.url), 'utf8');
 
 // DSH publishes text settings on body and uses both raw sizes and precomputed Markdown shorthands.
 const html = `<!doctype html><meta charset="utf-8"><style>
@@ -62,6 +63,69 @@ try {
   const engine = process.env.SC_TEST_BROWSER === 'webkit' ? webkit : chromium;
   const browser = await engine.launch({ headless: true });
   try {
+    await test('连续输出时，用量气泡跟随贴底输入框且保持在视口内', async t => {
+      const page = await browser.newPage({ viewport: { width: 960, height: 720 } });
+      try {
+        if (!await page.evaluate(() => CSS.supports('position-area: top span-right'))) {
+          t.skip('浏览器不支持宿主使用的 CSS 锚点定位');
+          return;
+        }
+        await page.setContent(`<!doctype html><meta charset="utf-8"><style>
+          [data-conversation-scroll] { display:flex; flex-direction:column; position:relative; overflow:auto;
+            height:580px; width:410px; margin:20px auto; }
+          [data-chat-flow] { flex:1 0 auto; min-height:1100px }
+          [data-composer-seat] { flex:none; position:sticky; bottom:0; margin-top:auto; will-change:transform;
+            overflow-anchor:none; background:white; }
+          [data-composer-card] { display:block; width:90% }
+          [data-composer-dock] { display:flex }
+          [data-composer-dock] > span { display:inline-flex; anchor-name:--dsh-context-fixture }
+          .host-usage { position:fixed; position-area:none; align-self:end; justify-self:start; height:fit-content;
+            box-sizing:border-box; width:min(264px,calc(100vw - 24px)); padding:12px; background:white;
+            top:12px; bottom:max(12px,calc(anchor(top) + 8px)); left:max(12px,anchor(left)); right:12px; }
+        </style><style>${workbenchStyle}</style>
+        <div data-conversation-scroll><div data-chat-flow></div><div data-composer-seat>
+        <textarea data-composer-card></textarea><div data-composer-dock><span>
+        <button aria-haspopup="dialog" aria-expanded="false">上下文已用 12%</button></span></div></div></div>`);
+        const trigger = page.getByRole('button', { name: '上下文已用 12%' });
+        await trigger.evaluate(node => {
+          node.onclick = () => {
+            document.body.insertAdjacentHTML('beforeend',
+              '<div role="dialog" aria-label="上下文用量" class="host-usage" style="position-anchor:--dsh-context-fixture">用量详情</div>');
+            node.setAttribute('aria-expanded', 'true');
+          };
+          const transcript = node.closest('[data-conversation-scroll]');
+          transcript.scrollTop = transcript.scrollHeight;
+        });
+        await trigger.click();
+        const panel = page.getByRole('dialog', { name: '上下文用量' });
+        const gap = () => panel.evaluate(async node => {
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          const trigger = document.querySelector('[data-composer-dock] button').getBoundingClientRect();
+          const bounds = node.getBoundingClientRect();
+          return { gap: Math.round(trigger.top - bounds.bottom), left: bounds.left, right: bounds.right };
+        });
+        const transcript = page.locator('[data-conversation-scroll]');
+        for (const follow of [true, true, false, false, true]) {
+          await transcript.evaluate((node, follow) => {
+            const answer = node.querySelector('[data-chat-flow]');
+            answer.style.minHeight = `${answer.offsetHeight + 78}px`;
+            if (follow) node.scrollTop = node.scrollHeight;
+          }, follow);
+          const bounds = await gap();
+          assert.equal(bounds.gap, 8, '气泡与用量按钮上边缘保持 8 像素');
+          assert.ok(bounds.left >= 12 && bounds.right <= 948);
+        }
+        await page.setViewportSize({ width: 640, height: 560 });
+        await transcript.evaluate(node => {
+          Object.assign(node.style, { width: '260px', height: '450px', marginRight: '0' });
+          node.querySelector('[data-composer-dock]').style.justifyContent = 'flex-end';
+          node.scrollTop = node.scrollHeight;
+        });
+        const narrow = await gap();
+        assert.equal(narrow.gap, 8);
+        assert.ok(narrow.left >= 12 && narrow.right <= 628);
+      } finally { await page.close(); }
+    });
     for (const placement of ['outside', 'inside']) {
       await test(`对话记录可搜索，宿主轮次导航可在窄栏跳转（${placement}）`, async () => {
         const page = await browser.newPage({ viewport: { width: 1400, height: 750 }, reducedMotion: 'reduce' });
@@ -111,6 +175,32 @@ try {
         }
       });
     }
+    await test('回答不断追加时，历史提问不重复测量，新的提问仍加入下拉框', async () => {
+      const page = await browser.newPage({ viewport: { width: 1400, height: 750 }, reducedMotion: 'reduce' });
+      try {
+        await page.goto(`http://127.0.0.1:${server.address().port}/?host-chat&rail=inside`);
+        const history = page.getByRole('combobox', { name: '对话记录' });
+        await history.waitFor();
+        const measured = await page.locator('[data-chat-anchor-key="reply-2"]').evaluate(async reply => {
+          const row = reply.parentElement.querySelector('[data-chat-anchor-key="history-2"]');
+          const rectangle = row.getBoundingClientRect;
+          let calls = 0;
+          row.getBoundingClientRect = () => { calls++; return rectangle.call(row); };
+          try {
+            for (let index = 0; index < 8; index++) {
+              reply.append(document.createTextNode(' 流式回答'));
+              await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            }
+            return calls;
+          } finally { row.getBoundingClientRect = rectangle; }
+        });
+        assert.equal(measured, 0, '连续输出不应反复测量历史提问的位置');
+        await page.locator('[data-chat-flow]').first().evaluate(node => node.insertAdjacentHTML('beforeend',
+          '<p data-chat-flow-kind="user" data-chat-anchor-key="history-3">最新提问</p>'));
+        await history.click();
+        await page.getByRole('option', { name: '最新提问' }).waitFor();
+      } finally { await page.close(); }
+    });
     await test('宿主会话随侧栏宽度调整字号，并保留正常的输入和滚动', async () => {
       const page = await browser.newPage({ viewport: { width: 1400, height: 850 }, reducedMotion: 'reduce' });
       const errors = [];

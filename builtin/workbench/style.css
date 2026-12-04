@@ -340,6 +340,22 @@ body[data-ds-dark-theme] .sc-workbench[data-palette=vscode]{
 }
 .sc-wb-host-chat{min-width:0;font:var(--dsw-font-body,normal var(--wb-host-chat-size,14px)/1.5 system-ui);color:var(--dsw-alias-label-primary,inherit);overflow-wrap:anywhere}
 .sc-wb-host-chat > :where(:only-child){flex:1;min-width:0;min-height:0}
+/* DSH portals the usage dialog to body. Use the area above its sticky trigger
+   so growing transcript content does not shift the dialog along the scroll axis. */
+@supports (position-area: top span-right) {
+  body > [role=dialog][style*="--dsh-context-"] {
+    position-area:top span-right;
+    inset:max(12px,var(--dsh-frame-overlay-top,12px)) 12px 8px;
+    max-height:stretch;
+    align-self:end;
+    justify-self:start;
+    position-try-fallbacks:flip-inline,--sc-wb-context-viewport;
+  }
+  @position-try --sc-wb-context-viewport {
+    position-area:top span-all;
+    justify-self:end;
+  }
+}
 /* Keep the native rail in the gutter shared with the composer. */
 .sc-wb-host-chat :has(> nav[data-wb-turn-rail]){display:block}
 .sc-wb-host-chat nav[data-wb-turn-rail]{display:block;right:1px;width:14px}

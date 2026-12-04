@@ -2,9 +2,8 @@ import React, { useLayoutEffect, useRef, useState } from 'react';
 import { QuestionNavigation } from '../../sidebar/questions.js';
 import { text } from '../../ui/locale.js';
 
-function readQuestions(flow) {
+function readQuestions(rows) {
   const questions = [], targets = new Map();
-  const rows = flow?.querySelector(':scope > [data-slot="conversation.chat.flow"]') ?? flow;
   for (const row of rows?.children ?? []) {
     const { chatAnchorKey: key, chatFlowKind: kind } = row.dataset;
     if (!key || row.hasAttribute('hidden')) continue;
@@ -27,7 +26,7 @@ export function HostConversation({ children, historyTarget, t }) {
 
   useLayoutEffect(() => {
     const root = chat.current;
-    let rail, scrollport, destination, frame = 0;
+    let rail, flow, rows, scrollport, destination, frame = 0, historyChanged = false;
     let history = readQuestions(null);
 
     function selectAtScrollPosition() {
@@ -40,9 +39,9 @@ export function HostConversation({ children, historyTarget, t }) {
       setSelected((current ?? history.questions[0]).seq);
     }
 
-    function refresh() {
-      frame = 0;
-      const flow = root.querySelector('[data-chat-flow]');
+    function refreshHistory() {
+      flow = root.querySelector('[data-chat-flow]');
+      rows = flow?.querySelector(':scope > [data-slot="conversation.chat.flow"]') ?? flow;
       scrollport = flow?.closest('[data-conversation-scroll]') ?? flow?.parentElement;
       if (flow && !root.contains(rail ?? null)) {
         // The host rail can live beside the scroll content or inside its padding.
@@ -52,11 +51,23 @@ export function HostConversation({ children, historyTarget, t }) {
         rail?.setAttribute('data-wb-turn-rail', rail.parentElement.parentElement === flow.parentElement ? 'inside' : 'outside');
       }
 
-      history = readQuestions(flow);
+      history = readQuestions(rows);
       const next = history.questions;
       setQuestions(previous => previous.length === next.length && previous.every((item, index) =>
         item.seq === next[index].seq && item.text === next[index].text && item.replySeq === next[index].replySeq) ? previous : next);
-      selectAtScrollPosition();
+    }
+
+    function schedule(refresh = false) {
+      historyChanged ||= refresh;
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        if (historyChanged) {
+          historyChanged = false;
+          refreshHistory();
+        }
+        selectAtScrollPosition();
+      });
     }
 
     navigate.current = (key, question) => {
@@ -66,11 +77,28 @@ export function HostConversation({ children, historyTarget, t }) {
       setSelected(question);
       scrollport.scrollTop += row.getBoundingClientRect().top - scrollport.getBoundingClientRect().top - 24;
     };
-    const onScroll = event => { if (event.target === scrollport) selectAtScrollPosition(); };
-    const observer = new MutationObserver(() => { if (!frame) frame = requestAnimationFrame(refresh); });
-    observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
+    const onScroll = event => { if (event.target === scrollport) schedule(); };
+    const observer = new MutationObserver(records => {
+      if (!root.contains(rows)) { schedule(true); return; }
+      for (const { target, type, addedNodes, attributeName } of records) {
+        if (target === rows || target === flow) { schedule(true); return; }
+        if (flow.contains(target)) {
+          const element = target.nodeType === Node.ELEMENT_NODE ? target : target.parentElement;
+          // Streaming changes inside an assistant reply do not change the list of questions.
+          if (type === 'attributes' && element.parentElement === rows ||
+              element.closest('[data-chat-flow-kind="user"]')?.parentElement === rows) { schedule(true); return; }
+          if (attributeName === 'hidden') schedule();
+        } else if (!root.contains(rail ?? null) && [...addedNodes].some(node =>
+          node.nodeType === Node.ELEMENT_NODE && (node.matches('nav[aria-label]') || node.querySelector('nav[aria-label]')))) {
+          schedule(true); return;
+        }
+      }
+    });
+    observer.observe(root, { childList: true, characterData: true, subtree: true, attributes: true,
+      attributeFilter: ['hidden', 'data-chat-anchor-key', 'data-chat-flow-kind', 'data-chat-group-part'] });
     root.addEventListener('scroll', onScroll, true);
-    refresh();
+    refreshHistory();
+    selectAtScrollPosition();
     return () => {
       cancelAnimationFrame(frame);
       observer.disconnect();

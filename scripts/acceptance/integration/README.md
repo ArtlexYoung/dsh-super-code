@@ -24,3 +24,5 @@ node scripts/acceptance/integration/support-scope.mjs --root /外层/source/comp
 核对待调整文件后加 `--apply`，会从当前矩阵和三系统宿主映射移除三个退役版本，并登记 `retiredVersions`；同时按用户要求登记 NEXT 的 `excludedChannels` 和 `excludedCaseIds`，从当前与历史队列排除 NEXT；保留历史用例、其它配置及已安装程序。先结束正在运行的队列，再调整配置。重新执行不会产生额外改动。
 
 补丁使用零行上下文，并由逐文件前摘要保护；应用时需要 `--unidiff-zero`。前摘要不匹配时必须合并，不能靠减少上下文绕过文件身份校验。
+
+历史设置页面驱动通过 `--group=settings --platform=darwin,linux` 运行。执行前在外层 `Resources.json` 的 `browsers` 中登记 `darwin`、`linux` 已有浏览器可执行路径。路径属于本机配置，不写入补丁；Linux 可从项目只读挂载使用缓存浏览器，不需要重建镜像。Windows x64 历史项保留原设备条件。

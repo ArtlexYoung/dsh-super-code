@@ -59,7 +59,7 @@ diff --git a/references/implemented-runner.md b/references/implemented-runner.md
 new file mode 100644
 --- /dev/null
 +++ b/references/implemented-runner.md
-@@ -0,0 +1,63 @@
+@@ -0,0 +1,71 @@
 +# 已实现的统一入口
 +
 +适用：目标工作区含 `scripts/checks/run.mjs`，外层含 `acceptance/run.mjs`、`summary.mjs`、`host-leases.mjs`。先核对文件和当前分支，旧分支仍按已有入口执行。下例 `repo` 是插件仓库，`project` 是包含 `source/compatibility_package` 的外层目录；均使用实际绝对路径。
@@ -123,6 +123,14 @@ new file mode 100644
 +```
 +
 +按响应 ID 去重；冲突返回非零，缺用量保留未知，未提供可核实价格时美元为 `null`。时间段要覆盖启动、等待和收尾；缺日志不能记零。字节缩短、运行变快和 token/费用下降分别报告。
++
++## 历史设置页面复验
++
++`--group=settings --platform=darwin,linux` 会派发已接入的历史设置页面场景，使用本轮显式候选和规范宿主。浏览器从 `Resources.json.browsers.darwin/linux` 读取已有可执行路径；复用缓存，路径未登记时先补配置。不要为插件更新重建镜像。
++
++该场景包含加载、中文/英文、明暗主题、820×740窗口、复制恰好一次、重开后持久化、保存失败保留草稿、恢复连接不自动重放和手动重试。按按钮可访问名称定位页面；文字重复时不能用第一个匹配项掩盖歧义。运行结果单独记录客户端摘要、浏览器、页面断言和进程收尾。浏览器实际文件摘要参与沿用判断，更换浏览器会使对应场景收据失效。驱动缺少最终结果或报告清理失败时，同队列停止并保留版本锁；先核对并结束本轮遗留进程，再根据证据恢复，不能继续抢占同一端口。受控取消必须留下失败记录并证明宿主退出、端口释放，不能把取消记通过。
++
++Windows x64历史实机场景继续保留原平台要求；ARM64虚拟机和macOS/Linux结果不能替代。原历史脚本和证据不覆盖。
 diff --git a/references/resource-lifecycle.md b/references/resource-lifecycle.md
 --- a/references/resource-lifecycle.md
 +++ b/references/resource-lifecycle.md

@@ -1,14 +1,30 @@
-import React, { useDeferredValue, useEffect, useMemo, useRef } from 'react';
+import React, { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { locateMarkdownTarget, markdownTargets } from '../editor/markdown-links.js';
 import { SafeMarkdown } from '../windows/markdown.jsx';
 
 const headingId = value => value.trim().toLowerCase().replace(/[^\p{L}\p{N}\p{M}\s_-]/gu, '').replace(/\s+/g, '-');
 
+function readViewport(element) {
+  if (!element.getClientRects().length) return;
+  return { top: Math.max(0, element.scrollTop), left: Math.max(0, element.scrollLeft) };
+}
+
 export function MarkdownPreview({ document, file, cwd, workbench, list, revealDirectory, t }) {
   const source = useDeferredValue(document), text = useMemo(() => source?.toString() || '', [source]);
-  const opening = useRef(null);
+  const ready = Boolean(source);
+  const opening = useRef(null), article = useRef(null);
   useEffect(() => () => opening.current?.abort(), [file]);
-  return <article className="sc-wb-markdown" aria-label={t('markdownPreview')} onClickCapture={event => {
+  useLayoutEffect(() => {
+    if (!ready) return;
+    const element = article.current, viewport = workbench.readingViewport?.(file, 'preview');
+    if (viewport) element.scrollTo(viewport.left, viewport.top);
+    return workbench.attachReadingViewport?.(file, 'preview', () => readViewport(element));
+  }, [file, workbench, ready]);
+  return <article ref={article} className="sc-wb-markdown" aria-label={t('markdownPreview')}
+    onScroll={event => {
+      const viewport = readViewport(event.currentTarget);
+      if (viewport) workbench.rememberReadingViewport?.(file, 'preview', viewport);
+    }} onClickCapture={event => {
     const link = event.target.closest('a[href]');
     const href = link?.getAttribute('href');
     if (!href) return;

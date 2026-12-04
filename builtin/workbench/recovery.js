@@ -43,7 +43,7 @@ export function createWorkspaceRecovery(workbench, store, changed, t) {
       const saved = state.candidate;
       if (!saved || request || workbench.groups.snapshot().panes.some(({ pane }) => pane.workbench.snapshot().tabs.length)) return;
       const abort = new AbortController(); request = abort; clearTimeout(timer);
-      publish({ busy: true, error: '', failures: [] });
+      publish({ candidate: null, busy: true, error: '', failures: [] });
       const failures = [], pending = [];
       const initial = saved.panes.map((value, index) => {
         if (index === 0) return null;
@@ -63,12 +63,12 @@ export function createWorkspaceRecovery(workbench, store, changed, t) {
           request = null;
           const count = workbench.groups.snapshot().panes.reduce((total, { pane }) => total + pane.workbench.snapshot().tabs.length, 0);
           started = count > 0;
-          publish({ candidate: count ? null : saved, busy: false, failures }); flush();
+          publish({ busy: false, failures }); flush();
           changed({ status: abort.signal.aborted ? t('resumeStopped') : message(t, 'resumeFinished', { count }) });
         }
       }
     },
-    stop() { request?.abort(); },
+    stop() { request?.abort(); if (state.candidate) publish({ candidate: null }); },
     retry() { attempted = ''; if (started) flush(); else { const path = root; root = undefined; this.bind(path); } },
     dismiss() { publish({ error: '', failures: [] }); },
     dispose() {

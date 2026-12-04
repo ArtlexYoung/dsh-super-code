@@ -47,9 +47,14 @@ try {
     const visit = file => page.evaluate(file => window.test.controller.visit({ file }), file);
     const records = () => page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('dsh-super-code-workbench-session:')).map(key => JSON.parse(localStorage.getItem(key))));
     const saved = () => page.waitForFunction(() => Object.keys(localStorage).some(key => key.startsWith('dsh-super-code-workbench-session:')));
-    const resume = async () => {
-      await page.getByRole('button', { name: /^继续上次工作/ }).click();
-      await page.waitForFunction(() => !window.test.controller.snapshot().recovery.busy);
+    const resumed = () => page.waitForFunction(() => {
+      const recovery = window.test?.controller.snapshot().recovery;
+      return recovery && !recovery.candidate && !recovery.busy;
+    });
+    const reloadWithSlowRead = async file => {
+      await page.evaluate(file => sessionStorage.setItem('recovery-test-hold-read', file), file);
+      await page.reload();
+      await page.getByText('正在恢复文件和阅读位置…', { exact: true }).waitFor();
     };
     t.beforeEach(async () => {
       page = await browser.newPage({ viewport: { width: 1160, height: 840 } }); errors = [];
@@ -58,31 +63,85 @@ try {
     });
     t.afterEach(async () => { await page.evaluate(() => window.test?.dispose()); await page.close(); assert.deepEqual(errors, []); });
 
+    const editorSelector = '.sc-wb-editor-group .cm-scroller';
+    const previewSelector = '.sc-wb-markdown';
+    const scroll = (selector, top, left = 0) => page.locator(selector).evaluate((node, { top, left }) => node.scrollTo(left, top), { top, left });
+    const expectScroll = async (selector, top, left = 0) => {
+      const scroller = page.locator(selector);
+      await scroller.waitFor();
+      try {
+        await page.waitForFunction(({ selector, top, left }) => {
+          const node = document.querySelector(selector);
+          return node && Math.abs(node.scrollTop - top) < 3 && Math.abs(node.scrollLeft - left) < 3;
+        }, { selector, top, left }, { timeout: 6000 });
+      } catch (error) {
+        const actual = await scroller.evaluate(node => [node.scrollTop, node.scrollLeft]);
+        throw new Error(`Expected ${selector} at [${top}, ${left}], got [${actual.join(', ')}]`, { cause: error });
+      }
+    };
+    const selectTab = (path, kind = 'file') => page.locator(`[data-file-tab="${path}"][data-kind="${kind}"] > button`).first().click();
+
     await check('刷新后恢复固定标签、顺序、当前文件和阅读位置，空白页可直接打开文件', async () => {
       await page.locator('.sc-wb-start').getByRole('button', { name: '快速打开文件', exact: true }).click();
       await page.getByRole('combobox', { name: '快速导航', exact: true }).fill('a.ts'); await page.getByRole('combobox', { name: '快速导航', exact: true }).press('Enter');
-      await page.evaluate(async () => { const c = window.test.controller; await c.pinFile('a.ts'); await c.visit({ file: 'b.ts' }); c.keepTab('b.ts'); await c.visit({ file: 'a.ts', line: 110, character: 5 }); });
-      await page.locator('.sc-wb-editor-group .cm-scroller').evaluate(node => { node.scrollTop = 1600; node.scrollLeft = 120; });
-      await page.waitForFunction(() => document.querySelector('.sc-wb-editor-group .cm-scroller').scrollTop === 1600);
+      await page.evaluate(async () => { const c = window.test.controller; await c.pinFile('a.ts'); await c.visit({ file: 'b.ts', line: 61, character: 11 }); c.keepTab('b.ts'); });
+      await scroll(editorSelector, 930, 60); await expectScroll(editorSelector, 930, 60);
+      await page.evaluate(() => window.test.controller.visit({ file: 'a.ts', line: 110, character: 5 }));
+      await scroll(editorSelector, 1600, 120); await expectScroll(editorSelector, 1600, 120);
       const before = await page.evaluate(() => window.test.controller.captureSession());
-      await page.reload(); await page.getByRole('button', { name: /^继续上次工作/ }).waitFor();
-      assert.equal(await page.evaluate(() => window.test.controller.snapshot().file), null);
-      await capture(page, 'resume-light');
-      await page.evaluate(() => window.test.theme('idea', true)); await capture(page, 'resume-dark');
-      await page.setViewportSize({ width: 900, height: 740 }); await page.evaluate(() => { document.body.style.zoom = '2'; });
-      assert.equal(await page.getByRole('button', { name: /^继续上次工作/ }).isVisible(), true);
-      const size = await page.getByRole('button', { name: /^继续上次工作/ }).evaluate(node => ({ height: node.clientHeight, content: node.scrollHeight }));
-      assert.equal(size.height, size.content, '两倍缩放后恢复按钮必须容纳完整文字');
-      await page.getByText('恢复时读取最新文件内容；此记录不包含未保存的正文。', { exact: true }).scrollIntoViewIfNeeded();
-      await capture(page, 'resume-zoom'); await page.evaluate(() => { document.body.style.zoom = ''; }); await page.setViewportSize({ width: 1160, height: 840 });
-      await resume();
+      await page.reload(); await resumed();
+      assert.equal(await page.locator('.sc-wb-start').count(), 0);
+      assert.equal(await page.getByText('上次打开的文件和阅读位置已保留', { exact: true }).count(), 0);
       const after = await page.evaluate(() => window.test.controller.captureSession());
       assert.deepEqual(after.tabs.map(tab => [tab.path, tab.pinned]), [['a.ts', true], ['b.ts', false]]);
       assert.deepEqual(after.current, before.current);
       assert.equal(after.tabs[0].location.line, before.tabs[0].location.line);
       assert.equal(after.tabs[0].location.character, before.tabs[0].location.character);
-      await page.waitForFunction(() => Math.abs(document.querySelector('.sc-wb-editor-group .cm-scroller').scrollTop - 1600) < 3);
-      assert.equal(await page.locator('.sc-wb-editor-group .cm-scroller').evaluate(node => node.scrollLeft), 120);
+      await expectScroll(editorSelector, 1600, 120);
+      await selectTab('b.ts'); await expectScroll(editorSelector, 930, 60);
+      assert.deepEqual(await page.evaluate(() => {
+        const { line, character } = window.test.controller.captureSession().tabs.find(tab => tab.path === 'b.ts').location;
+        return { line, character };
+      }), { line: 61, character: 11 });
+      await selectTab('a.ts'); await expectScroll(editorSelector, 1600, 120);
+      await selectTab('b.ts'); await expectScroll(editorSelector, 930, 60);
+    });
+
+    await check('Markdown 源码与预览分别恢复阅读位置', async () => {
+      await page.evaluate(() => window.test.controller.visit({ file: 'notes.md', markdownMode: 'edit', line: 90 }));
+      await scroll(editorSelector, 1400); await expectScroll(editorSelector, 1400);
+      await page.getByRole('button', { name: '预览模式', exact: true }).click();
+      await scroll(previewSelector, 2200); await expectScroll(previewSelector, 2200);
+      await selectTab('notes.md'); await expectScroll(editorSelector, 1400);
+      await selectTab('notes.md', 'markdown'); await expectScroll(previewSelector, 2200);
+      await page.reload(); await resumed();
+      await expectScroll(previewSelector, 2200);
+      await selectTab('notes.md'); await expectScroll(editorSelector, 1400);
+      await selectTab('notes.md', 'markdown'); await expectScroll(previewSelector, 2200);
+      await page.getByRole('button', { name: '编辑并预览', exact: true }).click();
+      await expectScroll(editorSelector, 1400);
+      await scroll(previewSelector, 2450); await expectScroll(previewSelector, 2450);
+      await page.reload(); await resumed();
+      await expectScroll(editorSelector, 1400);
+      await expectScroll(previewSelector, 2450);
+    });
+
+    await check('大文件恢复所在区块和区块内滚动位置', async () => {
+      await start('&large-drafts');
+      await visit('large.log');
+      const content = '.sc-wb-large-file textarea';
+      const textarea = page.locator(content);
+      await textarea.waitFor();
+      await page.locator('.sc-wb-large-controls input').fill('12');
+      await page.locator('.sc-wb-large-controls input').press('Enter');
+      await textarea.filter({ hasText: 'block 720896' }).waitFor();
+      await scroll(content, 1320); await expectScroll(content, 1320);
+      await page.evaluate(() => window.test.controller.keepTab('large.log'));
+      await visit('a.ts');
+      await page.reload(); await resumed();
+      await selectTab('large.log');
+      assert.match(await textarea.inputValue(), /^block 720896/);
+      await expectScroll(content, 1320);
     });
 
     await check('分栏结构、比例和激活栏恢复，正文草稿不写入工作记录或磁盘', async () => {
@@ -99,7 +158,7 @@ try {
       assert.doesNotMatch(JSON.stringify(before), /unsaved private draft/);
       await page.evaluate(() => { window.addEventListener('beforeunload', event => { event.returnValue = ''; }); });
       page.on('dialog', dialog => dialog.accept());
-      await page.reload(); await resume();
+      await page.reload(); await resumed();
       const after = await page.evaluate(() => window.test.controller.groups.capture());
       assert.deepEqual(after.tree, before.tree); assert.equal(after.active, 1);
       assert.deepEqual(after.panes.map(pane => pane.current.file), ['a.ts', 'b.ts']);
@@ -111,7 +170,7 @@ try {
     await check('已删除文件显示原因，其他文件读取最新磁盘并恢复最近访问', async () => {
       await page.evaluate(async () => { const c = window.test.controller; await c.visit({ file: 'a.ts', line: 110 }); c.keepTab('a.ts'); await c.visit({ file: 'b.ts' }); c.keepTab('b.ts'); });
       await page.evaluate(() => sessionStorage.setItem('recovery-test-disk', JSON.stringify({ 'a.ts': 'const latest = 9;', 'b.ts': null })));
-      await page.reload(); await resume();
+      await page.reload(); await resumed();
       await page.locator('.sc-wb-recovery-notice').getByText(/b.ts/).waitFor();
       assert.equal(await page.evaluate(() => window.test.controller.view().state.doc.toString()), 'const latest = 9;');
       assert.equal(await page.evaluate(() => window.test.controller.snapshot().file), 'a.ts');
@@ -119,15 +178,15 @@ try {
       await capture(page, 'resume-missing');
     });
 
-    await check('不同会话和目录记录隔离，主动打开文件不会自动恢复旧标签', async () => {
+    await check('不同会话和目录记录隔离，首次通过文件链接打开时定位指定文件', async () => {
       await visit('a.ts'); await saved();
-      await start('&root=/other'); assert.equal(await page.getByRole('button', { name: /^继续上次工作/ }).count(), 0);
-      await page.goto(`http://127.0.0.1:${server.address().port}/?recovery=other`); await page.waitForFunction(() => window.test?.controller.recovery);
-      assert.equal(await page.getByRole('button', { name: /^继续上次工作/ }).count(), 0);
-      await start(); await page.getByRole('button', { name: /^继续上次工作/ }).waitFor();
-      await visit('b.ts'); await saved();
+      await start('&root=/other'); await resumed();
+      assert.equal(await page.evaluate(() => window.test.controller.snapshot().file), null);
+      await page.goto(`http://127.0.0.1:${server.address().port}/?recovery=other`); await resumed();
+      assert.equal(await page.evaluate(() => window.test.controller.snapshot().file), null);
+      await start('&file-focus=b.ts');
+      await page.waitForFunction(() => window.test.controller.snapshot().file === 'b.ts');
       assert.deepEqual(await page.evaluate(() => window.test.controller.snapshot().tabs.map(tab => tab.path)), ['b.ts']);
-      assert.equal(await page.getByRole('button', { name: /^继续上次工作/ }).count(), 0);
     });
 
     await check('存储失败可重试，损坏记录不阻止打开文件', async () => {
@@ -146,23 +205,21 @@ try {
     await check('独立窗口导航不覆盖主工作台恢复记录', async () => {
       await visit('a.ts'); await saved();
       const opened = page.waitForEvent('popup'); await page.locator('[data-toolbar-action=window]').click(); const popup = await opened;
+      popup.setDefaultTimeout(6000);
       popup.on('pageerror', error => errors.push(error.message));
       try {
         await popup.locator('[data-toolbar-action=navigateFiles]').click();
-        await popup.getByRole('combobox', { name: '快速导航', exact: true }).fill('b.ts'); await popup.getByRole('option').filter({ hasText: 'b.ts' }).waitFor(); await popup.getByRole('combobox', { name: '快速导航', exact: true }).press('Enter');
+        await popup.getByRole('combobox', { name: '快速导航', exact: true }).fill('b.ts'); await popup.getByRole('option').filter({ hasText: 'b.ts' }).click();
         await popup.getByRole('button', { name: '浏览 b.ts 的同级项', exact: true }).waitFor();
         await popup.locator('[data-toolbar-action=window]').click();
         await page.waitForFunction(() => !window.test.controller.snapshot().window);
-        await page.reload(); await resume();
+        await page.reload(); await resumed();
         assert.equal(await page.evaluate(() => window.test.controller.snapshot().file), 'a.ts');
       } finally { if (!popup.isClosed()) await popup.close(); }
     });
     await check('恢复读取中改开其他文件，晚到结果不抢位置', async () => {
       await page.evaluate(async () => { const c = window.test.controller; await c.visit({ file: 'a.ts' }); c.keepTab('a.ts'); await c.visit({ file: 'b.ts' }); c.keepTab('b.ts'); });
-      await page.reload(); await page.waitForFunction(() => window.test && !window.test.controller.snapshot().indexing);
-      await page.evaluate(() => window.test.holdRead('a.ts'));
-      await page.getByRole('button', { name: /^继续上次工作/ }).click();
-      await page.getByText('正在恢复文件和阅读位置…', { exact: true }).waitFor();
+      await reloadWithSlowRead('a.ts');
       await page.locator('.sc-wb-start').getByRole('button', { name: '快速打开文件', exact: true }).click();
       await page.getByRole('combobox', { name: '快速导航', exact: true }).fill('folder/test.py');
       await page.getByRole('option').filter({ hasText: 'test.py' }).click();
@@ -172,24 +229,21 @@ try {
       assert.equal(await page.evaluate(() => window.test.controller.snapshot().file), 'folder/test.py');
     });
     await check('停止恢复立即结束等待，未返回的读取不能继续打开文件', async () => {
-      await visit('a.ts'); await page.reload();
-      await page.waitForFunction(() => window.test && !window.test.controller.snapshot().indexing);
-      await page.evaluate(() => window.test.holdRead('a.ts'));
-      await page.getByRole('button', { name: /^继续上次工作/ }).click();
+      await visit('a.ts'); await reloadWithSlowRead('a.ts');
       await page.locator('.sc-wb-recovery-notice').getByRole('button', { name: '停止', exact: true }).click();
       await page.waitForFunction(() => !window.test.controller.snapshot().recovery.busy);
       await page.evaluate(() => window.test.releaseReads());
       assert.equal(await page.evaluate(() => window.test.controller.snapshot().file), null);
-      assert.equal(await page.getByRole('button', { name: /^继续上次工作/ }).isVisible(), true);
+      await page.locator('.sc-wb-start').getByRole('button', { name: '快速打开文件', exact: true }).waitFor();
+      await page.reload(); await resumed();
+      assert.equal(await page.evaluate(() => window.test.controller.snapshot().file), 'a.ts');
     });
     await check('分栏恢复中主动打开文件，保留用户选择的分栏与文件', async () => {
       await visit('a.ts');
       await page.evaluate(() => { const c = window.test.controller; c.keepTab('a.ts'); c.groups.split(c.groups.snapshot().active, 'right'); });
       await page.waitForFunction(() => window.test.controller.groups.snapshot().panes[1]?.pane.ready);
       await page.evaluate(async () => { const peer = window.test.controller.groups.snapshot().panes[1].pane; await peer.ready; await peer.workbench.visit({ file: 'b.ts' }); peer.workbench.keepTab('b.ts'); });
-      await page.reload(); await page.waitForFunction(() => window.test && !window.test.controller.snapshot().indexing);
-      await page.evaluate(() => window.test.holdRead('b.ts'));
-      await page.getByRole('button', { name: /^继续上次工作/ }).click();
+      await reloadWithSlowRead('b.ts');
       await page.waitForFunction(() => window.test.controller.groups.snapshot().panes[1]?.pane.ready);
       await page.evaluate(async () => { const peer = window.test.controller.groups.snapshot().panes[1].pane; await peer.ready; await peer.workbench.visit({ file: 'folder/test.py' }); });
       await page.waitForFunction(() => !window.test.controller.snapshot().recovery.busy);
@@ -201,9 +255,7 @@ try {
       await page.evaluate(() => { const c = window.test.controller; c.keepTab('a.ts'); c.groups.split(c.groups.snapshot().active, 'right'); });
       await page.waitForFunction(() => window.test.controller.groups.snapshot().panes[1]?.pane.ready);
       await page.evaluate(async () => { const peer = window.test.controller.groups.snapshot().panes[1].pane; await peer.ready; await peer.workbench.visit({ file: 'b.ts' }); peer.workbench.keepTab('b.ts'); });
-      await page.reload(); await page.waitForFunction(() => window.test && !window.test.controller.snapshot().indexing);
-      await page.evaluate(() => window.test.holdRead('b.ts'));
-      await page.getByRole('button', { name: /^继续上次工作/ }).click();
+      await reloadWithSlowRead('b.ts');
       await page.waitForFunction(() => window.test.controller.snapshot().file === 'a.ts');
       await visit('folder/test.py');
       await page.waitForFunction(() => !window.test.controller.snapshot().recovery.busy);

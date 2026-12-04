@@ -24,7 +24,8 @@ const scrollPosition = StateField.define({
   update(value, transaction) {
     for (const effect of transaction.effects) if (effect.is(rememberScroll)) return effect.value;
     if (transaction.selection && !transaction.selection.eq(transaction.startState.selection)) return null;
-    return value?.map(transaction.changes) ?? null;
+    if (!value || !transaction.docChanged) return value;
+    return { ...value, effect: value.effect.map(transaction.changes), from: transaction.changes.mapPos(value.from) };
   },
 });
 
@@ -90,41 +91,59 @@ export function createEditor({ parent, tooltipParent, index, t, changed, command
     if (effects.length) view.dispatch({ effects });
     configured = next;
   }
+  function scrollPositionAtTop() {
+    const { scrollTop, scrollLeft } = view.scrollDOM, block = view.lineBlockAtHeight(scrollTop);
+    return { from: block.from, offset: Math.max(0, scrollTop - block.top), left: scrollLeft };
+  }
   return {
     get view() { return view; },
     move(nextParent, nextTooltips) { parent = nextParent; tooltipParent = nextTooltips; if (view) parent.append(view.dom); },
     state,
     // 原生快照保存文档锚点，随未激活文件的事务一起映射，不按旧像素猜位置。
-    capture() { return view.state.update({ effects: rememberScroll.of(view.scrollSnapshot()) }).state; },
+    capture() {
+      const saved = { ...scrollPositionAtTop(), effect: view.scrollSnapshot() };
+      return view.state.update({ effects: rememberScroll.of(saved) }).state;
+    },
     location() {
       if (!view) return;
-      const { from, to } = view.state.selection.main, line = view.state.doc.lineAt(from), block = view.lineBlockAtHeight(view.scrollDOM.scrollTop);
+      const { from, to } = view.state.selection.main, line = view.state.doc.lineAt(from), viewport = scrollPositionAtTop();
       return { line: line.number - 1, character: from - line.from, length: to - from,
-        viewport: { line: view.state.doc.lineAt(block.from).number - 1, offset: Math.max(0, view.scrollDOM.scrollTop - block.top), left: view.scrollDOM.scrollLeft } };
+        viewport: { line: view.state.doc.lineAt(viewport.from).number - 1, offset: viewport.offset, left: viewport.left } };
     },
     restoreViewport(position, signal) {
       if (!position || !view || signal?.aborted) return Promise.resolve();
+      finishRestore?.();
       const target = view, line = target.state.doc.line(Math.min(position.line + 1, target.state.doc.lines));
       target.dispatch({ effects: EditorView.scrollIntoView(line.from, { y: 'start', yMargin: 0 }) });
       return new Promise(resolve => {
         const finish = () => { signal?.removeEventListener('abort', finish); if (finishRestore === finish) finishRestore = null; resolve(); };
         finishRestore = finish; signal?.addEventListener('abort', finish, { once: true });
-        target.requestMeasure({ read: () => target.lineBlockAt(line.from).top,
-          write(top) {
-            // CodeMirror 在本轮 measure 之后才完成 scrollIntoView，下一帧再还原精确偏移。
-            requestAnimationFrame(() => {
-              if (view === target && !signal?.aborted) target.scrollDOM.scrollTo(position.left, top + position.offset);
-              finish();
-            });
-          } });
+        const measure = write => target.requestMeasure({ read: () => target.lineBlockAt(line.from).top, write });
+        const scroll = top => target.scrollDOM.scrollTo(position.left, top + position.offset);
+        measure(top => {
+          // 等 CodeMirror 定位左上角的行，再按它的实际尺寸恢复偏移。
+          requestAnimationFrame(() => {
+            if (finishRestore !== finish) return;
+            scroll(top);
+            // 切换后横向范围取决于新视口里的行，等它测完再确认横向偏移。
+            measure(measuredTop => requestAnimationFrame(() => {
+              if (finishRestore !== finish) return;
+              scroll(measuredTop); finish();
+            }));
+          });
+        });
       });
+    },
+    restoreCapturedViewport(signal) {
+      const saved = view?.state.field(scrollPosition);
+      if (saved && !configured?.reader) return this.restoreViewport({ line: view.state.doc.lineAt(saved.from).number - 1, offset: saved.offset, left: saved.left }, signal);
     },
     show(state) {
       if (view) view.setState(state); else view = new EditorView({ parent, state });
       // 恢复的状态会保留旧 Compartment，先应用此次偏好，再按变化更新。
       configured = null; configure(preferencesByState.get(state));
       const savedScroll = state.field(scrollPosition);
-      if (savedScroll) view.dispatch({ effects: savedScroll });
+      if (savedScroll) view.dispatch({ effects: savedScroll.effect });
       else if (state.selection.main.head !== 0) view.dispatch({ effects: EditorView.scrollIntoView(state.selection.main, { y: 'center' }) });
       else view.scrollDOM.scrollTo(0, 0);
     },

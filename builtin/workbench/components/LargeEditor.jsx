@@ -3,7 +3,8 @@ import { restoreBlockLineEndings } from '../editing/large-buffer.js';
 import { errorText, message } from '../locales.js';
 
 export function LargeEditor({ buffer, path, version, revision, jump, saving, workbench, Button, t }) {
-  const [block, select] = useState(buffer.block), [content, show] = useState(null), [error, report] = useState('');
+  const [block, select] = useState(() => jump?.block ?? workbench.readingViewport?.(path, 'large')?.block ?? buffer.block);
+  const [content, show] = useState(null), [error, report] = useState('');
   const editor = useRef(null), edge = useRef(0), [retry, refresh] = useState(0);
   const load = useRef(null), scrollToEnd = useRef(false), prefetched = useRef(new Set()), pendingJump = useRef(null);
   const handledJump = useRef(null);
@@ -37,11 +38,19 @@ export function LargeEditor({ buffer, path, version, revision, jump, saving, wor
     return () => { cancelled = true; };
   }, [path, buffer.read, version, revision, active, count, jump, retry, t]);
   const ready = content?.block === active && content.version === version;
+  function readViewport(element) {
+    if (!element.getClientRects().length) return;
+    return { block: active, top: Math.max(0, element.scrollTop), left: Math.max(0, element.scrollLeft) };
+  }
   useLayoutEffect(() => {
-    if (ready && editor.current) {
-      editor.current.scrollTop = scrollToEnd.current ? editor.current.scrollHeight : 0;
-      scrollToEnd.current = false;
-    }
+    const element = editor.current;
+    if (!ready || !element) return;
+    const saved = workbench.readingViewport?.(path, 'large');
+    if (scrollToEnd.current) element.scrollTo(0, element.scrollHeight);
+    else if (saved?.block === active) element.scrollTo(saved.left, saved.top);
+    else element.scrollTo(0, 0);
+    scrollToEnd.current = false;
+    return workbench.attachReadingViewport?.(path, 'large', () => readViewport(element));
   }, [ready, active, version]);
   useLayoutEffect(() => {
     const element = editor.current;
@@ -86,6 +95,8 @@ export function LargeEditor({ buffer, path, version, revision, jump, saving, wor
           if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') { event.preventDefault(); event.stopPropagation(); void workbench.save().catch(workbench.fail); }
         }} onScroll={event => {
           const element = event.currentTarget;
+          const viewport = readViewport(element);
+          if (viewport) workbench.rememberReadingViewport?.(path, 'large', viewport);
           if (element.scrollTop < 180) prefetch(active - 1);
           if (element.scrollHeight - element.clientHeight - element.scrollTop < 180) prefetch(active + 1);
         }} onWheel={event => {

@@ -65,8 +65,7 @@ export const zh = {
   WORKBENCH_DRAFT_STORAGE: '无法读取或写入恢复副本，请重试并检查客户端存储空间', WORKBENCH_RECOVERY_CHANGED: '另一个页面已更新恢复副本，请重试读取最新记录', WORKBENCH_RECOVERY_DIRTY: '当前文件已有未保存编辑，请先保存或导出，恢复不会覆盖这些编辑',
 
   languageTag: 'zh',
-  resumeWorkspace: '继续上次工作 · {count} 个标签', resumeHint: '上次打开的文件和阅读位置已保留',
-  resumeMetadata: '恢复时读取最新文件内容；此记录不包含未保存的正文。', resumeWorking: '正在恢复文件和阅读位置…',
+  resumeWorking: '正在恢复文件和阅读位置…',
   resumeFailures: '{count} 个文件未能恢复', resumeRetry: '重试', resumeFinished: '已恢复 {count} 个标签', resumeStopped: '已停止恢复',
   WORKBENCH_SESSION_READ: '无法读取上次的工作记录，仍可直接打开文件。', WORKBENCH_SESSION_WRITE: '工作位置未能记住，请检查浏览器存储后重试；当前编辑仍保留。',
   WORKBENCH_SESSION_INVALID: '工作记录无法识别，仍可直接打开文件。', WORKBENCH_SESSION_SIZE: '工作记录超出容量，暂未更新；当前编辑仍保留。',
@@ -329,8 +328,7 @@ export const en = {
   WORKBENCH_DRAFT_STORAGE: 'Could not read or write recovery copies. Retry and check client storage.', WORKBENCH_RECOVERY_CHANGED: 'Another page updated these copies. Retry to read the latest record.', WORKBENCH_RECOVERY_DIRTY: 'This file has unsaved edits. Save or export them first; recovery will not overwrite them.',
 
   languageTag: 'en',
-  resumeWorkspace: 'Continue previous work · {count} tabs', resumeHint: 'Your previous files and reading positions are available',
-  resumeMetadata: 'Restoring reads the latest files. This record does not include unsaved text.', resumeWorking: 'Restoring files and reading positions…',
+  resumeWorking: 'Restoring files and reading positions…',
   resumeFailures: '{count} files could not be restored', resumeRetry: 'Retry', resumeFinished: 'Restored {count} tabs', resumeStopped: 'Restoration stopped',
   WORKBENCH_SESSION_READ: 'Could not read the previous workspace. You can still open files.', WORKBENCH_SESSION_WRITE: 'Could not remember your workspace. Check browser storage and retry; current edits are preserved.',
   WORKBENCH_SESSION_INVALID: 'The workspace record is not recognized. You can still open files.', WORKBENCH_SESSION_SIZE: 'The workspace record exceeds the storage limit and was not updated; current edits are preserved.',

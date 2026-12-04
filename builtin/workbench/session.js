@@ -9,7 +9,11 @@ const record = z.lazy(() => {
     viewport: z.optional(z.object({ line: coordinate, offset: z.number().check(z.minimum(0), z.maximum(1e6)), left: z.number().check(z.minimum(0), z.maximum(1e7)) })) });
   const tree = z.lazy(() => z.union([z.int().check(z.minimum(0), z.maximum(15)),
     z.object({ vertical: z.boolean(), ratio: z.number().check(z.minimum(.2), z.maximum(.8)), children: z.tuple([tree, tree]) })]));
-  const tabs = z.array(z.object({ path, kind, pinned: z.boolean(), dirty: z.boolean(), location: z.optional(location) })).check(z.maxLength(50));
+  const scrollOffset = z.number().check(z.minimum(0), z.maximum(1e9));
+  const scroll = { top: scrollOffset, left: scrollOffset };
+  const tabs = z.array(z.object({ path, kind, pinned: z.boolean(), dirty: z.boolean(), location: z.optional(location),
+    markdownMode: z.optional(z.enum(['edit', 'split'])), previewViewport: z.optional(z.object(scroll)),
+    largeViewport: z.optional(z.object({ ...scroll, block: coordinate })) })).check(z.maxLength(50));
   const pane = z.object({ tabs, current: z.nullable(z.object({ file: path, kind })), recent: z.array(path).check(z.maxLength(50)) }).check(z.refine(validBrowserTabs));
   return z.object({ version: z.literal(1), updatedAt: z.int().check(z.minimum(0)), tree, active: z.int().check(z.minimum(0)),
     panes: z.array(pane).check(z.minLength(1), z.maxLength(16)) });

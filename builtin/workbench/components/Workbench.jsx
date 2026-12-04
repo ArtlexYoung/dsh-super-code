@@ -131,6 +131,12 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
     }).catch(pane.workbench.fail).finally(() => { if (pending) completeViewRequest(); });
     return () => { pending = false; };
   }, [groups, viewRequest, completeViewRequest]);
+  const recoveryCandidate = base.recovery?.candidate;
+  useEffect(() => {
+    if (primary.recovery && !focused && recoveryCandidate && !(viewRequest?.view === WORKBENCH_VIEW && fileFocusTarget(viewRequest.focus))) {
+      void primary.recovery.restore().catch(primary.fail);
+    }
+  }, [primary, focused, recoveryCandidate, viewRequest]);
   useEffect(() => { if (rightOpen.learning) void workbench.reading.verify(); }, [workbench, rightOpen.learning]);
   useEffect(() => setCompactPane('editor'), [snapshot.file]);
   const current = snapshot.tabs.find(item => item.path === snapshot.file && item.kind === 'file');

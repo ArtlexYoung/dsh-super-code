@@ -320,6 +320,35 @@ test('真实磁盘：目录读取失败或取消后仍能重试并显示新文�
   assert.equal(controller.snapshot().directories.get('folder').entries.some((entry: any) => entry.path === 'folder/new.ts'), true)
 })
 
+test('后台目录刷新失败应保留上次清单和更新的清单', { timeout: 5000 }, async t => {
+  const { create, api, write } = await fixture(t, { 'first/main.ts': 'first', 'second/main.ts': 'second' })
+  const view = await create()
+  await view.list('first'); await view.list('second')
+  const list = api.list, started = Promise.withResolvers<void>(), release = Promise.withResolvers<void>()
+  let waiting = true
+  api.list = async (path, signal) => {
+    if (path === 'first' && waiting) {
+      waiting = false; started.resolve(); await release.promise
+      throw new Error('older directory request failed')
+    }
+    if (path === 'second') throw new Error('temporarily unavailable')
+    return list(path, signal)
+  }
+  const refreshing = view.refresh()
+  try {
+    await started.promise
+    await write('first/new.ts', 'new')
+    await view.list('first')
+  } finally { release.resolve(); await refreshing }
+  await view.list('')
+  assert.deepEqual(view.snapshot().directories.get('first')?.entries.map(({ path }: { path: string }) => path), ['first/main.ts', 'first/new.ts'])
+  assert.deepEqual(view.snapshot().directories.get('second')?.entries.map(({ path }: { path: string }) => path), ['second/main.ts'])
+  api.list = list
+  await write('second/new.ts', 'new')
+  await view.refresh()
+  assert.deepEqual(view.snapshot().directories.get('second')?.entries.map(({ path }: { path: string }) => path), ['second/main.ts', 'second/new.ts'])
+})
+
 test('真实磁盘与两个控制器：删除目录后其他会话的目录树也移除该目录和缓存', async t => {
   const { create } = await fixture(t, { 'folder/main.ts': 'original', 'folder2/other.ts': 'retained' }), first = await create(), second = await create()
   await second.list('folder')
@@ -687,6 +716,45 @@ test('大文件首次打开的读取晚到时保留另一视图已编辑的分�
   assert.equal(second.hasUnsavedFiles(), false)
 })
 
+test('保存大文件时其他视图同步只读，失败保留编辑并可重试', { timeout: 5000 }, async t => {
+  const path = 'large.txt', original = 'row\n'.repeat(550_000)
+  const { create, files, read } = await fixture(t, { [path]: original, 'other.ts': 'other' })
+  const writing = Promise.withResolvers<void>(), release = Promise.withResolvers<void>()
+  let firstWrite = true
+  const api = {
+    openFile: (file: string, signal?: AbortSignal) => files.open('demo', file, signal),
+    largeBlock: (file: string, input: unknown, signal?: AbortSignal) => files.largeBlock('demo', file, input, signal),
+    async saveLarge(file: string, input: unknown) {
+      if (firstWrite) { firstWrite = false; writing.resolve(); await release.promise; throw new Error('disk unavailable') }
+      return files.saveLarge('demo', file, input)
+    },
+  }
+  const first = await create(api), second = await create(api), other = await create(api)
+  await first.visit({ file: path }); await second.visit({ file: path }); await other.visit({ file: 'other.ts' })
+  const block = await first.readLarge(path, 0), draft = 'shared draft\n' + block.text
+  first.editLarge(path, first.snapshot().largeFile.version, 0, block.text, draft)
+  const lockStates: boolean[] = []
+  const unsubscribe = second.subscribe(() => {
+    const saving = second.snapshot().largeFile.buffer.saving
+    if (saving !== lockStates.at(-1)) lockStates.push(saving)
+  })
+  const rejected = assert.rejects(first.save(), /disk unavailable/)
+  try {
+    await writing.promise
+    assert.equal(second.snapshot().largeFile.buffer.saving, true)
+    assert.deepEqual(lockStates, [true])
+    assert.throws(() => second.editLarge(path, second.snapshot().largeFile.version, 0, draft, 'rejected edit'), /WORKBENCH_FILE_BUSY/)
+    edit(other, 0, 0, 'open ')
+    assert.equal(text(other), 'open other')
+  } finally { release.resolve(); await rejected; unsubscribe() }
+  assert.deepEqual(lockStates, [true, false])
+  assert.equal(await read(path), original)
+  assert.equal((await second.readLarge(path, 0)).text, draft)
+  await second.save()
+  assert.equal(second.snapshot().largeFile.buffer.saving, false)
+  assert.equal(await read(path), 'shared draft\n' + original)
+})
+
 test('真实磁盘与两个控制器：跨会话编辑、非重叠撤销重做和保存保持同一内容', async t => {
   const { create, read } = await fixture(t), first = await create(), second = await create()
   await first.visit({ file: 'main.ts' }); await second.visit({ file: 'main.ts' })
@@ -964,6 +1032,24 @@ test('另一个文件保存失败不会挡住等待中的标签关闭和新建�
   }
   assert.equal(view.snapshot().tabs.some(({ path }: { path: string }) => path === 'b.ts'), false)
   assert.equal(await read('new.ts'), '')
+})
+
+test('后台保存完成时保留当前标签的未保存状态', { timeout: 5000 }, async t => {
+  const { create, api, read } = await fixture(t, { 'a.ts': 'a', 'b.ts': 'b' })
+  const view = await create()
+  await view.visit({ file: 'a.ts', keep: true }); edit(view, 0, 0, 'saved ')
+  const save = api.save, writing = Promise.withResolvers<void>(), release = Promise.withResolvers<void>()
+  api.save = async input => { writing.resolve(); await release.promise; return save(input) }
+  const saving = view.save()
+  try {
+    await writing.promise
+    await view.visit({ file: 'b.ts', keep: true }); edit(view, 0, 0, 'draft ')
+    assert.equal(view.snapshot().status, 'unsaved')
+  } finally { release.resolve(); await saving }
+  assert.equal(view.snapshot().file, 'b.ts')
+  assert.equal(view.snapshot().status, 'unsaved')
+  assert.equal(await read('a.ts'), 'saved a')
+  assert.equal(await read('b.ts'), 'b')
 })
 
 test('批量保存并关闭失败时保留确认和后续标签，处理冲突前不继续', async t => {
@@ -1412,6 +1498,89 @@ test('工作台可手动以 GBK 重开并保存，且从全局搜索跳到大文
   assert.equal(controller.snapshot().largeFile.jump.block, 1)
   await writeFile(join(root, large), 'new version')
   await assert.rejects(controller.visit({ ...match.matches[0], file: large, version: match.version }), /WORKBENCH_SEARCH_FILE_CHANGED/)
+})
+
+test('大文件搜索跳转读取未返回时，打开新文件会取消旧跳转', async t => {
+  const large = 'search.log', { create, files } = await fixture(t, { [large]: 'needle\n'.repeat(330_000), 'other.txt': 'new file' })
+  const disk = await files.open('demo', large)
+  const started = Promise.withResolvers<AbortSignal | undefined>(), release = Promise.withResolvers<void>()
+  const view = await create({ async openFile(path: string, signal?: AbortSignal) {
+    if (path !== large) return files.open('demo', path, signal)
+    started.resolve(signal); await release.promise
+    return disk
+  } })
+  const old = view.visit({ file: large, version: disk.version, large: { block: 0, line: 0 } })
+  const previousSignal = await started.promise
+  const latest = view.visit({ file: 'other.txt' })
+  try {
+    await waitFor(() => view.snapshot().file === 'other.txt', '新文件应在旧的搜索跳转读取返回前显示')
+    assert.ok(previousSignal?.aborted)
+    assert.equal(await old, false)
+    assert.equal(await latest, true)
+  } finally { release.resolve(); await Promise.allSettled([old, latest]) }
+  assert.equal(view.snapshot().file, 'other.txt')
+  assert.equal(text(view), 'new file')
+  assert.equal(view.snapshot().error, '')
+})
+
+test('替换大文件预览只释放该分栏不再使用的缓冲', async t => {
+  const { create, files } = await fixture(t, {
+    'peer.log': 'peer\n'.repeat(450_000), 'first.log': 'first\n'.repeat(400_000), 'last.log': 'last\n'.repeat(450_000),
+  })
+  const api = {
+    openFile: (path: string, signal?: AbortSignal) => files.open('demo', path, signal),
+    largeBlock: (path: string, input: unknown, signal?: AbortSignal) => files.largeBlock('demo', path, input, signal),
+  }
+  const view = await create(api), peer = await create(api)
+  await peer.visit({ file: 'peer.log' }); await view.visit({ file: 'peer.log' })
+  const shared = peer.snapshot().largeFile.buffer
+  await view.visit({ file: 'first.log' }); await view.readLarge('first.log', 0)
+  await view.visit({ file: 'last.log' })
+  assert.deepEqual([...view.documents.keys()], ['last.log'])
+  assert.deepEqual(view.snapshot().tabs.map(({ path }: { path: string }) => path), ['last.log'])
+  assert.equal(peer.snapshot().largeFile.buffer, shared)
+  assert.match((await peer.readLarge('peer.log', 0)).text, /^peer\n/)
+})
+
+test('切回已打开文件时能重新识别磁盘上的大小变化，并同步另一分栏', async t => {
+  const path = 'growing.ts', other = 'other.txt'
+  const { create, files, write } = await fixture(t, { [path]: 'export const small = 1;', [other]: 'other' })
+  const extra = {
+    openFile: (path: string, signal?: AbortSignal) => files.open('demo', path, signal),
+    largeBlock: (path: string, input: unknown, signal?: AbortSignal) => files.largeBlock('demo', path, input, signal),
+  }
+  const first = await create(extra), peer = await create(extra)
+  await first.visit({ file: path, keep: true }); await peer.visit({ file: path, keep: true })
+  await waitFor(() => peer.snapshot().symbols.some((item: { name: string }) => item.name === 'small'), '普通文件应有符号')
+  await first.visit({ file: other, keep: true })
+  await write(path, 'expanded contents\n'.repeat(170_000))
+  await first.visit({ file: path, kind: 'file', useOpenBuffer: true })
+  await waitFor(() => first.snapshot().largeFile && peer.snapshot().largeFile, '磁盘文件变大后两栏应显示分块编辑器')
+  assert.match((await first.readLarge(path, 0)).text, /^expanded contents/)
+  assert.equal(first.snapshot().fileFormat, null)
+  assert.deepEqual(peer.snapshot().symbols, [])
+  await first.visit({ file: other, kind: 'file', useOpenBuffer: true })
+  await write(path, 'small again')
+  await first.visit({ file: path, kind: 'file', useOpenBuffer: true })
+  await waitFor(() => text(first) === 'small again' && text(peer) === 'small again', '磁盘文件变小后两栏应恢复普通编辑器')
+  assert.equal(first.snapshot().largeFile, null); assert.equal(peer.snapshot().largeFile, null)
+  assert.equal(first.snapshot().diskCheck, null)
+})
+
+test('定义搜索在同一文档光标改变后忽略迟到结果', async t => {
+  const { create } = await fixture(t, { 'main.ts': 'first second', 'target.ts': 'first' })
+  const controller = await create()
+  await controller.visit({ file: 'main.ts' })
+  const started = Promise.withResolvers<void>(), resolve = Promise.withResolvers<unknown>()
+  controller.index.navigate = () => { started.resolve(); return resolve.promise }
+  const lookup = controller.definition()
+  await started.promise
+  controller.view().dispatch({ selection: { anchor: 7 } })
+  resolve.resolve({ kind: 'definitions', matches: [{ file: 'target.ts', line: 0, character: 0 }] })
+  await lookup
+  assert.equal(controller.snapshot().file, 'main.ts')
+  assert.equal(controller.view().state.selection.main.head, 7)
+  assert.equal(controller.snapshot().panel, null)
 })
 
 test('切换文件格式后同步另一视图，较旧的读取不能覆盖下一次转换', async t => {

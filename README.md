@@ -104,18 +104,11 @@
 
 # 2 最近更新
 
-**0.5.0**
+**0.5.1**：代码工作台支持 GBK 读写和大文件分块搜索，修复标签、草稿和保存冲突。目录授权可以在连接恢复后重新收到请求，Windows 随包 Bash 增加了启动时的文件占用检查。
 
-- 预设效果优化：新增了 Super Code 预设的“增强模式”，可以按对话进行切换，及时生效，需要手动切换。
-- 更好的UI：全面重构，统一设置、侧边栏、代码工作台和工作流的视觉效果、动画以及操作反馈，用起来更舒服。
-- 代码工作台功能优化：新增网页标签（AI可直接在内嵌网页中调试了）、文件格式转换等；加强文件操作、搜索替换、Git 审阅与暂存。
-- 代码工作台性能优化：1G以上超大文件的性能优化；减少编辑、拖动、Git和语法树的重复工作；并行预读目录、索引与搜索内容，缩短大项目首次打开和查询等待。
-- 工作流与侧边栏：显示实际执行进度和最终回复，支持查找 Agent、引用回复、调整当前目标，并改善 Matt、PStack、OpenSpec 的任务操作。
-- 内置能力：新增前端 Skill 分组、无界面 SDK 就绪检查和工作流模块扩展说明；补充 Harness `0.2.3-alpha.3` 兼容和新版评测资料。
+**0.5.0**：新增可按对话切换的增强预设和工作台网页标签，更新设置、侧栏和工作流，并改善超大文件编辑与 Git 操作。
 
-**0.4.4**：新增 Matt、PStack、OpenSpec 工作流控制台，默认开启代码工作台，并完善远程项目、Windows 和 Harness `0.2.3` alpha 兼容。
-
-**0.4.3**：新增工具方案和代码工作台，用于编辑代码、管理 Git 和学习项目；设置、工具、记忆、连接和工作台改为独立管理生命周期。
+**0.4.4**：为 Matt、PStack、OpenSpec 新增独立工作流页面，默认开启代码工作台，并改善远程项目和 Windows 兼容。
 
 [完整版本记录](docs/Changelog.md)
 
@@ -161,13 +154,13 @@ dsh plugin --profile web add dsh-super-code
 Web 版：运行以下命令（文件名以实际下载的为准）：
 
 ```bash
-dsh plugin --profile web add ./dsh-super-code-0.5.0.tgz
+dsh plugin --profile web add ./dsh-super-code-0.5.1.tgz
 ```
 
 离线安装：安装前，请先下载 `.tgz` 并安装 Harness。Web 版还需要显式添加 `--offline`，避免安装器尝试联网：
 
 ```bash
-dsh plugin --profile web add ./dsh-super-code-0.5.0.tgz --offline
+dsh plugin --profile web add ./dsh-super-code-0.5.1.tgz --offline
 ```
 
 </details>

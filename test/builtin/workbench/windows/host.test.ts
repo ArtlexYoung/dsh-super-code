@@ -66,6 +66,27 @@ test('异步按钮的空参数仍使用原控制器默认值，明确传入的�
   } finally { proxy.dispose(); f.host.dispose() }
 })
 
+test('独立窗口可以重试磁盘读取，支持 GBK 时能通过现有打开入口选择编码', async () => {
+  const f = fixture()
+  f.workbench.checkCurrentFile = () => { f.calls.push('retry'); f.state.publish({ ...f.state.snapshot(), diskCheck: null }) }
+  f.workbench.visit = (target: unknown) => { f.calls.push(target); return true }
+  const proxy = createWindowProxy(async (message: unknown) => {
+    await f.host.accept(encode(message)); await settled()
+    for (const content of f.sent.splice(0)) await proxy.accept(content)
+  }, (key: string) => key)
+  try {
+    await f.host.accept('{"kind":"hello"}'); await settled()
+    for (const message of f.sent.splice(0)) await proxy.accept(message)
+    assert.equal(proxy.openAsGbk, undefined)
+    f.state.publish({ ...f.state.snapshot(), canOpenAsGbk: true, diskCheck: { file: 'demo.ts', error: 'read failed' } }); await settled()
+    for (const message of f.sent.splice(0)) await proxy.accept(message)
+    await proxy.checkCurrentFile()
+    assert.equal(proxy.snapshot().diskCheck, null)
+    assert.equal(await proxy.openAsGbk('demo.ts'), true)
+    assert.deepEqual(f.calls, ['retry', { file: 'demo.ts', kind: 'file', encoding: 'gbk' }])
+  } finally { proxy.dispose(); f.host.dispose() }
+})
+
 test('大项目先交接界面，独立窗口按需查询而不复制整库索引', async () => {
   const f = fixture()
   const text = Array.from({ length: 512 }, (_, i) => `export function compute${i}(value: number): number { const result = value * 2; return result + value; }`).join('\n')

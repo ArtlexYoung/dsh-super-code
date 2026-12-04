@@ -15,7 +15,7 @@ function createHost(workbench, transmit, close, metadata, onReady) {
   let stopped = false, scheduled = false, editorFile, ready = false, initialized = false;
   const push = value => !stopped && initialized ? transmit(value).catch(close) : Promise.resolve();
   const edits = createEditHost(workbench.view, push);
-  const calls = Object.fromEntries(['move', 'list', 'refresh', 'save', 'saveAll', 'recoverDraft', 'discardDraft', 'draftText', 'retryDrafts', 'settings', 'environmentPaths', 'definition', 'fileOperation', 'undo', 'closeFile', 'closeTabs', 'reopenTab', 'cancelCloseFile',
+  const calls = Object.fromEntries(['move', 'list', 'refresh', 'checkCurrentFile', 'save', 'saveAll', 'recoverDraft', 'discardDraft', 'draftText', 'retryDrafts', 'settings', 'environmentPaths', 'definition', 'fileOperation', 'undo', 'closeFile', 'closeTabs', 'reopenTab', 'cancelCloseFile',
     'formatJson', 'formatFileProperties', 'readLarge', 'editLarge', 'openBrowser', 'moveTab', 'keepTab', 'setSearchQuery', 'openConversation', 'menu', 'copyFile', 'pinFile', 'panel', 'submitFileAction', 'applySaveConflict'].map(name => [name, args => workbench[name](...args)]));
   for (const [name, target, methods] of [
     ['assistant', workbench.assistant, ['open', 'select', 'close', 'send', 'stop', 'remove', 'draft', 'mode', 'pin', 'review']],
@@ -86,7 +86,7 @@ function createHost(workbench, transmit, close, metadata, onReady) {
       patch.snapshot = { ...patch.snapshot, window: null };
       if (patch.snapshot.largeFile) {
         const { buffer, version, revision, jump } = patch.snapshot.largeFile;
-        patch.snapshot.largeFile = { version, revision, jump, buffer: { large: buffer.large, block: buffer.block, dirty: buffer.dirty } };
+        patch.snapshot.largeFile = { version, revision, jump, buffer: { large: buffer.large, block: buffer.block, dirty: buffer.dirty, saving: buffer.saving } };
       }
       patch.threads = workbench.assistant.threads();
       patch.documents = [...workbench.documents].map(([path, doc]) => [path, { dirty: doc.dirty }]);

@@ -2,6 +2,7 @@ import React, { useEffect, useId, useRef, useState, useSyncExternalStore } from 
 import { workbenchCommands } from '../commands.js';
 import { toolbarActions } from '../toolbar.js';
 import { keyOf, keyLabel } from '../editor/preferences.js';
+import { openTabTarget } from '../tabs.js';
 import { Icon } from './Icon.jsx';
 
 export function Commands({ workbench, Button, t, launchWindow }) {
@@ -14,7 +15,7 @@ export function Commands({ workbench, Button, t, launchWindow }) {
     shortcut: item.shortcut ? keyLabel(keyOf(snapshot.preferences, item.shortcut), t('space')) : '',
   }));
   const files = snapshot.tabs.filter(tab => tab.kind === 'file').map(tab => ({ id: `file:${tab.path}`, label: tab.path,
-    icon: 'files', shortcut: tab.dirty ? t('unsavedFile') : t('openFileTab'), run: () => workbench.visit({ file: tab.path }) }));
+    icon: 'files', shortcut: tab.dirty ? t('unsavedFile') : t('openFileTab'), run: () => workbench.visit(openTabTarget(tab)) }));
   const terms = query.toLocaleLowerCase().trim().split(/\s+/);
   const rows = [...actions, ...files].filter(item => terms.every(term => `${item.label} ${item.id}`.toLocaleLowerCase().includes(term)));
   const index = Math.min(selected, Math.max(0, rows.length - 1)), active = rows[index];

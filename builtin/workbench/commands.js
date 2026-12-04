@@ -3,12 +3,16 @@ import { startCompletion } from '@codemirror/autocomplete';
 import { editingCommands } from './editor/input.js';
 import { openCodeHistory } from './git/history.js';
 
+export function isSavingCurrentFile({ file, savingPath, largeFile }) {
+  return Boolean(file && (file === savingPath || largeFile?.buffer.saving));
+}
+
 /** 只取会影响命令显示或执行的状态，让工具栏跳过光标和文档内容更新。 */
 export function workbenchCommandState(snapshot, current = snapshot.tabs?.find(item => item.path === snapshot.file && item.kind === 'file')) {
   return {
     file: snapshot.file, editorKind: snapshot.editorKind, saveConflict: snapshot.saveConflict,
     canReopenTab: snapshot.canReopenTab, back: snapshot.back, forward: snapshot.forward, indexing: snapshot.indexing,
-    hasFile: Boolean(current), dirty: Boolean(current?.dirty), saving: Boolean(current && current.path === snapshot.savingPath),
+    hasFile: Boolean(current), largeFile: Boolean(snapshot.largeFile), dirty: Boolean(current?.dirty), saving: isSavingCurrentFile(snapshot),
     canSaveAll: Boolean(snapshot.unsaved?.length && !snapshot.saveBatch?.busy),
   };
 }
@@ -36,7 +40,7 @@ export function commandsForState(workbench, state, t, toggleFocus) {
     replace: { run: withEditor(editingCommands.replace), disabled: !state.hasFile },
     project: { run: () => workbench.panel({ kind: 'search' }) },
     projectReplace: { run: () => workbench.panel({ kind: 'projectReplace' }) },
-    definition: { run: workbench.definition, disabled: !state.hasFile },
+    definition: { run: workbench.definition, disabled: !state.hasFile || state.largeFile },
     complete: { run: withEditor(startCompletion), disabled: !state.hasFile },
     parameters: { run: withEditor(editingCommands.parameters), disabled: !state.hasFile },
     codeHistory: { run: () => openCodeHistory(workbench, t), disabled: !state.hasFile },

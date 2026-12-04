@@ -21,7 +21,7 @@ import { Icon } from './Icon.jsx';
 import { actions, keyOf, matchesShortcut } from '../editor/preferences.js';
 import { workbenchTheme } from '../editor/themes.js';
 import { panelPlacement } from '../presentation.js';
-import { workbenchCommands } from '../commands.js';
+import { isSavingCurrentFile, workbenchCommands } from '../commands.js';
 import { fileTarget, fileFocusTarget, WORKBENCH_VIEW } from '../file-links.js';
 import { Toolbar } from './Toolbar.jsx';
 import { useWindowLaunch, WindowLaunchButton, WindowLaunchNotice } from './WindowLaunch.jsx';
@@ -211,7 +211,8 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
   const searchTitle = t(panel?.kind === 'projectReplace' ? 'projectReplace' : 'search');
   const cursorLabel = snapshot.cursor && (message(t, 'position', { line: snapshot.cursor.line + 1, column: snapshot.cursor.character + 1 }) + (snapshot.cursor.length ? ` · ${message(t, 'selected', { count: snapshot.cursor.length })}` : ''));
   const localWindowWaiting = workbenchWindow.status?.pending || panelWindow.status?.pending || tabLayout.windowLaunch.status?.pending;
-  const waitingStatus = snapshot.savingPath ? 'saving' : base.window?.opening && !localWindowWaiting ? 'windowLaunching' : pathCopy === 'filePathCopying' ? pathCopy : '';
+  const savingCurrent = isSavingCurrentFile(snapshot);
+  const waitingStatus = snapshot.savingPath || savingCurrent ? 'saving' : base.window?.opening && !localWindowWaiting ? 'windowLaunching' : pathCopy === 'filePathCopying' ? pathCopy : '';
   const actionStatus = waitingStatus || pathCopy;
   const diskCheck = snapshot.diskCheck?.file === snapshot.file ? snapshot.diskCheck : null;
   const rootError = !filesVisible || focused ? snapshot.rootListingError : '';
@@ -256,7 +257,7 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
     <FloatingBoundary preferences={snapshot.preferences}>
     {focused ? <header className="sc-wb-focused-toolbar"><strong>{fileOnly && !inlinePanel ? snapshot.file : inlinePanel || closingConflict ? panel?.title || panel?.path || t(panel?.kind || 'title') : t(closeOnly ? 'closeFile' : 'selection')}</strong><nav>
       {fileOnly && inlinePanel && <Button disabled={panel?.busy} onClick={() => { workbench.panel(null); workbench.view()?.focus(); }}><Icon name="back" />{t('editorReturn')}</Button>}
-      {fileOnly && !inlinePanel && <Button disabled={!current?.dirty || current.path === snapshot.savingPath} aria-busy={Boolean(current && current.path === snapshot.savingPath)} onClick={action(() => workbench.save())}><Icon name="save" />{t('save')}</Button>}
+      {fileOnly && !inlinePanel && <Button disabled={!current?.dirty || savingCurrent} aria-busy={savingCurrent} onClick={action(() => workbench.save())}><Icon name="save" />{t('save')}</Button>}
       <Button onClick={workbench.returnToHost}><Icon name="back" />{t('windowReturn')}</Button></nav></header>
       : <Toolbar key={String(autoHideToolbar)} autoHide={autoHideToolbar} workbench={workbench} snapshot={snapshot} current={current} secondLevel={secondLevel} Button={Button} t={t} toggleFocus={toggleFocus} launchWindow={mainWindow} windowPending={workbenchWindow.status?.pending} />}
     <RecoveryNotice workbench={primary} state={base.recovery} Button={Button} t={t} />

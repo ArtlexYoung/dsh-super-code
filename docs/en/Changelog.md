@@ -4,6 +4,13 @@
 
 Versions are `major.performance.maintenance`. The second number changes when coding results or efficiency improve; the third covers fixes, UI, and compatibility. See [Compatibility](Compatibility.md) for what each release was tested on.
 
+## 0.5.1 · 2026-12-03
+
+- Open, save, and convert GBK files. Large files support chunked editing, saving, and plain-text search across chunks. Search results jump to the matching chunk. Fixed line navigation, editor switching after disk changes, and file operations in separate windows.
+- Fixed tab and focus synchronization, draft recovery when closing multiple tabs, bulk-save conflicts, and refreshes after folder or Git changes.
+- Folder authorization notifications resubscribe when the connection recovers, so pending requests can reappear. Fixed workflow drafts, Skill actions, and retry states after failures.
+- On Windows, bundled Bash checks for busy runtime files before running the user’s command and responds promptly to cancellation. Busy-file messages remain visible when the pipeline’s final exit code would otherwise hide the error.
+
 ## 0.5.0 · 2026-12-01
 
 - Added Balanced and Enhanced preset strengths. Balanced preserves the 0.4.X behavior, while Enhanced uses structured continuation. Choose the default for new conversations on the home page, or search history and override individual conversations in Settings; conversation update times distinguish identical names. Global and per-conversation changes take effect after the current turn. Results, tokens, requests, and elapsed time for the 35 development tasks and DSH-Bench Test100 are in the project README.

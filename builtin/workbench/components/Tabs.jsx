@@ -4,7 +4,7 @@ import { Icon } from './Icon.jsx';
 import { Floating, useDialogKeyboard } from './Floating.jsx';
 import { keyOf } from '../editor/preferences.js';
 import { errorText, message } from '../locales.js';
-import { tabDirectories } from '../tabs.js';
+import { openTabTarget, tabDirectories } from '../tabs.js';
 
 export function CloseFile({ path, workbench, snapshot, Button, t, inline }) {
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
@@ -123,7 +123,7 @@ export function Tabs({ snapshot, workbench, Button, t, onlyFile = false, seconda
         onDoubleClick={() => workbench.keepTab(item.path)}
         onContextMenu={event => { event.preventDefault(); workbench.menu({ path: item.path, kind: item.kind, type: item.kind === 'browser' ? 'browser' : 'file', source: 'tab', x: event.clientX, y: event.clientY }); }}
         onAuxClick={event => { if (event.button === 1) { event.preventDefault(); close(item); } }}>
-        <Button aria-current={isActive(item) ? 'page' : undefined} aria-busy={snapshot.openingFile === item.path || undefined} title={item.kind === 'browser' ? t('browserTitle') : item.kind === 'markdown' ? `${item.path} · ${t('markdownPreview')}` : item.path} onClick={act(() => { closeEditorView?.(); return workbench.visit({ file: item.path, kind: item.kind, useOpenBuffer: true }); })}>
+        <Button aria-current={isActive(item) ? 'page' : undefined} aria-busy={snapshot.openingFile === item.path || undefined} title={item.kind === 'browser' ? t('browserTitle') : item.kind === 'markdown' ? `${item.path} · ${t('markdownPreview')}` : item.path} onClick={act(() => { closeEditorView?.(); return workbench.visit(openTabTarget(item)); })}>
           <>{snapshot.openingFile === item.path ? <span className="sc-wb-tab-loading sc-action-wait" aria-hidden="true" /> : item.kind === 'browser' ? <Icon name="browser" /> : <FileIcon path={item.path} />}</><span className="sc-wb-tab-name">{item.kind === 'browser' ? t('browserTitle') : item.path.split('/').at(-1)}</span>{directories.has(item.path) && <small className="sc-wb-tab-directory">{directories.get(item.path)}</small>}{item.kind === 'markdown' && <small>{t('markdownPreview')}</small>}{item.pinned && <span aria-label={t('filePinned')}><FileIcon pinned /></span>}{item.dirty && <i aria-label={t('unsaved')}>•</i>}
         </Button>
         <Button className="sc-wb-tab-close" title={t('closeTab')} aria-label={message(t, 'tabCloseLabel', { path: item.kind === 'browser' ? t('browserTitle') : item.path })} onClick={event => { event.stopPropagation(); close(item); }}><Icon name="close" /></Button>
@@ -138,7 +138,7 @@ export function Tabs({ snapshot, workbench, Button, t, onlyFile = false, seconda
       <Icon name="chevron" />
       <select aria-label={t('switchOpenTab')} value={snapshot.tabs.find(isActive)?.id || ''} onChange={event => {
         const item = snapshot.tabs.find(tab => tab.id === event.target.value);
-        if (item) { closeEditorView?.(); void workbench.visit({ file: item.path, kind: item.kind, useOpenBuffer: true }).catch(workbench.fail); }
+        if (item) { closeEditorView?.(); void workbench.visit(openTabTarget(item)).catch(workbench.fail); }
       }}>
         <option hidden disabled value="">{editorViewTitle || t('switchOpenTab')}</option>
         {items.map(item => <option key={item.id} value={item.id}>

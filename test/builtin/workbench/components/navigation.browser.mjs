@@ -44,10 +44,18 @@ window.finishDirectoryFormat=error=>{const gate=formatGate;formatGate=null;if(er
 const largeReads = [], largeChanges = [], largeSize = 1024 ** 3;
 api.openFile = (...args) => args[0] === 'log.txt' ? Promise.resolve({ path: 'log.txt', version: 'v1', large: { size: largeSize, blockBytes: 65536, writable: true } }) : api.read(...args);
 api.largeBlock = async (_path, { offset }) => { largeReads.push(offset); return { offset, text: ('block ' + offset + '\\r\\n').repeat(500) }; };
-api.saveLarge = async (_path, request) => { largeChanges.push(request.changes); return { version: 'v2', size: largeSize }; };
-window.largeFixture = { largeReads, largeChanges };
+let largeSave;
+api.saveLarge = async (_path, request) => {
+  largeChanges.push(request.changes);
+  await largeSave?.promise;
+  return { version: 'v2', size: largeSize };
+};
+window.largeFixture = { largeReads, largeChanges, holdSave: () => { largeSave = Promise.withResolvers(); }, releaseSave: () => { largeSave?.resolve(); largeSave = null; } };
 const normalRead=api.read;let heldRead;
-api.read=async path=>{if(heldRead?.path===path){const held=heldRead;heldRead=null;await held.promise}return normalRead(path)};
+const readVersions = new Map();
+api.read=async path=>{if(heldRead?.path===path){const held=heldRead;heldRead=null;await held.promise}const file=await normalRead(path);return readVersions.has(path)?{...file,version:readVersions.get(path)}:file};
+api.openEncodedFile = async (path, encoding) => ({ ...(await api.read(path)), ...(path === 'ambiguous.txt' && encoding === 'gbk' ? { text: '隆', encoding } : {}) });
+window.changeDisk = (path, text) => { texts.set(path, text); readVersions.set(path, 'external'); };
 const controller=createWorkbench(api,t),root=createRoot(document.getElementById('root'));
 function Button({children,...props}){return <button type='button' {...props}>{children}</button>}
 function Select({label,value,choices,onChange}){return <select aria-label={label} value={value} onChange={e=>onChange(e.target.value)}>{choices.map(([v,label])=><option key={v} value={v}>{label}</option>)}</select>}
@@ -1374,6 +1382,73 @@ try {
         await peer.locator('.sc-wb-toolbar-fixed').getByRole('button', { name: '返回 DSH', exact: true }).click();
         await page.waitForFunction(() => !window.test.controller.snapshot().window);
       } finally { for (const peer of peers) await peer.close(); await page.close(); }
+    });
+    await t.test('独立窗口的重试读回新磁盘内容，文件菜单可以以 GBK 重开', async () => {
+      const page = await newPage();
+      let peer;
+      try {
+        await page.evaluate(async () => {
+          const { controller, texts } = window.test;
+          texts.set('ambiguous.txt', '¡');
+          for (const file of ['ambiguous.txt', 'b.ts']) { await controller.visit({ file, keep: true }); }
+        });
+        const opened = page.waitForEvent('popup');
+        await page.evaluate(() => { void window.test.controller.openWindow(); });
+        peer = await opened;
+        const first = group(peer, 0);
+        const editor = first.locator('.cm-content');
+        await editor.getByText('export const second = 2;', { exact: true }).waitFor();
+        await page.evaluate(() => { window.retryRead = window.test.holdRead('ambiguous.txt'); });
+        await tab(first, 'b.ts').click({ button: 'right' });
+        await peer.getByRole('menuitem', { name: '关闭文件', exact: true }).click();
+        await editor.getByText('¡', { exact: true }).waitFor();
+        await page.evaluate(() => window.retryRead.reject(new Error('temporary disk failure')));
+        const status = peer.locator('.sc-wb-status');
+        await status.getByText(/temporary disk failure/).waitFor();
+        await page.evaluate(() => window.changeDisk('ambiguous.txt', '¡ disk'));
+        await status.getByRole('button', { name: '重试', exact: true }).click();
+        await editor.getByText('¡ disk', { exact: true }).waitFor();
+        await status.getByText(/temporary disk failure/).waitFor({ state: 'hidden' });
+        await tab(first, 'ambiguous.txt').click({ button: 'right' });
+        await peer.getByRole('menuitem', { name: '以 GBK 打开', exact: true }).click();
+        await editor.getByText('隆', { exact: true }).waitFor();
+      } finally { await peer?.close(); await page.evaluate(() => window.test.dispose()).catch(() => {}); await page.close(); }
+    });
+    await t.test('独立窗口的分栏保存同一大文件时，两栏同时只读并在结束后恢复', async () => {
+      const page = await newPage();
+      let peer;
+      try {
+        await visit(page, 'log.txt');
+        const opened = page.waitForEvent('popup');
+        await page.evaluate(() => { void window.test.controller.openWindow(); });
+        peer = await opened;
+        const first = group(peer, 0), second = group(peer, 1);
+        await tab(first, 'log.txt').waitFor();
+        await split(peer, first, 'log.txt', '向右分栏');
+        const firstText = first.getByRole('textbox', { name: '大文件正文', exact: true });
+        const secondText = second.getByRole('textbox', { name: '大文件正文', exact: true });
+        await secondText.waitFor();
+        await secondText.press('ControlOrMeta+Home');
+        await peer.keyboard.insertText('shared draft\n');
+        await firstText.waitFor();
+        await peer.waitForFunction(() => [...document.querySelectorAll('.sc-wb-large-file textarea')].every(node => node.value.startsWith('shared draft\n')), null, { timeout: 7000 });
+        await page.evaluate(() => window.largeFixture.holdSave());
+        await first.getByRole('button', { name: '保存文件', exact: true }).click();
+        await page.waitForFunction(() => window.largeFixture.largeChanges.length === 1);
+        const readOnly = peer.locator('textarea[readonly]');
+        await firstText.and(readOnly).waitFor();
+        await secondText.and(readOnly).waitFor();
+        await secondText.click();
+        const saveButton = peer.locator('[data-toolbar-action="save"]');
+        await saveButton.and(peer.locator('[aria-busy="true"][disabled]')).waitFor();
+        await page.evaluate(() => window.largeFixture.releaseSave());
+        await firstText.and(readOnly).waitFor({ state: 'hidden' });
+        await secondText.and(readOnly).waitFor({ state: 'hidden' });
+        await firstText.waitFor(); await secondText.waitFor();
+      } finally {
+        await page.evaluate(() => window.largeFixture.releaseSave()).catch(() => {});
+        await peer?.close(); await page.close();
+      }
     });
     await t.test('浏览器弹窗句柄无效时拖出标签转交系统窗口', async () => {
       const page = await newPage();

@@ -105,18 +105,11 @@ Enable the corresponding workflow under **Settings → Super Code → Preset Ski
 
 # 2 Recent releases
 
-**0.5.0**
+**0.5.1** adds GBK read and write support and plain-text search in large files. It fixes tab and draft recovery, save conflicts, and folder authorization after reconnecting, and checks for busy runtime files before launching bundled Bash on Windows.
 
-- **Preset improvements.** Super Code adds Enhanced mode, which can be selected manually for each conversation and takes effect promptly.
-- **Better UI.** A comprehensive redesign unifies the appearance, animations, and operation feedback across settings, the sidebar, Code Workbench, and workflows for a more comfortable experience.
-- **Code Workbench features.** Adds browser tabs, allowing AI to debug directly in embedded web pages, along with file-format conversion and expanded file operations, search and replace, Git review, and staging.
-- **Code Workbench performance.** Improves support for files larger than 1 GB, reduces repeated work in editing, dragging, Git, and syntax trees, and prefetches directories, indexes, and search data in parallel to shorten initial load and query times in large projects.
-- **Workflows and sidebar.** Show actual execution progress and final replies, support Agent lookup and quoting, allow the current goal to be edited, and improve task actions in Matt, PStack, and OpenSpec.
-- **Bundled capabilities.** Add the Frontend Skills group, headless SDK readiness checks, and workflow module guidance, together with Harness `0.2.3-alpha.3` compatibility and updated evaluation material.
+**0.5.0** added per-conversation Enhanced mode and browser tabs in Code Workbench, refreshed settings, the sidebar, and workflows, and improved large-file editing and Git operations.
 
-**0.4.4** added Matt, PStack, and OpenSpec workflow consoles, enabled Code Workbench by default, and improved remote projects, Windows support, and Harness `0.2.3` alpha compatibility.
-
-**0.4.3** adds tool profiles and the Code Workbench for code editing, Git, and learning. Settings, tools, memory, connections, and workbenches now have separate lifecycles.
+**0.4.4** introduced dedicated Matt, PStack, and OpenSpec workflow pages, enabled Code Workbench by default, and improved remote project and Windows compatibility.
 
 [Full changelog](docs/en/Changelog.md)
 
@@ -162,13 +155,13 @@ Desktop: enter the full path of the package in "Package name or address", then c
 Web: run the following command (use the actual file name):
 
 ```bash
-dsh plugin --profile web add ./dsh-super-code-0.5.0.tgz
+dsh plugin --profile web add ./dsh-super-code-0.5.1.tgz
 ```
 
 For offline installation, download the `.tgz` and install Harness in advance. For Web, add `--offline` to prevent the installer from making network requests.
 
 ```bash
-dsh plugin --profile web add ./dsh-super-code-0.5.0.tgz --offline
+dsh plugin --profile web add ./dsh-super-code-0.5.1.tgz --offline
 ```
 
 </details>

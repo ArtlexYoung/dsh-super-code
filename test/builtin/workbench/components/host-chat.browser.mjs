@@ -153,7 +153,11 @@ try {
       const collapse = heading.getByRole('button', { name: '对话', exact: true });
       const font = heading.getByRole('textbox', { name: '字号' });
       const spacing = heading.getByRole('textbox', { name: '行距' });
+      const reset = heading.getByRole('button', { name: '重置字号行距' });
       await font.waitFor();
+      await reset.hover();
+      assert.equal(await reset.getAttribute('title'), '重置字号行距');
+      assert.equal(await reset.isDisabled(), true);
       assert.equal(await font.getAttribute('placeholder'), '自动');
       assert.equal(await font.inputValue(), '');
       assert.equal(await spacing.inputValue(), '');
@@ -171,6 +175,10 @@ try {
       await wheelValue(font, 0, -120, '11');
       await wheelValue(font, 0, 120, '10');
       await wheelValue(font, 0, 120, '');
+      await wheelValue(font, 0, 120, '32');
+      await wheelValue(font, 0, -120, '');
+      await wheelValue(spacing, 1, 120, '2.4');
+      await wheelValue(spacing, 1, -120, '');
       await wheelValue(spacing, 1, -120, '1');
       const answer = page.locator('.fixture-markdown p').filter({ hasText: '回答正文' });
       await page.waitForFunction(() => {
@@ -206,9 +214,19 @@ try {
       await font.waitFor();
       assert.equal(await font.inputValue(), '14');
       assert.equal(await spacing.inputValue(), '1.8');
-      await heading.getByRole('button', { name: '恢复自动字号和行距' }).click();
+      const controlBounds = () => heading.evaluate(node => Array.from(
+        node.querySelectorAll('.sc-wb-conversation-auto, .sc-wb-conversation-adjustment input'),
+        control => ({ left: control.offsetLeft, width: control.offsetWidth }),
+      ));
+      const manualBounds = await controlBounds();
+      assert.equal(manualBounds.length, 3);
+      assert.ok(manualBounds[0].left + manualBounds[0].width <= manualBounds[1].left);
+      assert.ok(manualBounds[1].left + manualBounds[1].width <= manualBounds[2].left);
+      await reset.click();
       assert.equal(await font.inputValue(), '');
       assert.equal(await spacing.inputValue(), '');
+      assert.equal(await reset.isDisabled(), true);
+      assert.deepEqual(await controlBounds(), manualBounds);
       await page.close();
     });
     await test('没有宿主会话插槽时，工作台仍能显示原有备用会话', async () => {

@@ -16,11 +16,12 @@ function TypographyInput({ label, value, limit, change, t }) {
   const adjust = useCallback(direction => {
     const parsed = draft?.trim() ? Number(draft.replace(',', '.')) : NaN;
     const current = Number.isFinite(parsed) ? parsed : value;
-    if (current === null) return commit(direction > 0 ? min : null);
+    if (current === null) return commit(direction > 0 ? min : max);
     const minimumStep = Math.round(min / step);
-    const currentStep = Math.max(minimumStep, Math.min(Math.round(max / step), Math.round(current / step)));
+    const maximumStep = Math.round(max / step);
+    const currentStep = Math.max(minimumStep, Math.min(maximumStep, Math.round(current / step)));
     const nextStep = currentStep + direction;
-    commit(nextStep < minimumStep ? null : nextStep * step);
+    commit(nextStep < minimumStep || nextStep > maximumStep ? null : nextStep * step);
   }, [draft, value, commit, min, max, step]);
 
   useEffect(() => {
@@ -58,6 +59,8 @@ function TypographyInput({ label, value, limit, change, t }) {
 
 export function ConversationTypography({ layout, persist, t }) {
   const typography = useSyncExternalStore(layout.subscribe, () => layout.snapshot().conversationText);
+  const isAutomatic = typography.fontSize === null && typography.lineHeight === null;
+  const resetLabel = t('conversationTextReset');
   const update = (patch) => {
     const current = layout.snapshot().conversationText;
     if (Object.entries(patch).every(([key, value]) => current[key] === value)) return;
@@ -65,11 +68,11 @@ export function ConversationTypography({ layout, persist, t }) {
     persist();
   };
   return <div className="sc-wb-conversation-typography" role="group" aria-label={t('conversationTextSettings')}>
+    <button type="button" className="sc-wb-conversation-auto" title={resetLabel} aria-label={resetLabel} aria-disabled={isAutomatic || undefined}
+      onClick={() => update({ fontSize: null, lineHeight: null })}><Icon name="refresh" /></button>
     <TypographyInput label={t('conversationFontSize')} value={typography.fontSize} limit={conversationTextLimits.fontSize}
       change={fontSize => update({ fontSize })} t={t} />
     <TypographyInput label={t('conversationLineHeight')} value={typography.lineHeight} limit={conversationTextLimits.lineHeight}
       change={lineHeight => update({ lineHeight })} t={t} />
-    {(typography.fontSize !== null || typography.lineHeight !== null) && <button type="button" className="sc-wb-conversation-auto"
-      title={t('conversationTextReset')} aria-label={t('conversationTextReset')} onClick={() => update({ fontSize: null, lineHeight: null })}><Icon name="refresh" /></button>}
   </div>;
 }

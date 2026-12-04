@@ -232,7 +232,7 @@ diff --git a/maintainability.test.mjs b/maintainability.test.mjs
 new file mode 100644
 --- /dev/null
 +++ b/maintainability.test.mjs
-@@ -0,0 +1,170 @@
+@@ -0,0 +1,181 @@
 +import test from 'node:test';
 +import assert from 'node:assert/strict';
 +import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
@@ -402,6 +402,17 @@ new file mode 100644
 +  assert.equal(row.driver,'drivers/settings-unix.mjs'); assert.equal(row.version,version); assert.equal(row.channel,'web');
 +  assert.deepEqual(row.history[0].definition, originals.find(original=>original.id===row.id));
 + }
++});
++
++
++test('historical workflows use the recorded official host and preserve all historical definitions', async () => {
++ const {catalogFor}=await import('./catalog.mjs');
++ const original={id:'main-full-20261125--workflows',status:'passed',group:'browser',level:'正式宿主'};
++ const suite={versions:['0.2.2-rc.5'],cases:[],historicalManifest:{path:'historical'},historicalCases:[original]};
++ const [row]=catalogFor(suite);
++ assert.deepEqual([row.platform,row.version,row.channel,row.execution,row.driver,row.browser],['darwin','0.2.2-rc.5','web','lifecycle','drivers/workflows-unix.mjs',true]);
++ assert.deepEqual(row.history[0].definition,original);
++ assert.equal(catalogFor({...suite,versions:[]})[0].execution,'unavailable');
 +});
 diff --git a/mobile/environment.mjs b/mobile/environment.mjs
 --- a/mobile/environment.mjs
@@ -624,13 +635,13 @@ diff --git a/run.mjs b/run.mjs
 - const layer=readLinuxHostLayer(resolve(root,resources.mobile.linuxHosts),resources.linuxImage,hosts);
 + const layer=readLinuxHostLayer(resolve(root,resources.linuxHosts),resources.linuxImage,hosts);
 @@ -242,0 +259,4 @@
-+const browserInputs=Object.fromEntries([...new Set(cases.filter(row=>row.group==='settings').map(row=>row.platform))].map(platform=>{
++const browserInputs=Object.fromEntries([...new Set(cases.filter(row=>row.group==='settings'||row.browser).map(row=>row.platform))].map(platform=>{
 + const file=resources.browsers?.[platform];assert(file&&existsSync(file),'Missing registered browser for '+platform);
 + return [platform,{path:realpathSync(file),sha256:hash(file)}];
 +}));
 @@ -246 +266 @@
 - const inputs={...(row.platform==='win32'||row.channel==='next'?{windowsExecution}:{}),...(row.platform==='linux'&&row.execution==='lifecycle'&&linuxHostLayer?{linuxHostLayer:{image:linuxHostLayer.image,volume:linuxHostLayer.volume,volumeIdentity:linuxHostLayer.volumeIdentity,host:linuxHostLayer.hosts[row.version]}}:{}),budget:caseBudget(row,budget),candidate:identity.sha256,version:candidateVersion,definition,files,environment:row.execution==='mobile'?mobileIdentity[row.channel??'go-ssh']:row.execution==='remote'?{resources,maps,remoteIdentity,node:process.version}:{resources,maps,windowsJobs,linuxJobs,darwinJobs,linuxStorage,node:process.version}};
-+ const inputs={...(row.execution==='checks'?{sourceEvidence,...(row.browserRequirements?{browserEvidence}:{})}:{}),...(row.group==='settings'?{browser:browserInputs[row.platform]}:{}),...(row.platform==='win32'&&windowsDesktopReleases[row.version]?{desktopExecutable:windowsDesktopReleases[row.version]}:{}),...(row.platform==='darwin'&&macDesktopReleases[row.version]?{desktopRelease:macDesktopReleases[row.version]}:{}),...(row.platform==='win32'||row.channel==='next'?{windowsExecution}:{}),...(row.platform==='linux'&&row.execution==='lifecycle'&&linuxHostLayer?{linuxHostLayer:{image:linuxHostLayer.image,volume:linuxHostLayer.volume,volumeIdentity:linuxHostLayer.volumeIdentity,host:linuxHostLayer.hosts[row.version]}}:{}),budget:caseBudget(row,budget),candidate:identity.sha256,version:candidateVersion,definition,files,environment:row.execution==='mobile'?mobileIdentity[row.channel??'go-ssh']:row.execution==='remote'?{resources,maps,remoteIdentity,node:process.version}:{resources,maps,windowsJobs,linuxJobs,darwinJobs,linuxStorage,node:process.version}};
++ const inputs={...(row.execution==='checks'?{sourceEvidence,...(row.browserRequirements?{browserEvidence}:{})}:{}),...((row.group==='settings'||row.browser)?{browser:browserInputs[row.platform]}:{}),...(row.platform==='win32'&&windowsDesktopReleases[row.version]?{desktopExecutable:windowsDesktopReleases[row.version]}:{}),...(row.platform==='darwin'&&macDesktopReleases[row.version]?{desktopRelease:macDesktopReleases[row.version]}:{}),...(row.platform==='win32'||row.channel==='next'?{windowsExecution}:{}),...(row.platform==='linux'&&row.execution==='lifecycle'&&linuxHostLayer?{linuxHostLayer:{image:linuxHostLayer.image,volume:linuxHostLayer.volume,volumeIdentity:linuxHostLayer.volumeIdentity,host:linuxHostLayer.hosts[row.version]}}:{}),budget:caseBudget(row,budget),candidate:identity.sha256,version:candidateVersion,definition,files,environment:row.execution==='mobile'?mobileIdentity[row.channel??'go-ssh']:row.execution==='remote'?{resources,maps,remoteIdentity,node:process.version}:{resources,maps,windowsJobs,linuxJobs,darwinJobs,linuxStorage,node:process.version}};
 @@ -249 +269 @@
 -const fingerprint=createHash('sha256').update(JSON.stringify({candidate:identity,selected,resources,maps,windowsJobs,linuxJobs,darwinJobs,linuxStorage,linuxHostLayer,sourceHashes,mobileIdentity,remoteIdentity,budget,sourceEvidence,windowsExecution})).digest('hex');
 +const fingerprint=createHash('sha256').update(JSON.stringify({candidate:identity,selected,selectionScope,resources,maps,windowsJobs,linuxJobs,darwinJobs,linuxStorage,linuxHostLayer,sourceHashes,mobileIdentity,remoteIdentity,browserInputs,budget,sourceEvidence,browserEvidence,windowsExecution})).digest('hex');
@@ -1005,11 +1016,11 @@ diff --git a/unified.test.mjs b/unified.test.mjs
 + }
 +});
 +
-+test('replacing the registered settings browser changes the actual execution identity',async()=>{
++for (const scenario of [{group:'settings'},{group:'workflows',browser:true}]) test('replacing the registered browser invalidates '+scenario.group+' evidence',async()=>{
 + const f=fixture();try{
 +  const browser=join(f.directory,'browser');writeFileSync(browser,'first binary');
 +  const resources=read(join(f.root,'Resources.json'));resources.browsers={[process.platform]:browser};writeFileSync(join(f.root,'Resources.json'),JSON.stringify(resources));
-+  f.suite.cases=[{...f.suite.cases[0],group:'settings'}];writeFileSync(join(f.root,'Suite.json'),JSON.stringify(f.suite));
++  f.suite.cases=[{...f.suite.cases[0],...scenario}];writeFileSync(join(f.root,'Suite.json'),JSON.stringify(f.suite));
 +  assert.equal((await f.launch('run')).code,0);const before=read(join(f.output,'Report.json'));
 +  writeFileSync(browser,'updated binary');
 +  const changed=await f.launch('run');assert.equal(changed.code,1);assert.match(changed.stderr,/Inputs changed/);
@@ -1282,9 +1293,13 @@ diff --git a/catalog.mjs b/catalog.mjs
 + const current=suite.cases.filter(row=>!isRetired(row)).map(row=>({...row,group:row.group??'lifecycle',execution:row.execution??'lifecycle',history:[]}));
 @@ -5,0 +55 @@
 +  if(isRetired(original))continue;
-@@ -12,0 +63,7 @@
+@@ -12,0 +63,11 @@
 +  if(original.group==='settings' && ['darwin','linux'].includes(original.platform) && suite.versions.includes(original.version)){
 +   historical.push({id:original.id,group:'settings',platform:original.platform,version:original.version,channel:'web',execution:'lifecycle',driver:'drivers/settings-unix.mjs',history:[history]});
++   continue;
++  }
++  if(original.id==='main-full-20261125--workflows' && suite.versions.includes('0.2.2-rc.5')){
++   historical.push({id:original.id,group:'workflows',platform:'darwin',version:'0.2.2-rc.5',channel:'web',execution:'lifecycle',driver:'drivers/workflows-unix.mjs',browser:true,history:[history]});
 +   continue;
 +  }
 +  const checkRequirements=historicalCheckRequirements[original.id];
@@ -1744,197 +1759,11 @@ diff --git a/drivers/settings-unix.mjs b/drivers/settings-unix.mjs
 new file mode 100644
 --- /dev/null
 +++ b/drivers/settings-unix.mjs
-@@ -0,0 +1,190 @@
-+import assert from 'node:assert/strict';
-+import { createRequire } from 'node:module';
-+import { pathToFileURL } from 'node:url';
-+import { join } from 'node:path';
-+import { mkdir, readFile, writeFile } from 'node:fs/promises';
-+import { existsSync, appendFileSync } from 'node:fs';
-+import { spawn, execFile } from 'node:child_process';
-+import { promisify } from 'node:util';
-+import { createHash, randomUUID } from 'node:crypto';
-+import { createServer } from 'node:net';
+@@ -0,0 +1,4 @@
++import { runUiScenario } from './ui-unix.mjs';
 +import { verify } from './settings-scenario.mjs';
-+import { driverHost } from '../desktop-host.mjs';
-+import { createTiming } from '../timing.mjs';
 +
-+const root = process.env.SC_ROOT, run = promisify(execFile), timer = createTiming();
-+const version = process.argv[2], task = process.env.SC_OUTPUT, archive = process.env.SC_PACKAGE;
-+assert.ok(root && version && task && archive && process.env.SC_HOST && process.env.SC_PACKAGE_VERSION, 'Use the canonical acceptance entry');
-+assert.equal(existsSync(task), false, 'Use a new attempt directory');
-+const resources = JSON.parse(await readFile(join(root, 'Resources.json'), 'utf8'));
-+const runtime = driverHost(process.env.SC_HOST), host = runtime.path;
-+assert.deepEqual(runtime.versions, [version, version]);
-+const home = join(task, 'home'), profile = join(home, 'profiles/web'), port = Number(process.env.SC_PORT || 39484);
-+assert.ok(Number.isInteger(port) && port > 1024 && port < 65536);
-+const browserPath = resources.browsers[process.platform];
-+assert.ok(browserPath && existsSync(browserPath), 'Missing registered browser');
-+const digest = data => createHash('sha256').update(data).digest('hex');
-+const clean = text => text.replace(/(token=)[^&\s"<>]+/g, '$1<redacted>');
-+const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
-+const result = { version, platform: process.platform, arch: process.arch, node: process.version, archiveSha256: digest(await readFile(archive)), host: { path: host, desktop: runtime.desktop }, checks: [], errors: [], requestFailures: [], hostExits: [], externalModelCalls: 0 };
-+let child, browser, page, api, cancelled, cancelClose;
-+for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => {
-+  cancelled = signal;
-+  result.cancelled = signal;
-+  if (browser) { cancelClose = browser.close(); void cancelClose.catch(() => {}); }
-+});
-+function checkCancellation() { assert.ok(!cancelled, 'Cancelled by ' + cancelled); }
-+
-+async function portFree() {
-+  const server = createServer();
-+  await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, '127.0.0.1', resolve); });
-+  await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
-+}
-+
-+async function prepare() {
-+  await mkdir(join(profile, 'node_modules'), { recursive: true });
-+  await writeFile(join(profile, 'package.json'), JSON.stringify({ name: 'tool-settings-ui-validation', private: true,
-+    dependencies: {}, dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'], patchReload: version.startsWith('0.1.5-') ? 'startup' : 'live' } } }));
-+  for (const [key, value] of [['storeDir', join(task, 'pnpm-store')], ['cacheDir', join(task, 'pnpm-cache')]])
-+    await run('pnpm', ['--dir', profile, 'config', 'set', '--location', 'project', key, value]);
-+  const installed = await timer.measure('install', () => run(runtime.runtime, [runtime.resolve('@deepseek-ai/dsh/lib/bin.js'), 'plugin', '--profile', 'web', 'add', '--offline', archive], {
-+    cwd: task, env: { ...process.env, ...runtime.cliEnvironment, DSH_HOME: home, DSH_DESKTOP_NEXT_HOME: home, CI: '1', npm_config_update_notifier: 'false', npm_config_cache: join(task, 'npm-cache') }, timeout: 90000, maxBuffer: 2e6 }));
-+  await writeFile(join(task, 'Install.log'), clean(installed.stdout + '\n' + installed.stderr));
-+  const installedRoot = join(profile, 'node_modules/dsh-super-code');
-+  result.installed = { path: installedRoot, version: JSON.parse(await readFile(join(installedRoot, 'package.json'), 'utf8')).version,
-+    frontendSha256: digest(await readFile(join(installedRoot, 'dist/client.js'))) };
-+  assert.equal(result.installed.version, process.env.SC_PACKAGE_VERSION);
-+  const { stdout: packedClient } = await run('tar', ['-xOf', archive, 'package/dist/client.js'], { encoding: 'buffer', maxBuffer: 20e6 });
-+  assert.equal(result.installed.frontendSha256, digest(packedClient));
-+  const observer = join(profile, 'Observer.mjs');
-+  await writeFile(observer, (await readFile(join(root, 'drivers/settings-observer.mjs'), 'utf8')).replaceAll('@@TASK@@', task));
-+  await writeFile(join(profile, 'cordis.patch.yml'), JSON.stringify([{ insert: [{ id: 'ui-exit-observer', name: pathToFileURL(observer).href }] }, { id: 'session-telemetry-otel', disabled: true }]));
-+}
-+
-+async function start() {
-+  checkCancellation();
-+  await portFree();
-+  const env = { ...process.env, DSH_HOME: home, DSH_DESKTOP_NEXT_HOME: home, DSH_AGENTS_HOME: join(task, 'agents'), NODE_PATH: join(host, 'node_modules'), SSH_CONNECTION: '127.0.0.1 1 127.0.0.1 2' };
-+  delete env.ELECTRON_RUN_AS_NODE;
-+  Object.assign(env, runtime.cliEnvironment);
-+  child = spawn(runtime.runtime, [runtime.resolve('@deepseek-ai/dsh/lib/bin.js'), '--profile', 'web', '--no-open', '--port', String(port)], { cwd: task, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
-+  child.exited = new Promise(resolve => child.once('exit', (code, signal) => resolve({ code, signal })));
-+  child.once('error', error => { child.spawnError = String(error); });
-+  for (const stream of [child.stdout, child.stderr]) {
-+    let pending = '';
-+    stream.on('data', buffer => {
-+      pending += buffer.toString();
-+      let newline;
-+      while ((newline = pending.indexOf('\n')) >= 0) {
-+        const line = pending.slice(0, newline); pending = pending.slice(newline + 1);
-+        child.authUrl ||= line.match(/http:\/\/127\.0\.0\.1:\d+\/\?[^\s]+/)?.[0];
-+        appendFileSync(join(task, 'Host.log'), clean(line) + '\n', { mode: 0o600 });
-+      }
-+    });
-+    stream.once('end', () => { if (pending) appendFileSync(join(task, 'Host.log'), clean(pending)); });
-+  }
-+  for (let i = 0; !child.authUrl && i < 600; i++) {
-+    checkCancellation();
-+    assert.ok(child.exitCode === null && child.signalCode === null && !child.spawnError, 'Host exited before ready');
-+    await delay(100);
-+  }
-+  assert.ok(child.authUrl, 'Host did not become ready in 60 seconds');
-+  const response = await fetch(child.authUrl, { redirect: 'manual' }); await response.arrayBuffer();
-+  const cookies = response.headers.getSetCookie(); assert.ok(cookies.length);
-+  api = { origin: new URL(child.authUrl).origin, cookie: cookies.map(cookie => cookie.split(';')[0]).join('; ') };
-+  await writeFile(join(task, 'Progress.json'), JSON.stringify({ phase: 'host-ready', pid: child.pid, version }));
-+}
-+
-+async function rpc(method, args = {}) {
-+  const response = await fetch(api.origin + '/api/' + method, { method: 'POST', headers: { 'content-type': 'application/json', origin: api.origin, cookie: api.cookie },
-+    body: JSON.stringify({ type: 'client-request', rpcId: randomUUID(), method, payload: { args } }), signal: AbortSignal.timeout(30000) });
-+  const value = await response.json(); assert.equal(response.status, 200); assert.equal(value.result?.ok, true, JSON.stringify(value)); return value.result.value;
-+}
-+
-+async function inspectUI() {
-+  let preset;
-+  for (let attempt = 0; attempt < 200; attempt++) {
-+    checkCancellation();
-+    try { preset = await rpc('superCodePresets/status'); break; }
-+    catch (error) { if (attempt === 199) throw error; await delay(100); }
-+  }
-+  if (preset.state === 'missing') assert.equal((await rpc('superCodePresets/installPreset', { id: 'super-code' })).ok, true);
-+  checkCancellation();
-+  const { chromium } = createRequire(join(process.env.SC_PRODUCT, 'package.json'))('playwright');
-+  browser = await chromium.launch({ headless: true, executablePath: browserPath });
-+  result.browser = { version: browser.version(), headless: true };
-+  const context = await browser.newContext({ viewport: { width: 1360, height: 1000 }, locale: 'zh-CN' });
-+  await context.addCookies(api.cookie.split('; ').map(value => { const index = value.indexOf('='); return { name: value.slice(0, index), value: value.slice(index + 1), url: api.origin }; }));
-+  page = await context.newPage(); page.setDefaultTimeout(15000);
-+  page.on('pageerror', error => result.errors.push(clean(String(error))));
-+  result.httpErrors = []; result.connectionErrors = [];
-+  result.navigations = [];
-+  result.presetSynchronizations = [];
-+  await page.route('**/api/superCodePresets/synchronize', async route => {
-+    const response = await route.fetch({ maxRetries: 0 });
-+    const entry = { at: new Date().toISOString(), language: route.request().postDataJSON()?.payload?.args?.language,
-+      response: await response.json() };
-+    result.presetSynchronizations.push(entry);
-+    await writeFile(join(task, 'PresetSynchronizations.json'), JSON.stringify(result.presetSynchronizations, null, 2));
-+    await route.fulfill({ response });
-+  });
-+  page.on('framenavigated', frame => { if (frame === page.mainFrame()) result.navigations.push({ at: new Date().toISOString(), path: new URL(frame.url()).pathname }); });
-+  page.on('response', response => { if (response.status() >= 400) result.httpErrors.push({ path: new URL(response.url()).pathname, status: response.status() }); });
-+  page.on('websocket', socket => socket.on('socketerror', error => result.connectionErrors.push({ path: new URL(socket.url()).pathname, error: clean(String(error)) })));
-+  page.on('requestfailed', request => result.requestFailures.push({ path: new URL(request.url()).pathname, failure: request.failure()?.errorText }));
-+  await page.goto(api.origin);
-+  await verify({ page, task, result, rpc });
-+}
-+
-+async function stopHost() {
-+  if (!child) return;
-+  if (child.exitCode === null && child.signalCode === null) process.kill(-child.pid, 'SIGTERM');
-+  let timer;
-+  const exited = await Promise.race([child.exited, new Promise(resolve => { timer = setTimeout(() => resolve(false), 15000); })]);
-+  clearTimeout(timer);
-+  if (!exited) { result.forcedCleanup = true; process.kill(-child.pid, 'SIGKILL'); await child.exited; }
-+  const exit = { pid: child.pid, code: child.exitCode, signal: child.signalCode };
-+  result.hostExits.push(exit);
-+  await portFree(); exit.portReleased = true;
-+  exit.dispose = JSON.parse(await readFile(join(task, 'Dispose.json'), 'utf8'));
-+  let groupAlive = true;
-+  try { process.kill(-child.pid, 0); } catch (error) { if (error.code !== 'ESRCH') throw error; groupAlive = false; }
-+  exit.processGroupGone = !groupAlive;
-+  assert.deepEqual([exit.processGroupGone, exit.code, exit.signal, exit.dispose.completed, !!result.forcedCleanup], [true, 0, null, true, false], 'Host lifecycle failed');
-+}
-+
-+async function finish() {
-+  let browserError;
-+  if (browser) {
-+    try {
-+      await cancelClose;
-+      await browser.close(); result.browser.closed = true;
-+    }
-+    catch (error) { browserError = error; result.browser.closeError = String(error); }
-+  }
-+  await stopHost();
-+  if (browserError) throw browserError;
-+  // The shared worker retires successful private caches; keep failure inputs for diagnosis.
-+}
-+
-+try {
-+  await prepare(); checkCancellation();
-+  await timer.measure('host-start', start); checkCancellation();
-+  await timer.measure('settings-ui', inspectUI); checkCancellation();
-+  assert.deepEqual(result.errors, []);
-+  result.passed = true;
-+} catch (error) {
-+  result.passed = false; result.error = clean(String(error.stack));
-+  if (api) await writeFile(join(task, 'FailureConfiguration.json'), JSON.stringify(await rpc('superCodeToolSettings/readConfig'), null, 2)).catch(() => {});
-+  if (page) {
-+    await writeFile(join(task, 'Failure.txt'), await page.locator('body').innerText().catch(() => '')).catch(() => {});
-+    await page.screenshot({ path: join(task, 'Failure.png'), animations: 'disabled' }).catch(() => {});
-+  }
-+} finally {
-+  try { await timer.measure('cleanup', finish); } catch (error) { result.passed = false; result.cleanupError = clean(String(error.stack)); }
-+  result.timing = timer.finish();
-+  await mkdir(task, { recursive: true });
-+  await writeFile(join(task, 'Result.json'), JSON.stringify(result, null, 2));
-+  console.log(JSON.stringify({ version, passed: result.passed, checks: result.checks.length, error: result.error, cleanupError: result.cleanupError }));
-+}
-+process.exitCode = result.passed ? 0 : 1;
++await runUiScenario({ name: 'settings', verify });
 diff --git a/drivers/settings-scenario.mjs b/drivers/settings-scenario.mjs
 new file mode 100644
 --- /dev/null
@@ -2363,3 +2192,419 @@ new file mode 100644
 + assert.equal(roots[0].actual.env.SC_PACKAGE,roots[1].actual.env.SC_PACKAGE);assert.notEqual(roots[0].actual.env.SC_PACKAGE,roots[2].actual.env.SC_PACKAGE);
 + assert.equal(new Set(roots.map(row=>row.actual.env.SC_PNPM_STORE)).size,1);
 +});
+diff --git a/drivers/ui-unix.mjs b/drivers/ui-unix.mjs
+new file mode 100644
+--- /dev/null
++++ b/drivers/ui-unix.mjs
+@@ -0,0 +1,195 @@
++import assert from 'node:assert/strict';
++import { createRequire } from 'node:module';
++import { pathToFileURL } from 'node:url';
++import { join } from 'node:path';
++import { mkdir, readFile, writeFile } from 'node:fs/promises';
++import { existsSync, appendFileSync } from 'node:fs';
++import { spawn, execFile } from 'node:child_process';
++import { promisify } from 'node:util';
++import { createHash, randomUUID } from 'node:crypto';
++import { createServer } from 'node:net';
++import { driverHost } from '../desktop-host.mjs';
++import { createTiming } from '../timing.mjs';
++
++/** One official host lifecycle for browser scenarios; the worker owns its version lease. */
++export async function runUiScenario(scenario) {
++const root = process.env.SC_ROOT, run = promisify(execFile), timer = createTiming();
++const version = process.argv[2], task = process.env.SC_OUTPUT, archive = process.env.SC_PACKAGE;
++assert.ok(root && version && task && archive && process.env.SC_HOST && process.env.SC_PACKAGE_VERSION, 'Use the canonical acceptance entry');
++assert.equal(existsSync(task), false, 'Use a new attempt directory');
++const resources = JSON.parse(await readFile(join(root, 'Resources.json'), 'utf8'));
++const runtime = driverHost(process.env.SC_HOST), host = runtime.path;
++assert.deepEqual(runtime.versions, [version, version]);
++const home = join(task, 'home'), profile = join(home, 'profiles/web'), port = Number(process.env.SC_PORT || 39484);
++assert.ok(Number.isInteger(port) && port > 1024 && port < 65536);
++const browserPath = resources.browsers[process.platform];
++assert.ok(browserPath && existsSync(browserPath), 'Missing registered browser');
++const digest = data => createHash('sha256').update(data).digest('hex');
++const clean = text => text.replace(/(token=)[^&\s"<>]+/g, '$1<redacted>');
++const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
++const result = { version, platform: process.platform, arch: process.arch, node: process.version, archiveSha256: digest(await readFile(archive)), host: { path: host, desktop: runtime.desktop }, checks: [], errors: [], requestFailures: [], hostExits: [], externalModelCalls: 0 };
++let child, browser, page, api, cancelled, cancelClose;
++for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => {
++  cancelled = signal;
++  result.cancelled = signal;
++  if (browser) { cancelClose = browser.close(); void cancelClose.catch(() => {}); }
++});
++function checkCancellation() { assert.ok(!cancelled, 'Cancelled by ' + cancelled); }
++
++async function portFree() {
++  const server = createServer();
++  await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, '127.0.0.1', resolve); });
++  await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
++}
++
++async function prepare() {
++  await mkdir(join(profile, 'node_modules'), { recursive: true });
++  await writeFile(join(profile, 'package.json'), JSON.stringify({ name: scenario.name+'-ui-validation', private: true,
++    dependencies: {}, dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'], patchReload: version.startsWith('0.1.5-') ? 'startup' : 'live' } } }));
++  for (const [key, value] of [['storeDir', join(task, 'pnpm-store')], ['cacheDir', join(task, 'pnpm-cache')]])
++    await run('pnpm', ['--dir', profile, 'config', 'set', '--location', 'project', key, value]);
++  const installed = await timer.measure('install', () => run(runtime.runtime, [runtime.resolve('@deepseek-ai/dsh/lib/bin.js'), 'plugin', '--profile', 'web', 'add', '--offline', archive], {
++    cwd: task, env: { ...process.env, ...runtime.cliEnvironment, DSH_HOME: home, DSH_DESKTOP_NEXT_HOME: home, CI: '1', npm_config_update_notifier: 'false', npm_config_cache: join(task, 'npm-cache') }, timeout: 90000, maxBuffer: 2e6 }));
++  await writeFile(join(task, 'Install.log'), clean(installed.stdout + '\n' + installed.stderr));
++  const installedRoot = join(profile, 'node_modules/dsh-super-code');
++  result.installed = { path: installedRoot, version: JSON.parse(await readFile(join(installedRoot, 'package.json'), 'utf8')).version,
++    frontendSha256: digest(await readFile(join(installedRoot, 'dist/client.js'))) };
++  assert.equal(result.installed.version, process.env.SC_PACKAGE_VERSION);
++  const { stdout: packedClient } = await run('tar', ['-xOf', archive, 'package/dist/client.js'], { encoding: 'buffer', maxBuffer: 20e6 });
++  assert.equal(result.installed.frontendSha256, digest(packedClient));
++  const observer = join(profile, 'Observer.mjs');
++  await writeFile(observer, (await readFile(join(root, 'drivers/settings-observer.mjs'), 'utf8')).replaceAll('@@TASK@@', task));
++  const patches = await scenario.prepare?.({ profile, task, runtime, result, installedRoot, archive, run }) ?? [];
++  await writeFile(join(profile, 'cordis.patch.yml'), JSON.stringify([{ insert: [{ id: 'ui-exit-observer', name: pathToFileURL(observer).href }] }, { id: 'session-telemetry-otel', disabled: true }, ...patches]));
++}
++
++async function start() {
++  checkCancellation();
++  await portFree();
++  const env = { ...process.env, DSH_HOME: home, DSH_DESKTOP_NEXT_HOME: home, DSH_AGENTS_HOME: join(task, 'agents'), NODE_PATH: join(host, 'node_modules'), SSH_CONNECTION: '127.0.0.1 1 127.0.0.1 2' };
++  delete env.ELECTRON_RUN_AS_NODE;
++  Object.assign(env, runtime.cliEnvironment);
++  child = spawn(runtime.runtime, [runtime.resolve('@deepseek-ai/dsh/lib/bin.js'), '--profile', 'web', '--no-open', '--port', String(port)], { cwd: task, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
++  child.exited = new Promise(resolve => child.once('exit', (code, signal) => resolve({ code, signal })));
++  child.once('error', error => { child.spawnError = String(error); });
++  for (const stream of [child.stdout, child.stderr]) {
++    let pending = '';
++    stream.on('data', buffer => {
++      pending += buffer.toString();
++      let newline;
++      while ((newline = pending.indexOf('\n')) >= 0) {
++        const line = pending.slice(0, newline); pending = pending.slice(newline + 1);
++        child.authUrl ||= line.match(/http:\/\/127\.0\.0\.1:\d+\/\?[^\s]+/)?.[0];
++        appendFileSync(join(task, 'Host.log'), clean(line) + '\n', { mode: 0o600 });
++      }
++    });
++    stream.once('end', () => { if (pending) appendFileSync(join(task, 'Host.log'), clean(pending)); });
++  }
++  for (let i = 0; !child.authUrl && i < 600; i++) {
++    checkCancellation();
++    assert.ok(child.exitCode === null && child.signalCode === null && !child.spawnError, 'Host exited before ready');
++    await delay(100);
++  }
++  assert.ok(child.authUrl, 'Host did not become ready in 60 seconds');
++  const response = await fetch(child.authUrl, { redirect: 'manual' }); await response.arrayBuffer();
++  const cookies = response.headers.getSetCookie(); assert.ok(cookies.length);
++  api = { origin: new URL(child.authUrl).origin, cookie: cookies.map(cookie => cookie.split(';')[0]).join('; ') };
++  await writeFile(join(task, 'Progress.json'), JSON.stringify({ phase: 'host-ready', pid: child.pid, version }));
++}
++
++async function rpc(method, args = {}) {
++  const response = await fetch(api.origin + '/api/' + method, { method: 'POST', headers: { 'content-type': 'application/json', origin: api.origin, cookie: api.cookie },
++    body: JSON.stringify({ type: 'client-request', rpcId: randomUUID(), method, payload: { args } }), signal: AbortSignal.timeout(30000) });
++  const value = await response.json(); assert.equal(response.status, 200); assert.equal(value.result?.ok, true, JSON.stringify(value)); return value.result.value;
++}
++
++async function inspectUI() {
++  let preset;
++  for (let attempt = 0; attempt < 200; attempt++) {
++    checkCancellation();
++    try { preset = await rpc('superCodePresets/status'); break; }
++    catch (error) { if (attempt === 199) throw error; await delay(100); }
++  }
++  if (preset.state === 'missing') assert.equal((await rpc('superCodePresets/installPreset', { id: 'super-code' })).ok, true);
++  checkCancellation();
++  const { chromium } = createRequire(join(process.env.SC_PRODUCT, 'package.json'))('playwright');
++  browser = await chromium.launch({ headless: true, executablePath: browserPath });
++  result.browser = { version: browser.version(), headless: true };
++  const context = await browser.newContext(scenario.context ?? { viewport: { width: 1360, height: 1000 }, locale: 'zh-CN' });
++  await context.addCookies(api.cookie.split('; ').map(value => { const index = value.indexOf('='); return { name: value.slice(0, index), value: value.slice(index + 1), url: api.origin }; }));
++  await scenario.configureContext?.(context);
++  page = await context.newPage(); page.setDefaultTimeout(15000);
++  page.on('pageerror', error => result.errors.push(clean(String(error))));
++  result.httpErrors = []; result.connectionErrors = [];
++  result.navigations = [];
++  result.presetSynchronizations = [];
++  await page.route('**/api/superCodePresets/synchronize', async route => {
++    const response = await route.fetch({ maxRetries: 0 });
++    const entry = { at: new Date().toISOString(), language: route.request().postDataJSON()?.payload?.args?.language,
++      response: await response.json() };
++    result.presetSynchronizations.push(entry);
++    await writeFile(join(task, 'PresetSynchronizations.json'), JSON.stringify(result.presetSynchronizations, null, 2));
++    await route.fulfill({ response });
++  });
++  page.on('framenavigated', frame => { if (frame === page.mainFrame()) result.navigations.push({ at: new Date().toISOString(), path: new URL(frame.url()).pathname }); });
++  page.on('response', response => { if (response.status() >= 400) result.httpErrors.push({ path: new URL(response.url()).pathname, status: response.status() }); });
++  page.on('websocket', socket => socket.on('socketerror', error => result.connectionErrors.push({ path: new URL(socket.url()).pathname, error: clean(String(error)) })));
++  page.on('requestfailed', request => result.requestFailures.push({ path: new URL(request.url()).pathname, failure: request.failure()?.errorText }));
++  await page.goto(api.origin);
++  await scenario.verify({ page, task, result, rpc });
++}
++
++async function stopHost() {
++  if (!child) return;
++  if (child.exitCode === null && child.signalCode === null) process.kill(-child.pid, 'SIGTERM');
++  let timer;
++  const exited = await Promise.race([child.exited, new Promise(resolve => { timer = setTimeout(() => resolve(false), 15000); })]);
++  clearTimeout(timer);
++  if (!exited) { result.forcedCleanup = true; process.kill(-child.pid, 'SIGKILL'); await child.exited; }
++  const exit = { pid: child.pid, code: child.exitCode, signal: child.signalCode };
++  result.hostExits.push(exit);
++  await portFree(); exit.portReleased = true;
++  exit.dispose = JSON.parse(await readFile(join(task, 'Dispose.json'), 'utf8'));
++  let groupAlive = true;
++  try { process.kill(-child.pid, 0); } catch (error) { if (error.code !== 'ESRCH') throw error; groupAlive = false; }
++  exit.processGroupGone = !groupAlive;
++  assert.deepEqual([exit.processGroupGone, exit.code, exit.signal, exit.dispose.completed, !!result.forcedCleanup], [true, 0, null, true, false], 'Host lifecycle failed');
++}
++
++async function finish() {
++  let browserError;
++  if (browser) {
++    try {
++      await cancelClose;
++      await browser.close(); result.browser.closed = true;
++    }
++    catch (error) { browserError = error; result.browser.closeError = String(error); }
++  }
++  await stopHost();
++  if (browserError) throw browserError;
++  // The shared worker retires successful private caches; keep failure inputs for diagnosis.
++}
++
++try {
++  await prepare(); checkCancellation();
++  await timer.measure('host-start', start); checkCancellation();
++  await timer.measure(scenario.name+'-ui', inspectUI); checkCancellation();
++  assert.deepEqual(result.errors, []);
++  result.passed = true;
++} catch (error) {
++  result.passed = false; result.error = clean(String(error.stack));
++  if (api) await writeFile(join(task, 'FailureConfiguration.json'), JSON.stringify(await rpc('superCodeToolSettings/readConfig'), null, 2)).catch(() => {});
++  if (page) {
++    await writeFile(join(task, 'Failure.txt'), await page.locator('body').innerText().catch(() => '')).catch(() => {});
++    await page.screenshot({ path: join(task, 'Failure.png'), animations: 'disabled' }).catch(() => {});
++  }
++} finally {
++  try { await timer.measure('cleanup', finish); } catch (error) { result.passed = false; result.cleanupError = clean(String(error.stack)); }
++  result.timing = timer.finish();
++  await mkdir(task, { recursive: true });
++  await writeFile(join(task, 'Result.json'), JSON.stringify(result, null, 2));
++  console.log(JSON.stringify({ version, passed: result.passed, checks: result.checks.length, error: result.error, cleanupError: result.cleanupError }));
++}
++process.exitCode = result.passed ? 0 : 1;
++
++}
+diff --git a/drivers/workflows-unix.mjs b/drivers/workflows-unix.mjs
+new file mode 100644
+--- /dev/null
++++ b/drivers/workflows-unix.mjs
+@@ -0,0 +1,22 @@
++import {readFile,writeFile} from 'node:fs/promises';
++import {join} from 'node:path';
++import {pathToFileURL,fileURLToPath} from 'node:url';
++import {runUiScenario} from './ui-unix.mjs';
++import {verify} from './workflows-scenario.mjs';
++
++await runUiScenario({
++ name:'workflows', context:{viewport:{width:1600,height:1120},locale:'zh-CN',reducedMotion:'reduce'}, verify,
++ configureContext:context=>context.addInitScript(()=>localStorage.setItem('dsh-super-code-workbench-enabled','true')),
++ async prepare({profile,runtime,result,installedRoot,archive,run}) {
++  const verification=await run('python3',[fileURLToPath(new URL('./verify-installed-archive.py',import.meta.url)),archive,installedRoot],{timeout:30000});
++  result.installed.archiveVerification=JSON.parse(verification.stdout);
++  const fixture=join(profile,'WorkflowFixture.mjs');
++  await writeFile(fixture,(await readFile(new URL('./workflows-model.mjs',import.meta.url),'utf8')).replaceAll('@@LLM@@',pathToFileURL(runtime.resolve('@deepseek-ai/dsh-llm')).href));
++  result.modelEvidence='Deterministic local adapter creates child-session UI records; no external model calls';
++  return [{insert:[{id:'workflow-ui-fixture',name:pathToFileURL(fixture).href}]},
++   {id:'agent-default-model',config:{provider:'workflow-fixture',model:'fixture'}},
++   {id:'super-code',name:'dsh-super-code',config:{oilUiSkill:true,openspecSkills:true,mattpocockSkills:true,pstackSkills:true,applyToOfficialPresets:false}},
++   {id:'super-code-tools',name:'dsh-super-code/tools',config:{version:1,activeId:'builtin:super-code',custom:[]}},
++   {id:'ui-settings-general',name:'@deepseek-ai/dsh-client-ui-settings-general',config:{welcomeNoticeVersion:'2026-09-28.1'}}];
++ }
++});
+diff --git a/drivers/workflows-scenario.mjs b/drivers/workflows-scenario.mjs
+new file mode 100644
+--- /dev/null
++++ b/drivers/workflows-scenario.mjs
+@@ -0,0 +1,105 @@
++import assert from 'node:assert/strict';
++import {join,dirname} from 'node:path';
++import {mkdir,writeFile} from 'node:fs/promises';
++import {randomUUID} from 'node:crypto';
++import {specFixtureFiles} from './workflows-files.mjs';
++
++export async function verify({page,task,result,rpc:request}) {
++ const project=join(task,'workspace');
++ for(const [path,contents] of Object.entries(specFixtureFiles)) { await mkdir(dirname(join(project,path)),{recursive:true}); await writeFile(join(project,path),contents); }
++ const rpc=(method,args={})=>request(method,method.startsWith('session/')?{request:args}:args);
++ const workspace=await rpc('workspace/create',{request:{path:project}});
++ const session=await rpc('session/create',{workspaceId:workspace.workspace.workspaceId,agentPreset:'super-code'}),sessionId=session.sessionId||session.id;
++ await rpc('session/selectModel',{sessionId,provider:'workflow-fixture',model:'fixture'});
++ await rpc('session/prompt',{sessionId,requestId:randomUUID(),mode:'queue',content:[{type:'text',text:'本地界面验收：使用确定性适配器创建方案设计和实现检查子会话，仅返回验收文本，不读写项目文件。'}]});
++ const title='工作流验收 '+sessionId.slice(-6);await rpc('session/rename',{sessionId,title});
++ result.sessionId=sessionId;result.screenshots=[];
++ await page.getByText(title,{exact:true}).click();
++ const openPage=async name=>{const tab=page.getByRole('tab',{name,exact:true});if(await tab.isVisible()){await tab.click();return}await page.getByRole('button',{name:'更多会话视图',exact:true}).click();await page.getByRole('menuitem',{name,exact:true}).or(tab).click();await page.keyboard.press('Escape')};
++ const surface=page.locator('.sc-flows:visible');
++ const saveGoal=async value=>{await surface.locator('.sc-flow-goal summary').click();await surface.locator('.sc-flow-goal textarea').fill(value);await surface.locator('.sc-flow-goal button').click();await surface.locator('.sc-flow-goal summary').click()};
++ const screenshot=async (name,preservePosition=false)=>{if(!preservePosition)await surface.locator('.sc-flow-brand h1').click();await page.keyboard.press('Escape');await page.mouse.move(1590,1100);await page.evaluate(async preserve=>{document.activeElement?.blur();await document.fonts.ready;await new Promise(requestAnimationFrame);await new Promise(requestAnimationFrame);if(!preserve)[...document.querySelectorAll('.sc-flows')].filter(node=>node.checkVisibility()).forEach(node=>node.scrollTop=0)},preservePosition);await page.getByRole('tooltip').waitFor({state:'hidden',timeout:3000}).catch(()=>{});assert.equal(await surface.evaluate(node=>node.scrollWidth<=node.clientWidth),true);await page.screenshot({path:join(task,name),animations:'disabled'});result.screenshots.push(name)};
++ const chat=page.locator('.sc-flow-chat-panel:visible');
++ const prepared=async command=>{await chat.waitFor();await page.waitForFunction(expected=>document.querySelector('.sc-flow-chat-panel textarea')?.value.startsWith('/'+expected+' '),command);assert.equal(await surface.isVisible(),true);};
++ await openPage('Matt 工作流');await surface.locator('.sc-flow-route').waitFor();await saveGoal('保留订单编号前导零，金额按数值排序。');
++ const agents=surface.getByRole('navigation',{name:'会话中的 Agent',exact:true});
++ await agents.getByRole('button',{name:/回归复查/}).waitFor({timeout:30000});
++ await surface.locator('.sc-flow-task-card').first().getByRole('button',{name:'处理这张任务',exact:true}).click();await prepared('grill-with-docs');
++ const originalDraft=await chat.locator('textarea').inputValue();
++ const unsaved='先看两位 Agent 的结果，返回后继续补写验收记录。';await surface.getByLabel('做了什么，如何检查的',{exact:true}).fill(unsaved);
++ const inspectAgent=async name=>{await agents.getByRole('button',{name:new RegExp(name)}).click();await chat.getByRole('heading',{name,exact:true}).waitFor();await chat.locator('.sc-wb-reply-action').first().waitFor()};
++
++ const record=surface.getByLabel('做了什么，如何检查的',{exact:true});
++ await inspectAgent('实现检查');
++ const stored=await page.evaluate(()=>localStorage.getItem('dsh-super-code.workflows.v4'));
++ const excerpt=chat.getByRole('button',{name:/^摘录到/}).first();
++ const mattTitle=await surface.locator('.sc-flow-detail>h2').innerText();
++ assert.equal(await excerpt.innerText(),'摘录到「'+mattTitle+'」');
++ await chat.getByRole('button',{name:'放大对话',exact:true}).click();await excerpt.click();
++ await page.waitForFunction(()=>{const field=document.querySelector('.sc-flows:has(.sc-flow-record) textarea[aria-label="做了什么，如何检查的"]');return field===document.activeElement&&field.selectionStart===field.value.length});
++ const mattResult=await record.inputValue();
++ assert.ok(mattResult.startsWith(unsaved+'\n\n摘录来源：实现检查 ['));assert.ok(mattResult.endsWith('> 检查记录：已核对空金额、小数和编号前导零。\n\n'));
++ assert.equal(await page.locator('.sc-flow-layout:visible').getAttribute('data-layout'),'split');
++ await chat.getByRole('heading',{name:'实现检查',exact:true}).waitFor();
++ assert.equal(await page.evaluate(()=>localStorage.getItem('dsh-super-code.workflows.v4')),stored);
++ await surface.getByText('已放入草稿，请检查后保存。',{exact:true}).waitFor();
++ await screenshot('matt-workflow.png');
++ result.checks.push('A real child reply appends to the named Matt draft with source, returns from expanded reading and focuses the record; persistence and acceptance stay unchanged');
++ await surface.locator('.sc-flow-record').getByRole('button',{name:'保存记录',exact:true}).click();
++ const persisted=await page.evaluate(id=>JSON.parse(localStorage.getItem('dsh-super-code.workflows.v4')).runs[id].routes['matt-feature'].stages,sessionId);
++ assert.ok(Object.values(persisted).some(value=>value.result===mattResult.trim()&&value.status==='active'));
++ await agents.getByRole('button',{name:/当前对话/}).click();await chat.locator('textarea').waitFor();
++ assert.equal(await chat.locator('textarea').inputValue(),originalDraft);
++ const mainCount=await chat.locator('.dsh-super-code-detail-entry.agent').count();
++ await chat.getByRole('button',{name:/^摘录到/}).last().click();
++ assert.ok((await record.inputValue()).includes('['+sessionId+' #'));
++ assert.equal(await chat.locator('textarea').inputValue(),originalDraft);
++ assert.equal(await chat.locator('.dsh-super-code-detail-entry.agent').count(),mainCount);
++ result.checks.push('Only explicit Save persists the Matt outcome without accepting it; main-agent replies also append with the actual session ID and keep the native draft and message count');
++
++ await openPage('PStack 工作流');await surface.locator('.sc-pstack-journal').waitFor();await saveGoal('让 CSV 导出按字段类型保留正确格式。');await surface.getByRole('button',{name:'设计方案',exact:false}).click();
++ const note=surface.getByLabel('想法、决定和检查结果',{exact:true});
++ await note.fill('已决定在导出边界转换字段类型，保留以下核对依据。');
++ await inspectAgent('方案设计');
++ const selected=await chat.locator('.dsh-super-code-detail-entry.agent .dsh-super-code-detail-content p').first().evaluate(node=>{
++   const range=document.createRange();range.selectNodeContents(node);window.getSelection().removeAllRanges();window.getSelection().addRange(range);return window.getSelection().toString();
++ });
++ await chat.getByRole('button',{name:'摘录到「设计方案」',exact:true}).first().click();
++ const pstackResult=await note.inputValue();assert.ok(pstackResult.endsWith('> '+selected+'\n\n'));assert.ok(pstackResult.includes('摘录来源：方案设计 ['));assert.ok(!pstackResult.includes('回归记录 16'));
++ await chat.getByRole('heading',{name:'方案设计',exact:true}).waitFor();
++ await surface.getByRole('navigation',{name:'笔记主题',exact:true}).getByRole('button').first().click();
++ assert.equal(await note.inputValue(),'');await surface.getByRole('button',{name:'设计方案',exact:false}).click();assert.equal(await note.inputValue(),pstackResult);
++ await inspectAgent('实现检查');await screenshot('pstack-workflow.png');
++ result.checks.push('PStack extracts only the selected passage, retains its source and existing notes, and keeps each topic draft separate');
++
++ await openPage('OpenSpec');await surface.getByRole('heading',{name:'保存项目搜索条件',exact:true}).waitFor();await saveGoal('为项目搜索增加可保存的筛选条件。');await inspectAgent('实现检查');
++ assert.equal(await chat.getByRole('button',{name:/^摘录到/}).count(),0);
++ await chat.getByRole('button',{name:'引用到当前对话',exact:true}).first().click();await chat.locator('textarea').waitFor();
++ assert.ok((await chat.locator('textarea').inputValue()).startsWith(originalDraft));assert.ok((await chat.locator('textarea').inputValue()).includes('引用来源：实现检查 ['));
++ await chat.getByRole('button',{name:'返回原文',exact:true}).click();await chat.getByRole('heading',{name:'实现检查',exact:true}).waitFor();
++ await screenshot('openspec-workflow.png');
++ result.checks.push('OpenSpec keeps its actual proposal, offers no note excerpt action, and still quotes to the current conversation and returns to the source');
++
++ await openPage('PStack 工作流');await note.waitFor();assert.equal(await note.inputValue(),pstackResult);
++ for(const width of [720,390]){
++   await page.setViewportSize({width,height:1000});
++   await chat.getByRole('button',{name:'放大对话',exact:true}).click();
++   const button=chat.getByRole('button',{name:'摘录到「设计方案」',exact:true}).first();
++   assert.equal(await button.evaluate(node=>node.scrollWidth<=node.clientWidth),true);
++   await button.click();
++   await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='想法、决定和检查结果');
++   assert.equal(await page.locator('.sc-flow-layout:visible').getAttribute('data-layout'),'split');
++   assert.equal(await chat.evaluate(node=>node.scrollWidth<=node.clientWidth),true);
++   assert.equal(await surface.evaluate(node=>node.scrollWidth<=node.clientWidth),true);
++   result['noteViewport'+width]={field:await note.boundingBox(),work:await surface.boundingBox()};await screenshot('notes-'+width+'.png',true);
++ }
++ result.checks.push('At 720px and 390px, the named action fits and expanded reading returns directly to the note without horizontal overflow');
++ await page.setViewportSize({width:1600,height:1120});await page.evaluate(()=>document.body.setAttribute('data-ds-dark-theme',''));await screenshot('notes-dark.png');
++ await page.evaluate(()=>document.body.style.zoom='2');await chat.getByRole('button',{name:'放大对话',exact:true}).click();
++ const zoomAction=chat.getByRole('button',{name:'摘录到「设计方案」',exact:true}).first();await zoomAction.focus();await page.keyboard.press('Enter');
++ await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='想法、决定和检查结果');
++ await chat.waitFor({state:'detached'});assert.equal(await note.evaluate(node=>{const work=node.closest('.sc-flows'),rect=node.getBoundingClientRect();return rect.top>=work.querySelector('.sc-flow-agents').getBoundingClientRect().bottom&&rect.bottom<=work.getBoundingClientRect().bottom}),true);
++ result.noteViewport200={field:await note.boundingBox(),work:await surface.boundingBox()};await screenshot('notes-200-percent.png',true);
++ await surface.locator('.sc-flow-header-actions').getByRole('button',{name:'对话',exact:true}).click();await chat.getByRole('heading',{name:'实现检查',exact:true}).waitFor();result.checks.push('At 200 percent, keyboard excerpt activation makes the full editor visible below the sticky agent bar by closing the cramped conversation pane; reopening retains the selected agent');
++
++}
+diff --git a/drivers/workflows-model.mjs b/drivers/workflows-model.mjs
+new file mode 100644
+--- /dev/null
++++ b/drivers/workflows-model.mjs
+@@ -0,0 +1,28 @@
++import {LlmAdapter} from '@@LLM@@';
++export const inject=['llm'];
++// Deterministic UI records only; no external model or evaluation of model ability.
++export function apply(ctx) {
++ class Fixture extends LlmAdapter {
++  providerInfo(provider) { return {id:provider,name:'Local UI validation'}; }
++  async listModels(provider) { return [{provider,id:'fixture',name:'Local UI validation'}]; }
++  async resolveModel(provider,id) { return {provider,id,name:'Local UI validation',context:{contextWindow:128000}}; }
++async *stream(options){
++  this.started ||= new Set();
++  const prompt=options.messages.filter(message=>message.role==='user').flatMap(message=>message.content).filter(block=>block.type==='text').map(block=>block.text).join('\n');
++  let blocks=[{type:'text',text:'当前会话记录：两项检查已返回，等待人工确认。'}];
++  if(options.purpose) blocks=[{type:'text',text:'本地界面验收'}];
++  else if(prompt.includes('只返回本地界面测试的方案记录')) blocks=[{type:'text',text:'方案记录：编号 007 保留文本格式，金额使用数值类型。'+['编号 007：导出后应保留前导零，重新读取时仍是文本。','金额 20 和 100：先转换成数值，升序应为 20、100。','空金额：保持空值，不转换成零，也不填入字符串 null。','带小数的金额：比较前转换为数值，导出时保留约定精度。','逗号和换行：遵守 CSV 引号转义规则，不能拆成额外列。','检查方式：读取导出的文件，核对字段数量、字段类型和排序结果。','需要人工确认：编号和金额的预期格式是否符合业务约定。','实施范围：字段转换集中放在导出边界，沿用现有列表数据。'].concat(Array.from({length:16},(_,index)=>'回归记录 '+(index+1)+'：分别核对订单编号、金额和导出列顺序，记录实际结果。')).map(line=>String.fromCharCode(10,10)+line).join('')}];
++  else if(prompt.includes('只返回本地界面测试的检查记录')) blocks=[{type:'text',text:'检查记录：已核对空金额、小数和编号前导零。'}];
++  else if(!this.started.has(options.sessionId)){this.started.add(options.sessionId);blocks=[{type:'tool-call',id:'workflow-child-fixture',name:'run_code',arguments:JSON.stringify({description:'创建两条本地 Agent 验收记录',code:"const results = []; for (const description of [\"方案设计\",\"实现检查\",\"接口核对\",\"性能检查\",\"文档复核\",\"兼容性核对\",\"回归复查\"]) results.push(await tools.subagent({description,prompt:description === \"方案设计\" ? \"只返回本地界面测试的方案记录，不读写文件。\" : \"只返回本地界面测试的检查记录，不读写文件。\",run_in_background:false})); console.log(results);"})}]}
++
++  for(let index=0;index<blocks.length;index++) {
++   const block=blocks[index];yield {type:'block-start',index,blockType:block.type};
++   if(block.type==='text')yield {type:'text-delta',index,text:block.text};
++   if(block.type==='tool-call')yield {type:'tool-call-delta',index,id:block.id,name:block.name,argumentsDelta:block.arguments};
++   yield {type:'block-end',index,block};
++  }
++  yield {type:'finish',reason:{kind:blocks.some(block=>block.type==='tool-call')?'tool-calls':'stop'}};
++ }
++ }
++ ctx.llm.registerAdapter(['workflow-fixture'],new Fixture());
++}
+diff --git a/drivers/workflows-files.mjs b/drivers/workflows-files.mjs
+new file mode 100644
+--- /dev/null
++++ b/drivers/workflows-files.mjs
+@@ -0,0 +1,7 @@
++export const specFixtureFiles = {
++  'openspec/changes/saved-search/proposal.md': '# 保存项目搜索条件\n\n## 为什么\n重复查找相同的文件时，不必每次重新填写筛选条件。\n\n## 变更范围\n- 保存关键词、目录与文件类型。\n- 在项目内恢复已保存的查询。\n\n## 验收\n关闭再打开页面后，仍可恢复同一组筛选条件。\n',
++  'openspec/changes/saved-search/design.md': '# 设计\n\n以项目为单位保存筛选条件，文件类型与关键词分别记录。\n',
++  'openspec/changes/saved-search/tasks.md': '# 实施任务\n\n- [x] 明确保存字段与数据结构\n- [x] 保存项目内的查询条件\n- [ ] 恢复筛选条件并验证搜索结果\n- [ ] 验证未保存的输入不被覆盖\n',
++  'openspec/changes/saved-search/specs/search/filters/spec.md': '# 搜索筛选规格\n\n## Requirement: 恢复筛选条件\n\n重新打开项目后可恢复关键词、目录与文件类型。\n',
++  'openspec/changes/archive/2026-11-19-sort-amounts/proposal.md': '# 金额排序\n\n金额按数值排序，订单编号保留为文本。\n',
++};
+diff --git a/drivers/verify-installed-archive.py b/drivers/verify-installed-archive.py
+new file mode 100644
+--- /dev/null
++++ b/drivers/verify-installed-archive.py
+@@ -0,0 +1,29 @@
++"""Check every archived file against an official installation without extracting a copy."""
++import hashlib
++import json
++import pathlib
++import sys
++import tarfile
++
++
++def verify(archive, installation):
++    checked = 0
++    with tarfile.open(archive) as package:
++        for member in package:
++            path = pathlib.PurePosixPath(member.name)
++            if path.is_absolute() or ".." in path.parts or not path.parts or path.parts[0] != "package":
++                raise ValueError("Unsafe candidate archive path")
++            if not member.isfile():
++                continue
++            target = pathlib.Path(installation).joinpath(*path.parts[1:])
++            with package.extractfile(member) as expected, target.open("rb") as actual:
++                if hashlib.file_digest(expected, "sha256").digest() != hashlib.file_digest(actual, "sha256").digest():
++                    raise ValueError("Installed content differs: " + str(path))
++            checked += 1
++    if not checked:
++        raise ValueError("Candidate contains no files")
++    return {"passed": True, "files": checked}
++
++
++if __name__ == "__main__":
++    print(json.dumps(verify(*sys.argv[1:])))

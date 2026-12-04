@@ -33,9 +33,9 @@
     {
       "path": "maintainability.test.mjs",
       "before": null,
-      "after": "cf50586ff961fbda8f9d5833ffe82aed3c1c701bb0546fba33a919e9f7383059",
+      "after": "32bc42cdf01acb0c6f3923f5c2db5f944db78c35a0dc5b7568bd0642911951bf",
       "beforeLines": 0,
-      "afterLines": 170
+      "afterLines": 181
     },
     {
       "path": "mobile/environment.mjs",
@@ -75,7 +75,7 @@
     {
       "path": "run.mjs",
       "before": "d497a78716fb0d6a6b2b7006774b65b750bb854ee1f289fece2b52800ef92e46",
-      "after": "baee45e4de777a5e4214f6f01e26ba55a08bc1e376a0ee1343bb4743a7d25e56",
+      "after": "eb3cc717c94a85f341b693425531bd23645a2edfeedbdfc501aec6e1633a191f",
       "beforeLines": 491,
       "afterLines": 539
     },
@@ -89,7 +89,7 @@
     {
       "path": "unified.test.mjs",
       "before": "268193e9c25d7b502e7e25745733b1b2c371ac30a41c2b6a5547d679d9e02286",
-      "after": "5a17e084ac706c2f41d5478283d9a57effd02bc145e6d931c8df96ee10df3719",
+      "after": "917bcd5549c82d8c008a48945ec244029b93221c0c20d979fb73f2197c85f0c7",
       "beforeLines": 595,
       "afterLines": 771
     },
@@ -110,9 +110,9 @@
     {
       "path": "catalog.mjs",
       "before": "27dd62264e9130a4d5e623871b004616ad676187cd31d1b93eb125b51bdb6fd5",
-      "after": "b9c8eedb219505a296e3517eb57ac2bfa8e5c28f033dfcbe63ab86bc2dad7a8d",
+      "after": "59ace0b50c03ee43dfb1df8d733f145e06827eda9843b93c615a2e8d902dc339",
       "beforeLines": 24,
-      "afterLines": 81
+      "afterLines": 85
     },
     {
       "path": "mobile/host-identity.mjs",
@@ -208,9 +208,9 @@
     {
       "path": "drivers/settings-unix.mjs",
       "before": null,
-      "after": "1a4e8425e49ea4333f06fcca61a8fe8c03f8b0a5b8f4acecc443a5b644112024",
+      "after": "4e105bacb379750c72d4ebe41651630c59ce3e97a04a5c6cbd06cf421dfcee60",
       "beforeLines": 0,
-      "afterLines": 190
+      "afterLines": 4
     },
     {
       "path": "drivers/settings-scenario.mjs",
@@ -246,6 +246,48 @@
       "after": "1ad080100e3514c8935cdf65674aeaa8568a159f963fdb2c54e322d0808ac5df",
       "beforeLines": 0,
       "afterLines": 65
+    },
+    {
+      "path": "drivers/ui-unix.mjs",
+      "before": null,
+      "after": "51487595fa5a58f663b9c572f79b9c60cd4bf45b45dc748ed1c09d721bc11958",
+      "beforeLines": 0,
+      "afterLines": 195
+    },
+    {
+      "path": "drivers/workflows-unix.mjs",
+      "before": null,
+      "after": "a58be0de0e47b220971c0f7d81f17e197ba0cecef3b45c2ad3285e310ca5b646",
+      "beforeLines": 0,
+      "afterLines": 22
+    },
+    {
+      "path": "drivers/workflows-scenario.mjs",
+      "before": null,
+      "after": "ff56786e34f4441c0cab52594d4a5ae7fb2c71d65f3719ec3c9e3a5e7da0e7d1",
+      "beforeLines": 0,
+      "afterLines": 105
+    },
+    {
+      "path": "drivers/workflows-model.mjs",
+      "before": null,
+      "after": "aa82d479f3edf1f28f5c57b3e11f7de87f9eeaa44ec98919ccf751e4842a141f",
+      "beforeLines": 0,
+      "afterLines": 28
+    },
+    {
+      "path": "drivers/workflows-files.mjs",
+      "before": null,
+      "after": "de7487ee008440f2d65c3edee31483631dacf7e993555fc857f4b8a4c05a9195",
+      "beforeLines": 0,
+      "afterLines": 7
+    },
+    {
+      "path": "drivers/verify-installed-archive.py",
+      "before": null,
+      "after": "6f52819be29184f7a5415b0d40da843059befabf059c8ad04ec823264f4a189c",
+      "beforeLines": 0,
+      "afterLines": 29
     }
   ],
   "baseNote": "mobile/queue.mjs base reconstructed from saved snapshot by reversing the documented initial lease hook"

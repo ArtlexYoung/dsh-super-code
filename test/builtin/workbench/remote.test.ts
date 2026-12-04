@@ -124,6 +124,24 @@ test('索引元数据走所选会话的普通请求，保留取消和持久化�
   assert.deepEqual(await workspaceApi(remote, 'session').storeIndex(JSON.stringify(entries), signal), { persisted: false })
 })
 
+test('项目快照按序读取分批数据，旧宿主缺少接口时允许回退', async () => {
+  const signal = new AbortController().signal, input = { revision: 'r1', force: false }
+  const batch = { kind: 'files', files: [{ path: 'main.ts', version: 'v1' }] }
+  const done = { kind: 'done', revision: 'r2', reset: false }
+  const remote = { async *projectSnapshot(id: string, content: string, received: AbortSignal) {
+    assert.equal(id, 'session')
+    assert.equal(received, signal)
+    assert.deepEqual(JSON.parse(content), input)
+    yield batch
+    yield done
+  } }
+  assert.deepEqual(await Array.fromAsync(workspaceApi(remote, 'session').projectSnapshot(input, signal)), [batch, done])
+  const legacy = { async *projectSnapshot() { throw Object.assign(new Error('missing'), { code: 'gateway/invocation-unavailable' }) } }
+  assert.deepEqual(await Array.fromAsync(workspaceApi(legacy, 'session').projectSnapshot(input, signal)), [])
+  const interrupted = { async *projectSnapshot() { yield batch } }
+  await assert.rejects(Array.fromAsync(workspaceApi(interrupted, 'session').projectSnapshot(input, signal)), /WORKBENCH_REMOTE/)
+})
+
 test('语言环境与源码查询传递会话和配置，流缺少结束或结束后继续均拒绝',async()=>{
  const signal=new AbortController().signal,input={language:'python',module:'demo',paths:{python:'venv'}}
  const remote={async environments(id:string,content:string,active:AbortSignal){assert.equal(id,'session');assert.equal(active,signal);assert.deepEqual(JSON.parse(content),input.paths);return {ok:true,value:{environments:[],warnings:[]}}},async *languageSources(id:string,content:string,active:AbortSignal){assert.equal(id,'session');assert.equal(active,signal);assert.deepEqual(JSON.parse(content),input);yield {kind:'done',reason:'no-source'}}}

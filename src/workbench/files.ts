@@ -1,9 +1,11 @@
 /** 工作台只操作会话工作目录，通过宿主文件系统保留沙箱和版本检查。 */
 import { addAbortListener } from 'node:events'
+import { randomUUID } from 'node:crypto'
+import { setImmediate } from 'node:timers/promises'
 import { z } from 'zod'
 import type { FileSystem, FsTarget } from '@deepseek-ai/dsh-fs'
 import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
-import { INDEX_DIRECTORY, ProjectIndex, indexEntries } from './project-index.js'
+import { INDEX_DIRECTORY, indexEntries } from './project-index.js'
 import { describeLargeFile, FILE_BLOCK_BYTES, largeBlockSchema, largeChangesSchema, largeFileVersion, largeText, readLargeBlock, rewriteLargeFile, saveLargeBlocks } from './large-file.js'
 import { decodeFile, encodeFile, encodingSchema, signature, textDecoder } from './text-encoding.js'
 import type { FileEncoding } from './text-encoding.js'
@@ -12,12 +14,20 @@ import type { LargeLineLocation } from './large-lines.js'
 import { formatJson, jsonStyleSchema } from './json-format.js'
 import type { LargeBlock, LargeFileInfo } from './large-file.js'
 import type { IndexEntry } from './project-index.js'
+import { ProjectIndexSet } from './project-index-set.js'
+import { ProjectDirectories } from './project-directories.js'
+import type { ProjectChange, WatchProject } from './project-directories.js'
 
 export const MAX_FILE_BYTES: number = 2 * 1024 * 1024
 const jsonLineEnding = (text: string): string => text.match(/\r\n|\n|\r/)?.[0] ?? '\n'
 const skipped = new Set(['.git', '.hg', '.svn', 'node_modules', '.env', '.venv', 'vendor', 'dist', 'build', 'coverage', '__pycache__', 'target'])
 const sourceExtension = /\.(?:[cm]?[jt]sx?|py|pyi|go|rs|c|h|cc|cpp|cxx|hpp|java|cs|kt|kts|swift|rb|php|sh|bash|zsh|json|ya?ml|html?|vue|svelte|css|scss|sql|md|toml)$/i
 export interface WorkbenchProject { files: string[]; truncated: boolean; cached?: Record<string, IndexEntry> }
+export interface ProjectFile { path: string; version?: string; cached?: IndexEntry }
+export type ProjectSnapshotEvent =
+  | { kind: 'files'; files: ProjectFile[] }
+  | { kind: 'removed'; paths: string[] }
+  | { kind: 'done'; revision: string; reset: boolean }
 export const pathSchema: z.ZodString = z.string().max(4096).refine(value => !value.includes('\\') && !value.includes('\0') && !value.startsWith('/') && !/^[a-z]:/i.test(value) && !value.split('/').some(part => part === '..' || part === '.'), 'WORKBENCH_PATH')
 const saveSchema = z.object({ path: pathSchema.min(1), version: z.string().min(1).max(4096), text: z.string().refine(text => !text.includes('\0'), 'WORKBENCH_NOT_TEXT'), encoding: encodingSchema.optional() }).strict()
 
@@ -28,16 +38,50 @@ export interface WorkbenchEntry { name: string; path: string; type: 'file' | 'di
 
 export class WorkbenchFiles {
   private readonly lines: LargeFileLines
-  private readonly indexes = new Map<string, { result: Promise<ProjectIndex>; signal?: AbortSignal }>()
-  constructor(private readonly fs: FileSystem, private readonly rootOf: (sessionId: string, signal?: AbortSignal) => Promise<WorkbenchRoot>) { this.lines = new LargeFileLines(fs) }
+  private readonly indexes = new Map<string, { result: Promise<ProjectIndexSet>; signal?: AbortSignal }>()
+  private readonly directorySnapshots = new Map<string, ProjectDirectories>()
+  private readonly projectRevisions = new Map<string, { root: string; files: Map<string, string | undefined> }>()
+  constructor(private readonly fs: FileSystem, private readonly rootOf: (sessionId: string, signal?: AbortSignal) => Promise<WorkbenchRoot>,
+    private readonly watch: WatchProject | undefined = undefined) { this.lines = new LargeFileLines(fs) }
 
-  async index(root: WorkbenchRoot, signal: AbortSignal): Promise<ProjectIndex> {
+  private directories(root: FsTarget): ProjectDirectories | undefined {
+    if (!this.watch) return
+    const key = root.targetKey
+    const directories = this.directorySnapshots.get(key) ?? new ProjectDirectories(this.fs, root, this.watch, skipped)
+    this.directorySnapshots.delete(key)
+    this.directorySnapshots.set(key, directories)
+    if (this.directorySnapshots.size > 4) {
+      const oldest = this.directorySnapshots.keys().next().value!
+      this.directorySnapshots.get(oldest)?.dispose()
+      this.directorySnapshots.delete(oldest)
+    }
+    return directories
+  }
+
+  async *projectChanges(sessionId: string, signal: AbortSignal): AsyncGenerator<ProjectChange> {
+    const { root } = await this.locate(sessionId, '', signal)
+    const directories = this.directories(root)
+    if (directories) yield* directories.changes(signal)
+  }
+
+  invalidate(root: FsTarget, path: string, renamed = false): void {
+    this.directorySnapshots.get(root.targetKey)?.changed(path, renamed)
+  }
+
+  dispose(): void {
+    for (const directories of this.directorySnapshots.values()) directories.dispose()
+    this.directorySnapshots.clear()
+    this.indexes.clear()
+    this.projectRevisions.clear()
+  }
+
+  async index(root: WorkbenchRoot, signal: AbortSignal): Promise<ProjectIndexSet> {
     const { targetKey } = await this.fs.resolve(root.cwd, { signal }).catch((error: unknown) => { signal.throwIfAborted(); throw error })
     signal.throwIfAborted()
     let work = this.indexes.get(targetKey)
     if (!work || work.signal?.aborted) {
-      const result = ProjectIndex.open(this.fs, root, signal)
-      const entry: { result: Promise<ProjectIndex>; signal?: AbortSignal } = { result, signal }
+      const result = ProjectIndexSet.open(this.fs, root, signal)
+      const entry: { result: Promise<ProjectIndexSet>; signal?: AbortSignal } = { result, signal }
       work = entry
       void result.then(() => {
         // 请求只拥有正在读取的缓存。读取结束后，后续批次继续复用这份索引。
@@ -104,7 +148,10 @@ export class WorkbenchFiles {
 
   async list(sessionId: string, path: string, signal?: AbortSignal): Promise<{ entries: WorkbenchEntry[]; truncated: boolean }> {
     const { root, target } = await this.locate(sessionId, path, signal)
-    const entries = (await this.fs.listDir(target, signal)).flatMap(entry => (entry.type === 'file' || entry.type === 'directory') && this.fs.contains(root, entry.target)
+    const directories = this.directories(root), active = signal ?? new AbortController().signal
+    directories?.begin(false)
+    const listing = await (directories?.list(target, active) ?? this.fs.listDir(target, signal))
+    const entries = listing.flatMap(entry => (entry.type === 'file' || entry.type === 'directory') && this.fs.contains(root, entry.target)
       ? [{ name: entry.name, path: path ? `${path}/${entry.name}` : entry.name, type: entry.type, size: entry.size }] : [])
     entries.sort((a, b) => Number(b.type === 'directory') - Number(a.type === 'directory') || a.name.localeCompare(b.name))
     return { entries, truncated: false }
@@ -133,7 +180,9 @@ export class WorkbenchFiles {
   async saveLarge(sessionId: string, path: string, input: unknown, signal?: AbortSignal): Promise<{ version: string; size: number }> {
     const changes = largeChangesSchema.parse(input)
     const { root, target, policy } = await this.locate(sessionId, pathSchema.min(1).parse(path), signal)
-    return saveLargeBlocks(this.fs, root, target, policy, changes, signal)
+    const result = await saveLargeBlocks(this.fs, root, target, policy, changes, signal)
+    this.invalidate(root, path)
+    return result
   }
 
   async formatJson(sessionId: string, path: string, input: unknown, signal?: AbortSignal): Promise<JsonFormatResult> {
@@ -181,6 +230,7 @@ export class WorkbenchFiles {
         yield bytes
       }
     }, signal)
+    this.invalidate(root, path)
     if (!output) return { ...result, large: { size: result.size, blockBytes: FILE_BLOCK_BYTES, writable: true, ...(encoding === 'utf8' ? {} : { encoding }) } }
     const text = output.join('')
     return { ...result, text: encoding === 'utf16le' || encoding === 'utf16be' ? text.slice(1) : text, encoding }
@@ -212,18 +262,87 @@ export class WorkbenchFiles {
       const bytes = encodeFile(input.text, input.encoding)
       if (bytes.length > MAX_FILE_BYTES) throw new Error('WORKBENCH_FILE_SIZE')
       const result = await rewriteLargeFile(this.fs, root, target, policy, input.version, async function* () { yield bytes }, signal)
+      this.invalidate(root, input.path)
       return { path: input.path, text: input.text, version: result.version, encoding: input.encoding }
     }
     if (Buffer.byteLength(input.text) > MAX_FILE_BYTES) throw new Error('WORKBENCH_FILE_SIZE')
     const result = await this.fs.writeText(target, input.text, { kind: 'replaceIfVersion', version: info.version }, signal, policy)
+    this.invalidate(root, input.path)
     return { path: input.path, text: input.text, version: result.version }
   }
 
-  async project(sessionId: string, signal?: AbortSignal): Promise<WorkbenchProject> {
-    const { root } = await this.locate(sessionId, '', signal)
-    const options = await this.rootOf(sessionId, signal), active = signal ?? new AbortController().signal
-    const cache = await this.index(options, active), cached: Record<string, IndexEntry> = Object.create(null)
-    const queue = [{ target: root, path: '' }], seen = new Set([root.targetKey]), files: string[] = []
+  async project(sessionId: string, signal?: AbortSignal, force = false): Promise<WorkbenchProject> {
+    const active = signal ?? new AbortController().signal
+    const { files, cache } = await this.projectListing(sessionId, active, force)
+    const cached: Record<string, IndexEntry> = Object.create(null)
+    for (const [path, version] of files) {
+      const entry = cache.get(path, version)
+      if (entry?.symbols) cached[path] = entry
+    }
+    return { files: [...files.keys()], truncated: false, ...(Object.keys(cached).length ? { cached } : {}) }
+  }
+
+  async *projectSnapshot(sessionId: string, previous: string | undefined, force: boolean, signal: AbortSignal): AsyncGenerator<ProjectSnapshotEvent> {
+    const { root, options, files, cache } = await this.projectListing(sessionId, signal, force)
+    const known = previous === undefined ? undefined : this.projectRevisions.get(previous)
+    const base = known?.root === root.targetKey ? known.files : undefined
+    if (base === files) {
+      this.projectRevisions.delete(previous!)
+      this.projectRevisions.set(previous!, known!)
+      yield { kind: 'done', revision: previous!, reset: false }
+      return
+    }
+    let batch: ProjectFile[] = [], bytes = 0, checked = 0
+    for (const [path, version] of files) {
+      signal.throwIfAborted()
+      if (++checked % 1024 === 0) await setImmediate(undefined, { signal })
+      if (version !== undefined && base?.get(path) === version) continue
+      const entry = cache.get(path, version), cached = entry?.symbols ? entry : undefined
+      const size = (path.length + (version?.length ?? 0)) * 3 + 80 + (cached ? 896 + cached.symbols!.reduce((sum, symbol) => sum + 100 + symbol.name.length * 6, 0) : 0)
+      if (batch.length && bytes + size > 256 * 1024) {
+        yield { kind: 'files', files: batch }
+        batch = []; bytes = 0
+      }
+      batch.push({ path, version, cached }); bytes += size
+    }
+    if (batch.length) yield { kind: 'files', files: batch }
+    if (base) {
+      let paths: string[] = []
+      for (const [path, version] of base) {
+        signal.throwIfAborted()
+        if (++checked % 1024 === 0) await setImmediate(undefined, { signal })
+        if (files.has(path)) continue
+        cache.forgetRemoved(path, version)
+        paths.push(path)
+        if (paths.length < 256) continue
+        yield { kind: 'removed', paths }
+        paths = []
+      }
+      if (paths.length) yield { kind: 'removed', paths }
+    }
+    signal.throwIfAborted()
+    cache.retryWrite(options, signal)
+    const revision = base && !bytes && files.size === base.size ? previous! : randomUUID()
+    this.projectRevisions.delete(revision)
+    this.projectRevisions.set(revision, { root: root.targetKey, files })
+    if (this.projectRevisions.size > 8) this.projectRevisions.delete(this.projectRevisions.keys().next().value!)
+    yield { kind: 'done', revision, reset: !base }
+  }
+
+  private async projectListing(sessionId: string, active: AbortSignal, force: boolean): Promise<{
+    root: FsTarget; options: WorkbenchRoot; files: Map<string, string | undefined>; cache: ProjectIndexSet
+  }> {
+    const options = await this.rootOf(sessionId, active), root = await this.fs.resolve(options.cwd, { signal: active })
+    const cache = await this.index(options, active)
+    const directories = this.directories(root)
+    directories?.begin(force)
+    if (directories?.files) {
+      cache.retryWrite(options, active)
+      return { root, options, files: directories.files, cache }
+    }
+    const generation = directories?.generation
+    const queue = [{ target: root, path: '' }], seen = new Set([root.targetKey]), files = new Map<string, string | undefined>()
+    const visited = new Set<string>()
     const stopReads = new AbortController(), readSignal = AbortSignal.any([active, stopReads.signal])
     const pending = new Map<string, Promise<{ entries: Awaited<ReturnType<FileSystem['listDir']>> } | { error: unknown }>>()
     const directoryLookahead = 4
@@ -234,7 +353,8 @@ export class WorkbenchFiles {
         for (const folder of queue.slice(-directoryLookahead).reverse()) {
           if (pending.size === directoryLookahead) break
           if (pending.has(folder.target.targetKey)) continue
-          pending.set(folder.target.targetKey, this.fs.listDir(folder.target, readSignal).then(entries => ({ entries }), (error: unknown) => ({ error })))
+          const reading = directories?.list(folder.target, readSignal) ?? this.fs.listDir(folder.target, readSignal)
+          pending.set(folder.target.targetKey, reading.then(entries => ({ entries }), (error: unknown) => ({ error })))
         }
         const folder = queue.pop()!
         const result = await pending.get(folder.target.targetKey)!
@@ -242,6 +362,7 @@ export class WorkbenchFiles {
         active.throwIfAborted()
         if ('error' in result) throw result.error
         const { entries } = result
+        visited.add(folder.path)
         // 虚拟环境可以取任意目录名，按 Python 的环境标记识别，避免索引依赖副本。
         if (folder.path && entries.some(entry => entry.name === 'pyvenv.cfg' && entry.type === 'file')) continue
         for (const entry of entries) {
@@ -252,14 +373,14 @@ export class WorkbenchFiles {
           if (entry.type === 'directory' && !seen.has(entry.target.targetKey)) {
             seen.add(entry.target.targetKey); queue.push({ target: entry.target, path })
           } else if (entry.type === 'file' && sourceExtension.test(entry.name) && (entry.size ?? 0) <= MAX_FILE_BYTES) {
-            files.push(path)
-            const found = cache.get(path, entry.version)
-            if (found?.symbols) cached[path] = found
+            files.set(path, entry.version)
           }
         }
       }
     } finally { stopReads.abort() }
+    await cache.prepare(root, files.size, active)
     cache.retryWrite(options, active)
-    return { files, truncated: false, ...(Object.keys(cached).length ? { cached } : {}) }
+    if (generation !== undefined) directories?.finish(generation, visited, files)
+    return { root, options, files, cache }
   }
 }

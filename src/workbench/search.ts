@@ -23,6 +23,7 @@ export async function* searchProject(fs: FileSystem, files: WorkbenchFiles, root
   const scope = searchPathFilter(input), buffers = new Set(input.buffers)
   const cache = await files.index(root, signal), retained = new Set<string>()
   const base = await fs.resolve(root.cwd, { signal }), queue: { target: FsTarget; path: string }[] = [{ target: base, path: '' }], seen = new Set([base.targetKey])
+  await cache.prepare(base, 0, signal)
   let scanned = 0, skipped = 0, largeSkipped = 0, changedSkipped = 0
   const stopReads = new AbortController(), readSignal = AbortSignal.any([signal, stopReads.signal])
   const pendingDirectories = new Map<number, Promise<{ entries: Awaited<ReturnType<FileSystem['listDir']>> } | { error: unknown }>>()

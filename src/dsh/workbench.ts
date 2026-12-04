@@ -2,7 +2,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
-import type {} from '@deepseek-ai/dsh-fs'
+import type { FsTarget } from '@deepseek-ai/dsh-fs'
 import type {} from '@deepseek-ai/dsh-sandbox-policy'
 import type { Session } from '@deepseek-ai/dsh-session'
 import { z } from 'zod'
@@ -10,6 +10,9 @@ import type { LargeLineLocation } from '../workbench/large-lines.js'
 import type { LargeBlock, LargeFileInfo } from '../workbench/large-file.js'
 import { WorkbenchFiles, MAX_FILE_BYTES } from '../workbench/files.js'
 import type { JsonFormatResult, WorkbenchEntry, WorkbenchFile, WorkbenchRoot, WorkbenchProject } from '../workbench/files.js'
+import type { ProjectSnapshotEvent } from '../workbench/files.js'
+import { watchProject } from '../workbench/project-directories.js'
+import type { ProjectChange } from '../workbench/project-directories.js'
 import { INDEX_BYTES } from '../workbench/project-index.js'
 import { parseAssistant, assistantRequest, assistantResponse } from '../workbench/assistant.js'
 import type { AssistantEvent, WorkbenchModel } from '../workbench/assistant.js'
@@ -41,6 +44,7 @@ import type { BrowserAvailability, BrowserCommandResult, BrowserEvent } from '..
 const sessionSchema = z.string().min(1).max(256)
 const requestSchema = z.string().max(2 * 1024 * 1024 + 16000)
 const saveRequestSchema = z.string().max(MAX_FILE_BYTES * 6 + 16384)
+const projectSnapshotSchema = z.object({ revision: z.string().uuid().optional(), force: z.boolean() }).strict()
 const ASSISTANT_TIMEOUT_MS = 10 * 60 * 1000
 
 export class SuperCodeWorkbench extends TypertRemoteService {
@@ -56,7 +60,7 @@ export class SuperCodeWorkbench extends TypertRemoteService {
   constructor(ctx: Context) {
     super(ctx, 'superCodeWorkbench')
     this.browser = new WorkbenchBrowser(ctx)
-    this.files = new WorkbenchFiles(ctx.fs, (id, signal) => this.rootOf(id, signal))
+    this.files = new WorkbenchFiles(ctx.fs, (id, signal) => this.rootOf(id, signal), watchProject)
     this.fileHistory = new FileHistory(ctx.fs)
     ctx.inject(['llm'], owner => {
       const lifetime = new AbortController(), runtime = { llm: owner.llm, signal: lifetime.signal }
@@ -70,7 +74,7 @@ export class SuperCodeWorkbench extends TypertRemoteService {
       const service = new WorkbenchDirectory(owner); this.directories = service
       owner.effect(() => () => { if (this.directories === service) this.directories = undefined })
     })
-    ctx.effect(() => () => { this.lifetime.abort(); this.windows.dispose(); return this.fileHistory.dispose() })
+    ctx.effect(() => () => { this.lifetime.abort(); this.files.dispose(); this.windows.dispose(); return this.fileHistory.dispose() })
   }
 
   private async sessionOf(sessionId: string, signal?: AbortSignal): Promise<Session> {
@@ -92,19 +96,20 @@ export class SuperCodeWorkbench extends TypertRemoteService {
     return resolved.agent.session
   }
 
-  private async rootOf(sessionId: string, signal?: AbortSignal): Promise<WorkbenchRoot> {
+  private async rootOf(sessionId: string, signal?: AbortSignal): Promise<WorkbenchRoot & { target: FsTarget }> {
     signal = AbortSignal.any([...(signal ? [signal] : []), this.lifetime.signal])
     const session = await this.sessionOf(sessionId, signal)
     if (!session.header.cwd) throw new Error('WORKBENCH_WORKSPACE')
+    let target: FsTarget
     try {
-      const root = await this.ctx.fs.resolve(session.header.cwd, { signal })
-      if ((await this.ctx.fs.stat(root, signal))?.type !== 'directory') throw new Error('WORKBENCH_DIRECTORY_MISSING')
+      target = await this.ctx.fs.resolve(session.header.cwd, { signal })
+      if ((await this.ctx.fs.stat(target, signal))?.type !== 'directory') throw new Error('WORKBENCH_DIRECTORY_MISSING')
     } catch (error) {
       if (['ENOENT', 'ENOTDIR', 'FS_NOT_FOUND'].includes((error as { code?: string }).code || '')) throw new Error('WORKBENCH_DIRECTORY_MISSING')
       throw error
     }
     signal.throwIfAborted()
-    return { cwd: session.header.cwd, policy: this.ctx.sandboxPolicy.resolve({ session }) }
+    return { cwd: session.header.cwd, policy: this.ctx.sandboxPolicy.resolve({ session }), target }
   }
 
   private llmOf(): { llm: Context['llm']; signal: AbortSignal } {
@@ -190,7 +195,18 @@ export class SuperCodeWorkbench extends TypertRemoteService {
   @Remote
   async project(sessionId: string, signal: AbortSignal): Promise<WorkbenchProject & { deferredIndexWrite: boolean }> {
     signal.throwIfAborted()
-    return { ...await this.files.project(sessionId, AbortSignal.any([signal, this.lifetime.signal])), deferredIndexWrite: true }
+    return { ...await this.files.project(sessionId, AbortSignal.any([signal, this.lifetime.signal]), true), deferredIndexWrite: true }
+  }
+
+  @Remote({ mode: 'stream' })
+  async *projectSnapshot(sessionId: string, content: string, signal: AbortSignal): AsyncGenerator<ProjectSnapshotEvent> {
+    const { revision, force } = projectSnapshotSchema.parse(JSON.parse(z.string().max(128).parse(content)))
+    yield* this.files.projectSnapshot(sessionId, revision, force, AbortSignal.any([signal, this.lifetime.signal]))
+  }
+
+  @Remote({ mode: 'stream' })
+  async *projectChanges(sessionId: string, signal: AbortSignal): AsyncGenerator<ProjectChange> {
+    yield* this.files.projectChanges(sessionId, AbortSignal.any([signal, this.lifetime.signal]))
   }
 
   @Remote
@@ -224,7 +240,12 @@ export class SuperCodeWorkbench extends TypertRemoteService {
   async fileOperation(sessionId: string, content: string, signal: AbortSignal): Promise<FileOperationResult> {
     signal.throwIfAborted()
     const input: unknown = JSON.parse(z.string().max(4 * Math.ceil(MAX_IMPORT_BYTES / 3) + 32768).parse(content))
-    return this.fileHistory.run(await this.rootOf(sessionId, signal), input, AbortSignal.any([signal, this.lifetime.signal]))
+    const active = AbortSignal.any([signal, this.lifetime.signal]), options = await this.rootOf(sessionId, active)
+    const result = await this.fileHistory.run(options, input, active)
+    if (result.token || result.paths?.length) {
+      for (const path of result.paths ?? [result.path, result.previousPath]) if (path !== undefined) this.files.invalidate(options.target, path, true)
+    }
+    return result
   }
 
   @Remote

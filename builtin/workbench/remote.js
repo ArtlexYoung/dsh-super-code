@@ -1,11 +1,16 @@
 const schema = { parse(value) { if (typeof value !== 'string') throw new Error('Expected string'); return value; } };
 const codec = { mode: 'strict', typeSymbol: 'string', schema, create: () => schema };
-export const descriptors = Object.entries({ browserAvailability: ['sessionId'], browserConnect: ['sessionId'], browserCommand: ['sessionId', 'id', 'content'], browserFrames: ['sessionId', 'id'], list: ['sessionId', 'path'], read: ['sessionId', 'path'], openFile: ['sessionId', 'path'], openEncodedFile: ['sessionId', 'path', 'encoding'], largeBlock: ['sessionId', 'path', 'content'], largeLine: ['sessionId', 'path', 'content'], saveLarge: ['sessionId', 'path', 'content'], formatJson: ['sessionId', 'path', 'content'], save: ['sessionId', 'content'], project: ['sessionId'], storeIndex: ['sessionId', 'content'], environments: ['sessionId', 'content'], languageSources: ['sessionId', 'content'], searchProject: ['sessionId', 'content'], fileOperation: ['sessionId', 'content'], directory: ['sessionId'], recoverDirectory: ['sessionId', 'content'], assist: ['sessionId', 'content'], translate: ['sessionId', 'content'], models: ['sessionId'], fonts: ['sessionId'], git: ['sessionId', 'content'], reading: ['sessionId', 'content'], openWindow: ['sessionId', 'native'], windowEvents: ['sessionId', 'id'], windowMessage: ['sessionId', 'id', 'content'], closeWindow: ['sessionId', 'id'] }).map(([method, names]) => ({
+export const descriptors = Object.entries({ browserAvailability: ['sessionId'], browserConnect: ['sessionId'], browserCommand: ['sessionId', 'id', 'content'], browserFrames: ['sessionId', 'id'], list: ['sessionId', 'path'], read: ['sessionId', 'path'], openFile: ['sessionId', 'path'], openEncodedFile: ['sessionId', 'path', 'encoding'], largeBlock: ['sessionId', 'path', 'content'], largeLine: ['sessionId', 'path', 'content'], saveLarge: ['sessionId', 'path', 'content'], formatJson: ['sessionId', 'path', 'content'], save: ['sessionId', 'content'], project: ['sessionId'], projectSnapshot: ['sessionId', 'content'], projectChanges: ['sessionId'], storeIndex: ['sessionId', 'content'], environments: ['sessionId', 'content'], languageSources: ['sessionId', 'content'], searchProject: ['sessionId', 'content'], fileOperation: ['sessionId', 'content'], directory: ['sessionId'], recoverDirectory: ['sessionId', 'content'], assist: ['sessionId', 'content'], translate: ['sessionId', 'content'], models: ['sessionId'], fonts: ['sessionId'], git: ['sessionId', 'content'], reading: ['sessionId', 'content'], openWindow: ['sessionId', 'native'], windowEvents: ['sessionId', 'id'], windowMessage: ['sessionId', 'id', 'content'], closeWindow: ['sessionId', 'id'] }).map(([method, names]) => ({
   id: `dsh-super-code:superCodeWorkbench/${method}`, service: 'superCodeWorkbench', namespace: 'superCodeWorkbench', method,
-  ...(['assist', 'translate', 'git', 'reading', 'searchProject', 'languageSources', 'windowEvents', 'browserFrames'].includes(method) ? { mode: 'stream' } : {}),
+  ...(['assist', 'translate', 'git', 'reading', 'projectSnapshot', 'projectChanges', 'searchProject', 'languageSources', 'windowEvents', 'browserFrames'].includes(method) ? { mode: 'stream' } : {}),
   invocation: { kind: 'direct' }, parameters: names.map(name => ({ name, wire: name, source: 'json', codec })),
   cancellation: { parameter: 'signal' }, result: { mode: 'src-json' },
 }));
+
+function missingStream(error) {
+  return ['gateway/invocation-unavailable', 'gateway/definition-unavailable', 'gateway/method-unavailable'].includes(error?.code) ||
+    /no active Remote method exports this endpoint|strict definition was withdrawn/.test(error?.message ?? '');
+}
 
 export function workspaceApi(remote, sessionId) {
   async function call(method, args, signal) {
@@ -61,6 +66,32 @@ export function workspaceApi(remote, sessionId) {
     read: (path, signal) => call('read', [path], signal),
     save: (content, signal) => call('save', [JSON.stringify(content)], signal),
     project: signal => call('project', [], signal),
+    async *projectSnapshot(content, signal) {
+      if (typeof remote.projectSnapshot !== 'function') return;
+      let started = false, finished = false;
+      try {
+        for await (const event of remote.projectSnapshot(sessionId, JSON.stringify(content), signal)) {
+          signal?.throwIfAborted();
+          if (finished) throw new Error('WORKBENCH_REMOTE');
+          started = true;
+          finished = event.kind === 'done';
+          yield event;
+        }
+      } catch (error) {
+        signal?.throwIfAborted();
+        if (!started && missingStream(error)) return;
+        throw error;
+      }
+      if (!finished) throw new Error('WORKBENCH_REMOTE');
+    },
+    async *projectChanges(signal) {
+      if (typeof remote.projectChanges !== 'function') return;
+      try { yield* remote.projectChanges(sessionId, signal); }
+      catch (error) {
+        signal?.throwIfAborted();
+        if (!missingStream(error)) throw error;
+      }
+    },
     storeIndex: (entries, signal) => call('storeIndex', [typeof entries === 'string' ? entries : JSON.stringify(entries)], signal),
     environments: (paths, signal) => call('environments', [JSON.stringify(paths)], signal),
     async *languageSources(content, signal) {

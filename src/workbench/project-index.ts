@@ -8,7 +8,10 @@ const OWNER = 'dsh-super-code-workbench'
 export const INDEX_DIRECTORY = '.dsh-super-code/index'
 const CACHE_PATH = `${INDEX_DIRECTORY}/workbench-v3.json`
 const FORMAT = 3
-const ENTRY_BYTES = INDEX_BYTES - 1024
+const PARTITION_FORMAT = 4
+export const INDEX_PARTITIONS = 32
+export const PARTITION_BYTES: number = 4 * 1024 * 1024
+const HEADER_BYTES = 1024
 const FILTER_WORDS = 64
 const MAX_FILTER_WORD = 0xffffffff
 const MAX_SYMBOL_CHARS = 2 * 1024 * 1024
@@ -55,13 +58,30 @@ function validPackedSymbols(value: unknown): value is PackedSymbol[] {
 const packedEntry = z.tuple([path, version, z.custom<number[]>(validFilter), key.nullable(), z.custom<PackedSymbol[]>(validPackedSymbols).nullable()])
   .refine(([, , , key, symbols]) => (key === null) === (symbols === null))
 type PackedEntry = z.infer<typeof packedEntry>
-const envelope = z.object({ owner: z.literal(OWNER), format: z.literal(FORMAT), root: z.string(), checksum: z.string(), entries: z.array(packedEntry) }).strict()
+const packedFilter = z.string().length(344).regex(/^[A-Za-z0-9+/]{342}==$/)
+const partitionEntry = z.tuple([path, version, packedFilter, key.nullable(), z.custom<PackedSymbol[]>(validPackedSymbols).nullable()])
+  .refine(([, , , key, symbols]) => (key === null) === (symbols === null))
+type PartitionEntry = z.infer<typeof partitionEntry>
+const envelopeHeader = { owner: z.literal(OWNER), root: z.string(), checksum: z.string() }
+const envelope = z.object({ ...envelopeHeader, format: z.literal(FORMAT), entries: z.array(packedEntry) }).strict()
+const partitionEnvelope = z.object({ ...envelopeHeader, format: z.literal(PARTITION_FORMAT), partition: z.number().int().nonnegative(), entries: z.array(partitionEntry) }).strict()
 const digest = (text: string): string => createHash('sha256').update(text).digest('hex')
+export const partitionName = (partition: number): string => `workbench-v4-${partition}.json`
 const pack = ({ path, version, filter, key, symbols }: IndexEntry): PackedEntry => [path, version, filter, key ?? null,
   symbols?.map(({ name, offset, line, character, kind }) => [name, offset, line, character, symbolKinds.indexOf(kind)]) ?? null]
 function unpack([path, version, filter, key, symbols]: PackedEntry): IndexEntry {
   if (key === null || symbols === null) return { path, version, filter }
   return { path, version, filter, key, symbols: symbols.map(([name, offset, line, character, kind]) => ({ name, offset, line, character, kind: symbolKinds[kind]! })) }
+}
+function packPartition(entry: PackedEntry): PartitionEntry {
+  const [path, version, filter, key, symbols] = entry
+  const bytes = Buffer.allocUnsafe(FILTER_WORDS * 4)
+  filter.forEach((word, index) => bytes.writeUInt32LE(word, index * 4))
+  return [path, version, bytes.toString('base64'), key, symbols]
+}
+function unpackPartition([path, version, filter, key, symbols]: PartitionEntry): IndexEntry {
+  const bytes = Buffer.from(filter, 'base64')
+  return unpack([path, version, Array.from({ length: FILTER_WORDS }, (_, index) => bytes.readUInt32LE(index * 4)), key, symbols])
 }
 
 /** 缓存只拥有元数据；读取失败或预算不足均回到完整扫描。 */
@@ -75,25 +95,32 @@ export class ProjectIndex {
   private writable = true
   private version?: FsVersion
   private pending: Promise<unknown> = Promise.resolve()
-  private constructor(private readonly fs: FileSystem, private readonly base: FsTarget, private readonly target: FsTarget) {}
+  private constructor(private readonly fs: FileSystem, private readonly base: FsTarget, private readonly target: FsTarget,
+    private readonly cachePath: string, private readonly limit: number, private readonly partition?: number) {}
 
-  static async open(fs: FileSystem, root: WorkbenchRoot, signal: AbortSignal): Promise<ProjectIndex> {
+  static async open(fs: FileSystem, root: WorkbenchRoot, signal: AbortSignal, partition?: number): Promise<ProjectIndex> {
     const base = await fs.resolve(root.cwd, { signal })
+    const cachePath = partition === undefined ? CACHE_PATH : `${INDEX_DIRECTORY}/${partitionName(partition)}`
+    const limit = partition === undefined ? INDEX_BYTES : PARTITION_BYTES
     let target
-    try { target = await fs.resolve(CACHE_PATH, { cwd: fs.processPath(base), signal }) }
-    catch { signal.throwIfAborted(); const index = new ProjectIndex(fs, base, base); index.writable = false; return index }
-    const index = new ProjectIndex(fs, base, target)
+    try { target = await fs.resolve(cachePath, { cwd: fs.processPath(base), signal }) }
+    catch { signal.throwIfAborted(); const index = new ProjectIndex(fs, base, base, cachePath, limit, partition); index.writable = false; return index }
+    const index = new ProjectIndex(fs, base, target, cachePath, limit, partition)
     if (!fs.contains(base, target)) { index.writable = false; return index }
     try {
       const info = await fs.stat(target, signal)
       if (!info) return index
       index.writable = false
-      if (info.type !== 'file' || info.size !== undefined && info.size > INDEX_BYTES) return index
-      const text = new TextDecoder('utf8', { fatal: true }).decode(await fs.readBytes(target, signal, INDEX_BYTES))
+      if (info.type !== 'file' || info.size !== undefined && info.size > limit) return index
+      const text = new TextDecoder('utf8', { fatal: true }).decode(await fs.readBytes(target, signal, limit))
       signal.throwIfAborted()
-      const parsed = envelope.safeParse(JSON.parse(text))
+      const value: unknown = JSON.parse(text)
+      const parsed = partition === undefined ? envelope.safeParse(value) : partitionEnvelope.safeParse(value)
       if (!parsed.success || parsed.data.root !== digest(base.targetKey) || parsed.data.checksum !== digest(JSON.stringify(parsed.data.entries))) return index
-      for (const item of parsed.data.entries) index.set(unpack(item))
+      if ('partition' in parsed.data) {
+        if (parsed.data.partition !== partition) return index
+        for (const item of parsed.data.entries) index.set(unpackPartition(item))
+      } else for (const item of parsed.data.entries) index.set(unpack(item))
       index.version = info.version; index.writable = true; index.dirty = false
     } catch { signal.throwIfAborted(); index.writable = false }
     return index
@@ -108,12 +135,14 @@ export class ProjectIndex {
     const old = this.entries.get(value.path)
     // 搜索更新过滤器时保留同版本的符号，版本变化则一起失效。
     const next = old?.entry.version === value.version ? { ...old.entry, ...value } : value
-    const serialized = JSON.stringify(pack(next)), bytes = Buffer.byteLength(serialized) + 1
+    const packed = pack(next)
+    const serialized = JSON.stringify(this.partition === undefined ? packed : packPartition(packed)), bytes = Buffer.byteLength(serialized) + 1
+    const entryLimit = this.limit - HEADER_BYTES
     if (old?.serialized === serialized) return
     // 已缓存的符号占满预算时，继续接纳新文件会导致每次重开都淘汰上一轮的命中项。
-    if (this.symbolBytes - (old?.entry.symbols ? old.bytes : 0) + bytes > ENTRY_BYTES) return
+    if (this.symbolBytes - (old?.entry.symbols ? old.bytes : 0) + bytes > entryLimit) return
     if (old) this.remove(value.path)
-    while (this.bytes + bytes > ENTRY_BYTES) this.remove(this.filters.values().next().value!)
+    while (this.bytes + bytes > entryLimit) this.remove(this.filters.values().next().value!)
     this.entries.set(value.path, { entry: next, serialized, bytes })
     if (next.symbols) this.symbolBytes += bytes
     else this.filters.add(value.path)
@@ -127,8 +156,12 @@ export class ProjectIndex {
     this.dirty = true
   }
 
-  retain(paths: Set<string>): void {
+  retain(paths: Pick<ReadonlySet<string>, 'has'>): void {
     for (const path of this.entries.keys()) if (!paths.has(path)) this.remove(path)
+  }
+
+  forgetVersion(path: string, version: string | undefined): void {
+    if (version !== undefined && this.entries.get(path)?.entry.version === version) this.remove(path)
   }
 
   deferWrite(): void {
@@ -146,10 +179,11 @@ export class ProjectIndex {
       if (!this.dirty) return true
       try {
         if (root.policy?.mode === 'workspace-write' && !this.fs.contains(await this.fs.resolve(root.policy.workspaceRoot, { signal }), this.target)) return false
-        const target = await this.fs.resolve(CACHE_PATH, { cwd: this.fs.processPath(this.base), signal })
+        const target = await this.fs.resolve(this.cachePath, { cwd: this.fs.processPath(this.base), signal })
         if (target.targetKey !== this.target.targetKey || !this.fs.contains(this.base, target)) return false
         const entries = `[${Array.from(this.entries.values(), value => value.serialized).join(',')}]`
-        const header = JSON.stringify({ owner: OWNER, format: FORMAT, root: digest(this.base.targetKey), checksum: digest(entries) })
+        const header = JSON.stringify({ owner: OWNER, root: digest(this.base.targetKey), checksum: digest(entries),
+          ...(this.partition === undefined ? { format: FORMAT } : { format: PARTITION_FORMAT, partition: this.partition }) })
         const content = `${header.slice(0, -1)},"entries":${entries}}`
         this.dirty = false
         this.writePending = false

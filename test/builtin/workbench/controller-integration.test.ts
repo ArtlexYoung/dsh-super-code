@@ -98,6 +98,45 @@ for (const action of ['createFile', 'createDirectory', 'copy'] as const) test(`�
   assert.equal(await read('folder/main.ts'), 'original')
 })
 
+test('重开工作台保留未落盘的索引，同步时只读取改过的文件并移除已删除的符号', async t => {
+  const { root, files, api, create, write } = await fixture(t, {
+    'a.ts': 'export const original = 1', 'b.ts': 'export const retained = 2', 'c.ts': 'export const removed = 3',
+  })
+  const reads: string[] = []
+  const workbench = await create({
+    projectSnapshot: ({ revision, force }: { revision?: string; force: boolean }, signal: AbortSignal) => files.projectSnapshot('demo', revision, force, signal),
+    read: (path: string, signal?: AbortSignal) => { reads.push(path); return api.read(path, signal) },
+  })
+  assert.deepEqual(reads.splice(0).sort(), ['a.ts', 'b.ts', 'c.ts'])
+  workbench.detach()
+  await workbench.attach({}, {})
+  await waitFor(() => !workbench.snapshot().indexing, '重开后索引可用')
+  assert.deepEqual(reads, [])
+  assert.equal(workbench.index.declarations('b.ts')[0].name, 'retained')
+
+  await write('a.ts', 'export const updated = 10')
+  await rm(join(root, 'c.ts'))
+  await workbench.refresh()
+  assert.deepEqual(reads.splice(0), ['a.ts'])
+  assert.equal(workbench.index.declarations('a.ts')[0].name, 'updated')
+  assert.equal(workbench.index.declarations('b.ts')[0].name, 'retained')
+  assert.equal(workbench.index.files.has('c.ts'), false)
+
+  await workbench.visit({ file: 'b.ts' })
+  workbench.index.remove('b.ts')
+  reads.length = 0
+  await workbench.refresh()
+  assert.equal(workbench.index.declarations('b.ts')[0].name, 'retained')
+  assert.deepEqual(reads, [], '版本匹配时索引直接复用已打开缓冲的正文')
+
+  edit(workbench, 0, text(workbench).length, 'export const draft = 42')
+  reads.length = 0
+  await workbench.refresh()
+  assert.equal(text(workbench), 'export const draft = 42')
+  assert.equal(workbench.index.declarations('b.ts')[0].name, 'draft')
+  assert.deepEqual(reads, [])
+})
+
 test('同项目另一视图在回收目录的撤销和重做后恢复目录树及文件名搜索', async t => {
   const { create } = await fixture(t, { 'folder/main.ts': 'original' }), first = await create(), second = await create()
   await second.list('folder'); second.files.activate(true)

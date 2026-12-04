@@ -9,6 +9,7 @@ import { chromium, webkit } from 'playwright';
 import { Context } from '@deepseek-ai/cordis';
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local';
 import { WorkbenchFiles } from '../../../../src/workbench/files.ts';
+import { watchProject } from '../../../../src/workbench/project-directories.ts';
 import { validationRoot } from '../../../validation-root.ts';
 
 const repo=fileURLToPath(new URL('../../../../',import.meta.url));
@@ -16,13 +17,28 @@ await mkdir(validationRoot,{recursive:true});
 const root=await mkdtemp(join(validationRoot,'browser-index-')),ctx=new Context();
 await ctx.plugin(LocalFileSystem,{cwd:root});
 const createFiles=()=>new WorkbenchFiles(ctx.fs,async()=>({cwd:root}));
-let files=createFiles(),reads=[];
+let files=createFiles(),reads=[], incrementalFiles;
 const texts={'main.ts':"import {run} from './right';\nrun(1);",'right.ts':'/** 计算值。 */\nexport function run(value: number) {return value+1;}', 'other.ts':'export const unrelated = "source-body-private";'};
 for(const[path,text]of Object.entries(texts))await writeFile(join(root,path),text);
 const fixture=`import{createWorkbench}from'./builtin/workbench/controller.js';import{analyze}from'./builtin/workbench/analysis/index.js';
 let calls=0,stored=0;const reads=[],stores=[];const api={list:async()=>({entries:[],truncated:false}),fileOperation:async()=>({path:'/demo'}),project:async signal=>(await fetch('/project',{signal})).json(),
 read:async(path,signal)=>{reads.push({path,signal});return (await fetch('/read?path='+encodeURIComponent(path),{signal})).json()},
 storeIndex:async(content,signal)=>{stores.push({content,signal});const result=await (await fetch('/store',{method:'POST',body:content,signal})).json();stored++;return result}};
+async function* stream(path,signal){
+  const result=await fetch(path,{signal}), reader=result.body.pipeThrough(new TextDecoderStream()).getReader();
+  let pending='';
+  try{
+    while(true){
+      const {done,value}=await reader.read();if(done)break;
+      const lines=(pending+value).split('\\n');pending=lines.pop();
+      for(const line of lines)yield JSON.parse(line);
+    }
+  }finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
+}
+if(location.search==='?incremental'){
+  api.projectSnapshot=({revision,force},signal)=>stream('/snapshot?'+new URLSearchParams({revision:revision??'',force:String(force)}),signal);
+  api.projectChanges=signal=>stream('/changes',signal);
+}
 const c=createWorkbench(api,k=>k);const original=c.index.analyzer;c.index.analyzer=(...args)=>{calls++;return original(...args)};
 window.test={c,reads,stores,stored:()=>stored,calls:()=>calls,ready:c.attach(document.getElementById('editor'),document.body),dispose:()=>c.dispose()};`;
 const worker=await build({entryPoints:[join(repo,'builtin/workbench/analysis/worker.js')],bundle:true,write:false,format:'iife',platform:'browser'});
@@ -32,6 +48,17 @@ const server=createServer(async(req,res)=>{
   try{
     const url=new URL(req.url,'http://localhost');res.setHeader('content-type','application/json');
     if(url.pathname==='/project')res.end(JSON.stringify({...await files.project('demo'),deferredIndexWrite:true}));
+    else if(url.pathname==='/snapshot'||url.pathname==='/changes'){
+      const abort=new AbortController();res.on('close',()=>abort.abort());
+      const revision=url.searchParams.get('revision')||undefined;
+      const events=url.pathname==='/snapshot'
+        ? incrementalFiles.projectSnapshot('demo',revision,url.searchParams.get('force')==='true',abort.signal)
+        : incrementalFiles.projectChanges('demo',abort.signal);
+      res.setHeader('content-type','application/x-ndjson');
+      try{for await(const event of events)res.write(JSON.stringify(event)+'\n');}
+      catch(error){if(!abort.signal.aborted)throw error;}
+      finally{res.end();}
+    }
     else if(url.pathname==='/read'){const path=url.searchParams.get('path');reads.push(path);const gate=firstReadGate;firstReadGate=undefined;if(gate)await gate;res.end(JSON.stringify(await files.read('demo',path)))}
     else if(url.pathname==='/store'){
       const chunks=[];for await(const chunk of req)chunks.push(chunk);
@@ -185,6 +212,34 @@ try{
       ctx.fs.writeText = write;
       await page.evaluate(() => window.test?.dispose());
       await page.close();
+    }
+  });
+  await test('重新挂载工作台不读取源码，外部改动只刷新相关符号', async () => {
+    await rm(join(root, '.dsh-super-code'), { recursive: true, force: true });
+    for (const [path,text] of Object.entries(texts)) await writeFile(join(root,path),text);
+    incrementalFiles = files = new WorkbenchFiles(ctx.fs, async () => ({ cwd: root }), watchProject);
+    const page=await browser.newPage();
+    try {
+      await page.goto(`http://127.0.0.1:${server.address().port}/?incremental`);
+      await page.waitForFunction(() => window.test?.stored() === 1 && !window.test.c.snapshot().indexing);
+      reads = [];
+      await page.evaluate(async () => {
+        const { c } = window.test;
+        c.detach();
+        await c.attach(document.querySelector('#editor'), document.body);
+      });
+      await page.waitForFunction(() => window.test.c.snapshot().indexed === 3 && !window.test.c.snapshot().indexing);
+      assert.deepEqual(reads, []);
+      await writeFile(join(root,'right.ts'),'export function externalEdit() {}');
+      await page.waitForFunction(() => window.test.c.index.declarations('right.ts')[0]?.name === 'externalEdit');
+      assert.deepEqual(reads, ['right.ts']);
+      await rm(join(root,'other.ts'));
+      await page.waitForFunction(() => window.test.c.snapshot().indexed === 2 && !window.test.c.index.files.has('other.ts'));
+      assert.deepEqual(reads, ['right.ts']);
+    } finally {
+      await page.evaluate(() => window.test?.dispose());
+      await page.close();
+      incrementalFiles.dispose();
     }
   });
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));await ctx.fiber.dispose();await rm(root,{recursive:true,force:true})}

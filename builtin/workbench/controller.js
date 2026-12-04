@@ -41,6 +41,7 @@ import { createSharedBrowser } from './browser/session.js';
 import { createEnvironmentPreference } from './environment-preference.js';
 
 const projectViews = new WeakMap();
+const detachedIndexes = new Set();
 const isSaveConflict = error => /\b(?:WORKBENCH_CONFLICT|FS_STALE_VERSION)\b/.test(error.message);
 
 function collectBuffers(project, paths) {
@@ -64,6 +65,9 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
       return result;
     } });
   let editor, current = null, generation = 0, opening, loadingFile, diskRequest, scanning, timer, preferences = defaults(), disposed = false;
+  let scannedProject, indexedProjectRevision, projectWatcher, refreshPending = false;
+  const diskSymbols = new Map();
+  const discardIndex = () => { index.clear(); diskSymbols.clear(); scannedProject = undefined; indexedProjectRevision = undefined; };
   let history = [], at = -1, moving = false, navigation = Promise.resolve(), binding = Promise.resolve(), requested = 0;
   let saving, operation, pendingClose, jsonFormatting;
   let projectPath, resuming;
@@ -535,7 +539,65 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
       throw error;
     } finally { if (listings.get(path) === request) listings.delete(path); }
   }
-  async function refresh() {
+  async function readProject(force, signal) {
+    if (api.projectSnapshot) {
+      const changes = new Map(), removed = [], cached = Object.create(null);
+      const previous = scannedProject;
+      let completed;
+      for await (const event of api.projectSnapshot({ revision: previous?.revision, force }, signal)) {
+        if (event.kind === 'done') completed = event;
+        if (event.kind === 'files') {
+          for (const { path, version, cached: entry } of event.files) {
+            changes.set(path, version);
+            if (entry) cached[path] = entry;
+          }
+        }
+        if (event.kind === 'removed') removed.push(...event.paths);
+      }
+      signal.throwIfAborted();
+      if (completed) {
+        if (!completed.reset && !previous) throw new Error('WORKBENCH_REMOTE');
+        let versions = changes;
+        if (!completed.reset) {
+          versions = previous.versions;
+          if (changes.size || removed.length) {
+            versions = new Map(versions);
+            for (const [path, version] of changes) versions.set(path, version);
+            for (const path of removed) versions.delete(path);
+          }
+        }
+        scannedProject = { revision: completed.revision, versions };
+        const delta = !completed.reset && previous.revision === indexedProjectRevision ? { changed: changes.keys(), removed } : undefined;
+        return { ...scannedProject, cached, delta, deferredIndexWrite: true };
+      }
+    }
+    return api.project(signal);
+  }
+  function refreshFromWatcher() {
+    if (!editor || !projectWatcher || disposed) return;
+    if (scanning || operation || project?.locked) { refreshPending = true; return; }
+    refreshPending = false;
+    void refresh(false).catch(fail);
+  }
+  function watchProject() {
+    if (!api.projectChanges || pane || historyOwner) return;
+    projectWatcher?.abort();
+    const abort = new AbortController();
+    projectWatcher = abort;
+    let watching = false, ready = false;
+    const focused = () => { if (ready && !watching) refreshFromWatcher(); };
+    globalThis.addEventListener?.('focus', focused, { signal: abort.signal });
+    void (async () => {
+      try {
+        for await (const event of api.projectChanges(abort.signal)) {
+          if (event.kind === 'ready') { ready = true; watching = event.watching; }
+          if (event.kind === 'invalidate') { watching = event.watching ?? watching; refreshFromWatcher(); }
+        }
+      } catch { /* 刷新仍可通过窗口焦点和手动入口向宿主请求当前状态。 */ }
+      if (!abort.signal.aborted) watching = false;
+    })();
+  }
+  async function refresh(force = true) {
     if (operation) throw new Error('WORKBENCH_FILE_BUSY');
     if (sharedIndex) { await list(''); await updateIndex(); return; }
     files.reset();
@@ -545,12 +607,12 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
       while (target.locked) await untilAborted(() => target.run(() => {}), abort.signal);
     };
     index.progress({ indexing: true, indexPartial: true });
-    publish({ indexing: true, indexed: 0, error: '' });
+    publish({ indexing: true, indexed: index.files.size, error: '' });
     try {
       if (target.locked) await waitForFileChanges();
       try { await list('', abort.signal); } catch { return; }
       if (target.locked) await waitForFileChanges();
-      const listing = await api.project(abort.signal), retained = new Set(); let partial = false, updated = Date.now();
+      const listing = await readProject(force, abort.signal), retained = new Set(); let partial = false, updated = Date.now();
       const cached = listing.cached || {}, metadata = []; let yielding = performance.now();
       abort.signal.throwIfAborted();
       for (const path of [...directories.keys()].filter(Boolean)) {
@@ -558,9 +620,23 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
         try { await list(path, abort.signal); }
         catch (error) { if (abort.signal.aborted) throw error; partial = true; }
       }
-      const paths = new Set(listing.files);
-      for (const path of [...index.files.keys()]) if (!paths.has(path) && !documents.has(path)) index.remove(path);
-      const scanPaths = [...new Set([...listing.files, ...project.documents.keys()])];
+      if (listing.delta) {
+        for (const path of listing.delta.removed) {
+          diskSymbols.delete(path);
+          if (!project.documents.has(path)) index.remove(path);
+        }
+      } else {
+        const paths = listing.versions ?? new Set(listing.files);
+        for (const path of index.files.keys()) if (!paths.has(path) && !documents.has(path)) index.remove(path);
+      }
+      const scanPaths = [...new Set([...(listing.delta?.changed ?? listing.versions?.keys() ?? listing.files), ...project.documents.keys()])];
+      const freshDocument = (path, doc) => doc && !doc.large && !doc.dirty && listing.versions?.get(path) === doc.version && doc.version !== undefined;
+      const canRestore = (path, doc) => cached[path] && (!doc || freshDocument(path, doc) && doc.encoding !== 'gbk');
+      const currentDiskEntry = (path, doc) => {
+        const version = listing.versions?.get(path), remembered = diskSymbols.get(path);
+        return version !== undefined && remembered?.version === version && (!doc || doc.version === version) &&
+          remembered.encoding === (doc?.encoding ?? 'utf8') && index.files.get(path)?.key === remembered.key;
+      };
       const reads = new Map();
       let nextRead = 0;
       // 已发出的读取可以结束。前台写入期间不再补充预读，完成后从原进度继续。
@@ -568,7 +644,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
         abort.signal.throwIfAborted();
         while (!target.locked && reads.size < 8 && nextRead < scanPaths.length) {
           const path = scanPaths[nextRead++], doc = project.documents.get(path);
-          if (doc ? doc.dirty : cached[path]) continue;
+          if (doc?.dirty || canRestore(path, doc) || freshDocument(path, doc) || currentDiskEntry(path, doc)) continue;
           const version = doc?.version, encoding = doc?.large?.encoding ?? doc?.encoding;
           const result = Promise.resolve().then(() => readForRefresh(path, doc, encoding, abort.signal)).then(file => ({ file }), error => ({ error }));
           reads.set(path, { doc, version, encoding, result });
@@ -582,14 +658,21 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
         const opened = doc, version = doc?.version, encoding = doc?.large?.encoding ?? doc?.encoding;
         const queued = reads.get(path);
         try {
-          if (!doc && cached[path]) {
+          if (!doc?.dirty && currentDiskEntry(path, doc)) {
+            retained.add(path);
+            if (performance.now() - yielding >= 8) { await new Promise(resolve => setTimeout(resolve, 0)); yielding = performance.now(); }
+            continue;
+          }
+          if (canRestore(path, doc)) {
             index.restore(path, cached[path]); retained.add(path);
+            diskSymbols.set(path, { version: cached[path].version, key: cached[path].key, encoding: encoding ?? 'utf8' });
             if (performance.now() - yielding >= 12) { publish({ indexed: index.files.size }); await new Promise(resolve => setTimeout(resolve, 0)); yielding = performance.now(); }
             continue;
           }
           let disk;
-          if (doc?.dirty) {
+          if (doc?.dirty || freshDocument(path, doc)) {
             if (doc.large) continue;
+            if (!doc.dirty) disk = doc;
             text = doc.text;
           }
           else {
@@ -621,8 +704,9 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
           retained.add(path);
           abort.signal.throwIfAborted();
           const latest = project.documents.get(path), entry = index.files.get(path);
-          if (api.storeIndex && disk && (!latest || !latest.dirty && latest.text === text && latest.version === disk.version) && /^[a-z]+:[a-f0-9]{64}$/.test(entry?.key || '')) {
-            metadata.push({ path, version: disk.version, key: entry.key });
+          if (entry && disk && (!latest || !latest.dirty && latest.text === text && latest.version === disk.version)) {
+            diskSymbols.set(path, { version: disk.version, key: entry.key, encoding: encoding ?? 'utf8' });
+            if (api.storeIndex && encoding !== 'gbk' && /^[a-z]+:[a-f0-9]{64}$/.test(entry.key)) metadata.push({ path, version: disk.version, key: entry.key });
           }
         } catch (error) {
           if (abort.signal.aborted) throw error;
@@ -635,10 +719,16 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
         }
         if (Date.now() - updated >= 100) { publish({ indexed: index.files.size }); updated = Date.now(); }
       }
-      for (const path of index.files.keys()) if (!retained.has(path) && path !== current) index.remove(path);
+      const checked = listing.delta ? scanPaths : index.files.keys();
+      for (const path of checked) {
+        if (retained.has(path)) continue;
+        if (path !== current) index.remove(path);
+        diskSymbols.delete(path);
+      }
       if (target.locked) await waitForFileChanges();
       await updateIndex();
       abort.signal.throwIfAborted();
+      indexedProjectRevision = partial || listing.truncated ? undefined : listing.revision;
       index.progress({ indexing: false, indexPartial: listing.truncated || partial });
       publish({ tabs: tabs(), indexed: index.files.size, status: listing.truncated ? t('indexLimit') : partial ? message(t, 'indexPartial', { count: index.files.size }) : message(t, 'indexed', { count: index.files.size }) });
       if (!metadata.length) return;
@@ -677,7 +767,13 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
         await api.storeIndex(`[${batch.join(',')}]`, abort.signal);
       }
     } catch (error) { if (!abort.signal.aborted) fail(error); }
-    finally { if (scanning === abort && index.snapshot().indexing) index.progress({ indexing: false }); }
+    finally {
+      if (scanning === abort) {
+        scanning = null;
+        if (index.snapshot().indexing) index.progress({ indexing: false });
+        if (refreshPending) refreshFromWatcher();
+      }
+    }
   }
   async function persist(path) {
     const target = project, doc = target.documents.get(path);
@@ -944,6 +1040,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
       if (editor?.view) editor.readonly(project?.locked);
       publish({ tabs: tabs(), back: at > 0, forward: at < history.length - 1 });
       finish();
+      if (refreshPending) refreshFromWatcher();
     }
   }
   async function reconfigureMovedEditor(path) {
@@ -1057,7 +1154,12 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
       publish({ fileFormat: { ...doc.format, encoding: doc.encoding }, ...(snapshot.diskCheck?.error && !diskRequest ? { diskCheck: null } : {}) });
       return;
     }
-    if (event.kind === 'lock') { if (event.locked) assistant.switchFile(); editor?.readonly(event.locked); return; }
+    if (event.kind === 'lock') {
+      if (event.locked) assistant.switchFile();
+      editor?.readonly(event.locked);
+      if (!event.locked && refreshPending) refreshFromWatcher();
+      return;
+    }
     if (event.source === origin) return;
     if (event.kind === 'largeSaving' && event.path !== current) return;
     if (event.kind === 'largeEdit' && documents.has(event.path)) {
@@ -1153,6 +1255,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
     unsubscribeProject(); const previous = project; project = projects.get(root.path); unsubscribeProject = project.subscribe(projectChanged);
     if (previous && previous !== project) {
       cancelDiskCheck(); scanning?.abort(); controller.groups?.reset();
+      if (!sharedIndex) discardIndex();
       jsonFormatting = null;
       const paths = [...documents.keys()]; projectViews.get(previous)?.delete(documents); documents.clear(); collectBuffers(previous, paths);
       states.clear(); locations.clear(); readingViewports.clear(); fileTabs.clear(); closedTabs.clear(); pendingClose = null; directories.clear(); listings.clear(); current = null; history = []; at = -1; editor?.dispose();
@@ -1211,6 +1314,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
     openBrowser: () => visit({ file: BROWSER_TAB, kind: 'browser' }),
     attach(parent, tooltipParent) {
       if (editor && parent === retainedParent) return binding;
+      detachedIndexes.delete(discardIndex);
       binding = (async () => {
         if (editor && kept) {
           editor.move(parent, tooltipParent); retainedParent = parent;
@@ -1243,7 +1347,10 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
         await bindProject(root);
         if (editor !== attached) return;
         if (current) { const target = { file: current, kind: snapshot.editorKind }; current = null; await display(target); }
-        if (editor === attached && !pane) void refresh().catch(fail);
+        if (editor === attached && !pane) {
+          watchProject();
+          void refresh(false).catch(fail);
+        }
       })();
       return binding;
     },
@@ -1256,16 +1363,26 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
         if (retainedParent && !retainedParent.isConnected) retainedHost.append(retainedParent);
         return;
       }
-      opening?.controller.abort(); cancelDiskCheck(); scanning?.abort(); listings.clear(); files.activate(false); generation++; clearTimeout(timer); assistant.switchFile(); analyzer.dispose(); if (!sharedIndex) index.clear();
+      opening?.controller.abort(); cancelDiskCheck(); scanning?.abort(); listings.clear(); files.activate(false); generation++; clearTimeout(timer); assistant.switchFile(); analyzer.dispose();
+      projectWatcher?.abort(); projectWatcher = undefined; refreshPending = false;
+      if (!sharedIndex && scannedProject) {
+        detachedIndexes.add(discardIndex);
+        if (detachedIndexes.size > 2) {
+          const oldest = detachedIndexes.values().next().value;
+          detachedIndexes.delete(oldest);
+          oldest();
+        }
+      } else if (!sharedIndex) discardIndex();
       editor?.dispose(); editor = null; retainedHost?.remove(); retainedHost = null;
-      publish({ fileMenu: null, indexed: 0, indexing: false, symbols: [] });
+      publish({ fileMenu: null, indexed: index.files.size, indexing: false, symbols: [] });
     },
     dispose() {
       recovery?.dispose();
       studyReading?.close(); for (const connection of studyPins.values()) connection.close(); studyPins.clear();
       unsubscribeDrafts?.(); if (!historyOwner) drafts?.dispose();
       this.groups?.reset(); unsubscribeIndex();
-      windowRoute.dispose(); kept = false; this.detach(); autosave.dispose(); unsubscribeProject(); unsubscribeSettings(); unsubscribeClosedTabs(); disposed = true; assistant.dispose(); reading.dispose(); changes.dispose(); files.dispose();
+      windowRoute.dispose(); kept = false; this.detach(); detachedIndexes.delete(discardIndex); if (!sharedIndex) discardIndex();
+      autosave.dispose(); unsubscribeProject(); unsubscribeSettings(); unsubscribeClosedTabs(); disposed = true; assistant.dispose(); reading.dispose(); changes.dispose(); files.dispose();
       const paths = [...documents.keys()]; projectViews.get(project)?.delete(documents); documents.clear(); if (project) collectBuffers(project, paths);
       states.clear(); subscribers.clear(); editorSubscribers.clear(); locationSubscribers.clear();
     },

@@ -70,6 +70,19 @@ api.searchProject=async function*(query,signal){for(const path of Object.keys(te
 function Button({children,...p}){return <button type='button' {...p}>{children}</button>}
 function Select({label,value,choices,onChange,disabled}){return <select aria-label={label} value={value} disabled={disabled} onChange={e=>onChange(e.target.value)}>{choices.map(([v,l])=><option key={v} value={v}>{l}</option>)}</select>}
 function Conversation(){return <div className='sc-wb-conversation'><div className='dsh-super-code-detail-log'><div className='dsh-super-code-detail-entry agent'><div className='dsh-super-code-detail-message'><div className='dsh-super-code-detail-content'><h2>三、你现在该做什么</h2><div className='host-markdown'><table><thead><tr><th>阶段</th><th>读哪几篇</th><th>读完能回答</th><th>时间</th></tr></thead><tbody><tr><td>1</td><td><a href='#'>输入和提示格式以及一次决策与完整流程</a> + <code><button>src/example/module_entry_point.py</button></code></td><td>文字如何变为输入？候选选项怎样形成决策结果？</td><td>1–2h</td></tr></tbody></table><pre><code>{'long_code_'.repeat(45)}</code></pre></div></div></div></div></div></div>}
-function render(){root.render(<Workbench workbench={controller} Button={Button} Select={Select} Conversation={Conversation} MarkdownText={SafeMarkdown} sessionId='demo' t={t}/>)}render();
+function HostChat(){return <article className='fixture-chat'>
+  <div className='fixture-transcript'>
+    <p className='fixture-user'>用户消息</p>
+    <div className='fixture-markdown'><h2>回答标题</h2><p>回答正文</p>
+      <p>{'unbroken_link_'.repeat(40)}</p>
+      <table><tbody><tr><td>表格内容</td></tr></tbody></table>
+      <pre>{'long_code_line_'.repeat(45)}</pre>
+    </div>
+    {Array.from({length:25},(_,i)=><p key={i}>历史消息 {i}</p>)}
+    <p className='fixture-status'>工具状态</p>
+  </div>
+  <textarea aria-label='宿主输入框' className='fixture-input'/>
+</article>}
+function render(){root.render(<Workbench workbench={controller} Button={Button} Select={Select} Conversation={Conversation} hostChat={query.has('host-chat') ? <HostChat/> : undefined} MarkdownText={SafeMarkdown} sessionId='demo' t={t}/>)}render();
 window.draftWrite={hold:()=>{draftWrite=Promise.withResolvers()},release:()=>{draftWrite?.resolve();draftWrite=null}};
 window.test={controller,texts,draftStore:query.has('drafts')?createDraftStore(query.get('drafts')):null,readAborted:path=>readSignals.get(path)?.aborted,holdSave:()=>{let release;saveStarted=false;const promise=new Promise(resolve=>{release=resolve});saveGate={promise,release}},saveStarted:()=>saveStarted,releaseSave:()=>{saveGate?.release();saveGate=null},holdRead:path=>{let release;const promise=new Promise(resolve=>{release=resolve});readGates.set(path,{promise,release})},releaseReads:()=>{for(const gate of readGates.values())gate.release();readGates.clear()},external:(path,text)=>{texts[path]=text;versions[path]='v'+(++revision)},answerRequests,answer:result=>answerRequests.at(-1).resolve(result||{kind:'ask',text:'选区返回加法的结果。'}),theme:(palette,dark)=>{document.body.toggleAttribute('data-ds-dark-theme',dark);return controller.settings({...controller.snapshot().preferences,palette})},locale:()=>{language='en';render()},dispose:()=>{root.unmount();controller.dispose()}};`;

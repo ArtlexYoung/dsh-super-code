@@ -32,7 +32,8 @@ export function Sidebar({ workbench, Button, Select, t, layout, persistLayout, c
         : key === 'changes' ? <FileChanges workbench={workbench} Button={Button} Select={Select} t={t} expanded={open.changes} toggle={() => toggle(key)} />
         : <><Button className="sc-wb-section" aria-expanded={open[key]} aria-controls={`${id}-${key}-content`} title={labels[key]}
           onClick={() => toggle(key)}><Icon name="chevron" /><strong>{labels[key]}</strong></Button>
-          <div id={`${id}-${key}-content`} hidden={!open[key]} className="sc-wb-right-content">{key === 'conversation' ? conversation : learning}</div></>}
+          <div id={`${id}-${key}-content`} hidden={!open[key]}
+            className={key === 'conversation' ? 'sc-wb-right-content sc-wb-conversation-pane' : 'sc-wb-right-content'}>{key === 'conversation' ? conversation : learning}</div></>}
       {active.length > 1 && <Button className="sc-wb-pane-expand" aria-pressed={enlarged} title={enlargeLabel} aria-label={enlargeLabel} onClick={() => expand(enlarged ? null : key)}><Icon name={enlarged ? 'restore' : 'maximize'} /></Button>}
     </section>{open[key] && next && <div className="sc-wb-splitter sc-wb-splitter-rows" role="separator" tabIndex={0}
       aria-orientation="horizontal" aria-label={`${t('resizeSections')} · ${labels[key]}`}

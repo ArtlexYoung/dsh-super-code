@@ -62,7 +62,7 @@ diff --git a/references/implemented-runner.md b/references/implemented-runner.md
 new file mode 100644
 --- /dev/null
 +++ b/references/implemented-runner.md
-@@ -0,0 +1,78 @@
+@@ -0,0 +1,80 @@
 +# 已实现的统一入口
 +
 +适用：目标工作区含 `scripts/checks/run.mjs`，外层含 `acceptance/run.mjs`、`summary.mjs`、`host-leases.mjs`。先核对文件和当前分支，旧分支仍按已有入口执行。下例 `repo` 是插件仓库，`project` 是包含 `source/compatibility_package` 的外层目录；均使用实际绝对路径。
@@ -97,6 +97,8 @@ new file mode 100644
 +```
 +
 +`state=finished` 表示本轮结束；只有 `outcome=passed` 才表示选择范围、源码证据及清理都满足要求。`incomplete` 和 `failed` 均不能宣布完整验收通过。摘要保留报告路径、失败 ID 和遗漏条数，完整日志在文件中；优先读取失败对应文件的有限范围。
++
++接续失败或缺项时，先运行 `run.mjs handoff --output="$run_directory"`。它只读原报告，返回原候选、范围、未运行项、前置条件、失败/清理证据和处理动作，每页最多8 KiB，不读取当前环境配置或启动环境。存在 `nextOffset` 时，下一页同时传 `--offset=<nextOffset> --snapshot=<snapshot>`；报告变化则从第一页重读。超长单项用 `details` 中的 JSON Pointer 定位原报告。此入口显示已记录状态，不重新核验证据或进程；`running` 仍需等待原进程句柄，条件未变的阻塞项不重跑。
 +
 +## 复验与恢复
 +

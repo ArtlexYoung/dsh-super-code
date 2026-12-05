@@ -75,23 +75,23 @@
     {
       "path": "run.mjs",
       "before": "d497a78716fb0d6a6b2b7006774b65b750bb854ee1f289fece2b52800ef92e46",
-      "after": "4a7b8d5f431f38977313e26c64bc8960296ad66300b95171600a0bcd71e140cb",
+      "after": "d3b8ec35b671ffa74a86078e598960b0ea4f1835bbb594ed117ec99b1230ba38",
       "beforeLines": 491,
-      "afterLines": 556
+      "afterLines": 560
     },
     {
       "path": "summary.mjs",
       "before": null,
-      "after": "6900501c17c557d269513fe6703cc852f41cd28cf80cbde82f0e0e0b8865b8c5",
+      "after": "81ab4f18c9e52756250081a29f0dbc2ae4379c59f4abcfe84ace6b2de36b1dcc",
       "beforeLines": 0,
-      "afterLines": 19
+      "afterLines": 71
     },
     {
       "path": "unified.test.mjs",
       "before": "268193e9c25d7b502e7e25745733b1b2c371ac30a41c2b6a5547d679d9e02286",
-      "after": "2a5952017c95af199decdabe645cced010f38091f57cb7eec40df3e8e8c0b0f4",
+      "after": "55d8bd76e5b58e87438dcbbad8776e20c0aa6164807fc2f30c023e20ca04a937",
       "beforeLines": 595,
-      "afterLines": 812
+      "afterLines": 821
     },
     {
       "path": "windows-queue.mjs",
@@ -538,6 +538,13 @@
       "beforeLines": 0,
       "after": "7429247b573e6116882367ba2fac58e8c98fa34262a47dbae0bbef09b6e3e460",
       "afterLines": 20
+    },
+    {
+      "path": "summary.test.mjs",
+      "before": null,
+      "beforeLines": 0,
+      "after": "f8429acea048c22e003cdd8ebd40fdfb2b7704d7862af5efa51b95bed4d89324",
+      "afterLines": 39
     }
   ],
   "baseNote": "mobile/queue.mjs base reconstructed from saved snapshot by reversing the documented initial lease hook"

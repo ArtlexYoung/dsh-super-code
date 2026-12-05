@@ -10,6 +10,7 @@ import { readResourceInventories, verifySkillResource } from '../../src/core/ski
 test('npm ships every runtime resource once and retains public exports and third-party notices', { timeout: 90000 }, async () => {
   const { root, files } = await packageCandidate()
   assert.ok([...files].every(path => !path.split('/').includes('..')), 'Bundled dependencies must stay inside the package')
+  assert.ok(![...files].some(path => path.split('/').includes('.DS_Store')), 'Finder metadata must not ship inside bundled dependencies')
   for (const file of ['README.md', 'README.en.md']) {
     const readme = await readFile(join(root, file), 'utf8')
     for (const match of readme.matchAll(/!\[[^\]]*\]\(([^)]+)\)|(?:src|srcset)="([^"]+)"/g)) {

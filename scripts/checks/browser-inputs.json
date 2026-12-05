@@ -12,6 +12,7 @@
     "test/builtin/workbench/analysis/persistence.browser.mjs": "9cf974be0e6befaa498a9015d249e094eb0bcb521d2fa30e141fdf5d19238b9e",
     "test/builtin/workbench/analysis/source-info.browser.mjs": "ef76b94f5d7e65ca5cc0b6a612203e47b1a868b500a476f900a391102216bca8",
     "test/builtin/workbench/analysis/usage-filter.browser.mjs": "906361837a753a79f78b62b4e2650cd531546e825f9228a6323ef9a8312258ae",
+    "test/builtin/workbench/components/browser-input.browser.mjs": "797f57873c1b530841c296c1cd6602a629982379c0ce5b41b8342a2252db9696",
     "test/builtin/workbench/components/browser-live.browser.mjs": "9edf01f197cf5fee13818041b652aa52be91988ffdec71c221095b662a8ee9db",
     "test/builtin/workbench/components/conversation-reading.browser.mjs": "be0122eadc5d0f9c3527eb1bc110b5f56cd3ea69231ac75fa580ef5ded1bf3b5",
     "test/builtin/workbench/components/conversation-table.browser.mjs": "9d00dbb07506f67d099c5dfef9b885635a266d01fedf03bd93a21173130947ad",

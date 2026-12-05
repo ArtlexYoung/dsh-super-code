@@ -72,7 +72,8 @@ export function BrowserScreen({ frame, live, resizing, focusEpoch, picking, elem
     }}>
       <canvas ref={canvas} aria-label={t('browserViewport')} role="img" data-viewport-width={painted?.width} data-viewport-height={painted?.height} />
       {element && frame && <div className="sc-browser-highlight" style={{ left: `${element.rect.x / frame.width * 100}%`, top: `${element.rect.y / frame.height * 100}%`, width: `${element.rect.width / frame.width * 100}%`, height: `${element.rect.height / frame.height * 100}%` }} />}
-      <textarea ref={input} className="sc-browser-keyboard" aria-label={t('browserKeyboard')} disabled={!ready || picking} autoCapitalize="off" autoComplete="off" spellCheck={false}
+      {/* Keyboard input has no frame coordinates; disabling it during paint blurs focus and interrupts IME. */}
+      <textarea ref={input} className="sc-browser-keyboard" aria-label={t('browserKeyboard')} disabled={!live || !frame || picking} autoCapitalize="off" autoComplete="off" spellCheck={false}
         onChange={insert} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={event => { composing.current = false; insert(event); }}
         onKeyDown={event => {
           event.stopPropagation();

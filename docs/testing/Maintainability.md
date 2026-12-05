@@ -35,7 +35,7 @@
 
 纯工具选择规则位于 `src/core/tool-policy.ts`。`src/dsh/adapters` 负责加载宿主模块、获取能力、注册工具、调用执行器以及旧版注入兼容；服务初始化和重新注册时更新适配。DSH 新协议从已有三个能力分支扩展，业务不接收官方 `Agent`、`ScopeKey` 或 `ToolDefinition`。
 
-会话证据通过 `core/session-evidence.ts` 的事件与来源接口进入 `core/evidence-reader.ts`，按页读取和关联。`core/tool-evidence.ts`、`core/host-messages.ts` 保留公开兼容门面，内部调用不再依赖门面。预设共享定义位于 `dsh/preset-schema.ts`，文件规则位于 `workbench/file-rules.ts`，已解除两组运行时循环。
+会话证据通过 `core/session-evidence.ts` 的事件与来源接口进入 `core/evidence-reader.ts`，按页读取和关联。`core/tool-evidence.ts`、`core/host-messages.ts` 保留公开兼容门面，内部调用不再依赖门面。预设共享定义位于 `dsh/preset-schema.ts`，文件规则位于 `workbench/file-rules.ts`，已解除两组运行时循环。 保存入口的行为与耗时对照见[保存性能补测](Maintainability-save-performance.md)；当前文件结果一致，但共享负载使稳定性能结论仍未确定。
 
 `scripts/checks/architecture.mjs` 检查四个已迁移纯模块的宿主导入边界，并检查全部源码运行时循环。它不是“所有 core 都已无宿主依赖”的证明。新增适配器优先使用已有策略、工具注册和事件测试，按实际影响补真实宿主协议族；单元替身不能代替平台验收。
 

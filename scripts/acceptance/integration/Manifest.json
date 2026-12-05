@@ -566,6 +566,20 @@
       "beforeLines": 0,
       "after": "7c77672a1d4c128e8be1fa2132ff74aa642ad701d5ebbf39f7bdedabdac5ddfe",
       "afterLines": 101
+    },
+    {
+      "path": "README.md",
+      "before": "4d8e4e9033bf108f64b73ce9a13240ff692671a8de86a01b3720595124586560",
+      "after": "a5ec6440b3661a9b1812b3f8927ae2c4e318ffe40453126c753a6276cb8377a4",
+      "beforeLines": 330,
+      "afterLines": 62
+    },
+    {
+      "path": "README-history-20261205.md",
+      "before": null,
+      "after": "50c3e974082f9de8563e8c70fd8ee41250d5c52abd84e4ddb5d3ba64126f8444",
+      "beforeLines": 0,
+      "afterLines": 336
     }
   ],
   "baseNote": "mobile/queue.mjs base reconstructed from saved snapshot by reversing the documented initial lease hook"

@@ -34,3 +34,5 @@ node scripts/acceptance/integration/support-scope.mjs --root /外层/source/comp
 真实 SSH 专项的持久服务池及退出校验也包含在补丁中。镜像保持不变，密钥、脚本和项目按轮次外置；复用记录及限制见 `docs/testing/Maintainability-ssh-reuse.md`。
 
 macOS 原生目录选择子场景、精确退出菜单选择和缺失清理收据的诊断也包含在补丁中。相关自动检查通过，真实目录完整流程及新退出方式仍未通过，恢复条件见 `docs/testing/Maintainability-native-directory.md`；不要用旧外观记录代替修改后的生命周期验证。
+
+外层 `README.md` 现在仅说明已实现的唯一安装、持久池、规范 Windows 两盘、复验与短报告。原330行全文保留在 `README-history-20261205.md`，历史容器、差分盘与 NEXT 操作不再作为日常入口。两份文档均纳入补丁，当前共83文件；`mobile/environment.mjs` 的他人既存差异仍排除在补丁刷新之外。

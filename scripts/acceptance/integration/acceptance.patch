@@ -64,7 +64,7 @@ diff --git a/acceptance.test.mjs b/acceptance.test.mjs
 -if(args[0]==='cp'){if(fs.existsSync(${JSON.stringify(fault)}))process.exit(23);const target=p.join(${JSON.stringify(directory)},'archive-case');fs.mkdirSync(target,{recursive:true});fs.writeFileSync(p.join(target,'Result.json'),JSON.stringify({passed:!failed,archiveSha256:${JSON.stringify(sha256)}}));require('node:child_process').execFileSync('tar',['-cf','-','-C',${JSON.stringify(directory)},'archive-case'],{stdio:['ignore',1,2],env:{...process.env,COPYFILE_DISABLE:'1'}});}
 +const fs=require('node:fs'),p=require('node:path'),args=process.argv.slice(2);fs.appendFileSync(${JSON.stringify(calls)},JSON.stringify(args)+'\\n');
 +if(args[0]==='cp'){if(fs.existsSync(${JSON.stringify(fault)}))process.exit(23);const target=p.join(${JSON.stringify(directory)},'case');fs.mkdirSync(target,{recursive:true});fs.writeFileSync(p.join(target,'Result.json'),'{}');require('node:child_process').execFileSync('tar',['-cf','-','-C',${JSON.stringify(directory)},'case'],{stdio:['ignore',1,2],env:{...process.env,COPYFILE_DISABLE:'1'}});}
-@@ -172,23 +157,18 @@
+@@ -172,23 +157,5 @@
 -    writeFileSync(join(root,'Resources.json'),JSON.stringify({docker,linuxImage:'test-image',pnpm:docker,product:directory}));
 -    const launch=async output=>{
 -      try{return {code:0,...await promisify(execFile)(process.execPath,[join(root,'run.mjs'),'run','--platform=linux','--output='+output])}}
@@ -90,11 +90,10 @@ diff --git a/acceptance.test.mjs b/acceptance.test.mjs
 -    assert.equal(JSON.parse(readFileSync(join(caseOutput,'linux/Storage.json'))).status,'removed-after-export');
 +    const args={root:import.meta.dirname,resources:{docker},save:(p,d)=>writeFileSync(p,JSON.stringify(d)),volume:'owned-volume',container:'owned-container',out,selected:[{id:'case'}],rows:[{id:'case'}]};
 +    assert.throws(()=>exportVolume(args));assert.equal(JSON.parse(readFileSync(join(out,'Storage.json'))).status,'retained-export-failed');
-+    assert(!readFileSync(calls,'utf8').includes('["rm",'));rmSync(fault);rmSync(join(out,'case.tar'));
++    assert(!readFileSync(calls,'utf8').includes('["rm",'));rmSync(fault);rmSync(join(out,'case.exporting.tar'));
 +    exportVolume(args);assert(existsSync(join(out,'case/Result.json')));assert.equal(JSON.parse(readFileSync(join(out,'Storage.json'))).status,'removed-after-export');
 +    assert.match(readFileSync(calls,'utf8'),/owned-container/);
-+  } finally {rmSync(directory,{recursive:true})}
-+});
+@@ -196,0 +164,13 @@
 +
 + test('persistent pool export failure preserves evidence and successful recovery keeps the pool', async () => {
 +  const {exportPoolEvidence}=await import('./linux-pool.mjs');
@@ -106,6 +105,8 @@ diff --git a/acceptance.test.mjs b/acceptance.test.mjs
 +    assert.throws(()=>exportPoolEvidence(args),/incomplete/);assert.equal(calls.length,1);
 +    rmSync(join(directory,'case.exporting'),{recursive:true});failing=false;exportPoolEvidence(args);
 +    assert.equal(JSON.parse(readFileSync(join(directory,'Storage.json'))).status,'retained-reusable');assert(calls.every(args=>args[0]==='cp'));
++  } finally {rmSync(directory,{recursive:true})}
++});
 diff --git a/build-candidate.mjs b/build-candidate.mjs
 --- a/build-candidate.mjs
 +++ b/build-candidate.mjs
@@ -625,7 +626,7 @@ diff --git a/mobile/queue.mjs b/mobile/queue.mjs
 diff --git a/run.mjs b/run.mjs
 --- a/run.mjs
 +++ b/run.mjs
-@@ -0,0 +1,8 @@
+@@ -0,0 +1,9 @@
 +import {withHostLeases,assertHostsIdle} from './host-leases.mjs';
 +import {readBrowserEvidence,browserRequirementEvidence} from './browser-evidence.mjs';
 +import {readUpstreamEvidence,upstreamRequirementEvidence} from './upstream-evidence.mjs';
@@ -633,20 +634,21 @@ diff --git a/run.mjs b/run.mjs
 +import {readQueueEvidence,queueRequirementEvidence} from './queue-evidence.mjs';
 +import {checkReleased,macDesktopExecutable,prepareDesktopHost} from './desktop-package.mjs';
 +import {ensureLinuxPool,exportPoolEvidence} from './linux-pool.mjs';
++import {copyContainerEvidence} from './linux-storage.mjs';
 +import {compactSummary,runOutcome,handoffSummary} from './summary.mjs';
-@@ -2 +9,0 @@
+@@ -2 +10,0 @@
 -import {exportVolume} from './linux-storage.mjs';
-@@ -4 +11 @@
+@@ -4 +12 @@
 -import {executionFiles,caseBudget,createWorkflowExecution,dependencyOrder,expandSessionSelection} from './workflow.mjs';
 +import {unixCaseLanes,executionFiles,caseBudget,createWorkflowExecution,dependencyOrder,expandSessionSelection} from './workflow.mjs';
-@@ -6 +13 @@
+@@ -6 +14 @@
 -import {workflowPlan,readSourceEvidence} from './workflow.mjs';
 +import {workflowPlan,readSourceEvidence,sourceRequirementEvidence} from './workflow.mjs';
-@@ -11,0 +19 @@
+@@ -11,0 +20 @@
 +import {mobileHostVersion} from './mobile/host-identity.mjs';
-@@ -28 +35,0 @@
+@@ -28 +36,0 @@
 -const suite=read(join(root,'Suite.json')),resources=read(join(root,'Resources.json')),catalog=catalogFor(suite);
-@@ -30,0 +38,9 @@
+@@ -30,0 +39,9 @@
 +if(['status','handoff'].includes(mode)){
 + const directory=option('output');assert(directory,mode+' requires --output');const path=resolve(directory,'Report.json');
 + const summary=existsSync(path)?mode==='handoff'?handoffSummary(read(path),path,{offset:Number(option('offset','0')),snapshot:option('snapshot')}):compactSummary(read(path),path):{state:'not-started',report:path};
@@ -656,10 +658,10 @@ diff --git a/run.mjs b/run.mjs
 +const windowsDesktopReleases=Object.fromEntries(suite.cases.filter(row=>row.platform==='win32'&&row.channel?.startsWith('desktop-')&&row.executable).map(row=>[row.version,row.executable]));
 +const macDesktopReleases=Object.fromEntries(suite.cases.filter(row=>row.platform==='darwin'&&row.desktopArchiveSha256).map(row=>[row.version,{version:row.version,sha256:row.desktopArchiveSha256}]));
 +if(['run','probe','plan'].includes(mode))assert(option('candidate')||option('build-workspace'),'Specify --candidate=<tgz> or --build-workspace=<registered id> before preparing environments');
-@@ -55 +71 @@
+@@ -55 +72 @@
 -assert(['shared','isolated','parallel'].includes(windowsMode),'Windows mode must be shared, isolated or parallel');
 +assert(windowsMode==='shared','Unique-host acceptance requires --windows-mode=shared');
-@@ -63 +79,6 @@
+@@ -63 +80,6 @@
 -const requested=catalog.filter(row=>(!platforms.length||platforms.includes(row.platform))&&(!groups.length||groups.includes(row.group))&&(!only.length||only.includes(row.id)));
 +const scope=option('scope','all');
 +assert(['all','current'].includes(scope),'Choose --scope=all or --scope=current');
@@ -667,16 +669,16 @@ diff --git a/run.mjs b/run.mjs
 +const scopedCatalog=scope==='current'?catalog.filter(row=>currentIds.has(row.id)):catalog;
 +const selectionScope=scope==='current'?{name:scope,historicalCasesOutsideScope:catalog.length-scopedCatalog.length}:undefined;
 +const requested=scopedCatalog.filter(row=>(!platforms.length||platforms.includes(row.platform))&&(!groups.length||groups.includes(row.group))&&(!only.length||only.includes(row.id)));
-@@ -65,0 +87,2 @@
+@@ -65,0 +88,2 @@
 +const interruptAfter=option('interrupt-after');
 +if(interruptAfter)assert(selected.some(row=>row.id===interruptAfter&&row.execution==='mobile'&&['settings','allow','decline'].includes(row.action)),'--interrupt-after requires a selected mobile settings/allow/decline case');
-@@ -83 +106 @@
+@@ -83 +107 @@
 -for(const row of cases)assert(existsSync(join(root,row.driver)),`Missing driver: ${row.id}`);
 +for(const row of cases.filter(row=>row.execution!=='checks'))assert(existsSync(join(root,row.driver)),`Missing driver: ${row.id}`);
-@@ -85,0 +109,2 @@
+@@ -85,0 +110,2 @@
 +const hostLeaseDirectory=join(root,'host-leases');
 +const leaseHosts=(platform,versions,operation)=>withHostLeases(hostLeaseDirectory,[...new Set(versions)].map(version=>({system:platform,version})),{run:explicitOutput??'acceptance'},operation,{before:()=>{assertHostsIdle(platform,versions,{resources,maps});if(platform==='darwin')for(const version of versions.filter(version=>macDesktopReleases[version])){const executable=macDesktopExecutable(version);if(existsSync(executable))checkReleased(resolve(executable,'../../..'));}}});
-@@ -155,4 +180,3 @@
+@@ -155,4 +181,3 @@
 -const windowsResumeBase=option('windows-resume-base');
 -const windowsBase=!needsWindows?undefined:windowsResumeBase
 - ?(await import('./windows/resume.mjs')).readWindowsResumeBase(windowsResumeBase)
@@ -684,62 +686,62 @@ diff --git a/run.mjs b/run.mjs
 +assert(!option('windows-resume-base'),'Unique-host acceptance reuses the canonical Windows disks; resume clones are not a second installation');
 +// The canonical mutable disks are already registered under windows/. Do not clone per candidate.
 +const windowsBase=undefined;
-@@ -195 +219 @@
+@@ -195 +220 @@
 -function sourceFiles(directory){return readdirSync(directory,{withFileTypes:true}).flatMap(entry=>entry.isFile()&&/\.(mjs|py|cs|ps1|java)$/.test(entry.name)?[join(directory,entry.name)]:[])}
 +function sourceFiles(directory){return readdirSync(directory,{withFileTypes:true}).flatMap(entry=>entry.isFile()&&(/\.(mjs|py|cs|ps1|java|sb)$/.test(entry.name)||entry.name==='component-sources.json')?[join(directory,entry.name)]:[])}
-@@ -196,0 +221,4 @@
+@@ -196,0 +222,4 @@
 +const browserEvidence=readBrowserEvidence(option('browser-evidence'),sourceEvidence);
 +const upstreamEvidence=readUpstreamEvidence(option('upstream-evidence'));
 +const componentsEvidence=readComponentEvidence(option('components-evidence'));
 +const queueEvidence=readQueueEvidence(option('queue-evidence'));
-@@ -212,3 +240,3 @@
+@@ -212,3 +241,3 @@
 -if(linuxMobileChannels.length&&resources.mobile?.linuxHosts){
 - const versions=Object.fromEntries(linuxMobileChannels.map(channel=>[channel,channel==='aa'?'0.2.2-rc.3':'0.2.2-rc.5']));
 - const hosts=Object.fromEntries(linuxMobileChannels.map(channel=>[versions[channel],channel==='aa'?mobileChannels.aa.host:maps.linux[versions[channel]]]));
 +if(linuxMobileChannels.length&&resources.linuxHosts){
 + const versions=Object.fromEntries(linuxMobileChannels.map(channel=>[channel,mobileHostVersion(channel,resources)]));
 + const hosts=Object.fromEntries(linuxMobileChannels.map(channel=>[versions[channel],maps.linux[versions[channel]]]));
-@@ -216 +244 @@
+@@ -216 +245 @@
 - const layer=readLinuxHostLayer(resolve(root,resources.mobile.linuxHosts),resources.linuxImage,hosts);
 + const layer=readLinuxHostLayer(resolve(root,resources.linuxHosts),resources.linuxImage,hosts);
-@@ -242,0 +271,4 @@
+@@ -242,0 +272,4 @@
 +const browserInputs=Object.fromEntries([...new Set(cases.filter(row=>row.group==='settings'||row.browser).map(row=>row.platform))].map(platform=>{
 + const file=resources.browsers?.[platform];assert(file&&existsSync(file),'Missing registered browser for '+platform);
 + return [platform,{path:realpathSync(file),sha256:hash(file)}];
 +}));
-@@ -246 +278 @@
+@@ -246 +279 @@
 - const inputs={...(row.platform==='win32'||row.channel==='next'?{windowsExecution}:{}),...(row.platform==='linux'&&row.execution==='lifecycle'&&linuxHostLayer?{linuxHostLayer:{image:linuxHostLayer.image,volume:linuxHostLayer.volume,volumeIdentity:linuxHostLayer.volumeIdentity,host:linuxHostLayer.hosts[row.version]}}:{}),budget:caseBudget(row,budget),candidate:identity.sha256,version:candidateVersion,definition,files,environment:row.execution==='mobile'?mobileIdentity[row.channel??'go-ssh']:row.execution==='remote'?{resources,maps,remoteIdentity,node:process.version}:{resources,maps,windowsJobs,linuxJobs,darwinJobs,linuxStorage,node:process.version}};
 + const inputs={...(row.execution==='checks'?{sourceEvidence,...(row.browserRequirements?{browserEvidence}:{}),...(row.upstreamRequirements?{upstreamEvidence}:{}),...(row.componentsRequirements?{componentsEvidence}:{}),...(row.queueRequirements?{queueEvidence}:{})}:{}),...((row.group==='settings'||row.browser)?{browser:browserInputs[row.platform]}:{}),...(row.platform==='win32'&&windowsDesktopReleases[row.version]?{desktopExecutable:windowsDesktopReleases[row.version]}:{}),...(row.platform==='darwin'&&macDesktopReleases[row.version]?{desktopRelease:macDesktopReleases[row.version]}:{}),...(row.platform==='win32'||row.channel==='next'?{windowsExecution}:{}),...(row.platform==='linux'&&row.execution==='lifecycle'&&linuxHostLayer?{linuxHostLayer:{image:linuxHostLayer.image,volume:linuxHostLayer.volume,volumeIdentity:linuxHostLayer.volumeIdentity,host:linuxHostLayer.hosts[row.version]}}:{}),budget:caseBudget(row,budget),candidate:identity.sha256,version:candidateVersion,definition,files,environment:row.execution==='mobile'?mobileIdentity[row.channel??'go-ssh']:row.execution==='remote'?{resources,maps,remoteIdentity,node:process.version}:{resources,maps,windowsJobs,linuxJobs,darwinJobs,linuxStorage,node:process.version}};
-@@ -249 +281 @@
+@@ -249 +282 @@
 -const fingerprint=createHash('sha256').update(JSON.stringify({candidate:identity,selected,resources,maps,windowsJobs,linuxJobs,darwinJobs,linuxStorage,linuxHostLayer,sourceHashes,mobileIdentity,remoteIdentity,budget,sourceEvidence,windowsExecution})).digest('hex');
 +const fingerprint=createHash('sha256').update(JSON.stringify({candidate:identity,selected,selectionScope,resources,maps,windowsJobs,linuxJobs,darwinJobs,linuxStorage,linuxHostLayer,sourceHashes,mobileIdentity,remoteIdentity,browserInputs,budget,sourceEvidence,browserEvidence,upstreamEvidence,componentsEvidence,queueEvidence,windowsExecution,interruptAfter})).digest('hex');
-@@ -272 +304,2 @@
+@@ -272 +305,2 @@
 - const directory=claim&&existsSync(claim)?read(claim).output:batch?.directory;
 + const assigned=active?readShared(join(batch.directory,'Lanes.json'))?.[row.id]:undefined;
 + const directory=claim&&existsSync(claim)?read(claim).output:assigned??batch?.directory;
-@@ -305,0 +339,2 @@
+@@ -305,0 +340,2 @@
 +}else if(mode==='plan'&&args.includes('--compact')){
 + console.log(JSON.stringify({candidate:identity.sha256,selectionScope:selectionScope??{name:'all'},selected:selected.length,runnable:cases.length,blocked:unavailable.length,platforms:summarize(selected.map(row=>({status:row.platform}))),source:sourceEvidence.status}));
-@@ -307 +342 @@
+@@ -307 +343 @@
 - console.log(JSON.stringify({entry:import.meta.filename,candidate:identity,fingerprint,output,budget,workflow,windowsExecution,linuxJobs,darwinJobs,windowsJobs,linuxHostLayer,mobileFixedHosts,mobileDeviceAdmission,mobileAndroid,counts:summarize(selected.map(row=>({...row,status:unavailable.includes(row)?'blocked':'runnable'}))),cases:selected,resources,scope:'Historical evidence retains its original candidate; it is never a current-candidate pass.'},null,2));
 + console.log(JSON.stringify({selectionScope,entry:import.meta.filename,candidate:identity,fingerprint,output,budget,workflow,windowsExecution,linuxJobs,darwinJobs,windowsJobs,linuxHostLayer,mobileFixedHosts,mobileDeviceAdmission,mobileAndroid,counts:summarize(selected.map(row=>({...row,status:unavailable.includes(row)?'blocked':'runnable'}))),cases:selected,resources,scope:'Historical evidence retains its original candidate; it is never a current-candidate pass.'},null,2));
-@@ -310,0 +346,3 @@
+@@ -310,0 +347,3 @@
 +}else if(mode==='run'&&prior?.state==='finished'&&!prior.executionComplete&&!retry.length&&!option('resume-condition')){
 + assert.equal(prior.fingerprint,fingerprint,'Inputs changed; use a new output directory and inherit intact evidence');
 + console.log(JSON.stringify(compactSummary(prior,reportFile)));process.exitCode=prior.outcome==='passed'?0:1;
-@@ -317 +355 @@
+@@ -317 +356 @@
 - console.log(JSON.stringify(prior,null,2));process.exitCode=prior.complete?0:1;
 + console.log(JSON.stringify(compactSummary(prior,reportFile)));process.exitCode=prior.outcome==='passed'?0:1;
-@@ -323 +361 @@
+@@ -323 +362 @@
 - else save(join(output,'Inputs.json'),{fingerprint,caseFingerprints,cases:selected,candidate:identity});
 + else save(join(output,'Inputs.json'),{fingerprint,caseFingerprints,cases:selected,candidate:identity,browserInputs});
-@@ -325,0 +364,2 @@
+@@ -325,0 +365,2 @@
 + const condition=option('resume-condition')?hash(resolve(option('resume-condition'))):undefined;
 + if(condition&&prior)assert.notEqual(condition,prior.resumeCondition,'Resume condition has not changed; inspect the previous blocker');
-@@ -327 +367 @@
+@@ -327 +368 @@
 - const report={workflow,executionContext:{budget,linuxJobs,darwinJobs,windowsJobs,linuxStorage,windowsExecution,linuxHostLayer,mobileFixedHosts,mobileDeviceAdmission,mobileAndroid},reportVersion:sourceHashes['reports.mjs'],activeAttempt:{id:attemptRecord.id,evidence:attemptRecord.evidence},attempts:attemptRecord.previous,fingerprint,caseFingerprints,mode,candidate:identity,startedAt:new Date().toISOString(),environment:[],rows:[],cleanup:[],complete:false,executionComplete:false,scope:'Selected requirements; blocked historical scenarios remain visible and are not passes.'};
 + const report={selectionScope,resumeCondition:condition,workflow,executionContext:{budget,linuxJobs,darwinJobs,windowsJobs,linuxStorage,windowsExecution,linuxHostLayer,browserInputs,mobileFixedHosts,mobileDeviceAdmission,mobileAndroid},reportVersion:sourceHashes['reports.mjs'],activeAttempt:{id:attemptRecord.id,evidence:attemptRecord.evidence},attempts:attemptRecord.previous,fingerprint,caseFingerprints,mode,candidate:identity,startedAt:new Date().toISOString(),environment:[],rows:[],cleanup:[],complete:false,executionComplete:false,scope:'Selected requirements; blocked historical scenarios remain visible and are not passes.'};
-@@ -383,0 +424,7 @@
+@@ -383,0 +425,7 @@
 +  function checkProof(row) {
 +   if(row.queueRequirements)return queueRequirementEvidence(queueEvidence,sourceEvidence,identity);
 +   if(row.componentsRequirements)return componentRequirementEvidence(componentsEvidence,sourceEvidence,identity);
@@ -747,7 +749,7 @@ diff --git a/run.mjs b/run.mjs
 +   if(row.browserRequirements)return browserRequirementEvidence(row.browserRequirements,browserEvidence);
 +   return sourceRequirementEvidence(row,sourceEvidence);
 +  }
-@@ -384,0 +432,9 @@
+@@ -384,0 +433,9 @@
 +   checks:({directory,cases,report})=>{
 +    report.environment.push({platform:'checks',passed:true,scope:'Verified candidate-bound check receipts; no runtime started'});
 +    for(const row of cases){
@@ -757,30 +759,30 @@ diff --git a/run.mjs b/run.mjs
 +    }
 +    report.cleanup.push({platform:'checks',passed:true,scope:'No host or browser resources acquired'});
 +   },
-@@ -386,2 +442,2 @@
+@@ -386,2 +443,2 @@
 -   remote:({directory,cases,report,check})=>mode==='probe'?report.environment.push({platform:'remote',...check}):scheduler.run('remote',{memory:2,cpu:1},()=>remote(directory,cases,report)),
 -   win32:({directory,cases,report,persist},{taskIds,executeTask})=>runWindows({root,resources,suite,candidate,candidateVersion,fingerprint,mode,read,save,hash,stopped:()=>cancelled,persist,windowsJobs,scheduler,session:sessionFor('win32'),prepareWindows:taskIds.includes('windows/prepare')?operation=>executeTask('windows/prepare',operation):operation=>operation()},directory,cases,report),
 +   remote:({directory,cases,report,check})=>mode==='probe'?report.environment.push({platform:'remote',...check}):leaseHosts('darwin',cases.map(row=>row.version).filter(Boolean),()=>scheduler.run('remote',{memory:2,cpu:1},()=>remote(directory,cases,report))),
 +   win32:({directory,cases,report,persist},{taskIds,executeTask})=>leaseHosts('win32',cases.map(row=>row.version),()=>runWindows({root,windowsDesktopReleases,resources,suite,candidate,candidateVersion,fingerprint,mode,read,save,hash,stopped:()=>cancelled,persist,windowsJobs,scheduler,session:sessionFor('win32'),prepareWindows:taskIds.includes('windows/prepare')?operation=>executeTask('windows/prepare',operation):operation=>operation()},directory,cases,report)),
-@@ -391 +447 @@
+@@ -391 +448 @@
 -    return runMobile({root,output,identity,resources,aaWeb,webInputs,nextPayload,apkSha256,mobileFixedHosts,read,save,command,scheduler,session:sessionFor('mobile'),isolatedWindows,parallelWindows,attemptId:attemptRecord.id,executeTask,stopped:()=>cancelled},{out:directory,selected:cases,report,persist});
 +    return runMobile({root,output,identity,resources,aaWeb,webInputs,nextPayload,apkSha256,mobileFixedHosts,read,save,command,scheduler,session:sessionFor('mobile'),isolatedWindows,parallelWindows,attemptId:attemptRecord.id,executeTask,leaseHosts,interruptAfter,bridgeIdentity:createHash('sha256').update(JSON.stringify(channelInputs.aa??null)).digest('hex'),stopped:()=>cancelled},{out:directory,selected:cases,report,persist});
-@@ -402 +458 @@
+@@ -402 +459 @@
 -  };let result;try{result=await (lane==='mobile'?perform():executeTask(lane,perform));return result;}catch(error){const blocked={environment:[{platform:lane,passed:false,reason:error.message}],rows:[],cleanup:[{platform:lane,passed:true,notStarted:true}]};const out=join(output,lane);mkdirSync(out,{recursive:true});save(join(out,'Platform-report.json'),blocked);report.environment.push(...blocked.environment);report.cleanup.push(...blocked.cleanup);}finally{
 +  };let result;try{result=await (lane==='mobile'?perform():executeTask(lane,perform));return result;}catch(error){const blocked={environment:[{platform:lane,passed:false,reason:error.message}],rows:[],cleanup:[{platform:lane,passed:false,reason:'Lane failed; inspect the retained host lease and owned resources'}]};const out=join(output,lane);mkdirSync(out,{recursive:true});save(join(out,'Platform-report.json'),blocked);report.environment.push(...blocked.environment);report.cleanup.push(...blocked.cleanup);}finally{
-@@ -422,2 +478,2 @@
+@@ -422,2 +479,2 @@
 -  finishAttempt(report,attemptRecord);delete report.activeAttempt;save(reportFile,report);
 -  console.log(JSON.stringify({output,status:report.status,counts:report.counts,durationMs:report.durationMs,complete:report.complete,executionComplete:report.executionComplete,problems:[...report.environment,...report.cleanup].filter(row=>!row.passed)},null,2));process.exitCode=report.complete?0:1;
 +  finishAttempt(report,attemptRecord);delete report.activeAttempt;Object.assign(report,runOutcome(report));save(reportFile,report);
 +  console.log(JSON.stringify(compactSummary(report,reportFile)));process.exitCode=(mode==='probe'?report.executionComplete:report.outcome==='passed')?0:1;
-@@ -431,0 +488,2 @@
+@@ -431,0 +489,2 @@
 +  const release=macDesktopReleases[row.version];
 +  const desktop=release?prepareDesktopHost(root,release):undefined;
-@@ -433 +491,2 @@
+@@ -433 +492,2 @@
 -  const exit=await command([process.execPath,join(root,row.driver),row.version],root,{SC_ROOT:root,SC_PRODUCT:resources.product,SC_OUTPUT:task,SC_PACKAGE:candidate,SC_PACKAGE_VERSION:candidateVersion},join(out,row.id+'.log'));
 +  const exit=await command([process.execPath,join(root,row.driver),row.version],root,{SC_ROOT:root,SC_PRODUCT:resources.product,SC_OUTPUT:task,SC_PACKAGE:candidate,SC_PACKAGE_VERSION:candidateVersion,...(desktop?{SC_DESKTOP_HOST:JSON.stringify(desktop)}:{})},join(out,row.id+'.log'));
 +  if(desktop)checkReleased(desktop.directory);
-@@ -436,2 +495,15 @@
+@@ -436,2 +496,15 @@
 -  save(join(out,row.id+'.json'),receipt);report.rows.push(receipt);report.cleanup.push({platform:'darwin',group:'remote',passed:result?.containerRemoved===true&&result?.hostExits?.every(value=>value.code===0),evidence});
 -  if(receipt.passed)await command([process.execPath,join(root,'cleanup-success.mjs'),task],root,{});
 +  const server=result?.sshServerCleanup;
@@ -798,7 +800,7 @@ diff --git a/run.mjs b/run.mjs
 +  }
 +  save(join(out,row.id+'.json'),receipt);report.rows.push(receipt);report.cleanup.push(cleanup);
 +  assert(cleanup.passed,receipt.reason);
-@@ -441,10 +513,11 @@
+@@ -441,10 +514,11 @@
 - const jobs=platform==='linux'?linuxJobs:selected.every(row=>row.channel==='web')?darwinJobs:1;
 - if(mode==='run'&&jobs>1&&selected.length>1&&!selected.some(row=>row.dependsOn?.length)){
 -  const queue=join(out,'claims');mkdirSync(queue,{recursive:true});
@@ -820,15 +822,15 @@ diff --git a/run.mjs b/run.mjs
 +  return leaseHosts(platform,rows.map(row=>row.version),()=>unixWorker(platform,directory,rows,report,undefined,ports[index]));
 + }));
 + const failure=settled.find(result=>result.status==='rejected');if(failure)throw failure.reason;
-@@ -460,0 +534 @@
+@@ -460,0 +535 @@
 + assert(!existsSync(join(out,'Storage.json'))||read(join(out,'Storage.json')).status!=='retained-export-failed','Inspect retained Linux storage before replay');
-@@ -465,2 +539,3 @@
+@@ -465,2 +540,3 @@
 - save(join(out,'Jobs.json'),{platform,queue,port,hosts,hostManifests,mode,candidate,candidateVersion,cases:selected,allowForeground,product:resources.product,cancelFile:join(output,'Cancel.request'),webNodeOverrides:resources.webNodeOverrides?.[platform]});
 - const worker=join(root,'worker.mjs');let volume,container;let argv=[process.execPath,worker,root,out];
 + save(join(out,'Jobs.json'),{platform,queue,port,hosts,hostManifests,desktopReleases:platform==='darwin'?macDesktopReleases:undefined,mode,candidate,candidateVersion,cases:selected,allowForeground,product:resources.product,cancelFile:join(output,'Cancel.request'),webNodeOverrides:resources.webNodeOverrides?.[platform]});
 + const worker=join(root,'worker.mjs');let pool,work;
 + let argv=[process.execPath,worker,root,out];
-@@ -468,13 +543,5 @@
+@@ -468,15 +544,6 @@
 -  assert.equal(execFileSync(resources.docker,['image','inspect',image,'--format','{{.Id}}'],{encoding:'utf8'}).trim(),image);
 -  const storage=queue?['--mount',`type=bind,source=${queue},target=${queue}`]:[];
 -  if(fixed?.kind==='volume')storage.push('--mount',`type=volume,source=${fixed.volume},target=/dsh-acceptance-hosts,readonly`);
@@ -842,25 +844,28 @@ diff --git a/run.mjs b/run.mjs
 -  }
 -  container=`dsh-acceptance-${process.pid}-${basename(out)}-${Date.now()}`;
 -  argv=[resources.docker,'run','--pull=never',...(volume?[]:['--rm']),'--init','--network','none','--name',container,'--mount',`type=bind,source=${project},target=${project},readonly`,'--mount',`type=bind,source=${out},target=${out}`,'--mount',`type=bind,source=${realpathSync(resources.pnpm)},target=/pnpm,readonly`,'--env',`PATH=${join(root,'bin')}:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`,...storage,image,'node',worker,root,out];
+- }
+- if(volume)save(join(out,'Storage.json'),{volume,container,output:out,status:'running'});
 +  assert(out.startsWith(join(project,'.development')+'/')||out.startsWith(join(project,'source/validation/dsh-super-code')+'/'),'Pool output must be inside a registered validation directory');
 +  pool=ensureLinuxPool({root,project,resources,fixed});
 +  work='/acceptance-work/'+createHash('sha256').update(out).digest('hex').slice(0,24);
 +  argv=[resources.docker,'exec','--env','SC_WORK_ROOT='+work,pool.name,'node',worker,root,out];
 +  save(join(out,'Storage.json'),{...pool,work,output:out,status:'reused-persistent-environment'});
-@@ -482 +548,0 @@
-- if(volume)save(join(out,'Storage.json'),{volume,container,output:out,status:'running'});
-@@ -484 +549,0 @@
++ }
+@@ -484 +550,0 @@
 - if(volume)save(join(out,'Storage.json'),{volume,container,output:out,status:'awaiting-export'});
-@@ -486 +551,3 @@
+@@ -486 +552,3 @@
 - if(volume)try{exportVolume({root,resources,save,volume,container,out,selected,rows:r.rows})}catch(error){report.cleanup.push({platform,passed:false,reason:'Inspect retained Linux storage: '+join(out,'Storage.json')});throw error}
 + if(pool){
-+  exportPoolEvidence({pool,work,out,rows:r.rows,save,copy:args=>execFileSync(resources.docker,args,{stdio:'pipe'})});
++  exportPoolEvidence({pool,work,out,rows:r.rows,save,copy:([,source,staging])=>copyContainerEvidence({root,resources,source,staging})});
 + }
-@@ -490 +557,3 @@
+@@ -490,2 +558,4 @@
 - report.cleanup.push({platform,passed:(exit.code===0||interrupted||completedWithFailedCase)&&!exit.signal,interrupted,exit});
+-}
 + const cleaned=(exit.code===0||interrupted||completedWithFailedCase)&&!exit.signal;
 + report.cleanup.push({platform,passed:cleaned,interrupted,exit});
 + assert(cleaned&&!r.rows.some(row=>row.cleanupError),'Host cleanup failed; inspect retained lease');
++}
 diff --git a/summary.mjs b/summary.mjs
 new file mode 100644
 --- /dev/null
@@ -1392,10 +1397,10 @@ diff --git a/workflow.mjs b/workflow.mjs
 +
 +const lifecycleDrivers = new Set(['drivers/web-unix.mjs', 'drivers/desktop-macos.mjs', 'drivers/web-windows.mjs', 'drivers/desktop-windows.mjs', 'drivers/next-windows.mjs']);
 +const uiDependencies = new Map([
-+  ['desktop-directory.mjs', new Set(['desktop-directory.mjs','drivers/directory-scenario.mjs','drivers/ui-unix.mjs','drivers/settings-scenario.mjs','drivers/settings-observer.mjs','drivers/appearance-scenario.mjs','drivers/ui-process.mjs','drivers/desktop-quit.mjs','drivers/desktop-quit.ps1'])],
-+  ['desktop-appearance.mjs', new Set(['desktop-appearance.mjs','drivers/ui-unix.mjs','drivers/settings-scenario.mjs','drivers/settings-observer.mjs','drivers/appearance-scenario.mjs','drivers/ui-process.mjs','drivers/desktop-quit.mjs','drivers/desktop-quit.ps1'])],
-+  ['drivers/settings-unix.mjs', new Set(['drivers/settings-unix.mjs', 'drivers/ui-unix.mjs', 'drivers/ui-process.mjs', 'drivers/settings-scenario.mjs', 'drivers/settings-observer.mjs'])],
-+  ['drivers/workflows-unix.mjs', new Set(['drivers/workflows-unix.mjs', 'drivers/ui-unix.mjs', 'drivers/ui-process.mjs', 'drivers/settings-observer.mjs', 'drivers/workflows-scenario.mjs', 'drivers/workflows-model.mjs', 'drivers/workflows-files.mjs', 'drivers/verify-installed-archive.py'])],
++  ['desktop-directory.mjs', new Set(['desktop-directory.mjs','drivers/directory-scenario.mjs','drivers/ui-unix.mjs','drivers/settings-scenario.mjs','drivers/settings-observer.mjs','drivers/appearance-scenario.mjs','drivers/ui-process.mjs','drivers/ui-observation.mjs','drivers/desktop-quit.mjs','drivers/desktop-quit.ps1'])],
++  ['desktop-appearance.mjs', new Set(['desktop-appearance.mjs','drivers/ui-unix.mjs','drivers/settings-scenario.mjs','drivers/settings-observer.mjs','drivers/appearance-scenario.mjs','drivers/ui-process.mjs','drivers/ui-observation.mjs','drivers/desktop-quit.mjs','drivers/desktop-quit.ps1'])],
++  ['drivers/settings-unix.mjs', new Set(['drivers/settings-unix.mjs', 'drivers/ui-unix.mjs', 'drivers/ui-process.mjs','drivers/ui-observation.mjs', 'drivers/settings-scenario.mjs', 'drivers/settings-observer.mjs'])],
++  ['drivers/workflows-unix.mjs', new Set(['drivers/workflows-unix.mjs', 'drivers/ui-unix.mjs', 'drivers/ui-process.mjs','drivers/ui-observation.mjs', 'drivers/settings-observer.mjs', 'drivers/workflows-scenario.mjs', 'drivers/workflows-model.mjs', 'drivers/workflows-files.mjs', 'drivers/verify-installed-archive.py'])],
 +]);
 +const uiFiles = new Set([...uiDependencies.values()].flatMap(files => [...files]));
 +const windowsLifecycleFiles = new Set(['windows-queue.mjs', 'windows-inputs.mjs', 'ConsoleChild.cs', 'ConsoleChild.ps1', 'continue-next-directory-r2.ps1', 'lifecycle-fixture-windows.mjs']);
@@ -2409,7 +2414,7 @@ new file mode 100644
 +    assert(!sources.has(name) || sources.get(name) === driver, 'Conflicting Windows driver names: ' + name);
 +    sources.set(name, driver);
 +  }
-+  if (selected.some(row=>row.driver==='desktop-appearance.mjs')) for(const name of ['drivers/ui-unix.mjs','drivers/settings-scenario.mjs','drivers/settings-observer.mjs','drivers/appearance-scenario.mjs','drivers/ui-process.mjs','drivers/desktop-quit.mjs','drivers/desktop-quit.ps1']) sources.set(name,name);
++  if (selected.some(row=>row.driver==='desktop-appearance.mjs')) for(const name of ['drivers/ui-unix.mjs','drivers/settings-scenario.mjs','drivers/settings-observer.mjs','drivers/appearance-scenario.mjs','drivers/ui-process.mjs','drivers/ui-observation.mjs','drivers/desktop-quit.mjs','drivers/desktop-quit.ps1']) sources.set(name,name);
 +  const scripts = [...sources].sort(([a], [b]) => a.localeCompare(b)).map(([name, source]) => ({name, source: join(root, source), sha256: hash(join(root, source))}));
 +  const digest = createHash('sha256').update(JSON.stringify(scripts.map(({name, sha256}) => ({name, sha256})))).digest('hex');
 +  const scriptRoot = guestRoot + '/inputs/scripts/' + digest;
@@ -2505,6 +2510,7 @@ new file mode 100644
 +import { driverHost } from '../desktop-host.mjs';
 +import { createTiming } from '../timing.mjs';
 +import {stopOwnedUiProcess} from './ui-process.mjs';
++import {observePresetSynchronization,closeObservedBrowser} from './ui-observation.mjs';
 +
 +/** One official host lifecycle for browser scenarios; the worker owns its version lease. */
 +export async function runUiScenario(scenario) {
@@ -2531,7 +2537,7 @@ new file mode 100644
 +for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => {
 +  cancelled = signal;
 +  result.cancelled = signal;
-+  if (browser) { cancelClose = browser.close(); void cancelClose.catch(() => {}); }
++  if (browser) { cancelClose = closeObservedBrowser(browser,page); void cancelClose.catch(() => {}); }
 +});
 +function checkCancellation() { assert.ok(!cancelled, 'Cancelled by ' + cancelled); }
 +
@@ -2646,13 +2652,12 @@ new file mode 100644
 +  result.httpErrors = []; result.connectionErrors = [];
 +  result.navigations = [];
 +  result.presetSynchronizations = [];
-+  if (!desktop) await page.route('**/api/superCodePresets/synchronize', async route => {
-+    const response = await route.fetch({ maxRetries: 0 });
-+    const entry = { at: new Date().toISOString(), language: route.request().postDataJSON()?.payload?.args?.language,
-+      response: await response.json() };
-+    result.presetSynchronizations.push(entry);
-+    await writeFile(join(task, 'PresetSynchronizations.json'), JSON.stringify(result.presetSynchronizations, null, 2));
-+    await route.fulfill({ response });
++  if (!desktop) await observePresetSynchronization(page, {
++    record:async entry=>{
++      result.presetSynchronizations.push(entry);
++      await writeFile(join(task, 'PresetSynchronizations.json'), JSON.stringify(result.presetSynchronizations, null, 2));
++    },
++    onError:message=>{result.passed=false;result.errors.push('Preset observation: '+clean(message));},
 +  });
 +  page.on('framenavigated', frame => { if (frame === page.mainFrame()) result.navigations.push({ at: new Date().toISOString(), path: new URL(frame.url()).pathname }); });
 +  page.on('response', response => { if (response.status() >= 400) result.httpErrors.push({ path: new URL(response.url()).pathname, status: response.status() }); });
@@ -2661,7 +2666,7 @@ new file mode 100644
 +  if (!desktop) await page.goto(api.origin);
 +  await scenario.verify({ page, task, result, rpc, hostPid:()=>child.pid, restart: async()=>{
 +    assert(desktop, 'Only the Desktop appearance scenario requests a restart');
-+    await browser.close();browser=undefined;await stopHost();
++    await closeObservedBrowser(browser,page);browser=undefined;await stopHost();
 +    await start();browser=await chromium.connectOverCDP('http://127.0.0.1:'+port);
 +    const {enterDesktop}=await import('./desktop-quit.mjs');page=await enterDesktop(browser,result);
 +    assert(page);page.setDefaultTimeout(15000);page.on('pageerror',error=>result.errors.push(clean(String(error))));return page;
@@ -2706,7 +2711,7 @@ new file mode 100644
 +  if (browser) {
 +    try {
 +      await cancelClose;
-+      await browser.close(); result.browser.closed = true;
++      await closeObservedBrowser(browser,page); result.browser.closed = true;
 +    }
 +    catch (error) { browserError = error; result.browser.closeError = String(error); }
 +  }
@@ -5997,3 +6002,120 @@ new file mode 100644
 +  await assert.rejects(readFile(f.launched), {code: 'ENOENT'});
 +  await assert.rejects(readFile(join(f.root, 'windows/running.lock')), {code: 'ENOENT'});
 +});
+diff --git a/drivers/ui-observation.mjs b/drivers/ui-observation.mjs
+new file mode 100644
+--- /dev/null
++++ b/drivers/ui-observation.mjs
+@@ -0,0 +1,22 @@
++/** Every route callback owns its failure; event dispatch must not reject outside the scenario. */
++export async function observePresetSynchronization(page, {record, onError}) {
++  const failure = error => onError(String(error.message ?? error).split('\n')[0]);
++  await page.route('**/api/superCodePresets/synchronize', async route => {
++    try {
++      const response = await route.fetch({maxRetries: 0});
++      await record({at: new Date().toISOString(), language: route.request().postDataJSON()?.payload?.args?.language, response: await response.json()});
++      await route.fulfill({response});
++    } catch (error) {
++      failure(error);
++      try {await route.abort();} catch (abortError) {failure(abortError);}
++    }
++  });
++}
++
++/** Drain observations before disposing their request context, including cancellation. */
++export async function closeObservedBrowser(browser, page) {
++  const errors = [];
++  try {await page?.unrouteAll({behavior: 'wait'});} catch (error) {errors.push(error);}
++  try {await browser.close();} catch (error) {errors.push(error);}
++  if (errors.length) throw new AggregateError(errors, errors.map(error => String(error.message ?? error).split('\n')[0]).join('; '));
++}
+diff --git a/ui-observation.test.mjs b/ui-observation.test.mjs
+new file mode 100644
+--- /dev/null
++++ b/ui-observation.test.mjs
+@@ -0,0 +1,30 @@
++import assert from 'node:assert/strict';
++import test from 'node:test';
++import {observePresetSynchronization, closeObservedBrowser} from './drivers/ui-observation.mjs';
++
++test('browser teardown drains the pending response before closing its request context', async () => {
++  const response = Promise.withResolvers(), order = [], records = [], errors = [];
++  let handler, pending;
++  const page = {route: async (_, callback) => {handler = callback;}, unrouteAll: async options => {assert.equal(options.behavior, 'wait');order.push('drain');await pending;}};
++  await observePresetSynchronization(page, {record: value => records.push(value), onError: message => errors.push(message)});
++  pending = handler({fetch: () => response.promise, request: () => ({postDataJSON: () => ({payload: {args: {language: 'zh'}}})}), fulfill: async () => {order.push('fulfilled');}});
++  const closing = closeObservedBrowser({close: async () => {order.push('closed');}}, page);
++  await Promise.resolve();assert.deepEqual(order, ['drain']);
++  response.resolve({json: async () => ({ok: true})});await closing;
++  assert.deepEqual(order, ['drain', 'fulfilled', 'closed']);assert.deepEqual(errors, []);assert.equal(records[0].language, 'zh');assert.deepEqual(records[0].response, {ok: true});
++});
++
++test('route failures are recorded without an unhandled rejection or copying request headers', async () => {
++  let handler, aborted = false;const errors = [];
++  await observePresetSynchronization({route: async (_, callback) => {handler = callback;}}, {record: () => assert.fail('No successful response'), onError: message => errors.push(message)});
++  await handler({fetch: async () => {throw Error('Request context disposed.\nCall log:\n cookie: private-test-value');}, abort: async () => {aborted = true;}});
++  assert.deepEqual(errors, ['Request context disposed.']);assert(aborted);
++});
++
++test('observation write failures remain failures and browser close is attempted after drain errors', async () => {
++  let handler, aborted = false, closed = false;const errors = [];
++  await observePresetSynchronization({route: async (_, callback) => {handler = callback;}}, {record: async () => {throw Error('Evidence write failed');}, onError: message => errors.push(message)});
++  await handler({fetch: async () => ({json: async () => ({})}), request: () => ({postDataJSON: () => ({})}), abort: async () => {aborted = true;}});
++  assert.deepEqual(errors, ['Evidence write failed']);assert(aborted);
++  await assert.rejects(closeObservedBrowser({close: async () => {closed = true;}}, {unrouteAll: async () => {throw Error('drain failed');}}), /drain failed/);assert(closed);
++});
+diff --git a/pool-export.test.mjs b/pool-export.test.mjs
+new file mode 100644
+--- /dev/null
++++ b/pool-export.test.mjs
+@@ -0,0 +1,34 @@
++import assert from 'node:assert/strict';
++import test from 'node:test';
++import {execFileSync} from 'node:child_process';
++import {mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync} from 'node:fs';
++import {join} from 'node:path';
++import {tmpdir} from 'node:os';
++import {copyContainerEvidence} from './linux-storage.mjs';
++import {exportPoolEvidence} from './linux-pool.mjs';
++
++test('persistent pool exports failed-case hard links as independent bytes without removing the pool', t => {
++  const directory = realpathSync(mkdtempSync(join(tmpdir(), 'pool-linked-evidence-')));
++  t.after(() => rmSync(directory, {recursive: true, force: true}));
++  const archive = join(directory, 'input.tar');
++  execFileSync('python3', ['-c', `import io,sys,tarfile
++with tarfile.open(sys.argv[1],'w') as tar:
++ for name,data in [('case/Result.json',b'{"passed":false}'),('case/CodeResources',b'signed resources')]:
++  row=tarfile.TarInfo(name);row.size=len(data);row.mode=0o640;tar.addfile(row,io.BytesIO(data))
++ row=tarfile.TarInfo('case/store-copy');row.type=tarfile.LNKTYPE;row.linkname='case/CodeResources';row.mode=0o640;tar.addfile(row)
++`, archive]);
++  const docker = join(directory, 'docker'), calls = join(directory, 'Calls.json');
++  writeFileSync(docker, `#!${process.execPath}
++const fs=require('node:fs'),assert=require('node:assert/strict');
++assert.deepEqual(process.argv.slice(2),['cp','owned-pool:/acceptance-work/run/case','-']);
++fs.writeFileSync(${JSON.stringify(calls)},JSON.stringify(process.argv.slice(2)));
++fs.writeFileSync(1,fs.readFileSync(${JSON.stringify(archive)}));
++`, {mode: 0o700});
++  exportPoolEvidence({pool: {name: 'owned-pool', volume: 'owned-volume'}, work: '/acceptance-work/run', out: directory, rows: [{id: 'case'}], save: (path, value) => writeFileSync(path, JSON.stringify(value)), copy: ([, source, staging]) => copyContainerEvidence({root: import.meta.dirname, resources: {docker}, source, staging})});
++  assert.equal(readFileSync(join(directory, 'case/store-copy'), 'utf8'), 'signed resources');
++  assert.notEqual(statSync(join(directory, 'case/store-copy')).ino, statSync(join(directory, 'case/CodeResources')).ino);
++  assert.equal(statSync(join(directory, 'case/store-copy')).mode & 0o777, 0o640);
++  assert.equal(JSON.parse(readFileSync(join(directory, 'case/Result.json'))).passed, false);
++  assert.equal(JSON.parse(readFileSync(join(directory, 'Storage.json'))).status, 'retained-reusable');
++  assert.equal(JSON.parse(readFileSync(calls))[0], 'cp');
++});
+diff --git a/linux-storage.mjs b/linux-storage.mjs
+--- a/linux-storage.mjs
++++ b/linux-storage.mjs
+@@ -4,0 +5,6 @@
++export function copyContainerEvidence({root,resources,source,staging}) {
++ const archive=staging+'.tar',archiveFd=openSync(archive,'wx',0o600);
++ try{execFileSync(resources.docker,['cp',source,'-'],{stdio:['ignore',archiveFd,'pipe']});}finally{closeSync(archiveFd);}
++ execFileSync('python3',[join(root,'export-volume.py'),archive,staging]);
++ unlinkSync(archive);
++}
+@@ -12,4 +18 @@
+-   const archive=target+'.tar',archiveFd=openSync(archive,'wx',0o600);
+-   try{execFileSync(resources.docker,['cp',`${container}:/acceptance-work/${row.id}`,'-'],{stdio:['ignore',archiveFd,'pipe']});}finally{closeSync(archiveFd);}
+-   execFileSync('python3',[join(root,'export-volume.py'),archive,staging]);
+-   unlinkSync(archive);
++   copyContainerEvidence({root,resources,source:`${container}:/acceptance-work/${row.id}`,staging});

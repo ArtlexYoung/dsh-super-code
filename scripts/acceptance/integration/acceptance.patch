@@ -947,6 +947,9 @@ diff --git a/unified.test.mjs b/unified.test.mjs
 @@ -249 +252 @@
 -  const second=await f.launch('run');assert.equal(second.code,0,second.stdout+second.stderr);
 +  const second=await f.launch('run','--resume-condition='+join(f.directory,'Ready'));assert.equal(second.code,0,second.stdout+second.stderr);
+@@ -258 +261 @@
+- const rows=catalogFor({cases,historicalManifest:{path:'old',candidate:{sha256:'old'}},historicalCases:[{id:'mobile-followup-20261126--aa-approval',status:'passed'},{id:'mobile-followup-20261126--aa-global-memory',status:'passed'},{id:'next-desktop-remote-native-x64',status:'passed'}]});
++ const rows=catalogFor({versions:[],cases,historicalManifest:{path:'old',candidate:{sha256:'old'}},historicalCases:[{id:'mobile-followup-20261126--aa-approval',status:'passed'},{id:'mobile-followup-20261126--aa-global-memory',status:'passed'},{id:'next-desktop-remote-native-x64',status:'passed'}]});
 @@ -267 +270 @@
 -  await execute(process.execPath,[join(f.root,'run.mjs'),'run','--output='+next,'--inherit-from='+f.output]);
 +  await execute(process.execPath,[join(f.root,'run.mjs'),'run','--candidate='+f.suite.candidate.path,'--source-evidence='+f.sourceEvidence,'--output='+next,'--inherit-from='+f.output]);
@@ -1257,7 +1260,12 @@ diff --git a/windows-queue.mjs b/windows-queue.mjs
 -    const env = {SC_HOST: host, SC_ROOT: winRoot, SC_OUTPUT: task, SC_PACKAGE: winRoot + '/candidate.tgz', SC_PACKAGE_VERSION: candidateVersion, SC_FIXTURE: 'lifecycle-fixture-windows.mjs', SC_PNPM: resources.windows.pnpm, SC_PNPM_STORE: winRoot + '/pnpm-store', SC_PLAYWRIGHT: resources.windows.playwright, SC_PORT: String(27484 + lane * 10), PATH: `T:/SuperCodeWorkbenchAcceptance-20261119/lifecycle-continuation/bin;${runtime.slice(0,runtime.lastIndexOf('/'))};C:/Windows/System32;C:/Windows;C:/SuperCodeTools/Git/cmd`};
 +    const env = {SC_HOST: host, SC_ROOT: winRoot, SC_OUTPUT: task, SC_PACKAGE: inputs.candidatePath, SC_PACKAGE_VERSION: candidateVersion, SC_FIXTURE: 'lifecycle-fixture-windows.mjs', SC_PNPM: resources.windows.pnpm, SC_PNPM_STORE: inputs.store, SC_PLAYWRIGHT: resources.windows.playwright, SC_PORT: String(27484 + lane * 10), PATH: `T:/SuperCodeWorkbenchAcceptance-20261119/lifecycle-continuation/bin;${runtime.slice(0,runtime.lastIndexOf('/'))};C:/Windows/System32;C:/Windows;C:/SuperCodeTools/Git/cmd`};
 +    if (installation.desktop) env.SC_DESKTOP_HOST = JSON.stringify(installation.desktop);
-@@ -125,0 +131 @@
+@@ -120 +125,3 @@
+-    const result = await dispatch({id: row.id, cwd: winRoot, argv: [runtime, winRoot + '/' + row.driver.split('/').at(-1), row.version], env, artifacts: [{name: 'artifact-Result.json', path: task + '/Result.json'}]});
++    const artifacts=[{name:'artifact-Result.json',path:task+'/Result.json'}];
++    if(row.driver==='desktop-appearance.mjs')artifacts.push({name:'Host.log',path:task+'/Host.log'});
++    const result = await dispatch({id: row.id, cwd: winRoot, argv: [runtime, winRoot + '/' + row.driver.split('/').at(-1), row.version], env, artifacts});
+@@ -125,0 +133 @@
 +  assert(final.passed,'Stop and inspect the failed Windows case before reusing its host: '+row.id);
 diff --git a/workflow.mjs b/workflow.mjs
 --- a/workflow.mjs
@@ -1277,7 +1285,7 @@ diff --git a/workflow.mjs b/workflow.mjs
 +    assert(manifest.build?.inputDigest&&manifest.build?.outputDigest,'Missing build identity');
 +    return {status:'passed',path,sha256:createHash('sha256').update(readFileSync(path)).digest('hex'),checks:manifest.checks};
 +  }
-@@ -106,0 +118,26 @@
+@@ -106,0 +118,27 @@
 +/** Keep a version on one worker. Native macOS cases also share one foreground desktop. */
 +export function unixCaseLanes(platform, cases, jobs) {
 +  if (jobs === 1 || cases.some(row => row.dependsOn?.length)) return [cases];
@@ -1298,20 +1306,21 @@ diff --git a/workflow.mjs b/workflow.mjs
 +
 +const lifecycleDrivers = new Set(['drivers/web-unix.mjs', 'drivers/desktop-macos.mjs', 'drivers/web-windows.mjs', 'drivers/desktop-windows.mjs', 'drivers/next-windows.mjs']);
 +const uiDependencies = new Map([
-+  ['drivers/settings-unix.mjs', new Set(['drivers/settings-unix.mjs', 'drivers/ui-unix.mjs', 'drivers/settings-scenario.mjs', 'drivers/settings-observer.mjs'])],
-+  ['drivers/workflows-unix.mjs', new Set(['drivers/workflows-unix.mjs', 'drivers/ui-unix.mjs', 'drivers/settings-observer.mjs', 'drivers/workflows-scenario.mjs', 'drivers/workflows-model.mjs', 'drivers/workflows-files.mjs', 'drivers/verify-installed-archive.py'])],
++  ['desktop-appearance.mjs', new Set(['desktop-appearance.mjs','drivers/ui-unix.mjs','drivers/settings-scenario.mjs','drivers/settings-observer.mjs','drivers/appearance-scenario.mjs','drivers/ui-process.mjs','drivers/desktop-quit.mjs','drivers/desktop-quit.ps1'])],
++  ['drivers/settings-unix.mjs', new Set(['drivers/settings-unix.mjs', 'drivers/ui-unix.mjs', 'drivers/ui-process.mjs', 'drivers/settings-scenario.mjs', 'drivers/settings-observer.mjs'])],
++  ['drivers/workflows-unix.mjs', new Set(['drivers/workflows-unix.mjs', 'drivers/ui-unix.mjs', 'drivers/ui-process.mjs', 'drivers/settings-observer.mjs', 'drivers/workflows-scenario.mjs', 'drivers/workflows-model.mjs', 'drivers/workflows-files.mjs', 'drivers/verify-installed-archive.py'])],
 +]);
 +const uiFiles = new Set([...uiDependencies.values()].flatMap(files => [...files]));
 +const windowsLifecycleFiles = new Set(['windows-queue.mjs', 'windows-inputs.mjs', 'ConsoleChild.cs', 'ConsoleChild.ps1', 'continue-next-directory-r2.ps1', 'lifecycle-fixture-windows.mjs']);
 +
-@@ -109 +146 @@
+@@ -109 +147 @@
 -  const shared = new Set(['run.mjs','run-batch.mjs','catalog.mjs','events.mjs','timing.mjs','scheduler.mjs','workflow.mjs','preflight.mjs']);
 +  const shared = new Set(['run.mjs','run-batch.mjs','host-leases.mjs','summary.mjs','catalog.mjs','events.mjs','timing.mjs','scheduler.mjs','workflow.mjs','preflight.mjs']);
-@@ -114,0 +152,3 @@
+@@ -114,0 +153,3 @@
 +    if (name === 'queue-evidence.mjs') return !!row.queueRequirements;
 +    if (name === 'upstream-evidence.mjs') return !!row.upstreamRequirements;
 +    if (['component-evidence.mjs','component-inventory.py','component-sources.json'].includes(name)) return !!row.componentsRequirements;
-@@ -117 +157,12 @@
+@@ -117 +158,12 @@
 -    if (row.execution === 'remote') return name.startsWith('remote/') || name === 'cleanup-success.mjs';
 +    if (row.execution === 'remote') return name.startsWith('remote/') || ['cleanup-success.mjs','desktop-host.mjs','desktop-package.mjs'].includes(name);
 +    if (row.execution === 'lifecycle') {
@@ -1325,7 +1334,7 @@ diff --git a/workflow.mjs b/workflow.mjs
 +      if (name === 'worker.mjs' || name === 'lifecycle-fixture.mjs') return row.platform !== 'win32';
 +      if (name === 'linux-pool.mjs' || name === 'export-volume.py') return row.platform === 'linux';
 +    }
-@@ -130,0 +182,16 @@
+@@ -130,0 +183,16 @@
 +
 +/** Reuse candidate-bound, hash-verified source results without dispatching a host. */
 +export function sourceRequirementEvidence(row, source) {
@@ -1400,10 +1409,13 @@ diff --git a/catalog.mjs b/catalog.mjs
 + const current=suite.cases.filter(row=>!isRetired(row)).map(row=>({...row,group:row.group??'lifecycle',execution:row.execution??'lifecycle',history:[]}));
 @@ -5,0 +55 @@
 +  if(isRetired(original))continue;
-@@ -12,0 +63,22 @@
+@@ -12,0 +63,25 @@
 +  if(original.group==='settings' && ['darwin','linux'].includes(original.platform) && suite.versions.includes(original.version)){
 +   historical.push({id:original.id,group:'settings',platform:original.platform,version:original.version,channel:'web',execution:'lifecycle',driver:'drivers/settings-unix.mjs',history:[history]});
 +   continue;
++  }
++  if(original.id==='main-full-20261125--gap-native-ui-history'){
++   for(const desktop of current.filter(row=>['darwin','win32'].includes(row.platform)&&row.channel?.startsWith('desktop-'))) historical.push({...desktop,id:desktop.id+'-appearance',group:'native-ui',driver:'desktop-appearance.mjs',history:[],parentRequirement:original.id,completionCriteria:'在官方原生窗口操作中英文明暗主题，关闭重开及冷重启后状态正确，正常退出；仅覆盖该登记平台/版本'});
 +  }
 +  if(original.id==='main-full-20261125--workflows' && suite.versions.includes('0.2.2-rc.5')){
 +   historical.push({id:original.id,group:'workflows',platform:'darwin',version:'0.2.2-rc.5',channel:'web',execution:'lifecycle',driver:'drivers/workflows-unix.mjs',browser:true,history:[history]});
@@ -1935,40 +1947,37 @@ diff --git a/drivers/settings-scenario.mjs b/drivers/settings-scenario.mjs
 new file mode 100644
 --- /dev/null
 +++ b/drivers/settings-scenario.mjs
-@@ -0,0 +1,197 @@
+@@ -0,0 +1,194 @@
 +import assert from 'node:assert/strict';
 +import { writeFile } from 'node:fs/promises';
 +import { join } from 'node:path';
 +
-+async function openSettings(page, english) {
-+  const dialog = page.getByRole('dialog', { name: english ? 'Settings' : '设置', exact: true });
++export async function openSettings(page, english) {
++  const dialog = page.getByRole('dialog', { name: english === undefined ? /^(Settings|设置)$/ : english ? 'Settings' : '设置', exact: true });
 +  if (await dialog.isVisible()) return;
-+  const sidebar = page.getByRole('button', { name: /^(Open sidebar|打开侧栏)$/ });
-+  const account = page.getByRole('button', { name: english ? 'Account menu' : '账号菜单', exact: true });
-+  const direct = page.getByRole('button', { name: english ? 'Settings' : '设置', exact: true });
++  const sidebar = page.getByRole('button', { name: /^(Open sidebar|打开侧栏|打开侧边栏)$/ });
++  const account = page.getByRole('button', { name: english === undefined ? /^(Account menu|账号菜单)$/ : english ? 'Account menu' : '账号菜单', exact: true });
++  const direct = page.getByRole('button', { name: english === undefined ? /^(Settings|设置)$/ : english ? 'Settings' : '设置', exact: true });
 +  // Older hosts can label the footer account entry More after a locale reload.
-+  const footerMenu = page.getByRole('button', { name: english ? 'More' : '更多', exact: true }).last();
++  const footerMenu = page.getByRole('button', { name: english === undefined ? /^(More|更多)$/ : english ? 'More' : '更多', exact: true }).last();
 +  await sidebar.or(account).or(direct).or(footerMenu).first().waitFor();
 +  if (await sidebar.isVisible()) await sidebar.click();
 +  await account.or(direct).or(footerMenu).first().waitFor();
 +  const menu = await account.isVisible() ? account : footerMenu;
-+  const entry = page.getByText(english ? 'Settings' : '设置', { exact: true }).last();
-+  // Closing a delayed onboarding dialog may also close the account menu.
-+  // Reevaluate the visible navigation entry after each normal UI action.
-+  for (let step = 0; step < 4 && !await dialog.isVisible(); step++) {
-+    await entry.or(menu).last().click();
-+  }
++  const entry = page.getByText(english === undefined ? /^(Settings|设置)$/ : english ? 'Settings' : '设置', { exact: true }).last();
++  if(await direct.isVisible())await direct.click();
++  else {await menu.click();await entry.click();}
 +  await dialog.waitFor();
 +}
 +
-+async function openTools(page, english) {
++export async function openTools(page, english) {
 +  const mode = page.getByRole('button', { name: english ? 'Super Code' : 'Super Code 模式', exact: true });
 +  if (!await mode.isVisible()) await openSettings(page, english);
 +  await mode.click();
 +  await page.getByRole('button', { name: english ? 'Tools' : '工具', exact: true }).click();
 +}
 +
-+async function handleAccountSetup(page, result) {
++export async function handleAccountSetup(page, result) {
 +  const preview = page.getByRole('button', { name: /^(继续|Continue)$/ }).and(page.locator(':enabled'));
 +  const setup = page.getByRole('dialog', { name: /^(Get started|开始使用|Add an API key to get started|添加一个 API Key 开始使用)$/ });
 +  await page.addLocatorHandler(preview.or(setup).last(), async () => {
@@ -2264,7 +2273,7 @@ diff --git a/windows-inputs.mjs b/windows-inputs.mjs
 new file mode 100644
 --- /dev/null
 +++ b/windows-inputs.mjs
-@@ -0,0 +1,24 @@
+@@ -0,0 +1,25 @@
 +import assert from 'node:assert/strict';
 +import {createHash} from 'node:crypto';
 +import {join} from 'node:path';
@@ -2282,6 +2291,7 @@ new file mode 100644
 +    assert(!sources.has(name) || sources.get(name) === driver, 'Conflicting Windows driver names: ' + name);
 +    sources.set(name, driver);
 +  }
++  if (selected.some(row=>row.driver==='desktop-appearance.mjs')) for(const name of ['drivers/ui-unix.mjs','drivers/settings-scenario.mjs','drivers/settings-observer.mjs','drivers/appearance-scenario.mjs','drivers/ui-process.mjs','drivers/desktop-quit.mjs','drivers/desktop-quit.ps1']) sources.set(name,name);
 +  const scripts = [...sources].sort(([a], [b]) => a.localeCompare(b)).map(([name, source]) => ({name, source: join(root, source), sha256: hash(join(root, source))}));
 +  const digest = createHash('sha256').update(JSON.stringify(scripts.map(({name, sha256}) => ({name, sha256})))).digest('hex');
 +  const scriptRoot = guestRoot + '/inputs/scripts/' + digest;
@@ -2363,7 +2373,7 @@ diff --git a/drivers/ui-unix.mjs b/drivers/ui-unix.mjs
 new file mode 100644
 --- /dev/null
 +++ b/drivers/ui-unix.mjs
-@@ -0,0 +1,196 @@
+@@ -0,0 +1,245 @@
 +import assert from 'node:assert/strict';
 +import { createRequire } from 'node:module';
 +import { pathToFileURL } from 'node:url';
@@ -2376,6 +2386,7 @@ new file mode 100644
 +import { createServer } from 'node:net';
 +import { driverHost } from '../desktop-host.mjs';
 +import { createTiming } from '../timing.mjs';
++import {stopOwnedUiProcess} from './ui-process.mjs';
 +
 +/** One official host lifecycle for browser scenarios; the worker owns its version lease. */
 +export async function runUiScenario(scenario) {
@@ -2383,13 +2394,17 @@ new file mode 100644
 +const version = process.argv[2], task = process.env.SC_OUTPUT, archive = process.env.SC_PACKAGE;
 +assert.ok(root && version && task && archive && process.env.SC_HOST && process.env.SC_PACKAGE_VERSION, 'Use the canonical acceptance entry');
 +assert.equal(existsSync(task), false, 'Use a new attempt directory');
-+const resources = JSON.parse(await readFile(join(root, 'Resources.json'), 'utf8'));
++const desktop = scenario.surface === 'desktop';
++const resources = desktop ? {} : JSON.parse(await readFile(join(root, 'Resources.json'), 'utf8'));
 +const runtime = driverHost(process.env.SC_HOST), host = runtime.path;
++const { chromium } = process.env.SC_PLAYWRIGHT ? createRequire(process.env.SC_PLAYWRIGHT)('./index.js') : createRequire(join(process.env.SC_PRODUCT, 'package.json'))('playwright');
 +assert.deepEqual(runtime.versions, [version, version]);
-+const home = join(task, 'home'), profile = join(home, 'profiles/web'), port = Number(process.env.SC_PORT || 39484);
++const profileName = desktop ? 'desktop' : 'web';
++const home = join(task, 'home'), profile = join(home, 'profiles', profileName), port = Number(process.env.SC_PORT || 39484);
++if (desktop) assert(runtime.desktop && process.env.SC_EXECUTABLE === runtime.desktop, 'Use the registered official Desktop');
 +assert.ok(Number.isInteger(port) && port > 1024 && port < 65536);
-+const browserPath = resources.browsers[process.platform];
-+assert.ok(browserPath && existsSync(browserPath), 'Missing registered browser');
++const browserPath = resources.browsers?.[process.platform];
++if (!desktop) assert.ok(browserPath && existsSync(browserPath), 'Missing registered browser');
 +const digest = data => createHash('sha256').update(data).digest('hex');
 +const clean = text => text.replace(/(token=)[^&\s"<>]+/g, '$1<redacted>');
 +const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -2412,20 +2427,30 @@ new file mode 100644
 +  await mkdir(join(profile, 'node_modules'), { recursive: true });
 +  await writeFile(join(profile, 'package.json'), JSON.stringify({ name: scenario.name+'-ui-validation', private: true,
 +    dependencies: {}, dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'], patchReload: version.startsWith('0.1.5-') ? 'startup' : 'live' } } }));
-+  for (const [key, value] of [['storeDir', join(task, 'pnpm-store')], ['cacheDir', join(task, 'pnpm-cache')]])
++  if (desktop) await writeFile(join(profile, 'pnpm-workspace.yaml'), 'offline: true\nstoreDir: '+JSON.stringify(process.env.SC_PNPM_STORE || join(task, 'pnpm-store'))+'\ncacheDir: '+JSON.stringify(join(task, 'pnpm-cache'))+'\n');
++  if (!desktop) for (const [key, value] of [['storeDir', join(task, 'pnpm-store')], ['cacheDir', join(task, 'pnpm-cache')]])
 +    await run('pnpm', ['--dir', profile, 'config', 'set', '--location', 'project', key, value]);
-+  const installed = await timer.measure('install', () => run(runtime.runtime, [runtime.resolve('@deepseek-ai/dsh/lib/bin.js'), 'plugin', '--profile', 'web', 'add', '--offline', archive], {
++  if (desktop) { await configureObserver(); return; }
++  const installed = await timer.measure('install', () => run(runtime.runtime, [runtime.resolve('@deepseek-ai/dsh/lib/bin.js'), 'plugin', '--profile', profileName, 'add', '--offline', archive], {
 +    cwd: task, env: { ...process.env, ...runtime.cliEnvironment, DSH_HOME: home, DSH_DESKTOP_NEXT_HOME: home, CI: '1', npm_config_update_notifier: 'false', npm_config_cache: join(task, 'npm-cache') }, timeout: 90000, maxBuffer: 2e6 }));
 +  await writeFile(join(task, 'Install.log'), clean(installed.stdout + '\n' + installed.stderr));
++  await configureInstalled();
++}
++
++async function configureInstalled() {
 +  const installedRoot = join(profile, 'node_modules/dsh-super-code');
 +  result.installed = { path: installedRoot, version: JSON.parse(await readFile(join(installedRoot, 'package.json'), 'utf8')).version,
 +    frontendSha256: digest(await readFile(join(installedRoot, 'dist/client.js'))) };
 +  assert.equal(result.installed.version, process.env.SC_PACKAGE_VERSION);
 +  const { stdout: packedClient } = await run('tar', ['-xOf', archive, 'package/dist/client.js'], { encoding: 'buffer', maxBuffer: 20e6 });
 +  assert.equal(result.installed.frontendSha256, digest(packedClient));
-+  const observer = join(profile, 'Observer.mjs');
-+  await writeFile(observer, (await readFile(join(root, 'drivers/settings-observer.mjs'), 'utf8')).replaceAll('@@TASK@@', task));
 +  const patches = await scenario.prepare?.({ profile, task, runtime, result, installedRoot, archive, run }) ?? [];
++  await configureObserver(patches);
++}
++
++async function configureObserver(patches=[]) {
++  const observer = join(profile, 'Observer.mjs');
++  await writeFile(observer, (await readFile(join(root, 'drivers/settings-observer.mjs'), 'utf8')).replaceAll('@@TASK@@', task.replaceAll('\\', '/')));
 +  await writeFile(join(profile, 'cordis.patch.yml'), JSON.stringify([{ insert: [{ id: 'ui-exit-observer', name: pathToFileURL(observer).href }] }, { id: 'session-telemetry-otel', disabled: true }, ...patches]));
 +}
 +
@@ -2434,8 +2459,13 @@ new file mode 100644
 +  await portFree();
 +  const env = { ...process.env, DSH_HOME: home, DSH_DESKTOP_NEXT_HOME: home, DSH_AGENTS_HOME: join(task, 'agents'), NODE_PATH: join(host, 'node_modules'), SSH_CONNECTION: '127.0.0.1 1 127.0.0.1 2' };
 +  delete env.ELECTRON_RUN_AS_NODE;
-+  Object.assign(env, runtime.cliEnvironment);
-+  child = spawn(runtime.runtime, [runtime.resolve('@deepseek-ai/dsh/lib/bin.js'), '--profile', 'web', '--no-open', '--port', String(port)], { cwd: task, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
++  if (desktop) {
++    await mkdir(join(task, 'foundation-home'), {recursive:true});
++    env.CFFIXED_USER_HOME = join(task, 'foundation-home'); env.LOCALAPPDATA = join(task, 'local-appdata');
++  }
++  if (!desktop) Object.assign(env, runtime.cliEnvironment);
++  const argv = desktop ? ['--user-data-dir='+join(task, 'electron-data'),'--remote-debugging-port='+port] : [runtime.resolve('@deepseek-ai/dsh/lib/bin.js'), '--profile', 'web', '--no-open', '--port', String(port)];
++  child = spawn(runtime.runtime, argv, { cwd: task, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
 +  child.exited = new Promise(resolve => child.once('exit', (code, signal) => resolve({ code, signal })));
 +  child.once('error', error => { child.spawnError = String(error); });
 +  for (const stream of [child.stdout, child.stderr]) {
@@ -2463,9 +2493,9 @@ new file mode 100644
 +  await writeFile(join(task, 'Progress.json'), JSON.stringify({ phase: 'host-ready', pid: child.pid, version }));
 +}
 +
-+async function rpc(method, args = {}) {
++async function rpc(method, args = {}, timeout = 30000) {
 +  const response = await fetch(api.origin + '/api/' + method, { method: 'POST', headers: { 'content-type': 'application/json', origin: api.origin, cookie: api.cookie },
-+    body: JSON.stringify({ type: 'client-request', rpcId: randomUUID(), method, payload: { args } }), signal: AbortSignal.timeout(30000) });
++    body: JSON.stringify({ type: 'client-request', rpcId: randomUUID(), method, payload: { args } }), signal: AbortSignal.timeout(timeout) });
 +  const value = await response.json(); assert.equal(response.status, 200); assert.equal(value.result?.ok, true, JSON.stringify(value)); return value.result.value;
 +}
 +
@@ -2478,19 +2508,27 @@ new file mode 100644
 +  }
 +  if (preset.state === 'missing') assert.equal((await rpc('superCodePresets/installPreset', { id: 'super-code' })).ok, true);
 +  checkCancellation();
-+  const { chromium } = createRequire(join(process.env.SC_PRODUCT, 'package.json'))('playwright');
-+  browser = await chromium.launch({ headless: true, executablePath: browserPath });
-+  result.browser = { version: browser.version(), headless: true };
-+  const context = await browser.newContext(scenario.context ?? { viewport: { width: 1360, height: 1000 }, locale: 'zh-CN' });
-+  await context.addCookies(api.cookie.split('; ').map(value => { const index = value.indexOf('='); return { name: value.slice(0, index), value: value.slice(index + 1), url: api.origin }; }));
-+  await scenario.configureContext?.(context);
-+  page = await context.newPage(); page.setDefaultTimeout(15000);
++
++  if (desktop) {
++    browser = await chromium.connectOverCDP('http://127.0.0.1:'+port);
++    const {enterDesktop}=await import('./desktop-quit.mjs');page=await enterDesktop(browser);
++    assert(page, 'Official Desktop page not found');
++    result.browser = {version:browser.version(),headless:false,surface:'official-desktop',url:page.url()};
++  }
++  if (!desktop) {
++    browser = await chromium.launch({ headless: true, executablePath: browserPath });
++    result.browser = { version: browser.version(), headless: true };
++    const context = await browser.newContext(scenario.context ?? { viewport: { width: 1360, height: 1000 }, locale: 'zh-CN' });
++    await context.addCookies(api.cookie.split('; ').map(value => { const index = value.indexOf('='); return { name: value.slice(0, index), value: value.slice(index + 1), url: api.origin }; }));
++    await scenario.configureContext?.(context); page = await context.newPage();
++  }
++  page.setDefaultTimeout(15000);
 +  scenario.observePage?.(page, result);
 +  page.on('pageerror', error => result.errors.push(clean(String(error))));
 +  result.httpErrors = []; result.connectionErrors = [];
 +  result.navigations = [];
 +  result.presetSynchronizations = [];
-+  await page.route('**/api/superCodePresets/synchronize', async route => {
++  if (!desktop) await page.route('**/api/superCodePresets/synchronize', async route => {
 +    const response = await route.fetch({ maxRetries: 0 });
 +    const entry = { at: new Date().toISOString(), language: route.request().postDataJSON()?.payload?.args?.language,
 +      response: await response.json() };
@@ -2502,25 +2540,40 @@ new file mode 100644
 +  page.on('response', response => { if (response.status() >= 400) result.httpErrors.push({ path: new URL(response.url()).pathname, status: response.status() }); });
 +  page.on('websocket', socket => socket.on('socketerror', error => result.connectionErrors.push({ path: new URL(socket.url()).pathname, error: clean(String(error)) })));
 +  page.on('requestfailed', request => result.requestFailures.push({ path: new URL(request.url()).pathname, failure: request.failure()?.errorText }));
-+  await page.goto(api.origin);
-+  await scenario.verify({ page, task, result, rpc });
++  if (!desktop) await page.goto(api.origin);
++  await scenario.verify({ page, task, result, rpc, restart: async()=>{
++    assert(desktop, 'Only the Desktop appearance scenario requests a restart');
++    await browser.close();browser=undefined;await stopHost();
++    await start();browser=await chromium.connectOverCDP('http://127.0.0.1:'+port);
++    const {enterDesktop}=await import('./desktop-quit.mjs');page=await enterDesktop(browser);
++    assert(page);page.setDefaultTimeout(15000);page.on('pageerror',error=>result.errors.push(clean(String(error))));return page;
++  } });
 +}
 +
 +async function stopHost() {
 +  if (!child) return;
-+  if (child.exitCode === null && child.signalCode === null) process.kill(-child.pid, 'SIGTERM');
-+  let timer;
-+  const exited = await Promise.race([child.exited, new Promise(resolve => { timer = setTimeout(() => resolve(false), 15000); })]);
-+  clearTimeout(timer);
-+  if (!exited) { result.forcedCleanup = true; process.kill(-child.pid, 'SIGKILL'); await child.exited; }
-+  const exit = { pid: child.pid, code: child.exitCode, signal: child.signalCode };
++  const exit = await stopOwnedUiProcess(child, {
++    requestQuit: async()=>{
++      if(desktop){const {quitDesktop}=await import('./desktop-quit.mjs');return quitDesktop({runtime,port,pid:child.pid,chromium,run,root});}
++      process.kill(-child.pid,'SIGTERM');return {action:'host-sigterm'};
++    },
++    forceQuit: async()=>{
++      if(process.platform==='win32')await run('taskkill.exe',['/PID',String(child.pid),'/T','/F'],{windowsHide:true,timeout:10000});
++      if(process.platform!=='win32')process.kill(-child.pid,'SIGKILL');
++    },
++  });
++  if(exit.forced)result.forcedCleanup=true;
 +  result.hostExits.push(exit);
 +  await portFree(); exit.portReleased = true;
 +  exit.dispose = JSON.parse(await readFile(join(task, 'Dispose.json'), 'utf8'));
 +  let groupAlive = true;
-+  try { process.kill(-child.pid, 0); } catch (error) { if (error.code !== 'ESRCH') throw error; groupAlive = false; }
++  if (process.platform === 'win32') {
++    const output=await run('C:/SuperCodeTools/PowerShell7/pwsh.exe',['-NoProfile','-NonInteractive','-Command',"Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -eq $env:SC_EXECUTABLE } | Select-Object -ExpandProperty ProcessId"],{windowsHide:true,timeout:10000});groupAlive=output.stdout.trim()!=='';
++  }
++  if (process.platform !== 'win32') try { process.kill(-child.pid, 0); } catch (error) { if (error.code !== 'ESRCH') throw error; groupAlive = false; }
 +  exit.processGroupGone = !groupAlive;
-+  assert.deepEqual([exit.processGroupGone, exit.code, exit.signal, exit.dispose.completed, !!result.forcedCleanup], [true, 0, null, true, false], 'Host lifecycle failed');
++  child = undefined;
++  assert.deepEqual([exit.processGroupGone, exit.code, exit.signal, exit.dispose.completed, exit.forced, !!exit.quitError], [true, 0, null, true, false, false], 'Host lifecycle failed');
 +}
 +
 +async function finish() {
@@ -2540,6 +2593,11 @@ new file mode 100644
 +try {
 +  await prepare(); checkCancellation();
 +  await timer.measure('host-start', start); checkCancellation();
++  if (desktop) {
++    const installation=await timer.measure('install',()=>rpc('pluginManager/installBundle',{spec:archive,options:{enabled:true,saveExact:true}},90000));
++    assert(!installation.error,JSON.stringify(installation));await writeFile(join(task,'ActualInstallation.json'),JSON.stringify(installation,null,2));
++    await stopHost();await configureInstalled();await timer.measure('installed-start',start);
++  }
 +  await timer.measure(scenario.name+'-ui', inspectUI); checkCancellation();
 +  assert.deepEqual(result.errors, []);
 +  result.passed = true;
@@ -2547,8 +2605,9 @@ new file mode 100644
 +  result.passed = false; result.error = clean(String(error.stack));
 +  if (api) await writeFile(join(task, 'FailureConfiguration.json'), JSON.stringify(await rpc('superCodeToolSettings/readConfig'), null, 2)).catch(() => {});
 +  if (page) {
++    if(desktop&&browser)result.desktopPages=await Promise.all(browser.contexts().flatMap(context=>context.pages()).map(async value=>({url:value.url(),body:clean((await value.locator('body').innerText().catch(()=>'' )).slice(0,4000)),window:await value.evaluate(()=>({width:innerWidth,height:innerHeight,visibility:document.visibilityState,language:document.documentElement.lang,buttons:[...document.querySelectorAll('button')].map(button=>({label:button.getAttribute('aria-label')||button.textContent,visible:button.checkVisibility()}))})).catch(error=>({error:String(error)}))})));
 +    await writeFile(join(task, 'Failure.txt'), await page.locator('body').innerText().catch(() => '')).catch(() => {});
-+    await page.screenshot({ path: join(task, 'Failure.png'), animations: 'disabled' }).catch(() => {});
++    await page.screenshot({ path: join(task, 'Failure.png'), animations: 'disabled' }).catch(error => {result.failureScreenshotError=clean(String(error));});
 +  }
 +} finally {
 +  try { await timer.measure('cleanup', finish); } catch (error) { result.passed = false; result.cleanupError = clean(String(error.stack)); }
@@ -4406,3 +4465,255 @@ diff --git a/mobile/mobile-cases.mjs b/mobile/mobile-cases.mjs
 +++ b/mobile/mobile-cases.mjs
 @@ -10,0 +11 @@
 +export const compactHistory=options=>perform('compactHistory',options),compactLive=options=>perform('compactLive',options);
+diff --git a/desktop-appearance.mjs b/desktop-appearance.mjs
+new file mode 100644
+--- /dev/null
++++ b/desktop-appearance.mjs
+@@ -0,0 +1,3 @@
++import {runUiScenario} from './drivers/ui-unix.mjs';
++import {verifyAppearance} from './drivers/appearance-scenario.mjs';
++await runUiScenario({name:'appearance',surface:'desktop',verify:verifyAppearance});
+diff --git a/desktop-appearance.test.mjs b/desktop-appearance.test.mjs
+new file mode 100644
+--- /dev/null
++++ b/desktop-appearance.test.mjs
+@@ -0,0 +1,40 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {readFileSync} from 'node:fs';
++import {join,posix} from 'node:path';
++import {createHash} from 'node:crypto';
++import {catalogFor} from './catalog.mjs';
++import {windowsInputPlan} from './windows-inputs.mjs';
++import {executionFiles} from './workflow.mjs';
++const hash=file=>createHash('sha256').update(readFileSync(file)).digest('hex');
++test('native appearance subcases preserve host identity, exclusions and the incomplete historical parent',()=>{
++ const cases=[{id:'mac',version:'0.2.2-rc.5',platform:'darwin',channel:'desktop-latest',desktopArchiveSha256:'official'}, {id:'windows',version:'0.2.2-rc.5',platform:'win32',channel:'desktop-latest',executable:'official.exe'}, {id:'next',version:'0.2.2-rc.5',platform:'win32',channel:'next'}, {id:'removed',version:'0.2.2-alpha.2',platform:'darwin',channel:'desktop-old'}];
++ const suite={versions:['0.2.2-rc.5'],retiredVersions:['0.2.2-alpha.2'],excludedChannels:['next'],cases,historicalCases:[{id:'main-full-20261125--gap-native-ui-history'}],historicalManifest:{path:'old'}};
++ const catalog=catalogFor(suite),children=catalog.filter(row=>row.parentRequirement);
++ assert.deepEqual(children.map(row=>row.id),['mac-appearance','windows-appearance']);assert.equal(children[0].desktopArchiveSha256,'official');assert.equal(children[1].executable,'official.exe');
++ assert(children.every(row=>row.driver==='desktop-appearance.mjs'&&row.execution==='lifecycle'&&!row.history.length));
++ assert.equal(catalog.find(row=>row.id===suite.historicalCases[0].id).execution,'unavailable');
++});
++test('Windows appearance uploads resolve the actual static module import tree in the guest',()=>{
++ const root=import.meta.dirname,plan=windowsInputPlan({root,selected:[{driver:'desktop-appearance.mjs'}],desktops:{},candidate:'/candidate.tgz',candidateSha256:'a'.repeat(64),hash});
++ const files=new Map(plan.files.map(row=>[row.name,row]));const pending=['desktop-appearance.mjs'],seen=new Set();
++ while(pending.length){const name=pending.pop();if(seen.has(name))continue;seen.add(name);const row=files.get(name);assert(row,'Missing uploaded dependency: '+name);assert.equal(row.target,plan.scriptRoot+'/'+name);
++  for(const match of readFileSync(row.source,'utf8').matchAll(/from ['"](\.[^'"]+)['"]/g))pending.push(posix.normalize(posix.join(posix.dirname(name),match[1])));
++ }
++ for(const name of ['drivers/ui-unix.mjs','drivers/appearance-scenario.mjs','drivers/settings-scenario.mjs','desktop-host.mjs','timing.mjs'])assert(seen.has(name));
++ assert(files.has('drivers/settings-observer.mjs'));
++});
++test('appearance changes invalidate the native subcase while preserving unrelated workflow receipts',()=>{
++ const files=['desktop-appearance.mjs','drivers/appearance-scenario.mjs','drivers/ui-unix.mjs','drivers/settings-scenario.mjs','drivers/settings-observer.mjs','drivers/workflows-unix.mjs'];
++ const identity=(driver,changed)=>executionFiles({driver,execution:'lifecycle',platform:'darwin'},Object.fromEntries(files.map(file=>[file,file===changed?'changed':'before'])));
++ assert.notDeepEqual(identity('desktop-appearance.mjs'),identity('desktop-appearance.mjs','drivers/appearance-scenario.mjs'));
++ assert.deepEqual(identity('drivers/workflows-unix.mjs'),identity('drivers/workflows-unix.mjs','drivers/appearance-scenario.mjs'));
++});
++
++test('failed quit drains a real owned child and remains a failed forced cleanup',async()=>{
++ const {spawn}=await import('node:child_process');const {stopOwnedUiProcess}=await import('./drivers/ui-process.mjs');
++ const child=spawn(process.execPath,['-e',"process.on('SIGTERM',()=>{});console.log('ready');setInterval(()=>{},1000)"],{stdio:['ignore','pipe','pipe']});
++ child.exited=new Promise(resolve=>child.once('exit',resolve));await new Promise(resolve=>child.stdout.once('data',resolve));
++ const result=await stopOwnedUiProcess(child,{requestQuit:async()=>{throw Error('observed quit failure')},forceQuit:()=>child.kill('SIGKILL'),quitTimeout:30});
++ assert.equal(result.forced,true);assert.match(result.quitError,/observed quit failure/);assert.equal(result.signal,'SIGKILL');assert.throws(()=>process.kill(child.pid,0),{code:'ESRCH'});
++});
+diff --git a/drivers/appearance-scenario.mjs b/drivers/appearance-scenario.mjs
+new file mode 100644
+--- /dev/null
++++ b/drivers/appearance-scenario.mjs
+@@ -0,0 +1,97 @@
++import assert from 'node:assert/strict';
++import {writeFile} from 'node:fs/promises';
++import {join} from 'node:path';
++import {openSettings,openTools,handleAccountSetup} from './settings-scenario.mjs';
++
++// Reopen a closed Settings dialog or recover a renderer reload; never repeat a settings write.
++async function settingsNavigation(page, action) {
++  const recoveries=[];
++  for(let attempt=0;;attempt++){
++    let documentChanged=false;
++    const navigated=frame=>{if(frame===page.mainFrame())documentChanged=true;};
++    page.on('framenavigated',navigated);
++    try{await action();return recoveries;}
++    catch(error){
++      const dialogClosed=!await page.getByRole('dialog',{name:/^(Settings|设置)$/,exact:true}).isVisible();
++      if(attempt>=1||(!documentChanged&&!dialogClosed))throw error;
++      recoveries.push({documentChanged,dialogClosed});
++    }
++    finally{page.off('framenavigated',navigated);}
++  }
++}
++async function general(page) {
++  await settingsNavigation(page,async()=>{
++    await openSettings(page);
++    await page.getByText(/^(General|通用设置)$/, {exact:true}).click();
++    await page.getByRole('button',{name:/^(Light|浅色)$/,exact:true}).waitFor();
++    await page.getByText(/^(English|中文)$/,{exact:true}).waitFor();
++  });
++}
++async function language(page, english) {
++  await general(page);
++  const current=page.getByText(/^(English|中文)$/, {exact:true});
++  const wanted=english?'English':'中文';
++  if(await current.innerText()===wanted)return;
++  await current.click();
++  const previousDocument=await page.evaluate(()=>performance.timeOrigin);
++  const response=page.waitForResponse(value=>new URL(value.url()).pathname==='/api/superCodePresets/synchronize'&&value.request().postDataJSON()?.payload?.args?.language===(english?'en':'zh'));
++  void response.catch(()=>{});
++  await page.getByText(wanted,{exact:true}).click();
++  const synchronized=await response;assert.equal(synchronized.status(),200);
++  // Changing the installed preset's language reloads the renderer after the response.
++  // Opening Settings before that navigation loses the dialog on older Desktop releases.
++  await page.waitForFunction(previous=>performance.timeOrigin!==previous,previousDocument);
++  await page.waitForLoadState('domcontentloaded');
++  await page.waitForFunction(english=>document.documentElement.lang.startsWith(english?'en':'zh'),english);
++  await settingsNavigation(page,async()=>{
++    await openSettings(page,english);
++    await page.getByText(english?'General':'通用设置',{exact:true}).waitFor();
++  });
++}
++async function captureState(page,task,name,english,dark) {
++  const navigationRecoveries=await settingsNavigation(page,async()=>{
++    await openTools(page,english);await page.getByText(english?'5 / 30 profiles':'5 / 30 套',{exact:true}).waitFor();
++  });
++  // The host applies persisted theme updates asynchronously after the click.
++  // Observe the rendered colours without clicking again or changing the setting.
++  await page.waitForFunction(dark=>{
++    const dialog=[...document.querySelectorAll('[role=dialog]')].find(node=>node.checkVisibility());if(!dialog)return false;
++    const brightness=color=>color.match(/[\d.]+/g)?.slice(0,3).map(Number).reduce((total,value,index)=>total+value*[.2126,.7152,.0722][index],0);
++    let current=dialog,background;
++    while(current){const value=getComputedStyle(current).backgroundColor;if(value!=='transparent'&&!/^rgba\([^)]*,\s*0\)$/.test(value)){background=value;break}current=current.parentElement;}
++    return background&&(brightness(background)<brightness(getComputedStyle(dialog).color))===dark;
++  },dark);
++  const appearance=await page.getByRole('dialog',{name:english?'Settings':'设置',exact:true}).evaluate(dialog=>{
++    const color=getComputedStyle(dialog).color;let current=dialog,background;
++    while(current){const value=getComputedStyle(current).backgroundColor;if(value!=='transparent'&&!/^rgba\([^)]*,\s*0\)$/.test(value)){background=value;break}current=current.parentElement;}
++    const bounds=dialog.getBoundingClientRect();
++    return {background,color,rootClass:document.documentElement.className,language:document.documentElement.lang,visible:bounds.width>0&&bounds.height>0,viewport:{width:innerWidth,height:innerHeight}};
++  });
++  assert(appearance.visible);assert(appearance.background,'Rendered dialog has no observable background');
++  const brightness=color=>color.match(/[\d.]+/g).slice(0,3).map(Number).reduce((total,value,index)=>total+value*[.2126,.7152,.0722][index],0);
++  assert.equal(brightness(appearance.background)<brightness(appearance.color),dark,'Rendered text/background does not match the selected theme');
++  await page.screenshot({path:join(task,name+'.png'),animations:'disabled',caret:'hide'});
++  return {name,english,dark,navigationRecoveries,...appearance};
++}
++export async function verifyAppearance({page,task,result,rpc,restart}) {
++  assert(page.url().startsWith('dsh-app:'),'Use the actual official Desktop window');
++  await handleAccountSetup(page,result);
++  result.appearance=[];
++  for(const english of [false,true]){
++    await language(page,english);
++    for(const dark of [false,true]){
++      await general(page);await page.getByText(english?(dark?'Dark':'Light'):(dark?'深色':'浅色'),{exact:true}).click();
++      const name='Appearance-'+(english?'en':'zh')+'-'+(dark?'dark':'light');
++      result.appearance.push(await captureState(page,task,name,english,dark));
++      result.checks.push((english?'英文':'中文')+(dark?'深色':'浅色')+'在官方Desktop真实设置中切换，插件工具页和文字背景对比正确');
++    }
++  }
++  await page.keyboard.press('Escape');
++  result.appearance.push(await captureState(page,task,'Appearance-reopened',true,true));
++  result.checks.push('关闭并重新打开设置后保持英文深色与插件工具页');
++  page=await restart();await handleAccountSetup(page,result);
++  result.appearance.push(await captureState(page,task,'Appearance-cold',true,true));
++  result.checks.push('原官方Desktop正常退出后冷启动，仍保持英文深色和同一插件配置');
++  const settings=await rpc('superCodeToolSettings/readConfig');assert.equal(settings.configuration.custom.length,0,'Appearance checks must preserve profile content');
++  await writeFile(join(task,'Appearance.json'),JSON.stringify({states:result.appearance,checks:result.checks},null,2));
++}
+diff --git a/drivers/desktop-quit.mjs b/drivers/desktop-quit.mjs
+new file mode 100644
+--- /dev/null
++++ b/drivers/desktop-quit.mjs
+@@ -0,0 +1,42 @@
++import assert from 'node:assert/strict';
++import {join} from 'node:path';
++export async function enterDesktop(connection) {
++  let welcome;
++  for(let attempt=0;attempt<30;attempt++){
++    welcome=connection.contexts().flatMap(context=>context.pages()).find(page=>page.url().endsWith('/welcome.html'));
++    if(welcome)break;
++    await new Promise(resolve=>setTimeout(resolve,100));
++  }
++  if(welcome){
++    welcome.setDefaultTimeout(10000);
++    const later=welcome.locator('#skip-key');
++    if(!await later.isVisible())await welcome.getByRole('button',{name:/^(Add API Key|添加 API Key|添加 API 密钥)$/}).click();
++    await Promise.all([welcome.waitForEvent('close'),later.click()]);
++  }
++  const page=connection.contexts().flatMap(context=>context.pages()).find(value=>value.url().startsWith('dsh-app:'));
++  assert(page,'Official Desktop page is unavailable');await page.bringToFront();return page;
++}
++export async function quitDesktop({runtime,port,pid,chromium,run,root}) {
++  if(process.platform==='darwin'){
++    const script='ObjC.import("AppKit"); function run(argv) { const app=$.NSRunningApplication.runningApplicationWithProcessIdentifier(Number(argv[0])); if(!app || ObjC.unwrap(app.executableURL.path)!==argv[1]) throw Error("Owned Desktop identity differs"); if(!app.terminate) throw Error("Desktop rejected termination request"); return JSON.stringify({pid:Number(argv[0]),action:"owned-application-quit-event"}); }';
++    const result=await run('/usr/bin/osascript',['-l','JavaScript','-e',script,String(pid),runtime.desktop],{timeout:15000});
++    return JSON.parse(result.stdout);
++  }
++  assert.equal(process.platform,'win32');
++  const connection=await chromium.connectOverCDP('http://127.0.0.1:'+port,{timeout:10000});
++  try{
++    const pages=connection.contexts().flatMap(context=>context.pages());
++    for(const page of pages)page.setDefaultTimeout(10000);
++    const welcome=pages.find(page=>page.url().endsWith('/welcome.html'));
++    if(welcome){
++      const add=welcome.getByRole('button',{name:/^(Add API Key|添加 API Key)$/,exact:true});
++      if(await add.isVisible())await add.click();
++      const later=welcome.getByRole('button',{name:/^(Set up later|稍后设置|稍后配置)$/,exact:true});
++      if(await later.isVisible())await later.click();
++    }
++    const page=pages.find(page=>page.url().startsWith('dsh-app:'));assert(page,'Official Desktop page is unavailable');
++    await page.bringToFront();await page.getByRole('menuitem',{name:/^(Application|应用|应用程序)$/,exact:true}).click();
++    const result=await run('C:/SuperCodeTools/PowerShell7/pwsh.exe',['-NoProfile','-NonInteractive','-File',join(root,'drivers/desktop-quit.ps1'),'-TargetProcess',String(pid),'-Executable',runtime.desktop],{timeout:20000,windowsHide:true});
++    return JSON.parse(result.stdout);
++  }finally{await connection.close();}
++}
+diff --git a/drivers/desktop-quit.ps1 b/drivers/desktop-quit.ps1
+new file mode 100644
+--- /dev/null
++++ b/drivers/desktop-quit.ps1
+@@ -0,0 +1,23 @@
++param([Parameter(Mandatory=$true)][int]$TargetProcess, [Parameter(Mandatory=$true)][string]$Executable)
++$ErrorActionPreference = 'Stop'
++Add-Type -AssemblyName UIAutomationClient
++Add-Type -AssemblyName UIAutomationTypes
++$process = Get-Process -Id $TargetProcess
++if (![string]::Equals([IO.Path]::GetFullPath($process.Path), [IO.Path]::GetFullPath($Executable), [StringComparison]::OrdinalIgnoreCase)) { throw 'The owned Desktop executable differs' }
++$condition = [System.Windows.Automation.AndCondition]::new(
++  [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ProcessIdProperty, $TargetProcess),
++  [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::MenuItem))
++$deadline = [DateTime]::UtcNow.AddSeconds(10)
++while ([DateTime]::UtcNow -lt $deadline) {
++  $items = @([System.Windows.Automation.AutomationElement]::RootElement.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition) | Where-Object { !$_.Current.IsOffscreen -and $_.Current.IsEnabled -and $_.Current.Name -match '^(Exit|退出)(\s.*)?$' })
++  if ($items.Count -gt 1) { throw 'More than one Desktop exit menu item is visible' }
++  if ($items.Count -eq 1) {
++    $pattern = $items[0].GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
++    $name = $items[0].Current.Name
++    $pattern.Invoke()
++    @{pid=$TargetProcess;action='native-exit-menu';name=$name} | ConvertTo-Json -Compress
++    exit 0
++  }
++  Start-Sleep -Milliseconds 100
++}
++throw 'The owned Desktop exit menu item did not appear'
+diff --git a/drivers/ui-process.mjs b/drivers/ui-process.mjs
+new file mode 100644
+--- /dev/null
++++ b/drivers/ui-process.mjs
+@@ -0,0 +1,17 @@
++/** A failed polite quit must still drain the owned child; it must never become a pass. */
++export async function stopOwnedUiProcess(child,{requestQuit,forceQuit,quitTimeout=15000,forceTimeout=5000}) {
++  const result={pid:child.pid,forced:false};
++  const wait=async milliseconds=>{
++    let timer;
++    try{return await Promise.race([child.exited.then(()=>true),new Promise(resolve=>{timer=setTimeout(()=>resolve(false),milliseconds)})]);}
++    finally{clearTimeout(timer);}
++  };
++  if(child.exitCode===null&&child.signalCode===null){
++    try{result.quit=await requestQuit();}catch(error){result.quitError=String(error);}
++    if(!await wait(quitTimeout)){
++      result.forced=true;await forceQuit();
++      if(!await wait(forceTimeout))throw Error('Owned UI process did not exit after forced cleanup: '+child.pid);
++    }
++  }
++  return {...result,code:child.exitCode,signal:child.signalCode};
++}

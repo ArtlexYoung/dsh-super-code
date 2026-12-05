@@ -26,9 +26,9 @@
     {
       "path": "references/implemented-runner.md",
       "before": null,
-      "after": "ab96e4277660c167ba351d89cad8a894270ba98bf76b46ea50e26bd9d47dc398",
+      "after": "6f35b372b18919744da154fbc1348d0dd385e660db824cf5c12504f74ed64cd9",
       "beforeLines": 0,
-      "afterLines": 108
+      "afterLines": 77
     },
     {
       "path": "references/resource-lifecycle.md",
@@ -36,6 +36,13 @@
       "after": "4a7b51209e20395a78e207e19362c186e073909ac6999a38942b460f5207be05",
       "beforeLines": 46,
       "afterLines": 61
+    },
+    {
+      "path": "references/implemented-scenarios.md",
+      "before": null,
+      "beforeLines": 0,
+      "after": "fb2164b7560fcc74fc6972ef185cef78fb0cd0350d8902c3f8a8c824a874c54f",
+      "afterLines": 49
     }
   ],
   "baseNote": "automated-acceptance base recovered by reversing the two documented additions"

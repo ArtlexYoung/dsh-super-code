@@ -7,7 +7,7 @@ node scripts/acceptance/integration/apply.mjs --bundle acceptance --root /外层
 node scripts/acceptance/integration/apply.mjs --bundle skill --root /技能目录/dsh-super-code-test
 ```
 
-默认只核对并输出 `ready` 或 `already-applied`。需要写入时加 `--apply`。任一文件与前后基线均不符时停止，手工合并该文件，不覆盖其他会话修改。当前本机两个目标已应用；不要重复安装另一份。
+默认只核对并输出 `ready` 或 `already-applied`。需要写入时加 `--apply`。已匹配修改后摘要的文件保留，只应用仍匹配修改前摘要的文件，因此可以继续完成部分应用的补丁。任一文件与前后基线均不符时，整批在写入前停止，手工合并该文件，不覆盖其他会话修改。当前本机两个目标已应用；不要重复安装另一份。
 
 `acceptance.patch` 保存统一候选、复验终态、版本独占、Linux/手机持久池、官方 Desktop 内置 Harness 共用及回归测试。`skill.patch` 保存入口说明与按需读取规则。只有默认完整包用于正常分发，外层与 Skill 改动不进入 npm 包。
 

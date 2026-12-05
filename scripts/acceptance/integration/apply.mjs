@@ -21,13 +21,16 @@ for (const row of manifest.files) {
 if (rows.every(row => row.digest === row.after)) {
   console.log(JSON.stringify({ status: 'already-applied', files: rows.length }));
 } else {
-  const mismatched = rows.filter(row => row.digest !== row.before);
+  const pending = rows.filter(row => row.digest !== row.after);
+  const mismatched = pending.filter(row => row.digest !== row.before);
   if (mismatched.length) throw new Error('Preserve changed files; manually merge: ' + mismatched.map(row => row.path).join(', '));
   const patch = join(directory, values.bundle + '.patch');
   const options = { cwd: root, stdio: 'pipe', env: { ...process.env, GIT_CEILING_DIRECTORIES: dirname(root) } };
-  execFileSync('git', ['apply', '--unidiff-zero', '--check', patch], options);
+  // git apply treats includes as patterns; select each pending path literally.
+  const includes = pending.map(row => '--include=' + row.path.replace(/[?*[\]\\]/g, character => '\\' + character));
+  execFileSync('git', ['apply', '--unidiff-zero', ...includes, '--check', patch], options);
   if (values.apply) {
-    execFileSync('git', ['apply', '--unidiff-zero', patch], options);
+    execFileSync('git', ['apply', '--unidiff-zero', ...includes, patch], options);
     for (const row of rows) {
       const after = createHash('sha256').update(await readFile(join(root, row.path))).digest('hex');
       if (after !== row.after) throw new Error('Patch result differs: ' + row.path);

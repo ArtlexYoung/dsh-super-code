@@ -62,7 +62,7 @@ diff --git a/references/implemented-runner.md b/references/implemented-runner.md
 new file mode 100644
 --- /dev/null
 +++ b/references/implemented-runner.md
-@@ -0,0 +1,80 @@
+@@ -0,0 +1,82 @@
 +# 已实现的统一入口
 +
 +适用：目标工作区含 `scripts/checks/run.mjs`，外层含 `acceptance/run.mjs`、`summary.mjs`、`host-leases.mjs`。先核对文件和当前分支，旧分支仍按已有入口执行。下例 `repo` 是插件仓库，`project` 是包含 `source/compatibility_package` 的外层目录；均使用实际绝对路径。
@@ -135,6 +135,8 @@ new file mode 100644
 +```
 +
 +按响应 ID 去重；冲突返回非零，缺用量保留未知，未提供可核实价格时美元为 `null`。时间段要覆盖启动、等待和收尾；缺日志不能记零。字节缩短、运行变快和 token/费用下降分别报告。
++
++检查 `complete`、`unknown` 和 `sourceCoverage`：任一所列来源在窗口中零匹配、缺明细字段、时间戳不明或子集计数越界，统计保持不完整，已知总量仍保留。零匹配可能是该日志在此时段未活动，不能当作丢失请求的证明，也不能擅自删掉该来源使报告变绿。确认来源和时间窗口后再生成新报告。`complete` 只覆盖所列数据的字段完整性，不证明全部会话已收集或费用已知。
 +
 +发生失败后先保留整轮报告，并在新目录使用原输入和 `--inherit-from`；只让输入变化或缺少成功收据的项重新执行。已实测当前65项中52项官方桌面/Web可沿用，修改手机共用操作后只重跑13项手机场景。首次失败、修复诊断和成功复验分别记用量，不能只报最后一次空操作的成本。
 +

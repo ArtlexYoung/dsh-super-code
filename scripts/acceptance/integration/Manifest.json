@@ -54,9 +54,9 @@
     {
       "path": "mobile/host-service-linux.mjs",
       "before": "1588ccf1516578ac8253d50cbed790acc8a4d6e9d20c4445cdd94bfdf42c9f90",
-      "after": "007ee34cc05baf8be1f0e82c4c8302a0ad2f448da1acd5c2ea0d897f234ea955",
+      "after": "83d0c676bb73b20ed8951b613ef895f688183b3ea1ec5d21eb6862ef1a4aa17e",
       "beforeLines": 101,
-      "afterLines": 111
+      "afterLines": 120
     },
     {
       "path": "mobile/host-service.mjs",
@@ -68,7 +68,7 @@
     {
       "path": "mobile/queue.mjs",
       "before": "d54e3d5b488b9e6528165cb9d8fb20bd52cf706e58c5539a9e9edd78146ace83",
-      "after": "a74a6bb8de404674be5616411f24e1fd9e299f44cebada2f9becca01946c1569",
+      "after": "5d07a22209897ec08e6938391c3259a335e29887ba1c97a130e3db38f517f0ad",
       "beforeLines": 97,
       "afterLines": 111
     },
@@ -110,9 +110,9 @@
     {
       "path": "catalog.mjs",
       "before": "27dd62264e9130a4d5e623871b004616ad676187cd31d1b93eb125b51bdb6fd5",
-      "after": "59ba24750792ecee41009168ca68666862f19e0be76b322c86bcdf8755754be6",
+      "after": "ae508ba518b050a9ec8b8d72170db2a85b3aba13a8d1da17d7b5ad41ce6f0dc7",
       "beforeLines": 24,
-      "afterLines": 92
+      "afterLines": 96
     },
     {
       "path": "mobile/host-identity.mjs",
@@ -382,8 +382,8 @@
       "path": "mobile/case-modules.mjs",
       "before": "c735dd95ce18a66faed7469723e37266ed0db58227c78258bf4d3af9f2643672",
       "beforeLines": 11,
-      "after": "8142dba20d1c3441657aa44cc650b768ad55501ed6a000a41a9ae8c704a098f7",
-      "afterLines": 12
+      "after": "16d60c0a3adfbf021fa16c461e518dc208a394ac95d71754aba0ea8489bc6217",
+      "afterLines": 13
     },
     {
       "path": "mobile/cold-restart.test.mjs",
@@ -419,6 +419,62 @@
       "beforeLines": 0,
       "after": "23fd1cefababe629f0c95296f2cadd7075ce4a693e856a5d51e8e8efb9369db9",
       "afterLines": 32
+    },
+    {
+      "path": "mobile/PhoneFixture.mjs",
+      "before": "cf76ae596553a78ac7959857ef0cfc032acb84934b92b710a7ec73aa49bd926a",
+      "beforeLines": 46,
+      "after": "8f34188ffb70ae68f29eb12a43745a556235aea1efad3dae3be91e3c396a2cce",
+      "afterLines": 48
+    },
+    {
+      "path": "mobile/case-approval.mjs",
+      "before": "e860132812a7fd0bdb99086b24b4840bca43d8d169c201265991fdc70c282c94",
+      "beforeLines": 7,
+      "after": "3028812c4ce7256af5f113c37903ff2dc372ac5da142cad2b648ff123675c1dd",
+      "afterLines": 7
+    },
+    {
+      "path": "mobile/case-cancel.mjs",
+      "before": "fce602d33b91cc7392b144b471e5c6f381b985351a8b44a77c259651275e2917",
+      "beforeLines": 5,
+      "after": "cd02be75483ef939072ad0308ceeee481a1d7da29fe5d9c2cae4af6c184490b6",
+      "afterLines": 5
+    },
+    {
+      "path": "mobile/case-compact-history.mjs",
+      "before": null,
+      "beforeLines": 0,
+      "after": "45c71394ff52a01932e0edeb4ab52151d9e4fb100cd8e1510e07a1be6bb5d7a6",
+      "afterLines": 58
+    },
+    {
+      "path": "mobile/compact-evidence.mjs",
+      "before": null,
+      "beforeLines": 0,
+      "after": "6590ce41e0ce71eb4688e7a1602a931922129490e9e6059001832a87271c37ff",
+      "afterLines": 33
+    },
+    {
+      "path": "mobile/compact-history.test.mjs",
+      "before": null,
+      "beforeLines": 0,
+      "after": "29a196ba20d50c8b6eb627470af094bf68422f4de5c7f4480811009203f05a34",
+      "afterLines": 77
+    },
+    {
+      "path": "mobile/compact-observer.mjs",
+      "before": null,
+      "beforeLines": 0,
+      "after": "5c5d2707a1fe49e5228edecf4a25f883735a0cccc8e9e62d94daeeae10782ef4",
+      "afterLines": 65
+    },
+    {
+      "path": "mobile/mobile-cases.mjs",
+      "before": "f357c934f5af7051bcbee9ae85b8882800633686ba534c349767b2ab3e3132a5",
+      "beforeLines": 10,
+      "after": "3472376a34e98dfe372d8bfd5152098c79da5aa62935483cbcc014d8e008ae3c",
+      "afterLines": 11
     }
   ],
   "baseNote": "mobile/queue.mjs base reconstructed from saved snapshot by reversing the documented initial lease hook"

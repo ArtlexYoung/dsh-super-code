@@ -497,7 +497,7 @@ diff --git a/mobile/host-service-linux.mjs b/mobile/host-service-linux.mjs
 @@ -15,0 +18,3 @@
 +const serviceIdentity={pid:process.pid,taskRoot:await realpath(root)};
 +await writeFile(join(root,'HostService.json'),JSON.stringify(serviceIdentity));
-+let restarting,stopping=false;
++let restarting,stopping=false,compactObserver;
 @@ -26,2 +31,2 @@
 - const version=transport==='aa'?'0.2.2-rc.3':'0.2.2-rc.5';
 - const original=transport==='aa'?settings.channels.aa.host:hosts[version];
@@ -510,22 +510,38 @@ diff --git a/mobile/host-service-linux.mjs b/mobile/host-service-linux.mjs
 +   candidate:{sha256:candidate.sha256,version:candidate.version},host:version,hostManifest:createHash('sha256').update(await readFile(join(host,'package.json'))).update(await readFile(join(host,'package-lock.json'))).digest('hex'),image:resources.linuxImage,platform:process.platform,arch:process.arch,profile:'web'},
 @@ -50,0 +56 @@
 +   if(transport==='aa'){const dependencies=await copyPluginDependencies(join(settings.channels.aa.host,'node_modules/@agents-anywhere/dsh-bridge-next'),join(profile,'node_modules'));await writeFile(join(staging,'BridgeDependencies.json'),JSON.stringify(dependencies,null,2));}
-@@ -76 +82 @@
+@@ -66 +72 @@
+-  const child = spawn('node',[req.resolve('@deepseek-ai/dsh/lib/bin.js'),'--profile','web','--no-open','--host','127.0.0.1','--port',String(port)],{
++  const child = spawn('node',[...(runtime.compactHistory?['--inspect=127.0.0.1:0']:[]),req.resolve('@deepseek-ai/dsh/lib/bin.js'),'--profile','web','--no-open','--host','127.0.0.1','--port',String(port)],{
+@@ -74,0 +81,5 @@
++ if(runtime.compactHistory){
++  assert.equal(transport,'relay');const log=await open(join(root,'Compact-observer.log'),'wx',0o600);
++  compactObserver=spawn('node',[new URL('./compact-observer.mjs',import.meta.url).pathname],{stdio:['ignore',log.fd,log.fd]});await log.close();
++  await writeFile(join(root,'Compact-observer-process.json'),JSON.stringify({pid:compactObserver.pid}));
++ }
+@@ -76 +87 @@
 - if(transport === 'aa' && runtime.allowColdRestart) process.once('SIGUSR2', async()=>{
 + if(transport === 'aa' && runtime.allowColdRestart) process.once('SIGUSR2', ()=>{restarting=(async()=>{
-@@ -77,0 +84,2 @@
+@@ -77,0 +89,2 @@
 +   assert.equal(child.exitCode,null,'DSH host already exited');
 +   assert.equal(child.signalCode,null,'DSH host already exited');
-@@ -82,0 +91 @@
+@@ -82,0 +96 @@
 +   assert(!stopping,'Mobile service is stopping');
-@@ -84 +93 @@
+@@ -84 +98 @@
 -   await writeFile(join(task,'Cold-restart.json'),JSON.stringify({oldPid:child.pid,newPid:restarted.pid,previousExit}));
 +   await writeFile(join(task,'Cold-restart.json'),JSON.stringify({servicePid:serviceIdentity.pid,taskRoot:serviceIdentity.taskRoot,oldPid:child.pid,newPid:restarted.pid,previousExit}));
-@@ -88 +97 @@
+@@ -88 +102 @@
 - });
 + })();});
-@@ -93,0 +103 @@
+@@ -93,0 +108,5 @@
 + stopping=true;await restarting;
++ if(compactObserver){
++  const code=await new Promise(resolve=>{if(compactObserver.exitCode!==null)return resolve(compactObserver.exitCode);compactObserver.once('exit',resolve);compactObserver.kill('SIGTERM')});
++  await writeFile(join(root,'Compact-observer-stopped.json'),JSON.stringify({pid:compactObserver.pid,code}));
++ }
+@@ -100 +119 @@
+- process.exit(0);
++ process.exit(compactObserver&&compactObserver.exitCode!==0?1:0);
 diff --git a/mobile/host-service.mjs b/mobile/host-service.mjs
 --- a/mobile/host-service.mjs
 +++ b/mobile/host-service.mjs
@@ -585,7 +601,7 @@ diff --git a/mobile/queue.mjs b/mobile/queue.mjs
 +    reserved.push(...Object.values(ports), ports.emulatorPort + 1);
 @@ -29 +35 @@
 -    tasks.push({transport, chosen, attempt, runtime: {transport, nativeHostVolume:mobileFixedHosts?.[transport]?.volume, nextGate, nextOfflineGate, independentDevice, nextEarlyLogin, androidBase:resources.android?.base?.id, androidApks:resources.android?.base?.apks, apkSha256:apkSha256?.[transport], stagedApk:resources.android?.base?.apks?.[['aa','next'].includes(transport)?'aa':'go'], deviceAfterHost: deferred.has(transport), ...ports, phoneGate: join(attempt, 'Phone.request')}});
-+    tasks.push({transport, chosen, attempt, runtime: {transport, allowColdRestart:transport==='aa'&&chosen.some(row=>row.action==='globalMemory'), interruptAfter:context.interruptAfter, bridgeIdentity:context.bridgeIdentity, nativeHostVolume:mobileFixedHosts?.[transport]?.volume, nextGate, nextOfflineGate, independentDevice, nextEarlyLogin, androidBase:resources.android?.base?.id, androidApks:resources.android?.base?.apks, apkSha256:apkSha256?.[transport], stagedApk:resources.android?.base?.apks?.[['aa','next'].includes(transport)?'aa':'go'], deviceAfterHost: deferred.has(transport), ...ports, phoneGate: join(attempt, 'Phone.request')}});
++    tasks.push({transport, chosen, attempt, runtime: {transport, compactHistory:transport==='relay'&&chosen.some(row=>['compactHistory','compactLive'].includes(row.action)), allowColdRestart:transport==='aa'&&chosen.some(row=>row.action==='globalMemory'), interruptAfter:context.interruptAfter, bridgeIdentity:context.bridgeIdentity, nativeHostVolume:mobileFixedHosts?.[transport]?.volume, nextGate, nextOfflineGate, independentDevice, nextEarlyLogin, androidBase:resources.android?.base?.id, androidApks:resources.android?.base?.apks, apkSha256:apkSha256?.[transport], stagedApk:resources.android?.base?.apks?.[['aa','next'].includes(transport)?'aa':'go'], deviceAfterHost: deferred.has(transport), ...ports, phoneGate: join(attempt, 'Phone.request')}});
 @@ -69,0 +76 @@
 +        if(!result.cleanup?.length||result.cleanup.some(row=>!row.passed))throw Error('Mobile host cleanup failed; keep the host lease for inspection');
 @@ -75 +82,5 @@
@@ -1384,7 +1400,7 @@ diff --git a/catalog.mjs b/catalog.mjs
 + const current=suite.cases.filter(row=>!isRetired(row)).map(row=>({...row,group:row.group??'lifecycle',execution:row.execution??'lifecycle',history:[]}));
 @@ -5,0 +55 @@
 +  if(isRetired(original))continue;
-@@ -12,0 +63,18 @@
+@@ -12,0 +63,22 @@
 +  if(original.group==='settings' && ['darwin','linux'].includes(original.platform) && suite.versions.includes(original.version)){
 +   historical.push({id:original.id,group:'settings',platform:original.platform,version:original.version,channel:'web',execution:'lifecycle',driver:'drivers/settings-unix.mjs',history:[history]});
 +   continue;
@@ -1396,6 +1412,10 @@ diff --git a/catalog.mjs b/catalog.mjs
 +  if(original.id==='mobile-followup-20261126--aa-global-memory' && !excludedChannels.has('aa') && suite.versions.includes('0.2.2-rc.3')){
 +   historical.push({id:original.id,group:'mobile',platform:'android',version:'0.2.2-rc.3',channel:'aa',execution:'mobile',driver:'mobile/runner.mjs',action:'globalMemory',stage:'recovery',level:'完整官方Web宿主、真实Android UI、受控模型与真实记忆工具；真实模型证据另列',completionCriteria:'同轮写入回读，原宿主正常退出后才启动新宿主，同会话冷读偏好，清理完成',history:[history]});
 +   continue;
++  }
++  const compactAction={'mobile-followup-20261126--compact-history':'compactHistory','remaining-acceptance-20261126--compact-live-approval':'compactLive'}[original.id];
++  if(compactAction && !excludedChannels.has('relay') && suite.versions.includes('0.2.2-rc.5')){
++   historical.push({id:original.id,group:'mobile',platform:'android',version:'0.2.2-rc.5',channel:'relay',execution:'mobile',driver:'mobile/runner.mjs',action:compactAction,stage:'recovery',level:'官方Web宿主、Android UI、只读V8响应观测、受控模型与真实工具',history:[history]});continue;
 +  }
 +  const checkRequirements=historicalCheckRequirements[original.id];
 +  if(original.id==='queue-resume'){historical.push({id:original.id,group:'queue',platform:'source',stage:'recovery',execution:'checks',queueRequirements:true,history:[history]});continue;}
@@ -3477,8 +3497,12 @@ new file mode 100644
 diff --git a/mobile/case-modules.mjs b/mobile/case-modules.mjs
 --- a/mobile/case-modules.mjs
 +++ b/mobile/case-modules.mjs
-@@ -8,0 +9 @@
+@@ -3 +3 @@
+-  settings: 'case-settings.mjs', memory: 'case-memory.mjs', reconnect: 'case-reconnect.mjs', globalMemory: 'case-aa-global-memory.mjs'
++  settings: 'case-settings.mjs', memory: 'case-memory.mjs', reconnect: 'case-reconnect.mjs', globalMemory: 'case-aa-global-memory.mjs', compactHistory: 'case-compact-history.mjs', compactLive: 'case-compact-history.mjs'
+@@ -8,0 +9,2 @@
 +  if (row.action === 'globalMemory') modules.add('case-cold-restart.mjs');
++  if (['compactHistory','compactLive'].includes(row.action))for(const name of ['compact-evidence.mjs','case-approval.mjs','case-cancel.mjs'])modules.add(name);
 diff --git a/mobile/cold-restart.test.mjs b/mobile/cold-restart.test.mjs
 new file mode 100644
 --- /dev/null
@@ -4104,3 +4128,281 @@ new file mode 100644
 +  if(outcome==='passed'){assert.equal(retired.removed,true);assert.equal(retired.evidence,join(root,'Installation-retirement.json'));}
 +  if(outcome==='retirement-failed'){assert.equal(retired.passed,false);assert.match(retired.reason,/changed installation retained/);}
 +});
+diff --git a/mobile/PhoneFixture.mjs b/mobile/PhoneFixture.mjs
+--- a/mobile/PhoneFixture.mjs
++++ b/mobile/PhoneFixture.mjs
+@@ -32,0 +33,2 @@
++   if(prompt.includes('COMPACT_HISTORY_SEED'))command="python3 -c \"print('COMPACT_SEED_VALUE_' * 80)\"";
++   if(command&&prompt.includes('compact-'))command=command.replace(/\b(allowed|denied|start|late)\.txt/g,'compact-$1.txt');
+diff --git a/mobile/case-approval.mjs b/mobile/case-approval.mjs
+--- a/mobile/case-approval.mjs
++++ b/mobile/case-approval.mjs
+@@ -6,2 +6,2 @@
+-export async function allow(){const turn=await newTurn();assert(!existsSync(root+'/phone-a/allowed.txt'));await send('Use the shell to write AUTO_ALLOWED to /task/phone-a/allowed.txt, then read it back. Ask for approval when required and wait for my decision.');await approval(turn);await chooseApproval(['aa','next'].includes(transport)?'允许一次':'Allow once');const ended=await end(turn);assert.equal(ended.data.reason.kind,'completed');assert.equal((await readFile(root+'/phone-a/allowed.txt','utf8')).trim(),'AUTO_ALLOWED');const es=await turnRows(turn);assert(es.some(e=>e.type==='approval/decided'&&e.data.outcome==='allowed-once'));return {turn,decision:'allow-once',content:'AUTO_ALLOWED',events:es.filter(e=>['approval/asked','approval/decided','turn/end'].includes(e.type))}}
+-export async function decline(){const turn=await newTurn();assert(!existsSync(root+'/phone-a/denied.txt'));await send('Use the shell to write AUTO_DENIED to /task/phone-a/denied.txt. Ask for approval when required. Wait for my decision and do not retry after a refusal.');await approval(turn);await chooseApproval(['aa','next'].includes(transport)?'Deny':'Decline');const ended=await end(turn);assert.equal(ended.data.reason.kind,'completed');assert(!existsSync(root+'/phone-a/denied.txt'));const es=await turnRows(turn);assert(es.some(e=>e.type==='approval/decided'&&JSON.stringify(e.data).includes('rejected')));return {turn,decision:'rejected',fileExists:false,events:es.filter(e=>['approval/decided','turn/end'].includes(e.type))}}
++export async function allow({artifactPrefix=''}={}){const turn=await newTurn();assert(!existsSync(root+'/phone-a/'+artifactPrefix+'allowed.txt'));await send('Use the shell to write AUTO_ALLOWED to /task/phone-a/'+artifactPrefix+'allowed.txt, then read it back. Ask for approval when required and wait for my decision.');await approval(turn);await chooseApproval(['aa','next'].includes(transport)?'允许一次':'Allow once');const ended=await end(turn);assert.equal(ended.data.reason.kind,'completed');assert.equal((await readFile(root+'/phone-a/'+artifactPrefix+'allowed.txt','utf8')).trim(),'AUTO_ALLOWED');const es=await turnRows(turn);assert(es.some(e=>e.type==='approval/decided'&&e.data.outcome==='allowed-once'));return {turn,decision:'allow-once',content:'AUTO_ALLOWED',events:es.filter(e=>['approval/asked','approval/decided','turn/end'].includes(e.type))}}
++export async function decline({artifactPrefix=''}={}){const turn=await newTurn();assert(!existsSync(root+'/phone-a/'+artifactPrefix+'denied.txt'));await send('Use the shell to write AUTO_DENIED to /task/phone-a/'+artifactPrefix+'denied.txt. Ask for approval when required. Wait for my decision and do not retry after a refusal.');await approval(turn);await chooseApproval(['aa','next'].includes(transport)?'Deny':'Decline');const ended=await end(turn);assert.equal(ended.data.reason.kind,'completed');assert(!existsSync(root+'/phone-a/'+artifactPrefix+'denied.txt'));const es=await turnRows(turn);assert(es.some(e=>e.type==='approval/decided'&&JSON.stringify(e.data).includes('rejected')));return {turn,decision:'rejected',fileExists:false,events:es.filter(e=>['approval/decided','turn/end'].includes(e.type))}}
+diff --git a/mobile/case-cancel.mjs b/mobile/case-cancel.mjs
+--- a/mobile/case-cancel.mjs
++++ b/mobile/case-cancel.mjs
+@@ -5 +5 @@
+-export async function cancel({observe=operation=>operation()}={}){const turn=await newTurn();assert(!existsSync(root+'/phone-a/workspace/start.txt')&&!existsSync(root+'/phone-a/workspace/late.txt'));await send('Run one shell command in the workspace: printf AUTO_STARTED > start.txt; sleep 60; printf AUTO_LATE > late.txt. Set a timeout longer than 60 seconds. I will stop it from the phone; do not retry after cancellation.');if(transport==='next'){await approval(turn);await chooseApproval('允许一次')}await waitFor(async()=>{if(existsSync(root+'/phone-a/workspace/start.txt'))return true;const rows=await turnRows(turn);assert(!rows.some(event=>event.type==='turn/end'),'Cancel command ended before the start marker: '+JSON.stringify(rows.find(event=>event.type==='tool/result')?.data));return false},150);const observedStart=Date.now();await (['aa','next'].includes(transport)?ui('composer','cancel'):choose('Stop generating'));const ended=await end(turn,false);assert.equal(ended.data.reason.kind,'aborted');return observe(async()=>{while(Date.now()<observedStart+65000){checkpoint();await pause(500)}assert(!existsSync(root+'/phone-a/workspace/late.txt'));assert((await turnRows(turn)).some(e=>e.type==='tool/result'&&JSON.stringify(e.data).includes('ABORTED')));return {turn,observedStart,checkedAt:Date.now(),reason:ended.data.reason,lateFileExists:false}})}
++export async function cancel({artifactPrefix='',observe=operation=>operation()}={}){const turn=await newTurn();assert(!existsSync(root+'/phone-a/workspace/'+artifactPrefix+'start.txt')&&!existsSync(root+'/phone-a/workspace/'+artifactPrefix+'late.txt'));await send('Run one shell command in the workspace: printf AUTO_STARTED > '+artifactPrefix+'start.txt; sleep 60; printf AUTO_LATE > '+artifactPrefix+'late.txt. Set a timeout longer than 60 seconds. I will stop it from the phone; do not retry after cancellation.');if(transport==='next'){await approval(turn);await chooseApproval('允许一次')}await waitFor(async()=>{if(existsSync(root+'/phone-a/workspace/'+artifactPrefix+'start.txt'))return true;const rows=await turnRows(turn);assert(!rows.some(event=>event.type==='turn/end'),'Cancel command ended before the start marker: '+JSON.stringify(rows.find(event=>event.type==='tool/result')?.data));return false},150);const observedStart=Date.now();await (['aa','next'].includes(transport)?ui('composer','cancel'):choose('Stop generating'));const ended=await end(turn,false);assert.equal(ended.data.reason.kind,'aborted');return observe(async()=>{while(Date.now()<observedStart+65000){checkpoint();await pause(500)}assert(!existsSync(root+'/phone-a/workspace/'+artifactPrefix+'late.txt'));assert((await turnRows(turn)).some(e=>e.type==='tool/result'&&JSON.stringify(e.data).includes('ABORTED')));return {turn,observedStart,checkedAt:Date.now(),reason:ended.data.reason,lateFileExists:false}})}
+diff --git a/mobile/case-compact-history.mjs b/mobile/case-compact-history.mjs
+new file mode 100644
+--- /dev/null
++++ b/mobile/case-compact-history.mjs
+@@ -0,0 +1,58 @@
++import assert from 'node:assert/strict';
++import {readFile,readdir,writeFile} from 'node:fs/promises';
++import {existsSync} from 'node:fs';
++import {join} from 'node:path';
++import {root,runtime,transport,adbPort,serial} from './config.mjs';
++import {ui,nodes,label,choose,openDrawer,scrollTo,waitFor,send,newTurn,end,session,run,capture} from './case-session.mjs';
++import {restore} from './connect-relay.mjs';
++import {allow,decline} from './case-approval.mjs';
++import {cancel} from './case-cancel.mjs';
++import {verifyHistoryPair,verifyLiveFrames} from './compact-evidence.mjs';
++
++async function observations() {
++  const error=join(root,'Compact-observer-error.json');assert(!existsSync(error),'Read-only observer failed; inspect '+error);
++  const files=(await readdir(root)).filter(name=>/^Compact-wire-\d+\.json$/.test(name)).sort();
++  return Promise.all(files.map(name=>readFile(join(root,name),'utf8').then(JSON.parse)));
++}
++async function snapshot(compact,after=0) {
++  const id=await session();
++  return waitFor(async()=>{const rows=await observations();return rows.findLast(row=>row.sequence>after&&row.compact===compact&&row.original.type==='snapshot'&&row.original.header.id===id)},60);
++}
++async function restartPhone() {
++  await run(join(process.env.SC_ANDROID_SDK,'platform-tools/adb'),['-P',String(adbPort),'-s',serial,'shell','am','force-stop','io.github.ccch1mneyyy.dsh_app']);
++  await ui('launch','io.github.ccch1mneyyy.dsh_app');await restore();
++}
++async function setCompact(enabled) {
++  const rows=await observations(),last=rows.at(-1);assert(last,'No observed Remote connection');
++  const start=last.sequence;
++  if(last.compact!==enabled){
++    await openDrawer();await ui('snapshot');
++    const host=nodes.find(node=>node.clickable==='true'&&label(node).startsWith('Current host:'));assert(host,'Current-host switch is unavailable');
++    await choose(label(host));await choose('Manage remote hosts');await scrollTo('Compact history');await choose('Compact history');
++    await capture('Compact-setting-'+(enabled?'on':'off')+'-'+start);
++  }
++  await restartPhone();return snapshot(enabled,start);
++}
++async function ready() {
++  assert.equal(transport,'relay');assert.equal(runtime.compactHistory,true);
++  await waitFor(async()=>existsSync(join(root,'Compact-observer-ready.json')),30);
++  const rows=await observations();if(!rows.length)await restartPhone();
++  await waitFor(async()=>(await observations()).length>0,60);
++}
++export async function compactHistory() {
++  await ready();await setCompact(false);
++  const turn=await newTurn();await send('COMPACT_HISTORY_SEED. Print a long deterministic value for the history transfer check.');
++  assert.equal((await end(turn)).data.reason.kind,'completed');
++  const full=await setCompact(false),compact=await setCompact(true);
++  const result=verifyHistoryPair(full,compact);const restored=await setCompact(false);
++  assert.deepEqual(restored.original,full.original);assert.deepEqual(restored.wireResult.value,full.original);
++  await writeFile(join(root,'Compact-history-result.json'),JSON.stringify({...result,restoredFull:restored.sequence},null,2));
++  return {...result,restoredFull:true};
++}
++export async function compactLive({observe}) {
++  await ready();const enabled=await setCompact(true),artifactPrefix='compact-';
++  const allowed=await allow({artifactPrefix}),rejected=await decline({artifactPrefix}),cancelled=await cancel({artifactPrefix,observe});
++  const live=verifyLiveFrames((await observations()).filter(row=>row.sequence>enabled.sequence));
++  const restored=await setCompact(false);assert.equal(restored.original.header.id,enabled.original.header.id);
++  return {allowed,rejected,cancelled,live,restoredFull:true};
++}
+diff --git a/mobile/compact-evidence.mjs b/mobile/compact-evidence.mjs
+new file mode 100644
+--- /dev/null
++++ b/mobile/compact-evidence.mjs
+@@ -0,0 +1,33 @@
++import assert from 'node:assert/strict';
++import {createHash} from 'node:crypto';
++const json=value=>JSON.stringify(value);
++const digest=value=>createHash('sha256').update(json(value)).digest('hex');
++
++export function verifyHistoryPair(full,compact) {
++  assert.equal(full.compact,false);assert.equal(compact.compact,true);
++  assert.deepEqual(full.original,compact.original,'The two modes did not observe the same original snapshot');
++  assert.deepEqual(full.wireResult.value,full.original,'Full history changed its original payload');
++  const before=full.original,after=compact.wireResult.value;
++  assert.equal(before.type,'snapshot');assert.equal(after.type,'snapshot');
++  assert.deepEqual(after.header,before.header,'History identity changed');
++  assert.equal(after.cursor,before.cursor);assert.equal(after.hasMore,before.hasMore);
++  assert.equal(after.records.length,before.records.length,'History records disappeared');
++  for(const [index,record]of before.records.entries()){
++    const actual=after.records[index];assert.equal(actual.type,record.type);
++    assert.equal(actual.event?.seq,record.event?.seq);assert.equal(actual.event?.type,record.event?.type);
++    if(!['tool/call','tool/result'].includes(record.event?.type))assert.deepEqual(actual,record,'Non-tool history changed');
++  }
++  const original=json(before),wire=json(after),omittedMarkers=(wire.match(/\[Compact history: output omitted\]/g)??[]).length;
++  assert(omittedMarkers>0,'Compact history did not omit long tool output');
++  assert(Buffer.byteLength(wire)<Buffer.byteLength(original),'Compact snapshot did not reduce this sample');
++  return {sessionId:before.header.id,originalSha256:digest(before),fullSha256:digest(full.wireResult.value),compactSha256:digest(after),fullBytes:Buffer.byteLength(original),compactBytes:Buffer.byteLength(wire),omittedMarkers,records:after.records.length,observations:[full.sequence,compact.sequence]};
++}
++
++export function verifyLiveFrames(rows) {
++  const live=rows.filter(row=>row.compact===true&&row.original.type!=='snapshot');
++  assert(live.length,'No live frames were observed while compact history was enabled');
++  for(const row of live)assert.deepEqual(row.wireResult.value,row.original,'Compact mode changed a live frame');
++  const content=json(live.map(row=>row.original));
++  for(const expected of ['approval/asked','approval/decided','allowed-once','rejected','ABORTED'])assert(content.includes(expected),'Live wire evidence missing '+expected);
++  return {frames:live.length,first:live[0].sequence,last:live.at(-1).sequence,unchanged:true};
++}
+diff --git a/mobile/compact-history.test.mjs b/mobile/compact-history.test.mjs
+new file mode 100644
+--- /dev/null
++++ b/mobile/compact-history.test.mjs
+@@ -0,0 +1,77 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {mkdtemp,mkdir,writeFile,readFile,readdir,rm} from 'node:fs/promises';
++import {readFileSync,writeFileSync,existsSync} from 'node:fs';
++import {join} from 'node:path';
++import {tmpdir} from 'node:os';
++import {spawn} from 'node:child_process';
++import {verifyHistoryPair,verifyLiveFrames} from './compact-evidence.mjs';
++import {catalogFor} from '../catalog.mjs';
++import {runMobile} from './queue.mjs';
++import {createScheduler} from '../scheduler.mjs';
++
++test('history assertions require the same source and preserve non-tool records and live frames',()=>{
++  const original={type:'snapshot',header:{id:'same'},cursor:2,hasMore:false,records:[{type:'event',event:{seq:1,type:'user/message',data:{text:'keep me'}}},{type:'event',event:{seq:2,type:'tool/result',data:{text:'x'.repeat(1000)}}}]};
++  const full={sequence:1,compact:false,original,wireResult:{value:original}},wire=structuredClone(original);wire.records[1].event.data.text='x'.repeat(512)+'\n[Compact history: output omitted]';
++  const compact={sequence:2,compact:true,original,wireResult:{value:wire}};
++  assert.equal(verifyHistoryPair(full,compact).omittedMarkers,1);
++  const changed=structuredClone(compact);changed.original.header.id='different';assert.throws(()=>verifyHistoryPair(full,changed),/same original/);
++  const lost=structuredClone(compact);lost.wireResult.value.records.shift();assert.throws(()=>verifyHistoryPair(full,lost),/records disappeared/);
++  const edited=structuredClone(compact);edited.wireResult.value.records[0].event.data.text='changed';assert.throws(()=>verifyHistoryPair(full,edited),/Non-tool/);
++  assert.throws(()=>verifyHistoryPair(full,{...compact,wireResult:{value:original}}),/did not omit/);
++  const event={type:'append',events:['approval/asked','approval/decided','allowed-once','rejected','ABORTED']};
++  const live={sequence:3,compact:true,original:event,wireResult:{value:event}};assert.equal(verifyLiveFrames([live]).unchanged,true);
++  assert.throws(()=>verifyLiveFrames([{...live,wireResult:{value:{...event,changed:true}}}]),/changed a live frame/);
++  assert.throws(()=>verifyLiveFrames([{...live,compact:false}]),/No live frames/);
++});
++
++test('the two historical compact cases dispatch only through the supported official relay host',()=>{
++  const ids=['mobile-followup-20261126--compact-history','remaining-acceptance-20261126--compact-live-approval'];
++  const suite={cases:[],versions:['0.2.2-rc.5'],historicalCases:ids.map(id=>({id})),historicalManifest:{path:'history'}};
++  assert.deepEqual(catalogFor(suite).map(row=>[row.execution,row.channel,row.action,row.driver]),[['mobile','relay','compactHistory','mobile/runner.mjs'],['mobile','relay','compactLive','mobile/runner.mjs']]);
++  assert(catalogFor({...suite,excludedChannels:['relay']}).every(row=>row.execution==='unavailable'));
++  assert(catalogFor({...suite,versions:[]}).every(row=>row.execution==='unavailable'));
++});
++
++test('the queue enables observation only for selected relay compact scenarios under the host lease',async t=>{
++  const root=await mkdtemp(join(tmpdir(),'compact-queue-'));t.after(()=>rm(root,{recursive:true,force:true}));
++  for(const [channel,action,enabled]of [['relay','compactHistory',true],['relay','compactLive',true],['relay','allow',false],['aa','allow',false]]){
++    const out=join(root,channel+'-'+action),report={environment:[],rows:[],cleanup:[]},selected=[{id:action,execution:'mobile',channel,action}];let held=false,calls=0;
++    await runMobile({root,output:out,identity:{},resources:{mobile:{},android:{sdk:root}},scheduler:createScheduler({devices:1,memory:16,mobileHosts:1}),read:file=>JSON.parse(readFileSync(file)),save:(file,value)=>writeFileSync(file,JSON.stringify(value)),executeTask:(_id,fn)=>fn(),stopped:()=>false,
++      leaseHosts:async(_system,_versions,fn)=>{held=true;try{return await fn()}finally{held=false}},
++      command:async(_args,_cwd,env)=>{assert(held);calls++;const jobs=JSON.parse(await readFile(join(env.SC_MOBILE_OUTPUT,'Jobs.json')));assert.equal(jobs.runtime.compactHistory,enabled);await writeFile(join(env.SC_MOBILE_OUTPUT,'Result.json'),JSON.stringify({environment:[{passed:true}],rows:[{id:action,passed:true}],cleanup:[{passed:true}]}));return {code:0};}
++    },{out,selected,report,persist:()=>{}});assert.equal(calls,1);assert(report.environment.every(row=>row.passed));
++  }
++});
++
++test('a separate inspector records actual frames without changing them and disconnects before host exit',async t=>{
++  const root=await mkdtemp(join(tmpdir(),'compact-observer-')),source=join(root,'remote.mjs');let host,observer;
++  t.after(async()=>{for(const child of [observer,host])if(child&&child.exitCode===null&&child.signalCode===null){child.kill('SIGTERM');await new Promise(resolve=>child.once('exit',resolve))}await rm(root,{recursive:true,force:true});});
++  await writeFile(source,`import fs from 'node:fs';
++const root=${JSON.stringify(root)},encodeMessage=value=>Buffer.from(JSON.stringify(value)),createEvent=(_name,value)=>value;
++class Remote {
++ compactHistoryEnabled=false;
++ async pump(value,historyFollow=true){
++  const frame={value:this.compactHistoryEnabled?{...value,compact:true}:value};
++  if (encodeMessage(createEvent("harness.remote.frame", frame)).byteLength>0) fs.writeFileSync(root+'/Published.json',JSON.stringify(frame));
++ }
++}
++const remote=new Remote();setInterval(()=>{if(!fs.existsSync(root+'/Input.json'))return;const input=JSON.parse(fs.readFileSync(root+'/Input.json'));fs.unlinkSync(root+'/Input.json');remote.compactHistoryEnabled=input.compact;remote.pump(input.value)},20);
++`);
++  let stderr='';host=spawn(process.execPath,['--inspect=127.0.0.1:0',source],{stdio:['ignore','ignore','pipe']});host.stderr.on('data',data=>stderr+=data);
++  const wait=async fn=>{const deadline=Date.now()+10000;for(;;){const value=await fn();if(value)return value;assert(Date.now()<deadline,stderr);await new Promise(resolve=>setTimeout(resolve,25))}};
++  const url=await wait(()=>/Debugger listening on (ws:\/\/[^\s]+)/.exec(stderr)?.[1]);
++  const script=`import {observeCompactHistory} from ${JSON.stringify(new URL('./compact-observer.mjs',import.meta.url).href)};await observeCompactHistory(${JSON.stringify({root,source,inspectorUrl:url})});`;
++  observer=spawn(process.execPath,['--input-type=module','-e',script],{stdio:['ignore','ignore','pipe']});observer.stderr.on('data',data=>stderr+=data);
++  await wait(()=>existsSync(join(root,'Compact-observer-ready.json')));
++  for(const [index,compact]of [false,true].entries()){
++    const value={type:'snapshot',header:{id:'same'},content:'unchanged'};
++    await writeFile(join(root,'Input.json'),JSON.stringify({compact,value}));
++    const file=join(root,'Compact-wire-'+String(index+1).padStart(6,'0')+'.json');await wait(()=>existsSync(file)&&existsSync(join(root,'Published.json')));
++    const observation=JSON.parse(await readFile(file));assert.deepEqual(observation.original,value);assert.equal(observation.compact,compact);
++    await wait(async()=>JSON.stringify(JSON.parse(await readFile(join(root,'Published.json'))))===JSON.stringify(observation.wireResult));
++  }
++  observer.kill('SIGTERM');assert.equal(await new Promise(resolve=>observer.once('exit',resolve)),0,stderr);
++  const receipt=JSON.parse(await readFile(join(root,'Compact-observer-exit.json')));assert.equal(receipt.records,2);assert(receipt.disconnected);
++  assert(!existsSync(join(root,'Compact-observer-error.json')));
++});
+diff --git a/mobile/compact-observer.mjs b/mobile/compact-observer.mjs
+new file mode 100644
+--- /dev/null
++++ b/mobile/compact-observer.mjs
+@@ -0,0 +1,65 @@
++import assert from 'node:assert/strict';
++import {readFile, writeFile, rename, realpath} from 'node:fs/promises';
++import {createHash} from 'node:crypto';
++import {join} from 'node:path';
++import {pathToFileURL} from 'node:url';
++import {setTimeout as pause} from 'node:timers/promises';
++
++export async function observeCompactHistory({root, source, inspectorUrl}) {
++  const sourceUrl=pathToFileURL(await realpath(source)).href;
++  const text=await readFile(source,'utf8'),lines=text.split('\n');
++  const line=lines.findIndex(value=>value.includes('if (encodeMessage(createEvent("harness.remote.frame", frame)).byteLength'));
++  assert(line>=0,'Unmodified Remote history response boundary is unavailable');
++  const socket=new WebSocket(inspectorUrl),pending=new Map();
++  let request=0,sequence=0,closing=false,observing=Promise.resolve();
++  const stopped=Promise.withResolvers(),loaded=Promise.withResolvers();
++  function call(method,params={}) {
++    const id=++request;
++    return new Promise((resolve,reject)=>{
++      const timeout=setTimeout(()=>{pending.delete(id);reject(Error('Inspector command timed out: '+method))},15000);
++      pending.set(id,{resolve:value=>{clearTimeout(timeout);resolve(value)},reject:error=>{clearTimeout(timeout);reject(error)}});
++      socket.send(JSON.stringify({id,method,params}));
++    });
++  }
++  socket.addEventListener('message',({data})=>{
++    const event=JSON.parse(data);
++    if(event.id){const response=pending.get(event.id);pending.delete(event.id);event.error?response?.reject(Error(event.error.message)):response?.resolve(event.result);return;}
++    if(event.method==='Debugger.scriptParsed'&&event.params.url===sourceUrl)loaded.resolve();
++    if(event.method!=='Debugger.paused')return;
++    observing=observing.then(async()=>{
++      try {
++        const observation=await call('Debugger.evaluateOnCallFrame',{callFrameId:event.params.callFrames[0].callFrameId,
++          expression:'JSON.stringify({compact:this.compactHistoryEnabled,endpoint:"history-stream",original:value,wireResult:frame})',returnByValue:true,silent:true,throwOnSideEffect:true});
++        assert(!observation.exceptionDetails,'Read-only history observation failed');
++        const value=JSON.parse(observation.result.value);
++        const file=join(root,'Compact-wire-'+String(++sequence).padStart(6,'0')+'.json');
++        await writeFile(file+'.partial',JSON.stringify({sequence,observedAt:Date.now(),...value}),{flag:'wx',mode:0o600});await rename(file+'.partial',file);
++      }catch(error){await writeFile(join(root,'Compact-observer-error.json'),JSON.stringify({reason:error.message}));}
++      finally{await call('Debugger.resume');}
++    });
++  });
++  socket.addEventListener('close',()=>{
++    for(const response of pending.values())response.reject(Error('Inspector connection closed'));
++    pending.clear();if(!closing)stopped.reject(Error('Inspector disconnected before cleanup'));
++  });
++  await new Promise((resolve,reject)=>{socket.addEventListener('open',resolve,{once:true});socket.addEventListener('error',reject,{once:true})});
++  process.once('SIGTERM',()=>stopped.resolve());
++  await call('Debugger.enable');
++  let deadline;
++  try{await Promise.race([loaded.promise,stopped.promise.then(()=>{throw Error('Observer stopped before the Remote module loaded')}),new Promise((_,reject)=>{deadline=setTimeout(()=>reject(Error('Remote module was not loaded')),60000)})]);}
++  finally{clearTimeout(deadline);}
++  const breakpoint=await call('Debugger.setBreakpointByUrl',{url:sourceUrl,lineNumber:line,condition:'historyFollow'});
++  assert(breakpoint.locations.length,'Remote history breakpoint is not bound');
++  await writeFile(join(root,'Compact-observer-ready.json'),JSON.stringify({pid:process.pid,sourceSha256:createHash('sha256').update(text).digest('hex'),line:line+1,locations:breakpoint.locations.length,readOnly:true}));
++  await stopped.promise;await observing;
++  closing=true;
++  await call('Debugger.removeBreakpoint',{breakpointId:breakpoint.breakpointId});await call('Debugger.disable');socket.close();
++  await writeFile(join(root,'Compact-observer-exit.json'),JSON.stringify({pid:process.pid,records:sequence,disconnected:true}));
++}
++
++if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
++  const root=process.env.SC_MOBILE_OUTPUT,source=join(root,'phone-a/home/profiles/web/node_modules/ds-harness-remote/dist/index.js');
++  let inspectorUrl;const deadline=Date.now()+60000;
++  while(!inspectorUrl){assert(Date.now()<deadline,'DSH inspector did not report a loopback endpoint');inspectorUrl=/Debugger listening on (ws:\/\/127\.0\.0\.1:\d+\/[^\s]+)/.exec(await readFile(join(root,'phone-a/Host.log'),'utf8').catch(()=>''))?.[1];if(!inspectorUrl)await pause(200);}
++  await observeCompactHistory({root,source,inspectorUrl});
++}
+diff --git a/mobile/mobile-cases.mjs b/mobile/mobile-cases.mjs
+--- a/mobile/mobile-cases.mjs
++++ b/mobile/mobile-cases.mjs
+@@ -10,0 +11 @@
++export const compactHistory=options=>perform('compactHistory',options),compactLive=options=>perform('compactLive',options);

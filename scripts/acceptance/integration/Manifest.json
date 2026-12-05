@@ -75,9 +75,9 @@
     {
       "path": "run.mjs",
       "before": "d497a78716fb0d6a6b2b7006774b65b750bb854ee1f289fece2b52800ef92e46",
-      "after": "93aa5504120ae1f0315a1070625b699a8a49e9188804db30d7a7a9b1d024c89f",
+      "after": "4a7b8d5f431f38977313e26c64bc8960296ad66300b95171600a0bcd71e140cb",
       "beforeLines": 491,
-      "afterLines": 554
+      "afterLines": 556
     },
     {
       "path": "summary.mjs",
@@ -89,9 +89,9 @@
     {
       "path": "unified.test.mjs",
       "before": "268193e9c25d7b502e7e25745733b1b2c371ac30a41c2b6a5547d679d9e02286",
-      "after": "3a7ca1960423d003e5a7ace92a781f65eb54de7870a1b9a8b51144b0dce17ca6",
+      "after": "2a5952017c95af199decdabe645cced010f38091f57cb7eec40df3e8e8c0b0f4",
       "beforeLines": 595,
-      "afterLines": 796
+      "afterLines": 812
     },
     {
       "path": "windows-queue.mjs",
@@ -166,7 +166,7 @@
     {
       "path": "remote/ssh.mjs",
       "before": "9e4dc48d7d590c05b9236afe6be89a52f1737c51dea370b5d0e49ce4732c6b0b",
-      "after": "5198919e03be1a95686bf32122dd83a91662cb5a937fc4a5fa80d7e42e12461c",
+      "after": "d04c5d5bf7762a1a880fa873231a1d86619d9232afd8d4b5ec6e745f50bf2633",
       "beforeLines": 140,
       "afterLines": 141
     },
@@ -517,6 +517,27 @@
       "beforeLines": 0,
       "after": "89d72ae554868af1340a2b2d3a71aa8e2ee6b125a264fa417319b63697fbaf74",
       "afterLines": 18
+    },
+    {
+      "path": "remote/server-entry.mjs",
+      "before": null,
+      "beforeLines": 0,
+      "after": "5e7d18380b37af6f896f7a524cc5f8eb9dbf65f9e10897220410c0b83810eb16",
+      "afterLines": 24
+    },
+    {
+      "path": "remote/server-pool.mjs",
+      "before": null,
+      "beforeLines": 0,
+      "after": "7b1062c4f74058a7744b99c1d0f4e1924a075818335cf67c8dbf46af50eaeb21",
+      "afterLines": 61
+    },
+    {
+      "path": "remote/server-pool.test.mjs",
+      "before": null,
+      "beforeLines": 0,
+      "after": "7429247b573e6116882367ba2fac58e8c98fa34262a47dbae0bbef09b6e3e460",
+      "afterLines": 20
     }
   ],
   "baseNote": "mobile/queue.mjs base reconstructed from saved snapshot by reversing the documented initial lease hook"

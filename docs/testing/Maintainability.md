@@ -82,3 +82,5 @@ Windows输入分别保存：候选tgz使用完整包SHA作为名称，脚本使�
 今后的验收覆盖官方 Desktop 和 Web，DSH NEXT 桌面和手机通道已退出验收。Suite 的 `excludedChannels`、`excludedCaseIds` 同时约束当前和历史用例派发。Go SSH、AA、Relay 使用 Web 宿主，继续按约定验证。
 
 历史组件项 `main-full-20261125--components` 接收 `--components-evidence=<Components.json>`。先用外层 `component-inventory.py --candidate <冻结tgz> --source-evidence <full报告> --baseline <指定旧tgz> --output <新目录>` 生成清单；已有缓存可通过本次命令的 `npm_config_cache` 环境变量复用。采集器直接读取归档，保留全部文件摘要和package.json，区分实际安装组件与benchmark、模块格式等内部元数据，只对安装组件核对锁版本。报告保留基线差异、敏感内容扫描和16个官方元数据查询；GitHub没有稳定发布时读取含预发布版的发布列表，明确记录选择方式。已复核文档示例仅在路径、文件SHA和检查类别均匹配时沿用结论，源码变化会重新要求检查。查询错误、未解释扫描命中或锁版本不一致均失败。统一入口检查候选、源码、采集器、查询清单及文件清单摘要；报告和基线变化会影响此项。清单通过不代替安装、模型或设备行为验收。
+
+当前候选65项的实测与限制见[2026-12-04验收记录](Maintainability-acceptance-20261204.md)。首次失败及修复分开保留，52项Desktop/Web沿用后只重跑13项手机场景；成功复验的累计输入目标仍未达到。

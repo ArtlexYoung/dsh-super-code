@@ -349,6 +349,20 @@
       "before": null,
       "after": "4cf3a6e8177e5ab281d5770057f2b5de507d3fd98816f85ca1e8d2e5ecd4b3af",
       "afterLines": 59
+    },
+    {
+      "path": "mobile/case-session.mjs",
+      "before": "daf851bd9d14a0e0c519c1d0b41e35f0aee2f6e4446c0208f627f42f5eafe336",
+      "after": "f13045a3febfc31592387e489442edd22c8e2fa0623ce3d34899e0ebe6efbf40",
+      "beforeLines": 186,
+      "afterLines": 189
+    },
+    {
+      "path": "mobile/approval-navigation.test.mjs",
+      "before": null,
+      "after": "c4147f6b05078bd67ee1807b9ef70dd67ccb014d549b626714438e81549c78e7",
+      "beforeLines": 0,
+      "afterLines": 64
     }
   ],
   "baseNote": "mobile/queue.mjs base reconstructed from saved snapshot by reversing the documented initial lease hook"

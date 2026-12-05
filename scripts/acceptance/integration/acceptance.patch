@@ -3291,3 +3291,99 @@ new file mode 100644
 + assert(executionFiles(row,hashes).some(([name])=>name==='queue-evidence.mjs'));
 + assert(!executionFiles({execution:'mobile',action:'allow'},hashes).some(([name])=>name==='queue-evidence.mjs'));
 +});
+diff --git a/mobile/case-session.mjs b/mobile/case-session.mjs
+--- a/mobile/case-session.mjs
++++ b/mobile/case-session.mjs
+@@ -58 +58 @@
+- let expanded=false,scrolls=0,previousBounds;
++ const expanded=new Set();let scrolls=0,previousBounds;
+@@ -70,8 +70,10 @@
+-  if(!expanded){
+-   const expand=nodes.filter(node=>label(node)==='Expand'&&node.enabled==='true');
+-   const groups=nodes.filter(node=>/^Ran \d+ commands?$/.test(label(node)));
+-   const bounds=expand.length===1?androidBounds(expand[0]):groups.map(androidBounds).filter(Boolean).sort((first,second)=>second[1]-first[1])[0];
+-   if(!bounds)return false;
+-   expanded=true;
+-   await ui('tap',String((bounds[0]+bounds[2])/2),String((bounds[1]+bounds[3])/2));
+-   if(approvalVisible()||previousBounds)return false;
++  if(expanded.size<3){
++   // AA can nest a collapsed command inside the already expanded tool group.
++   const candidates=nodes.filter(node=>node.enabled==='true'&&!expanded.has(label(node))&&/^(Expand$|run_code$|Ran )/.test(label(node)))
++    .map(node=>({name:label(node),bounds:androidBounds(node)})).filter(row=>row.bounds).sort((a,b)=>b.bounds[1]-a.bounds[1]);
++   const target=candidates[0];
++   if(target){
++    expanded.add(target.name);const bounds=target.bounds;
++    await ui('tap',String((bounds[0]+bounds[2])/2),String((bounds[1]+bounds[3])/2));
++    return false;
++   }
+@@ -78,0 +81 @@
++  if(!expanded.size)return false;
+diff --git a/mobile/approval-navigation.test.mjs b/mobile/approval-navigation.test.mjs
+new file mode 100644
+--- /dev/null
++++ b/mobile/approval-navigation.test.mjs
+@@ -0,0 +1,64 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {mkdtemp,writeFile,readFile,rm} from 'node:fs/promises';
++import {tmpdir} from 'node:os';
++import {join} from 'node:path';
++import {pathToFileURL} from 'node:url';
++
++async function navigation(t, mode) {
++ const root=await mkdtemp(join(tmpdir(),'approval-navigation-'));
++ t.after(()=>rm(root,{recursive:true,force:true}));
++ // Only transport observations are substituted; execute the actual navigation function.
++ const source=await readFile(new URL('case-session.mjs',import.meta.url),'utf8');
++ await writeFile(join(root,'case-session.mjs'),source.replace("'../events.mjs'","'./events.mjs'"));
++ await writeFile(join(root,'events.mjs'),'export const createEventReader=()=>async()=>[];');
++ await writeFile(join(root,'config.mjs'),`export const root=${JSON.stringify(root)},resources={android:{}},transport='aa',aaControlPort=0,adbPort=0,controlPort=0,serial='test';`);
++ await writeFile(join(root,'android-ui.mjs'),`
++  import assert from 'node:assert/strict';
++  export const observed={actions:[],snapshots:0,stage:${mode==='visible'?2:0}};
++  const node=(text,bounds,extra={})=>({text,bounds,enabled:'true',...extra});
++  function screen(){
++   const base=[node('Waiting for your response below…','[0,900][800,1000]',{edit:true})];
++   if(observed.stage===2)return [...base,node('允许一次','[100,500][300,600]',{clickable:'true'})];
++   if(${JSON.stringify(mode)}==='unknown')return [...base,node('Unrelated message','[100,100][800,180]')];
++   return [...base,node('Ran 1 commands','[100,200][800,260]'),...(observed.stage===1?[
++    node('run_code','[100,300][800,360]'),node('Ran printf AUTO_ALLOWED > /task/phone-a/allowed.txt','[100,400][800,460]'),node('bash','[100,500][800,560]')]:[])];
++  }
++  export function createAndroidUI(){return {async action(mode,...args){
++   observed.actions.push([mode,...args]);
++   if(mode==='snapshot')observed.snapshots++;
++   if(mode==='tap'){
++    const y=Number(args[1]);
++    if(observed.stage===0&&y===230)observed.stage=1;
++    else if(observed.stage===1&&y===430)observed.stage=2;
++    else throw Error('Tapped an unrelated or already expanded control');
++   }
++   if(mode==='choose')assert(observed.stage===2&&args[0]==='允许一次');
++   return screen();
++  },capture(){},close(){}}}
++ `);
++ const session=await import(pathToFileURL(join(root,'case-session.mjs')));
++ const {observed}=await import(pathToFileURL(join(root,'android-ui.mjs')));
++ session.setStopping(()=>observed.snapshots>9);
++ return {session,observed};
++}
++
++test('AA expands the command inside its group before selecting the visible approval',async t=>{
++ const {session,observed}=await navigation(t,'nested');
++ await session.chooseApproval('允许一次');
++ assert.deepEqual(observed.actions.filter(row=>['tap','choose'].includes(row[0])),[
++  ['tap','450','230'],['tap','450','430'],['choose','允许一次'],
++ ]);
++});
++
++test('AA uses an already visible approval without expanding another message',async t=>{
++ const {session,observed}=await navigation(t,'visible');
++ await session.chooseApproval('允许一次');
++ assert.deepEqual(observed.actions.filter(row=>row[0]!=='snapshot'),[['choose','允许一次']]);
++});
++
++test('AA does not approve or tap an unrelated message when no tool group is visible',async t=>{
++ const {session,observed}=await navigation(t,'unknown');
++ await assert.rejects(session.chooseApproval('允许一次'),/QUEUE_INTERRUPTED/);
++ assert.equal(observed.actions.filter(row=>['tap','choose'].includes(row[0])).length,0);
++});

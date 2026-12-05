@@ -2,21 +2,24 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { spawnSync } from 'node:child_process'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { validationRoot } from '../validation-root.js'
 
-test('local tgz installs offline with empty cache and default peer resolution', { timeout: 180000 }, async () => {
+test('local tgz installs offline with empty cache and default peer resolution', { timeout: 180000 }, async (t) => {
   const root = fileURLToPath(new URL('../../', import.meta.url))
   await mkdir(validationRoot, { recursive: true })
-  const dir = await mkdtemp(join(validationRoot, 'offline-peers-'))
+  const evidence = await mkdtemp(join(validationRoot, 'offline-peers-'))
+  const dir = await mkdtemp(join(tmpdir(), 'super-code-offline-peers-'))
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 3 }))
   const cli = process.env.npm_execpath?.endsWith('npm-cli.js') ? process.env.npm_execpath : false
   const npm = (args: string[], cwd: string, env = process.env) => spawnSync(
     cli ? process.execPath : 'npm', cli ? [cli, ...args] : args,
     { cwd, env, encoding: 'utf8', timeout: 80000, maxBuffer: 4 * 1024 * 1024, shell: !cli && process.platform === 'win32' },
   )
   const packed = npm(['pack', '--json', '--ignore-scripts', '--pack-destination', dir], root)
-  await writeFile(join(dir, 'Pack.log'), packed.stdout + packed.stderr)
+  await writeFile(join(evidence, 'Pack.log'), packed.stdout + packed.stderr)
   assert.equal(packed.status, 0, packed.stderr || String(packed.error))
   const tarball = join(dir, JSON.parse(packed.stdout)[0].filename)
   const installDir = join(dir, '安装 目录')
@@ -33,7 +36,7 @@ test('local tgz installs offline with empty cache and default peer resolution', 
     'install', tarball, '--offline', '--cache', cache, '--no-audit', '--no-fund',
     '--legacy-peer-deps=false', '--force=false',
   ], installDir, { ...process.env, npm_config_userconfig: config, npm_config_globalconfig: globalConfig })
-  await writeFile(join(dir, 'Install.log'), installed.stdout + installed.stderr)
+  await writeFile(join(evidence, 'Install.log'), installed.stdout + installed.stderr)
   assert.equal(installed.status, 0, installed.stderr || String(installed.error))
   const modules = join(installDir, 'node_modules')
   assert.ok(!(await readdir(modules)).includes('@deepseek-ai'), 'DSH provides its own modules at runtime')
@@ -51,7 +54,5 @@ test('local tgz installs offline with empty cache and default peer resolution', 
   }
   assert.equal((await readFile(join(modules, 'dsh-super-code', 'lib/index.js'), 'utf8')).length > 0, true)
 
-  // Preserve the tarball, lockfile and logs. Keep the installation intact if an assertion fails.
-  await rm(modules, { recursive: true, force: true, maxRetries: 3 })
-  await rm(join(cache, '_cacache'), { recursive: true, force: true, maxRetries: 3 })
+  await writeFile(join(evidence, 'package-lock.json'), await readFile(join(installDir, 'package-lock.json')))
 })

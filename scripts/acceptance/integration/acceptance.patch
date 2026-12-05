@@ -2373,7 +2373,7 @@ diff --git a/drivers/ui-unix.mjs b/drivers/ui-unix.mjs
 new file mode 100644
 --- /dev/null
 +++ b/drivers/ui-unix.mjs
-@@ -0,0 +1,245 @@
+@@ -0,0 +1,251 @@
 +import assert from 'node:assert/strict';
 +import { createRequire } from 'node:module';
 +import { pathToFileURL } from 'node:url';
@@ -2511,7 +2511,7 @@ new file mode 100644
 +
 +  if (desktop) {
 +    browser = await chromium.connectOverCDP('http://127.0.0.1:'+port);
-+    const {enterDesktop}=await import('./desktop-quit.mjs');page=await enterDesktop(browser);
++    const {enterDesktop}=await import('./desktop-quit.mjs');page=await enterDesktop(browser,result);
 +    assert(page, 'Official Desktop page not found');
 +    result.browser = {version:browser.version(),headless:false,surface:'official-desktop',url:page.url()};
 +  }
@@ -2545,7 +2545,7 @@ new file mode 100644
 +    assert(desktop, 'Only the Desktop appearance scenario requests a restart');
 +    await browser.close();browser=undefined;await stopHost();
 +    await start();browser=await chromium.connectOverCDP('http://127.0.0.1:'+port);
-+    const {enterDesktop}=await import('./desktop-quit.mjs');page=await enterDesktop(browser);
++    const {enterDesktop}=await import('./desktop-quit.mjs');page=await enterDesktop(browser,result);
 +    assert(page);page.setDefaultTimeout(15000);page.on('pageerror',error=>result.errors.push(clean(String(error))));return page;
 +  } });
 +}
@@ -2560,6 +2560,12 @@ new file mode 100644
 +    forceQuit: async()=>{
 +      if(process.platform==='win32')await run('taskkill.exe',['/PID',String(child.pid),'/T','/F'],{windowsHide:true,timeout:10000});
 +      if(process.platform!=='win32')process.kill(-child.pid,'SIGKILL');
++    },
++    onQuitTimeout: async()=>{
++      if(!desktop||process.platform!=='darwin')return;
++      const processes=await run('/bin/ps',['-axo','pid=,ppid=,pgid=,stat=,comm='],{timeout:5000});
++      await writeFile(join(task,'Quit-processes-'+child.pid+'.txt'),processes.stdout.split('\n').filter(line=>Number(line.trim().split(/\s+/)[2])===child.pid).join('\n'));
++      await run('/usr/bin/sample',[String(child.pid),'1','1','-file',join(task,'Quit-sample-'+child.pid+'.txt')],{timeout:5000});
 +    },
 +  });
 +  if(exit.forced)result.forcedCleanup=true;
@@ -4515,8 +4521,8 @@ new file mode 100644
 + const {spawn}=await import('node:child_process');const {stopOwnedUiProcess}=await import('./drivers/ui-process.mjs');
 + const child=spawn(process.execPath,['-e',"process.on('SIGTERM',()=>{});console.log('ready');setInterval(()=>{},1000)"],{stdio:['ignore','pipe','pipe']});
 + child.exited=new Promise(resolve=>child.once('exit',resolve));await new Promise(resolve=>child.stdout.once('data',resolve));
-+ const result=await stopOwnedUiProcess(child,{requestQuit:async()=>{throw Error('observed quit failure')},forceQuit:()=>child.kill('SIGKILL'),quitTimeout:30});
-+ assert.equal(result.forced,true);assert.match(result.quitError,/observed quit failure/);assert.equal(result.signal,'SIGKILL');assert.throws(()=>process.kill(child.pid,0),{code:'ESRCH'});
++ const result=await stopOwnedUiProcess(child,{requestQuit:async()=>{throw Error('observed quit failure')},onQuitTimeout:async()=>{throw Error('diagnostic failure')},forceQuit:()=>child.kill('SIGKILL'),quitTimeout:30});
++ assert.equal(result.forced,true);assert.match(result.quitError,/observed quit failure/);assert.match(result.diagnosticError,/diagnostic failure/);assert.equal(result.signal,'SIGKILL');assert.throws(()=>process.kill(child.pid,0),{code:'ESRCH'});
 +});
 diff --git a/drivers/appearance-scenario.mjs b/drivers/appearance-scenario.mjs
 new file mode 100644
@@ -4624,22 +4630,39 @@ diff --git a/drivers/desktop-quit.mjs b/drivers/desktop-quit.mjs
 new file mode 100644
 --- /dev/null
 +++ b/drivers/desktop-quit.mjs
-@@ -0,0 +1,42 @@
+@@ -0,0 +1,59 @@
 +import assert from 'node:assert/strict';
 +import {join} from 'node:path';
-+export async function enterDesktop(connection) {
++const welcomeWatchers=new WeakMap();
++function watchWelcome(connection,result) {
++  if(welcomeWatchers.has(connection))return welcomeWatchers.get(connection);
++  const jobs=new Map();let disconnected=false;
++  connection.once('disconnected',()=>{disconnected=true;});
++  const inspect=page=>{
++    if(disconnected||!page.url().endsWith('/welcome.html')||jobs.has(page))return;
++    const receipt={url:page.url(),startedAt:new Date().toISOString()};(result.desktopWelcome??=[]).push(receipt);
++    const job=(async()=>{
++      page.setDefaultTimeout(10000);
++      const later=page.locator('#skip-key');
++      if(!await later.isVisible())await page.getByRole('button',{name:/^(Add API Key|添加 API Key|添加 API 密钥)$/}).click();
++      await Promise.all([page.waitForEvent('close'),later.click()]);
++      receipt.closed=true;receipt.finishedAt=new Date().toISOString();
++    })().catch(error=>{receipt.error=String(error);if(!disconnected)result.errors.push('Desktop welcome: '+String(error));});
++    jobs.set(page,job);
++  };
++  const observe=page=>{page.on('framenavigated',frame=>{if(frame===page.mainFrame())inspect(page);});inspect(page);};
++  for(const context of connection.contexts()){context.on('page',observe);for(const page of context.pages())observe(page);}
++  const ready=async()=>{await Promise.all(jobs.values());};welcomeWatchers.set(connection,ready);return ready;
++}
++export async function enterDesktop(connection,result={errors:[]}) {
++  const ready=watchWelcome(connection,result);
 +  let welcome;
 +  for(let attempt=0;attempt<30;attempt++){
 +    welcome=connection.contexts().flatMap(context=>context.pages()).find(page=>page.url().endsWith('/welcome.html'));
 +    if(welcome)break;
 +    await new Promise(resolve=>setTimeout(resolve,100));
 +  }
-+  if(welcome){
-+    welcome.setDefaultTimeout(10000);
-+    const later=welcome.locator('#skip-key');
-+    if(!await later.isVisible())await welcome.getByRole('button',{name:/^(Add API Key|添加 API Key|添加 API 密钥)$/}).click();
-+    await Promise.all([welcome.waitForEvent('close'),later.click()]);
-+  }
++  await ready();
 +  const page=connection.contexts().flatMap(context=>context.pages()).find(value=>value.url().startsWith('dsh-app:'));
 +  assert(page,'Official Desktop page is unavailable');await page.bringToFront();return page;
 +}
@@ -4699,9 +4722,9 @@ diff --git a/drivers/ui-process.mjs b/drivers/ui-process.mjs
 new file mode 100644
 --- /dev/null
 +++ b/drivers/ui-process.mjs
-@@ -0,0 +1,17 @@
+@@ -0,0 +1,18 @@
 +/** A failed polite quit must still drain the owned child; it must never become a pass. */
-+export async function stopOwnedUiProcess(child,{requestQuit,forceQuit,quitTimeout=15000,forceTimeout=5000}) {
++export async function stopOwnedUiProcess(child,{requestQuit,forceQuit,onQuitTimeout,quitTimeout=15000,forceTimeout=5000}) {
 +  const result={pid:child.pid,forced:false};
 +  const wait=async milliseconds=>{
 +    let timer;
@@ -4711,6 +4734,7 @@ new file mode 100644
 +  if(child.exitCode===null&&child.signalCode===null){
 +    try{result.quit=await requestQuit();}catch(error){result.quitError=String(error);}
 +    if(!await wait(quitTimeout)){
++      try{await onQuitTimeout?.();}catch(error){result.diagnosticError=String(error);}
 +      result.forced=true;await forceQuit();
 +      if(!await wait(forceTimeout))throw Error('Owned UI process did not exit after forced cleanup: '+child.pid);
 +    }

@@ -250,9 +250,9 @@
     {
       "path": "drivers/ui-unix.mjs",
       "before": null,
-      "after": "756c68d07bb3b72510f0532d5702e3197daa5b7c44777e4134af90b373b383ed",
+      "after": "2a0d0983d50b43e66dd912e5d4cc8eff42ea6d11156d63cecbceb51a2a52a2c4",
       "beforeLines": 0,
-      "afterLines": 245
+      "afterLines": 251
     },
     {
       "path": "drivers/workflows-unix.mjs",
@@ -487,7 +487,7 @@
       "path": "desktop-appearance.test.mjs",
       "before": null,
       "beforeLines": 0,
-      "after": "115ffaf39eae49395085ad1235a6c264753d4a2459f6fbfc5921c5ac0a917681",
+      "after": "758d51464db1e7e92810a8be17575b968c5ba1bee7c797e46a0d9780b3b24834",
       "afterLines": 40
     },
     {
@@ -501,8 +501,8 @@
       "path": "drivers/desktop-quit.mjs",
       "before": null,
       "beforeLines": 0,
-      "after": "4b4d8e1cdb4a8093fdd04bea6c37177b405d1e527c35831d18e8ab5714efc0bb",
-      "afterLines": 42
+      "after": "3705f8647fab2e177f30262b65fd26fc981ce06947a0769907bf0177f588fd6d",
+      "afterLines": 59
     },
     {
       "path": "drivers/desktop-quit.ps1",
@@ -515,8 +515,8 @@
       "path": "drivers/ui-process.mjs",
       "before": null,
       "beforeLines": 0,
-      "after": "77f0feeef7e9c7c0eabd75770d3f7994f70c8ec31abfa21b5ed735fb43012c2f",
-      "afterLines": 17
+      "after": "89d72ae554868af1340a2b2d3a71aa8e2ee6b125a264fa417319b63697fbaf74",
+      "afterLines": 18
     }
   ],
   "baseNote": "mobile/queue.mjs base reconstructed from saved snapshot by reversing the documented initial lease hook"

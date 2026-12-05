@@ -62,7 +62,7 @@ diff --git a/references/implemented-runner.md b/references/implemented-runner.md
 new file mode 100644
 --- /dev/null
 +++ b/references/implemented-runner.md
-@@ -0,0 +1,100 @@
+@@ -0,0 +1,103 @@
 +# 已实现的统一入口
 +
 +适用：目标工作区含 `scripts/checks/run.mjs`，外层含 `acceptance/run.mjs`、`summary.mjs`、`host-leases.mjs`。先核对文件和当前分支，旧分支仍按已有入口执行。下例 `repo` 是插件仓库，`project` 是包含 `source/compatibility_package` 的外层目录；均使用实际绝对路径。
@@ -163,6 +163,9 @@ new file mode 100644
 +
 +
 +历史 AA 全局记忆冷重启使用 `--only=mobile-followup-20261126--aa-global-memory`。只有选择此场景才设置冷重启开关；继续持有 Linux 对应版本的独占锁，共用持久容器和规范安装。执行器核对池标签、任务真实路径、HostService PID 与进程命令后，通知宿主服务先等旧 DSH 正常退出，再启动同一 profile。不得向容器保活进程发重启信号。检查手机同轮写入和回读、冷启动后同会话再次读取、两个不同 PID 及前一进程退出收据；AA 如需官方 API 重新激活，必须在结果中记录，不能称自动恢复。这里使用确定性模型调用真实记忆工具，真实模型和实体设备能力仍另列。
++
++
++成功的 Go SSH、AA、Relay 队列会在保存结果和环境清理收据后回收本轮插件安装副本。入口核对冻结候选、官方安装模板、完整文件和权限、版本锁及实际占用；安装器创建的命令入口和 pnpm 后备目录也按模板核对。失败、取消、安装树被修改或存在应用占用时保留现场，回收失败仍报告失败。每次回收单独写 `Installation-retirement*.json`，包含恢复来源、校验值、删除前统计和 `restoreCommand`；恢复只写回原目录且拒绝覆盖现有文件。恢复时先取得该系统/版本锁并确认宿主停止，不启动第二份宿主。系统只读索引与虚拟文件共享句柄单独记录，不能把它们误计为仍运行的 DSH。统计逻辑字节、按 inode 去重的分配块与卷空间分别说明，不能把硬链接的两条目录路径相加当作实际释放量。
 diff --git a/references/resource-lifecycle.md b/references/resource-lifecycle.md
 --- a/references/resource-lifecycle.md
 +++ b/references/resource-lifecycle.md

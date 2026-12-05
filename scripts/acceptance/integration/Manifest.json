@@ -334,9 +334,9 @@
     {
       "path": "mobile/runner.mjs",
       "before": "4802e18a0bfa89cbe85efc0bd2d3a86ae8f471b8d39b26a0fa12d962304eb253",
-      "after": "b592dc2b53cd5000764ae2e3a8094480e3c609c73f2e3deb8e9d4104fec2d8b8",
+      "after": "bf3cb36ad5e041264995f3608e0065577bb6890a0af2b8359a7fb2b010d2f3c5",
       "beforeLines": 99,
-      "afterLines": 106
+      "afterLines": 116
     },
     {
       "path": "queue-evidence.mjs",
@@ -398,6 +398,27 @@
       "beforeLines": 238,
       "after": "2d1493a77117cf391ebb42d9aff2f6b7a2fb1870a7892b39d9c6bf9d8e7ea89c",
       "afterLines": 238
+    },
+    {
+      "path": "mobile/installation-retirement.py",
+      "before": null,
+      "beforeLines": 0,
+      "after": "22361748651b02358590ca9d739beb1c3b26301c3e0f217657c33d4bf9e639c5",
+      "afterLines": 271
+    },
+    {
+      "path": "mobile/installation-retirement.test.py",
+      "before": null,
+      "beforeLines": 0,
+      "after": "3d0e36d48a21d676a03f2ea72e5624219ce2eec8b3e419d9428be5c160a88bd7",
+      "afterLines": 230
+    },
+    {
+      "path": "mobile/retirement-runner.test.mjs",
+      "before": null,
+      "beforeLines": 0,
+      "after": "23fd1cefababe629f0c95296f2cadd7075ce4a693e856a5d51e8e8efb9369db9",
+      "afterLines": 32
     }
   ],
   "baseNote": "mobile/queue.mjs base reconstructed from saved snapshot by reversing the documented initial lease hook"

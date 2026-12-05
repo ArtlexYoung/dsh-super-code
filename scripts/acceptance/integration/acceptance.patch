@@ -3163,7 +3163,11 @@ new file mode 100644
 diff --git a/mobile/runner.mjs b/mobile/runner.mjs
 --- a/mobile/runner.mjs
 +++ b/mobile/runner.mjs
-@@ -84,0 +85,7 @@
+@@ -9,0 +10,3 @@
++import {execFile} from 'node:child_process';
++import {promisify} from 'node:util';
++import {fileURLToPath} from 'node:url';
+@@ -84,0 +88,7 @@
 +  if(row.id===jobs.runtime.interruptAfter){
 +   releasePhone?.();releasePhone=undefined;
 +   save('InterruptionReady.json',{pid:process.pid,after:row.id,evidence:receipt.evidence});
@@ -3171,6 +3175,14 @@ diff --git a/mobile/runner.mjs b/mobile/runner.mjs
 +   while(!stopped()){assert(Date.now()<deadline,'Receipt interruption probe timed out');await new Promise(resolve=>setTimeout(resolve,50));}
 +   break;
 +  }
+@@ -97,0 +108,7 @@
++ if(['go-ssh','aa','relay'].includes(jobs.runtime.transport)&&result.environment.every(row=>row.passed)&&result.cleanup.every(row=>row.passed)&&result.rows.length===jobs.cases.length&&result.rows.every(row=>row.passed)){
++  try{
++   const {stdout}=await timer.measure('installation-retirement',()=>promisify(execFile)('python3',[fileURLToPath(new URL('./installation-retirement.py',import.meta.url)),'retire',root],{timeout:120000,maxBuffer:1024*1024}));
++   const retired=JSON.parse(stdout);result.cleanup.push({platform:'android',resource:'installation-copy',...retired,evidence:retired.receipt});
++  }catch(error){result.cleanup.push({platform:'android',resource:'installation-copy',passed:false,reason:error.message});}
++  result.timing=timer.finish();save('Result.json',result);
++ }
 diff --git a/queue-evidence.mjs b/queue-evidence.mjs
 new file mode 100644
 --- /dev/null
@@ -3544,3 +3556,551 @@ diff --git a/mobile/resources.test.mjs b/mobile/resources.test.mjs
 -    read,save:(file,value)=>{jobs.set(file,value)},persist:()=>{},executeTask:(_id,fn)=>fn(),stopped:()=>false,
 +   const context={root,output,selected,identity:{},resources:{mobile:{channels:{next:{harness:'0.2.3-alpha.3'}}},android:{sdk:root}},scheduler,parallelWindows:true,
 +    leaseHosts:(_system,_versions,operation)=>operation(),read,save:(file,value)=>{jobs.set(file,value)},persist:()=>{},executeTask:(_id,fn)=>fn(),stopped:()=>false,
+diff --git a/mobile/installation-retirement.py b/mobile/installation-retirement.py
+new file mode 100644
+--- /dev/null
++++ b/mobile/installation-retirement.py
+@@ -0,0 +1,271 @@
++"""Retire a successful run's unchanged plugin copy; preserve a verified restore source."""
++import argparse
++import hashlib
++import json
++import os
++import pathlib
++import shutil
++import stat
++import subprocess
++import sys
++import tarfile
++import tempfile
++
++if not __debug__:
++    raise RuntimeError("Installation retirement requires Python assertions enabled")
++
++PREFIX = pathlib.PurePosixPath("node_modules/dsh-super-code")
++INSTALLATION = pathlib.Path("phone-a/home/profiles/web/node_modules/dsh-super-code")
++GUEST_CONSUMERS = r"""
++const fs=require('fs'),paths=JSON.parse(process.argv[1]),consumers=[];
++const uses=value=>paths.some(root=>value===root||value.startsWith(root+'/')||value.includes('='+root+'/'));
++for(const pid of fs.readdirSync('/proc').filter(name=>/^\d+$/.test(name)&&Number(name)!==process.pid)){
++ try{
++  const base='/proc/'+pid;
++  const arguments_=fs.readFileSync(base+'/cmdline','utf8').split('\0');
++  const environment=fs.readFileSync(base+'/environ','utf8').split('\0').filter(value=>/^(DSH_HOME|DSH_AGENTS_HOME)=/.test(value));
++  let used=[...arguments_,...environment].some(uses)||uses(fs.readlinkSync(base+'/cwd'));
++  for(const descriptor of fs.readdirSync(base+'/fd')){
++   try{used ||= uses(fs.readlinkSync(base+'/fd/'+descriptor))}catch(error){if(!['ENOENT','ESRCH'].includes(error.code))throw error}
++  }
++  if(used)consumers.push(Number(pid));
++ }catch(error){if(!['ENOENT','ESRCH'].includes(error.code))throw error}
++}
++console.log(JSON.stringify(consumers));
++"""
++
++
++def read(path):
++    return json.loads(pathlib.Path(path).read_text())
++
++
++def digest(path):
++    with pathlib.Path(path).open("rb") as stream:
++        return hashlib.file_digest(stream, "sha256").hexdigest()
++
++
++def save(path, value):
++    temporary = path.with_suffix(path.suffix + ".partial")
++    temporary.write_text(json.dumps(value, indent=2) + "\n")
++    temporary.replace(path)
++
++
++def safe_member(name):
++    path = pathlib.PurePosixPath(name)
++    assert name and not path.is_absolute() and ".." not in path.parts, "Unsafe archive member"
++    return path
++
++
++def template_inventory(archive, prefix=PREFIX):
++    known, files, directories = {}, {}, {}
++    # Hard links refer to earlier members. A streaming pass avoids repeatedly decompressing the archive.
++    with tarfile.open(archive, "r|gz") as package:
++        for member in package:
++            path = safe_member(member.name)
++            if member.isfile():
++                with package.extractfile(member) as stream:
++                    value = (member.name, hashlib.file_digest(stream, "sha256").hexdigest(), member.mode & 0o777, member.size)
++                known[member.name] = value
++            elif member.islnk():
++                safe_member(member.linkname)
++                source = known[member.linkname]
++                value = (source[0], source[1], member.mode & 0o777, source[3])
++                known[member.name] = value
++            elif not member.isdir():
++                raise ValueError("Installation template contains an unsupported link or device")
++            if path == prefix or prefix in path.parents:
++                relative = str(path.relative_to(prefix))
++                if member.isdir():
++                    directories[relative] = member.mode & 0o777
++                else:
++                    files[relative] = value
++    assert files, "Installation template contains no plugin files"
++    return files, directories
++
++
++def unchanged_installation(installation, files, directories):
++    assert installation.is_dir() and not installation.is_symlink(), "Plugin installation is missing or linked"
++    actual_files, actual_directories, allocated = {}, {"."}, 0
++    for path in installation.rglob("*"):
++        metadata = path.lstat()
++        relative = str(path.relative_to(installation))
++        assert not stat.S_ISLNK(metadata.st_mode), "Linked installation entry: " + relative
++        if stat.S_ISDIR(metadata.st_mode):
++            actual_directories.add(relative)
++            continue
++        assert stat.S_ISREG(metadata.st_mode), "Non-file installation entry: " + relative
++        actual_files[relative] = (digest(path), metadata.st_mode & 0o777, metadata.st_size)
++        allocated += metadata.st_blocks * 512
++    assert actual_directories == set(directories), "Installation directories differ from the template"
++    assert actual_files == {name: value[1:] for name, value in files.items()}, "Installed files, content or permissions changed; retain this copy"
++    return {"files": len(files), "logicalBytes": sum(value[3] for value in files.values()), "allocatedBytes": allocated}
++
++
++def require_stopped(root, resources):
++    container = read(root / "MobileContainer.json")
++    assert container.get("pool") is True, "Only the registered mobile pool is supported"
++    result = subprocess.run([resources.get("docker", "docker"), "inspect", container["container"]], check=True, capture_output=True, text=True, timeout=15)
++    actual, = json.loads(result.stdout)
++    assert actual["Id"] == container["container"] and actual["Config"]["Labels"]["sc.acceptance.pool"] == container["digest"], "Pool identity changed"
++    assert not actual["State"]["Running"], "The mobile pool is still running"
++    exits = read(root / "MobileHostExits.json")
++    assert exits and all(row["code"] == 0 for row in exits), "Host exit is not confirmed"
++    running = subprocess.run([resources.get("docker", "docker"), "ps", "-q"], check=True, capture_output=True, text=True, timeout=15).stdout.split()
++    inspected = []
++    if running:
++        active = subprocess.run([resources.get("docker", "docker"), "inspect", *running], check=True, capture_output=True, text=True, timeout=15)
++        for item in json.loads(active.stdout):
++            paths = set()
++            for mount in item.get("Mounts", []):
++                source = pathlib.Path(mount["Source"]).resolve()
++                if source == root or source in root.parents:
++                    paths.add(str(pathlib.PurePosixPath(mount["Destination"]) / root.relative_to(source)))
++                if root in source.parents:
++                    paths.add(mount["Destination"])
++            if not paths:
++                continue
++            check = subprocess.run([resources.get("docker", "docker"), "exec", "--user", "0", item["Id"], "node", "-e", GUEST_CONSUMERS, json.dumps(sorted(paths))], check=True, capture_output=True, text=True, timeout=15)
++            assert json.loads(check.stdout) == [], "Another guest process uses this run; retain its installation"
++            inspected.append(item["Id"])
++    return {"poolStopped": container["container"], "otherGuestsWithoutConsumers": inspected}
++
++
++def owned_installation(root, relative=INSTALLATION):
++    assert pathlib.Path(read(root / "Module-run.json")["directory"]).resolve() == root, "Module belongs to another run"
++    assert not relative.is_absolute() and ".." not in relative.parts, "Unsafe installation path"
++    installation = root / relative
++    for path in [installation, *installation.parents]:
++        if path == root:
++            break
++        assert not path.is_symlink(), "Installation path contains a symlink"
++    return installation
++
++
++def no_open_files(installation):
++    result = subprocess.run(["lsof", "-nP", "-Fpfan", "+D", str(installation)], capture_output=True, text=True, timeout=30)
++    assert result.returncode in [0, 1] and not result.stderr.strip(), "Open-file check failed"
++    processes = sorted({int(line[1:]) for line in result.stdout.splitlines() if line.startswith("p")})
++    exited, indexers, access = [], [], {}
++    current = None
++    for line in result.stdout.splitlines():
++        if line.startswith("p"):
++            current = int(line[1:])
++        if line.startswith("a"):
++            access.setdefault(current, []).append(line[1:])
++    virtual_machine = "/System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine"
++    for pid in processes:
++        command = subprocess.run(["ps", "-p", str(pid), "-o", "comm="], capture_output=True, text=True, timeout=5)
++        if command.returncode == 1 and not command.stdout.strip() and not command.stderr.strip():
++            exited.append(pid)
++            continue
++        indexer = "/System/Library/Frameworks/CoreServices.framework/Frameworks/Metadata.framework/Versions/A/Support/mdworker_shared"
++        if sys.platform == "darwin" and command.returncode == 0 and command.stdout.strip() == indexer and access.get(pid) and set(access[pid]) == {"r"}:
++            indexers.append(pid)
++            continue
++        # macOS file sharing can retain descriptors after the owning guest container stops.
++        # require_stopped separately verifies the guest pool and all its host exits.
++        assert sys.platform == "darwin" and command.returncode == 0 and command.stdout.strip() == virtual_machine, "Installation has open files in application PID " + str(pid) + " (verifier=" + str(pid == os.getpid()) + ", executable=" + command.stdout.strip() + "); retain this copy"
++    return {"applicationProcesses": [], "virtualFilesystemProcesses": [pid for pid in processes if pid not in exited + indexers], "systemReadOnlyIndexers": indexers, "exitedDuringCheck": exited}
++
++
++def retire(root, apply=False):
++    root = pathlib.Path(root).resolve()
++    jobs, result = read(root / "Jobs.json"), read(root / "Result.json")
++    assert jobs["runtime"]["transport"] in ["go-ssh", "aa", "relay"], "Unsupported retirement channel"
++    assert result["environment"] and result["cleanup"] and all(row["passed"] for row in result["environment"] + result["cleanup"] + result["rows"]), "Failed or incomplete runs retain their installation"
++    assert jobs["cases"] and sorted(row["id"] for row in result["rows"]) == sorted(row["id"] for row in jobs["cases"]), "Incomplete selected cases"
++    assert read(root / "Cleanup.json")["passed"], "Environment cleanup did not finish"
++    candidate = read(root / "Candidate.json")
++    assert candidate == jobs["candidate"] and digest(candidate["path"]) == candidate["sha256"], "Frozen candidate changed"
++    installation = owned_installation(root)
++    preparation = read(root / "phone-a/InstallationPreparation.json")
++    key = preparation["template"]
++    assert len(key) == 64 and all(c in "0123456789abcdef" for c in key), "Invalid template key"
++    template = pathlib.Path(jobs["resources"]["cache"]) / "installed-profiles" / key
++    metadata, archive = read(template / "Template.json"), template / "profile.tgz"
++    assert metadata["key"] == key and metadata["identity"]["candidate"]["sha256"] == candidate["sha256"], "Template belongs to another candidate"
++    assert digest(archive) == metadata["archiveSha256"] == preparation["archiveSha256"], "Restore archive changed"
++    processes = require_stopped(root, jobs["resources"])
++    prefixes = [PREFIX]
++    pnpm = installation.parent / ".pnpm"
++    if pnpm.exists():
++        prefixes.extend(pathlib.PurePosixPath("node_modules/.pnpm") / child.name / "node_modules/dsh-super-code" for child in pnpm.iterdir() if child.name.startswith("dsh-super-code@"))
++    copies, inodes = [], {}
++    for prefix in prefixes:
++        target = owned_installation(root, pathlib.Path("phone-a/home/profiles/web") / prefix)
++        files, directories = template_inventory(archive, prefix)
++        counts = unchanged_installation(target, files, directories)
++        open_files = no_open_files(target)
++        copies.append({"installation": str(target), "prefix": str(prefix), "openFiles": open_files, **counts})
++        for name in files:
++            metadata_file = (target / name).stat()
++            inodes[(metadata_file.st_dev, metadata_file.st_ino)] = metadata_file.st_blocks * 512
++    receipt = {"passed": True, "removed": False, "root": str(root), "installation": str(installation), "copies": copies, "archive": str(archive), "archiveSha256": metadata["archiveSha256"], "candidateSha256": candidate["sha256"], "template": key, "processes": processes, "files": sum(row["files"] for row in copies), "logicalBytes": sum(row["logicalBytes"] for row in copies), "uniqueAllocatedFileBytes": sum(inodes.values())}
++    receipt_path = root / "Installation-retirement.json"
++    index = 1
++    while receipt_path.exists() or receipt_path.with_suffix(".json.partial").exists():
++        index += 1
++        receipt_path = root / ("Installation-retirement-" + str(index) + ".json")
++    receipt["receipt"] = str(receipt_path)
++    receipt["restoreCommand"] = [sys.executable, str(pathlib.Path(__file__).resolve()), "restore", str(receipt_path)]
++    if apply:
++        save(receipt_path, receipt)
++        for copy in copies:
++            shutil.rmtree(copy["installation"])
++        receipt["removed"] = True
++        save(receipt_path, receipt)
++    return receipt
++
++
++def restore(receipt_path):
++    receipt = read(receipt_path)
++    root, archive = pathlib.Path(receipt["root"]), pathlib.Path(receipt["archive"])
++    copies = receipt.get("copies", [{"installation": receipt["installation"], "prefix": str(PREFIX)}])
++    targets = []
++    for copy in copies:
++        prefix = safe_member(copy["prefix"])
++        target = owned_installation(root, pathlib.Path("phone-a/home/profiles/web") / prefix)
++        assert str(target) == copy["installation"] and not target.exists(), "Restore never overwrites an existing installation"
++        targets.append((target, prefix))
++    assert digest(archive) == receipt["archiveSha256"], "Restore archive changed"
++    require_stopped(root, read(root / "Jobs.json")["resources"])
++    restored = [restore_tree(archive, target, prefix) for target, prefix in targets]
++    return {"passed": True, "restored": receipt["installation"], "copies": restored, "files": sum(row["files"] for row in restored)}
++
++
++def restore_tree(archive, installation, prefix):
++    files, directories = template_inventory(archive, prefix)
++    destinations = {}
++    for name, value in files.items():
++        destinations.setdefault(value[0], []).append(name)
++    staging = pathlib.Path(tempfile.mkdtemp(prefix=".plugin-restore-", dir=installation.parent))
++    try:
++        for name, mode in directories.items():
++            target = staging / name
++            target.mkdir(parents=True, exist_ok=True)
++            target.chmod(mode)
++        with tarfile.open(archive, "r|gz") as package:
++            for member in package:
++                if member.name not in destinations:
++                    continue
++                assert member.isfile(), "Invalid restore source"
++                content = package.extractfile(member).read()
++                for name in destinations[member.name]:
++                    target = staging / name
++                    target.write_bytes(content)
++                    target.chmod(files[name][2])
++        counts = unchanged_installation(staging, files, directories)
++        assert not installation.exists(), "Installation appeared during restore"
++        staging.rename(installation)
++        return {"restored": str(installation), **counts}
++    finally:
++        if staging.exists():
++            shutil.rmtree(staging)
++
++
++if __name__ == "__main__":
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument("action", choices=["check", "retire", "restore"])
++    parser.add_argument("path", help="Run directory, or the retirement receipt when restoring")
++    args = parser.parse_args()
++    print(json.dumps(restore(args.path) if args.action == "restore" else retire(args.path, args.action == "retire")))
+diff --git a/mobile/installation-retirement.test.py b/mobile/installation-retirement.test.py
+new file mode 100644
+--- /dev/null
++++ b/mobile/installation-retirement.test.py
+@@ -0,0 +1,230 @@
++import importlib.util
++import io
++import json
++import os
++import pathlib
++import sys
++import tarfile
++import tempfile
++import unittest
++import subprocess
++from unittest.mock import patch
++
++spec = importlib.util.spec_from_file_location("retirement", pathlib.Path(__file__).with_name("installation-retirement.py"))
++retirement = importlib.util.module_from_spec(spec)
++spec.loader.exec_module(retirement)
++
++
++class InstallationRetirementTests(unittest.TestCase):
++    def setUp(self):
++        self.temporary = tempfile.TemporaryDirectory(prefix="installation-retirement-")
++        self.addCleanup(self.temporary.cleanup)
++        self.root = pathlib.Path(self.temporary.name).resolve()
++        self.installation = self.root / retirement.INSTALLATION
++        self.installation.mkdir(parents=True)
++        (self.installation / "data.txt").write_bytes(b"original\n")
++        (self.installation / "launch").write_bytes(b"#!/bin/sh\nexit 0\n")
++        (self.installation / "launch").chmod(0o755)
++        self.candidate = self.root / "candidate.tgz"
++        self.candidate.write_bytes(b"frozen candidate")
++        candidate = {"path": str(self.candidate), "sha256": retirement.digest(self.candidate), "version": "test"}
++        key = "a" * 64
++        directory = self.root / "cache/installed-profiles" / key
++        directory.mkdir(parents=True)
++        self.archive = directory / "profile.tgz"
++        with tarfile.open(self.archive, "w:gz") as package:
++            for name in ["node_modules", "node_modules/dsh-super-code"]:
++                member = tarfile.TarInfo(name)
++                member.type, member.mode = tarfile.DIRTYPE, 0o755
++                package.addfile(member)
++            # Real templates include hard links whose content is stored outside the plugin subtree.
++            for name, content, mode in [("shared-source", b"original\n", 0o644), ("node_modules/dsh-super-code/launch", b"#!/bin/sh\nexit 0\n", 0o755)]:
++                member = tarfile.TarInfo(name)
++                member.size, member.mode = len(content), mode
++                package.addfile(member, io.BytesIO(content))
++            link = tarfile.TarInfo("node_modules/dsh-super-code/data.txt")
++            link.type, link.linkname, link.mode = tarfile.LNKTYPE, "shared-source", 0o644
++            package.addfile(link)
++        self.write("cache/installed-profiles/" + key + "/Template.json", {"key": key, "identity": {"candidate": candidate}, "archiveSha256": retirement.digest(self.archive)})
++        self.write("phone-a/InstallationPreparation.json", {"template": key, "archiveSha256": retirement.digest(self.archive)})
++        docker = self.root / "docker"
++        docker.write_text("#!" + sys.executable + "\nimport pathlib,sys\nif sys.argv[1:]==['ps','-q']:sys.exit(0)\nassert sys.argv[1:]==['inspect','container']\nprint(pathlib.Path(__file__).with_name('Docker-state.json').read_text())\n")
++        docker.chmod(0o755)
++        self.write("Docker-state.json", [{"Id": "container", "Config": {"Labels": {"sc.acceptance.pool": "owned"}}, "State": {"Running": False}}])
++        self.write("Jobs.json", {"runtime": {"transport": "aa"}, "candidate": candidate, "resources": {"cache": str(self.root / "cache"), "docker": str(docker)}, "cases": [{"id": "memory"}]})
++        self.write("Candidate.json", candidate)
++        self.write("Result.json", {"rows": [{"id": "memory", "passed": True}], "environment": [{"passed": True}], "cleanup": [{"passed": True}]})
++        self.write("Cleanup.json", {"passed": True})
++        self.write("Module-run.json", {"directory": str(self.root)})
++        self.write("MobileContainer.json", {"container": "container", "pool": True, "digest": "owned"})
++        self.write("MobileHostExits.json", [{"pid": 42, "code": 0}])
++        (self.root / "session.json").write_text("preserve session")
++
++    def write(self, name, value):
++        (self.root / name).write_text(json.dumps(value))
++
++    def test_round_trip_preserves_content_modes_and_surrounding_data(self):
++        check = retirement.retire(self.root)
++        self.assertFalse(check["removed"])
++        self.assertTrue(self.installation.exists())
++        receipt = retirement.retire(self.root, apply=True)
++        self.assertTrue(receipt["removed"])
++        self.assertFalse(self.installation.exists())
++        self.assertEqual((self.root / "session.json").read_text(), "preserve session")
++        restored = retirement.restore(self.root / "Installation-retirement.json")
++        self.assertEqual(restored["files"], 2)
++        self.assertEqual((self.installation / "data.txt").read_bytes(), b"original\n")
++        self.assertEqual((self.installation / "launch").stat().st_mode & 0o777, 0o755)
++        with self.assertRaisesRegex(AssertionError, "never overwrites"):
++            retirement.restore(self.root / "Installation-retirement.json")
++        original = (self.root / "Installation-retirement.json").read_bytes()
++        second = retirement.retire(self.root, apply=True)
++        self.assertEqual(pathlib.Path(second["receipt"]).name, "Installation-retirement-2.json")
++        self.assertEqual((self.root / "Installation-retirement.json").read_bytes(), original)
++
++    def test_modified_content_extra_files_permissions_and_symlinks_are_retained(self):
++        path = self.installation / "data.txt"
++        for change in ["content", "mode", "extra", "symlink"]:
++            with self.subTest(change=change):
++                if change == "content":
++                    path.write_text("local edit")
++                if change == "mode":
++                    path.chmod(0o755)
++                if change == "extra":
++                    (self.installation / "user-note").write_text("do not delete")
++                if change == "symlink":
++                    path.unlink()
++                    path.symlink_to(self.root / "session.json")
++                with self.assertRaises(AssertionError):
++                    retirement.retire(self.root, apply=True)
++                self.assertTrue(self.installation.exists())
++                path.unlink()
++                path.write_bytes(b"original\n")
++                (self.installation / "user-note").unlink(missing_ok=True)
++        self.assertEqual((self.root / "session.json").read_text(), "preserve session")
++
++    def test_open_file_is_retained(self):
++        with (self.installation / "data.txt").open("rb"):
++            with self.assertRaisesRegex(AssertionError, "open files"):
++                retirement.retire(self.root, apply=True)
++        self.assertTrue(self.installation.exists())
++
++    def test_process_exiting_between_descriptor_scan_and_identity_check_is_recorded(self):
++        def command(args, **options):
++            if args[0] == 'lsof':
++                return subprocess.CompletedProcess(args, 0, 'p73\nf1\nn/installation/file\n', '')
++            self.assertEqual(args, ['ps', '-p', '73', '-o', 'comm='])
++            return subprocess.CompletedProcess(args, 1, '', '')
++        with patch.object(retirement.subprocess, 'run', command):
++            receipt = retirement.no_open_files(self.installation)
++        self.assertEqual(receipt['exitedDuringCheck'], [73])
++        self.assertEqual(receipt['virtualFilesystemProcesses'], [])
++
++    @unittest.skipUnless(sys.platform == 'darwin', 'macOS system indexer policy')
++    def test_only_known_system_indexer_with_read_only_descriptors_is_allowed(self):
++        access = 'r'
++        executable = '/System/Library/Frameworks/CoreServices.framework/Frameworks/Metadata.framework/Versions/A/Support/mdworker_shared'
++        def command(args, **options):
++            if args[0] == 'lsof':
++                return subprocess.CompletedProcess(args, 0, 'p73\nf1\na' + access + '\nn/installation/file\n', '')
++            return subprocess.CompletedProcess(args, 0, executable + '\n', '')
++        with patch.object(retirement.subprocess, 'run', command):
++            self.assertEqual(retirement.no_open_files(self.installation)['systemReadOnlyIndexers'], [73])
++            access = 'w'
++            with self.assertRaisesRegex(AssertionError, 'open files'):
++                retirement.no_open_files(self.installation)
++            access, executable = 'r', '/another/mdworker_shared'
++            with self.assertRaisesRegex(AssertionError, 'open files'):
++                retirement.no_open_files(self.installation)
++
++    def test_installer_backing_copy_is_checked_removed_and_restored_together(self):
++        prefix = pathlib.PurePosixPath("node_modules/.pnpm/dsh-super-code@file+fixture/node_modules/dsh-super-code")
++        backing = self.root / "phone-a/home/profiles/web" / prefix
++        backing.mkdir(parents=True)
++        for name in ["data.txt", "launch"]:
++            os.link(self.installation / name, backing / name)
++        with tarfile.open(self.archive, "r:gz") as package:
++            members = [(member, package.extractfile(member).read() if member.isfile() else None) for member in package]
++        with tarfile.open(self.archive, "w:gz") as package:
++            for member, content in members:
++                package.addfile(member, io.BytesIO(content) if content is not None else None)
++            directory = tarfile.TarInfo(str(prefix))
++            directory.type, directory.mode = tarfile.DIRTYPE, 0o755
++            package.addfile(directory)
++            for name in ["data.txt", "launch"]:
++                member = tarfile.TarInfo(str(prefix / name))
++                member.type, member.linkname, member.mode = tarfile.LNKTYPE, str(retirement.PREFIX / name), (backing / name).stat().st_mode & 0o777
++                package.addfile(member)
++        checksum = retirement.digest(self.archive)
++        for path in [self.archive.with_name("Template.json"), self.root / "phone-a/InstallationPreparation.json"]:
++            value = retirement.read(path)
++            value["archiveSha256"] = checksum
++            path.write_text(json.dumps(value))
++        check = retirement.retire(self.root)
++        self.assertEqual(len(check["copies"]), 2)
++        self.assertLess(check["uniqueAllocatedFileBytes"], sum(row["allocatedBytes"] for row in check["copies"]))
++        (backing / "added-file").write_text("user data")
++        with self.assertRaises(AssertionError):
++            retirement.retire(self.root, apply=True)
++        self.assertTrue(self.installation.exists())
++        (backing / "added-file").unlink()
++        receipt = retirement.retire(self.root, apply=True)
++        self.assertFalse(backing.exists())
++        self.assertFalse(self.installation.exists())
++        result = retirement.restore(receipt["receipt"])
++        self.assertEqual(result["files"], 4)
++        self.assertEqual((backing / "data.txt").read_bytes(), b"original\n")
++
++    def test_failed_runs_unknown_exit_running_pool_and_bad_archive_are_retained(self):
++        for name, value in [("Result.json", {"environment": [{"passed": False}], "rows": [], "cleanup": []}), ("MobileHostExits.json", []), ("Module-run.json", {"directory": str(self.root.parent)}), ("Docker-state.json", [{"Id": "container", "Config": {"Labels": {"sc.acceptance.pool": "owned"}}, "State": {"Running": True}}])]:
++            with self.subTest(file=name):
++                path = self.root / name
++                before = path.read_bytes()
++                self.write(name, value)
++                with self.assertRaises(AssertionError):
++                    retirement.retire(self.root, apply=True)
++                self.assertTrue(self.installation.exists())
++                path.write_bytes(before)
++        self.archive.write_bytes(b"corrupt")
++        with self.assertRaisesRegex(AssertionError, "Restore archive changed"):
++            retirement.retire(self.root, apply=True)
++        self.assertTrue(self.installation.exists())
++
++    def test_other_guest_mounts_are_checked_and_active_consumers_block_retirement(self):
++        original = subprocess.run
++        consumers = []
++        def command(args, **options):
++            if args[1:] == ["ps", "-q"]:
++                return subprocess.CompletedProcess(args, 0, "guest\n", "")
++            if args[1:] == ["inspect", "guest"]:
++                return subprocess.CompletedProcess(args, 0, json.dumps([{"Id": "guest", "Mounts": [{"Source": str(self.root.parent), "Destination": "/shared"}]}]), "")
++            if args[1:5] == ["exec", "--user", "0", "guest"]:
++                self.assertEqual(json.loads(args[-1]), ["/shared/" + self.root.name])
++                return subprocess.CompletedProcess(args, 0, json.dumps(consumers), "")
++            return original(args, **options)
++        with patch.object(retirement.subprocess, "run", command):
++            self.assertEqual(retirement.retire(self.root)["processes"]["otherGuestsWithoutConsumers"], ["guest"])
++            consumers.append(73)
++            with self.assertRaisesRegex(AssertionError, "guest process uses"):
++                retirement.retire(self.root, apply=True)
++        self.assertTrue(self.installation.exists())
++
++    def test_guest_probe_checks_processes_instead_of_mount_presence(self):
++        wrapper = r"""
++const vm=require('vm'),assert=require('assert/strict');
++const processFiles={
++ '/proc/1/cmdline':'node\0unrelated', '/proc/1/environ':'DSH_HOME=/other', '/proc/1/cwd':'/outside',
++ '/proc/2/cmdline':'node\0app', '/proc/2/environ':'DSH_HOME=/run/phone-a/home', '/proc/2/cwd':'/outside',
++ '/proc/3/cmdline':'node\0app', '/proc/3/environ':'', '/proc/3/cwd':'/outside', '/proc/3/fd/4':'/run/phone-a/package.json'
++};
++const fs={readdirSync:path=>path==='/proc'?['1','2','3','4','99','self']:path==='/proc/3/fd'?['4']:[],
++ readFileSync:path=>{if(!(path in processFiles))throw Object.assign(Error(),{code:'ENOENT'});return processFiles[path]},
++ readlinkSync:path=>processFiles[path]};
++let output;vm.runInNewContext(process.argv[1],{require:()=>fs,process:{pid:99,argv:['node','["/run"]']},console:{log:value=>output=value}});
++assert.deepEqual(JSON.parse(output),[2,3]);
++"""
++        subprocess.run(["node", "-e", wrapper, retirement.GUEST_CONSUMERS], check=True, capture_output=True)
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/mobile/retirement-runner.test.mjs b/mobile/retirement-runner.test.mjs
+new file mode 100644
+--- /dev/null
++++ b/mobile/retirement-runner.test.mjs
+@@ -0,0 +1,32 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {mkdtemp, mkdir, cp, writeFile, readFile, rm} from 'node:fs/promises';
++import {existsSync} from 'node:fs';
++import {join} from 'node:path';
++import {tmpdir} from 'node:os';
++import {execFile} from 'node:child_process';
++import {promisify} from 'node:util';
++
++for(const outcome of ['passed','case-failed','cleanup-failed','retirement-failed'])test('installation retirement after '+outcome,async t=>{
++  const root=await mkdtemp(join(tmpdir(),'mobile-retirement-'));t.after(()=>rm(root,{recursive:true,force:true}));
++  await mkdir(join(root,'mobile'));
++  for(const file of ['runner.mjs','leases.mjs','case-modules.mjs','phases.mjs'])await cp(new URL(file,import.meta.url),join(root,'mobile',file));
++  for(const file of ['timing.mjs','workflow.mjs','reports.mjs'])await cp(new URL('../'+file,import.meta.url),join(root,file));
++  await writeFile(join(root,'mobile/environment.mjs'),`export function createEnvironment(){return {async prepare(before,phase){await phase('prepare-host',async()=>{});await phase('prepare-device',()=>before(new AbortController().signal))},async cleanup(){return {passed:${outcome!=='cleanup-failed'}}}}}`);
++  await writeFile(join(root,'mobile/mobile-cases.mjs'),`export function setStopping(){}export function setWaiting(){}export async function setup(){}export async function capture(){}export async function allow(){${outcome==='case-failed'?'throw Error("action failed")':'return {passed:true}'}}`);
++  await writeFile(join(root,'mobile/installation-retirement.py'),`import json,pathlib,sys
++root=pathlib.Path(sys.argv[2]);result=json.loads((root/'Result.json').read_text())
++assert all(row['passed'] for row in result['rows']+result['environment']+result['cleanup'])
++(root/'Retirement-called').write_text('called after successful cleanup')
++${outcome==='retirement-failed'?'raise RuntimeError("changed installation retained")':''}
++receipt=root/'Installation-retirement.json';receipt.write_text('{}')
++print(json.dumps({'passed':True,'removed':True,'receipt':str(receipt)}))
++`);
++  await writeFile(join(root,'Jobs.json'),JSON.stringify({runtime:{transport:'aa'},resources:{mobile:{apk:'fixture'}},cases:[{id:'allow',action:'allow'}],cancelFile:join(root,'cancel')}));
++  const execution=await promisify(execFile)(process.execPath,[join(root,'mobile/runner.mjs')],{env:{...process.env,SC_MOBILE_OUTPUT:root},timeout:5000}).then(()=>({code:0}),error=>({code:error.code,stderr:error.stderr}));
++  assert.equal(execution.code,outcome==='passed'?0:1,execution.stderr);
++  assert.equal(existsSync(join(root,'Retirement-called')),['passed','retirement-failed'].includes(outcome));
++  const result=JSON.parse(await readFile(join(root,'Result.json'))),retired=result.cleanup.find(row=>row.resource==='installation-copy');
++  if(outcome==='passed'){assert.equal(retired.removed,true);assert.equal(retired.evidence,join(root,'Installation-retirement.json'));}
++  if(outcome==='retirement-failed'){assert.equal(retired.passed,false);assert.match(retired.reason,/changed installation retained/);}
++});

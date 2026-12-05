@@ -104,8 +104,18 @@ try {
     };
     await t.test('网页点击和中文输入传给同一页面', async () => {
       await clickTarget('#counter'); await target.waitForFunction(() => document.querySelector('#counter').textContent === '1');
+      await page.evaluate(() => {
+        const input = document.querySelector('.sc-browser-keyboard'); window.browserInputTrace = [];
+        const record = event => { window.browserInputTrace.push({ event, disabled: input.disabled, focused: document.activeElement === input }); window.browserInputTrace = window.browserInputTrace.slice(-12); };
+        new MutationObserver(() => record('disabled-change')).observe(input, { attributes: true, attributeFilter: ['disabled'] });
+        for (const name of ['blur', 'focus', 'input']) input.addEventListener(name, () => record(name));
+      });
       await clickTarget('#name'); await page.keyboard.insertText('中文说明');
-      await target.waitForFunction(() => document.querySelector('#name').value === '中文说明');
+      try { await target.waitForFunction(() => document.querySelector('#name').value === '中文说明'); }
+      catch (error) {
+        console.log('browser-input-diagnostic', JSON.stringify({ client: await page.evaluate(() => ({ active: document.activeElement?.className, trace: window.browserInputTrace })), target: await target.evaluate(() => ({ active: document.activeElement?.id, value: document.querySelector('#name').value })) }));
+        throw error;
+      }
     });
     await t.test('选取不会激活按钮，说明附加到原有草稿', async () => {
       await page.getByRole('button', { name: '选取元素', exact: true }).click(); await clickTarget('#counter');

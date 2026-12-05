@@ -2,6 +2,7 @@ import { realpath, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileDigest, readJson } from './identity.mjs';
 import { runCommand } from './process.mjs';
+import { behaviorKey } from './reuse.mjs';
 
 export async function browserInputIdentity(root, environment = process.env) {
   const files = {}, overrides = {}, reasons = [];
@@ -20,12 +21,28 @@ export async function browserInputIdentity(root, environment = process.env) {
   return { engine: environment.SC_TEST_BROWSER || 'chromium', files, overrides, reusable: reasons.length === 0, reasons };
 }
 
-async function priorScripts(previous, key, runtimeInputs) {
+async function scriptInputs(files, { root, inputs, build, runtimeInputs, key }) {
+  if (!inputs) return new Map(files.map(file => [file, { behaviorKey: key, inputScope: 'complete' }]));
+  const declarationPath = 'scripts/checks/browser-inputs.json';
+  const declaration = await readJson(join(root, declarationPath)).catch(error => { if (error.code === 'ENOENT') return {}; throw error; });
+  const inventory = new Map(inputs.files.map(row => [row.path, row.sha256]));
+  const shared = declaration.shared ?? {};
+  const audited = declaration.schema === 1 && Object.entries(shared).every(([file, sha]) => inventory.get(file) === sha);
+  return new Map(files.map(file => {
+    if (!audited || !declaration.scripts?.[file] || declaration.scripts[file] !== inventory.get(file)) return [file, { behaviorKey: key, inputScope: 'complete' }];
+    // Keep all product/distribution/execution inputs. Only audited test reads are narrowed.
+    const scoped = inputs.files.filter(row => row.path !== declarationPath && (!row.path.startsWith('test/') || row.path === file || Object.hasOwn(shared, row.path)));
+    const check = { id: 'browser-tests', build: true, script: file, declaration: { schema: declaration.schema, shared, sha256: declaration.scripts[file] } };
+    return [file, { behaviorKey: behaviorKey(check, { ...inputs, files: scoped }, build, runtimeInputs), inputScope: 'audited-test-files', sharedTestInputs: Object.keys(shared) }];
+  }));
+}
+
+async function priorScripts(previous, runtimeInputs) {
   if (!previous || runtimeInputs?.reusable === false) return new Map();
   const report = await readJson(previous);
   if (report.state !== 'finished' || report.error || report.cleanupError) return new Map();
-  const check = report.checks.find(row => row.id === 'browser-tests' && row.behaviorKey === key);
-  return new Map((check?.logs ?? []).filter(row => row.file && row.status === 'passed').map(row => [row.file, row]));
+  const check = report.checks.find(row => row.id === 'browser-tests');
+  return new Map((check?.logs ?? []).filter(row => row.file && row.status === 'passed').map(row => [row.file, { ...row, behaviorKey: row.behaviorKey ?? check.behaviorKey }]));
 }
 
 async function intact(receipt) {
@@ -34,13 +51,15 @@ async function intact(receipt) {
   catch (error) { if (error.code === 'ENOENT') return false; throw error; }
 }
 
-export async function runBrowserScripts(files, { root, directory, env, signal, previous, key, runtimeInputs }) {
-  const prior = await priorScripts(previous, key, runtimeInputs);
+export async function runBrowserScripts(files, { root, directory, env, signal, previous, key, runtimeInputs, inputs, build }) {
+  const scopes = await scriptInputs(files, { root, inputs, build, runtimeInputs, key });
+  const prior = await priorScripts(previous, runtimeInputs);
   const logs = [];
   for (const [index, file] of files.entries()) {
     signal?.throwIfAborted();
     const receipt = prior.get(file);
-    if (await intact(receipt)) {
+    const scope = scopes.get(file);
+    if (receipt?.behaviorKey === scope.behaviorKey && await intact(receipt)) {
       logs.push({ ...receipt, inheritedFrom: receipt.inheritedFrom ?? previous, elapsedMs: 0 });
       continue;
     }
@@ -49,10 +68,10 @@ export async function runBrowserScripts(files, { root, directory, env, signal, p
     try {
       // Browser fixtures can import project TypeScript, including parameter properties.
       const run = await runCommand([process.execPath, '--import', 'tsx', file], { root, env, signal, log });
-      logs.push({ ...run, file, status: 'passed', logSha256: await fileDigest(log) });
+      logs.push({ ...run, file, ...scope, status: 'passed', logSha256: await fileDigest(log) });
     } catch (error) {
       signal?.throwIfAborted();
-      logs.push({ file, status: 'failed', elapsedMs: performance.now() - started, log, error: error.message });
+      logs.push({ file, ...scope, status: 'failed', elapsedMs: performance.now() - started, log, error: error.message });
     }
   }
   return logs;

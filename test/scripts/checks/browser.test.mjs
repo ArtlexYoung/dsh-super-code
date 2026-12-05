@@ -1,15 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cp, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { browserInputIdentity, runBrowserScripts } from '../../../scripts/checks/browser.mjs';
 import { behaviorKey, inheritedCheck } from '../../../scripts/checks/reuse.mjs';
-import { buildIdentity, outputIdentity } from '../../../scripts/checks/identity.mjs';
+import { buildIdentity, fileDigest, outputIdentity } from '../../../scripts/checks/identity.mjs';
 import { runChecks, summarize } from '../../../scripts/checks/run.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
+
+async function browserWorkspace(t) {
+  const workspace = await mkdtemp(join(tmpdir(), 'super-code-browser-entry-'));
+  t.after(() => rm(workspace, { recursive: true, force: true }));
+  await symlink(join(root, 'node_modules'), join(workspace, 'node_modules'), 'dir');
+  for (const path of ['src', 'client', 'builtin', 'runtime', 'presets', 'locales', 'docs', 'test', 'source/readme', 'lib', 'dist', '.development/build']) await mkdir(join(workspace, path), { recursive: true });
+  await cp(join(root, 'scripts/checks'), join(workspace, 'scripts/checks'), { recursive: true });
+  for (const path of ['package.json', 'package-lock.json', 'tsconfig.json', 'cordis.patch.yml', 'README.md', 'README.en.md', 'LICENSE']) await cp(join(root, path), join(workspace, path));
+  return workspace;
+}
 
 test('browser suite runs TypeScript fixtures, continues after failures and reuses only intact successes', async t => {
   const temp = await mkdtemp(join(tmpdir(), 'super-code-browser-check-'));
@@ -75,12 +85,7 @@ test('browser reuse detects same-path external changes and declines unverified o
 });
 
 test('unified browser checks bind external files before reuse and detect changes during execution', async t => {
-  const workspace = await mkdtemp(join(tmpdir(), 'super-code-browser-entry-'));
-  t.after(() => rm(workspace, { recursive: true, force: true }));
-  await symlink(join(root, 'node_modules'), join(workspace, 'node_modules'), 'dir');
-  for (const path of ['src', 'client', 'builtin', 'runtime', 'presets', 'locales', 'docs', 'test', 'source/readme', 'lib', 'dist', '.development/build']) await mkdir(join(workspace, path), { recursive: true });
-  await cp(join(root, 'scripts/checks'), join(workspace, 'scripts/checks'), { recursive: true });
-  for (const path of ['package.json', 'package-lock.json', 'tsconfig.json', 'cordis.patch.yml', 'README.md', 'README.en.md', 'LICENSE']) await cp(join(root, path), join(workspace, path));
+  const workspace = await browserWorkspace(t);
   await writeFile(join(workspace, 'test/probe.browser.mjs'), "import{readFileSync,writeFileSync}from'node:fs';if(readFileSync(process.env.SC_TEST_STYLE,'utf8')!=='expected')throw Error('style fault');if(process.env.SC_TEST_MUTATE)writeFileSync(process.env.SC_TEST_STYLE,'changed-during-run');");
   await writeFile(join(workspace, '.development/build/Build.json'), JSON.stringify({ schema: 1, inputDigest: (await buildIdentity(workspace)).digest, outputDigest: (await outputIdentity(workspace)).digest }));
   const executable = join(workspace, 'browser'), style = join(workspace, 'style.css');
@@ -101,4 +106,50 @@ test('unified browser checks bind external files before reuse and detect changes
   t.after(() => rm(during.testRoot, { recursive: true, force: true }));
   assert.equal(during.outcome, 'failed'); assert.match(during.error, /Browser inputs changed during checks/);
   assert.equal(summarize(during).browserReuse.eligible, false);
+});
+
+test('audited browser scripts reuse unrelated tests and fall back when their reads change', async t => {
+  const workspace = await browserWorkspace(t), executable = join(workspace, 'browser');
+  await writeFile(executable, 'fixture browser');
+  const previousExecutable = process.env.SC_TEST_EXECUTABLE;
+  process.env.SC_TEST_EXECUTABLE = executable;
+  t.after(() => { if (previousExecutable === undefined) delete process.env.SC_TEST_EXECUTABLE; else process.env.SC_TEST_EXECUTABLE = previousExecutable; });
+  const source = "import assert from 'node:assert/strict';import{readFileSync,appendFileSync}from'node:fs';assert.equal(readFileSync('test/shared.txt','utf8'),'ready');appendFileSync('calls.log','called\\n');";
+  for (const name of ['a', 'b']) await writeFile(join(workspace, `test/${name}.browser.mjs`), source);
+  await writeFile(join(workspace, 'test/shared.txt'), 'ready');
+  await writeFile(join(workspace, 'test/unrelated.test.ts'), 'before');
+  const shared = { 'test/shared.txt': await fileDigest(join(workspace, 'test/shared.txt')) };
+  const scripts = Object.fromEntries(await Promise.all(['a', 'b'].map(async name => [`test/${name}.browser.mjs`, await fileDigest(join(workspace, `test/${name}.browser.mjs`))])));
+  await writeFile(join(workspace, 'scripts/checks/browser-inputs.json'), JSON.stringify({ schema: 1, shared, scripts }));
+  await writeFile(join(workspace, '.development/build/Build.json'), JSON.stringify({ schema: 1, inputDigest: (await buildIdentity(workspace)).digest, outputDigest: (await outputIdentity(workspace)).digest }));
+  const run = async (name, previous, options = {}) => {
+    const report = await runChecks({ root: workspace, mode: 'browser', output: join(workspace, name), previous: previous?.reportPath, ...options });
+    t.after(() => rm(report.testRoot, { recursive: true, force: true }));
+    return report;
+  };
+  const first = await run('first'); assert.equal(first.outcome, 'passed');
+  assert(first.checks[0].logs.every(row => row.inputScope === 'audited-test-files'));
+  await writeFile(join(workspace, 'test/unrelated.test.ts'), 'changed');
+  const unrelated = await run('unrelated', first); assert.equal(unrelated.outcome, 'passed');
+  assert(unrelated.checks[0].logs.every(row => row.inheritedFrom === first.reportPath));
+  assert.equal(await readFile(join(workspace, 'calls.log'), 'utf8'), 'called\ncalled\n');
+  await writeFile(join(workspace, 'test/a.browser.mjs'), source + "assert.equal(readFileSync('test/unrelated.test.ts','utf8'),'new dependency');");
+  const changed = await run('changed', unrelated); assert.equal(changed.outcome, 'failed');
+  assert.equal(changed.checks[0].logs[0].inputScope, 'complete');
+  assert.equal(changed.checks[0].logs[1].inheritedFrom, first.reportPath);
+  await writeFile(join(workspace, 'test/unrelated.test.ts'), 'new dependency');
+  const repaired = await run('repaired', changed); assert.equal(repaired.outcome, 'passed');
+  assert.equal(repaired.checks[0].logs[0].inheritedFrom, undefined);
+  assert.equal(repaired.checks[0].logs[1].inheritedFrom, first.reportPath);
+  await writeFile(join(workspace, 'test/shared.txt'), 'broken shared input');
+  const sharedFailure = await run('shared-failure', repaired); assert.equal(sharedFailure.outcome, 'failed');
+  assert(sharedFailure.checks[0].logs.every(row => row.status === 'failed' && row.inputScope === 'complete' && !row.inheritedFrom));
+  await writeFile(join(workspace, 'test/shared.txt'), 'ready');
+  await writeFile(join(workspace, 'test/new.browser.mjs'), source);
+  const added = await run('added', repaired); assert.equal(added.outcome, 'passed');
+  assert.equal(added.checks[0].logs.find(row => row.file === 'test/new.browser.mjs').inputScope, 'complete');
+  for (const option of ['force', 'shadow']) {
+    const full = await run(option, added, { [option]: true }); assert.equal(full.outcome, 'passed');
+    assert(full.checks[0].logs.every(row => !row.inheritedFrom));
+  }
 });

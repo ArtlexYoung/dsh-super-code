@@ -95,7 +95,7 @@ test('acceptance-only edits preserve build identity but remain part of candidate
   await writeFile(join(root, 'src/main.ts'), 'export const value = 1')
   const before = await buildIdentity(root)
   const candidateBefore = await buildIdentity(root, { distribution: true })
-  for (const name of ['acceptance/runner.mjs', 'updates/run.mjs', 'checks/browser.mjs']) {
+  for (const name of ['acceptance/runner.mjs', 'updates/run.mjs', 'checks/browser.mjs', 'checks/browser-inputs.json']) {
     await writeFile(join(root, 'scripts', name), 'export const updated = true')
   }
   assert.equal((await buildIdentity(root)).digest, before.digest)

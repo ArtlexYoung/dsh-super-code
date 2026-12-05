@@ -12,7 +12,7 @@ const checkOnlyFiles = new Set(['architecture.mjs', 'browser.mjs', 'candidate.mj
 
 // These tools consume build outputs. Product compilation never imports them.
 export function isBuildInput(path) {
-  return !path.startsWith('scripts/acceptance/') && !path.startsWith('scripts/updates/') && !checkOnlyFiles.has(path);
+  return !path.startsWith('scripts/acceptance/') && !path.startsWith('scripts/updates/') && path !== 'scripts/checks/browser-inputs.json' && !checkOnlyFiles.has(path);
 }
 
 export async function filesUnder(root, prefix = '') {

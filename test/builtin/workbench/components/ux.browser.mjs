@@ -66,10 +66,13 @@ try {
       await page.locator('.sc-wb-main').focus(); await page.keyboard.press('Control+Shift+o');
       await navigation().fill('missing'); await page.getByText('没有找到结果', { exact: true }).waitFor();
       await navigation().fill('a.ts');
+      await page.locator('.sc-wb-navigator-list[aria-busy=false] [role=option][title="a.ts"]').waitFor();
       await navigation().dispatchEvent('keydown', { key: 'Enter', isComposing: true });
       assert.equal(await page.evaluate(() => window.test.controller.snapshot().file), null);
       await navigation().press('Enter'); await page.waitForFunction(() => window.test.controller.snapshot().file === 'a.ts');
-      await page.keyboard.press('Control+Shift+o'); await navigation().fill('folder test'); await navigation().press('Enter');
+      await page.keyboard.press('Control+Shift+o'); await navigation().fill('folder test');
+      await page.locator('.sc-wb-navigator-list[aria-busy=false] [role=option][title="folder/test.py"]').waitFor();
+      await navigation().press('Enter');
       await page.waitForFunction(() => window.test.controller.snapshot().file === 'folder/test.py');
       await page.keyboard.press('Control+Shift+o');
       assert.equal(await page.locator('.sc-wb-navigator-list [role=option]').first().getAttribute('title'), 'a.ts');

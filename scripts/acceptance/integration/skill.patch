@@ -62,7 +62,7 @@ diff --git a/references/implemented-runner.md b/references/implemented-runner.md
 new file mode 100644
 --- /dev/null
 +++ b/references/implemented-runner.md
-@@ -0,0 +1,77 @@
+@@ -0,0 +1,78 @@
 +# 已实现的统一入口
 +
 +适用：目标工作区含 `scripts/checks/run.mjs`，外层含 `acceptance/run.mjs`、`summary.mjs`、`host-leases.mjs`。先核对文件和当前分支，旧分支仍按已有入口执行。下例 `repo` 是插件仓库，`project` 是包含 `source/compatibility_package` 的外层目录；均使用实际绝对路径。
@@ -77,7 +77,7 @@ new file mode 100644
 +
 +需要解释复验范围时查看 `--mode plan` 中每组的 `dependencies`。它记录输入、执行代码、构建和候选前置步骤。已知验收器及更新工具改动不要求重新编译产品，但仍改变相应候选或检查身份；动态读取尚未隔离的测试保留完整输入。
 +
-+核心快速测试已经登记全部产品代码、资源、配置、核心测试和共享夹具；只改 README、文档或其他测试组时允许沿用。完整源码、独立脚本和浏览器组仍保守记录完整输入，不能把核心组的规则扩展到它们。增加动态文件读取时同步检查依赖声明。
++核心快速测试已经登记全部产品代码、资源、配置、核心测试和共享夹具；只改 README、文档或其他测试组时允许沿用。完整源码、独立脚本和浏览器组总项仍保守记录完整输入。浏览器逐脚本沿用另按下文的内容登记判断，不能直接套用核心组规则。增加动态文件读取时同步检查依赖声明。
 +
 +```sh
 +node "$project/source/compatibility_package/dsh-super-code/acceptance/run.mjs" run \
@@ -102,6 +102,7 @@ new file mode 100644
 +
 +- 源码检查：调度调用 ID 不属于行为输入，跨工具调用可以沿用相同证据。新一轮可传 `--previous /原Report.json`。行为输入和日志 SHA 一致的成功检查才复用，记录实际受测候选和原运行；包检查始终实跑。`--force` 禁用复用。未知输入使用保守依赖，浏览器和真实宿主不因 fast 通过而跳过。
 +- 浏览器检查：优先使用已登记的 `SC_TEST_EXECUTABLE`。入口记录执行文件、外部样式和窗口脚本的内容SHA及权限，原路径内容变化也使收据失效。默认浏览器、外部候选/基线目录及未知 `SC_TEST_*` 条件暂不沿用，查看短摘要的 `browserReuse.reasons`。浏览器依赖或系统环境变化时用 `--force`，执行文件身份不能代替整个安装树的身份。历史浏览器总项拒绝带外部源码或条件覆盖的报告。
++- 浏览器只改测试时：查看仓库 `scripts/checks/browser-inputs.json`。已核对脚本及共享夹具的SHA匹配时，逐脚本收据可排除其他测试文件；产品、分发、执行器与运行环境仍参与核对。改动脚本或夹具、新增未登记脚本自动使用完整输入。复查实际文件读取后才能更新对应SHA，不能批量刷新清单来消除失效。先用原报告复验，读取本轮 `logs` 的 `inputScope`、`inheritedFrom` 和失败文件，保留原失败；`--force`／`--shadow` 会执行全部选择项。
 +- 同一验收目录：已完成结果校验原证据后返回；`finished + incomplete/failed` 且条件未变时不重新启动环境。中断后沿原目录恢复尚未开始的项。
 +- 阻塞条件变化：保留原候选和选择，传 `--resume-condition=/条件收据.json`。内容必须与上次不同；该文件说明真实变化，不能用随机时间戳骗过检查。
 +- 专项验证手机队列中断恢复时，可加 `--interrupt-after=<所选settings/allow/decline场景ID>`。运行器在成功完整收据写入后释放手机占用、写出通道目录的 `InterruptionReady.json`，最多等待30秒。用外部监督程序在该文件出现后向本轮统一入口的父进程发送真实SIGTERM；不要向其他会话发信号。核对本轮退出和清理后，保留原参数、原输出目录并追加真实恢复条件，确认只续跑未完成项、原收据SHA不变；完成后相同命令必须不新增attempt。该选项只用于恢复专项，日常验收省略；没有信号或清理未确认不能记通过。

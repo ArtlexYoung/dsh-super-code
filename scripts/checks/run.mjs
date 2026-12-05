@@ -24,7 +24,7 @@ async function executeCheck(check, report, env, signal, { key, previous }) {
   report.activeCheck = check.id; await saveJson(report.reportPath, report);
   try {
     if (check.suite === 'browser') {
-      const logs = await runBrowserScripts(report.suites.browser, { root, directory, env, signal, previous, key, runtimeInputs: report.browserInputs });
+      const logs = await runBrowserScripts(report.suites.browser, { root, directory, env, signal, previous, key, runtimeInputs: report.browserInputs, inputs: report.inputs, build: report.build });
       const failed = logs.filter(row => row.status === 'failed').map(row => row.file);
       report.checks.push({ id: check.id, status: failed.length ? 'failed' : 'passed', startedAt, elapsedMs: logs.reduce((total, row) => total + row.elapsedMs, 0), logs, failed });
       return;

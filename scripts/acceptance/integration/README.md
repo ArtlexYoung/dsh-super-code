@@ -36,3 +36,5 @@ node scripts/acceptance/integration/support-scope.mjs --root /外层/source/comp
 macOS 原生目录选择子场景、精确退出菜单选择和缺失清理收据的诊断也包含在补丁中。相关自动检查通过，真实目录完整流程及新退出方式仍未通过，恢复条件见 `docs/testing/Maintainability-native-directory.md`；不要用旧外观记录代替修改后的生命周期验证。
 
 外层 `README.md` 现在仅说明已实现的唯一安装、持久池、规范 Windows 两盘、复验与短报告。原330行全文保留在 `README-history-20261205.md`，历史容器、差分盘与 NEXT 操作不再作为日常入口。两份文档均纳入补丁，当前共83文件；`mobile/environment.mjs` 的他人既存差异仍排除在补丁刷新之外。
+
+Windows运行库预检补丁新增三文件，当前外层共86文件。本机Skill仍为六文件。`windows/vm.py inputs <磁盘目录>` 只输出实际启动器、QEMU、固件、资源与磁盘路径，`preflight.mjs` 在获取宿主锁和启动VM前检查存在性，不自动挂载镜像。两项新回归及相邻共40项通过；真实缺QEMU环境在269毫秒内阻止17项派发，VM和版本锁均未创建。证据见设计目录 `evidence/S7/runtime-preflight/Delivery-check.json`，这不等于Windows功能验收通过。

@@ -5914,3 +5914,86 @@ new file mode 100644
 +四条手机通道共用 `mobile/installed-profile.mjs`：模板按候选 SHA-256、版本、宿主身份、平台、架构和准备实现寻址，保存在 `Resources.json.cache/installed-profiles`。首次缺少模板时使用官方 CLI 离线安装，只归档 `package.json` 与完整 `node_modules`；模板不启动服务，不含账号、会话、端口或工具夹具。发布前生成 SHA-256，后续复用先校验归档。Windows 模板导出到宿主，因此每轮差分盘销毁后仍可复用。
 +
 +功能用例解开归档得到各自可写的副本，不与模板或其他用例共享可写模块。绝对路径、Observer、模型夹具、OAuth 和会话在复制之后生成。NEXT 启动后仍调用官方插件接口核对候选版本、已安装且启用。`InstallationPreparation.json` / `ProfilePreparation.json` 记录模板身份、是否命中、原始安装耗时及本次复制耗时；首次准备计入整轮时间。Web/桌面/NEXT 安装、升级和卸载生命周期驱动继续执行真实安装。
+diff --git a/preflight.mjs b/preflight.mjs
+--- a/preflight.mjs
++++ b/preflight.mjs
+@@ -36,0 +37,4 @@
++    const {stdout}=await execute('python3',[join(root,'windows/vm.py'),'inputs',windowsBase?.directory??join(root,'windows')],{timeout:15000});
++    const runtime=JSON.parse(stdout);
++    assert(Array.isArray(runtime)&&runtime.length&&runtime.every(path=>typeof path==='string'&&path),'Invalid Windows runtime inputs');
++    paths.push(...runtime);
+diff --git a/windows/vm.py b/windows/vm.py
+--- a/windows/vm.py
++++ b/windows/vm.py
+@@ -23,0 +24,8 @@
++QEMU = FRAMEWORKS / 'qemu-aarch64-softmmu.framework/Versions/A/qemu-aarch64-softmmu'
++FIRMWARE = PROJECT / 'dsh-super-code/.development/tasks/windows-bash-backends-20261101/container-windows/hvf/windows.rom'
++QEMU_RESOURCES = APP / 'Contents/Resources/qemu'
++SANDBOX = HERE / 'offline.sb'
++
++
++def runtime_inputs(disks):
++    return [LAUNCHER, QEMU, QEMU_RESOURCES, FIRMWARE, SANDBOX, *(disks / name for name in DISK_NAMES)]
+@@ -163,5 +171,3 @@
+-        firmware = PROJECT / 'dsh-super-code/.development/tasks/windows-bash-backends-20261101/container-windows/hvf/windows.rom'
+-        sandbox = HERE / 'offline.sb'
+-        args = ['/usr/bin/sandbox-exec', '-f', str(sandbox), '/usr/bin/env', 'DYLD_FRAMEWORK_PATH=' + str(FRAMEWORKS), str(LAUNCHER), str(FRAMEWORKS / 'qemu-aarch64-softmmu.framework/Versions/A/qemu-aarch64-softmmu'),
+-                '-name', 'dsh-canonical-acceptance', '-L', str(APP / 'Contents/Resources/qemu'), '-nodefaults', '-machine', 'virt,highmem=on,gic-version=3', '-accel', 'hvf', '-cpu', 'host', '-smp', '4', '-m', '6G', '-rtc', 'base=utc,clock=host' if resume else 'base=localtime,clock=host',
+-                '-drive', 'if=pflash,format=raw,unit=0,readonly=on,file=' + str(firmware), '-drive', 'if=pflash,format=raw,unit=1,file=' + str(disks / 'windows.vars'),
++        args = ['/usr/bin/sandbox-exec', '-f', str(SANDBOX), '/usr/bin/env', 'DYLD_FRAMEWORK_PATH=' + str(FRAMEWORKS), str(LAUNCHER), str(QEMU),
++                '-name', 'dsh-canonical-acceptance', '-L', str(QEMU_RESOURCES), '-nodefaults', '-machine', 'virt,highmem=on,gic-version=3', '-accel', 'hvf', '-cpu', 'host', '-smp', '4', '-m', '6G', '-rtc', 'base=utc,clock=host' if resume else 'base=localtime,clock=host',
++                '-drive', 'if=pflash,format=raw,unit=0,readonly=on,file=' + str(FIRMWARE), '-drive', 'if=pflash,format=raw,unit=1,file=' + str(disks / 'windows.vars'),
+@@ -204 +210 @@
+-    parser.add_argument('mode', choices=['start', 'clone-base', 'overlays', 'qmp', 'type', 'keys', 'screen'])
++    parser.add_argument('mode', choices=['inputs', 'start', 'clone-base', 'overlays', 'qmp', 'type', 'keys', 'screen'])
+@@ -207,0 +214,3 @@
++    if args.mode == 'inputs':
++        print(json.dumps([str(path) for path in runtime_inputs(args.output.resolve())]))
++        raise SystemExit(0)
+diff --git a/runtime-inputs.test.mjs b/runtime-inputs.test.mjs
+new file mode 100644
+--- /dev/null
++++ b/runtime-inputs.test.mjs
+@@ -0,0 +1,42 @@
++import assert from 'node:assert/strict';
++import {copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile} from 'node:fs/promises';
++import {join} from 'node:path';
++import {tmpdir} from 'node:os';
++import test from 'node:test';
++import {preflight} from './preflight.mjs';
++
++async function runtimeFixture(t) {
++  const project = await realpath(await mkdtemp(join(tmpdir(), 'dsh-runtime-inputs-')));
++  t.after(() => rm(project, {recursive: true, force: true}));
++  const root = join(project, 'source/compatibility_package/dsh-super-code/acceptance');
++  const app = join(project, 'source/validation/dsh-super-code/release-matrix-20261119/windows/tools/utm5-mount/UTM.app');
++  const qemu = join(app, 'Contents/Frameworks/qemu-aarch64-softmmu.framework/Versions/A/qemu-aarch64-softmmu');
++  const launcher = join(project, 'source/validation/dsh-super-code/task-records-20261114-JgLoKw/vm/qemu-launcher');
++  const files = [launcher, join(project, 'dsh-super-code/.development/tasks/windows-bash-backends-20261101/container-windows/hvf/windows.rom'), ...['system.qcow2', 'work.qcow2', 'windows.vars', 'offline.sb'].map(name => join(root, 'windows', name))];
++  for (const file of files) {await mkdir(join(file, '..'), {recursive: true});await writeFile(file, 'fixture');}
++  await mkdir(join(qemu, '..'), {recursive: true});
++  await mkdir(join(app, 'Contents/Resources/qemu'), {recursive: true});
++  await copyFile(new URL('./windows/vm.py', import.meta.url), join(root, 'windows/vm.py'));
++  // This sentinel would expose an accidental attempt to execute the VM launcher.
++  const launched = join(project, 'VM-started');
++  await writeFile(launcher, '#!/bin/sh\ntouch "' + launched + '"\nexit 91\n', {mode: 0o700});
++  return {root, qemu, launched, resources: {windows: {system: 'windows/system.qcow2', work: 'windows/work.qcow2'}}};
++}
++
++test('Windows preflight reports a missing QEMU runtime before creating any ownership or VM state', async t => {
++  const f = await runtimeFixture(t);
++  await assert.rejects(preflight(f.root, f.resources, [{platform: 'win32', execution: 'lifecycle'}]), error => error.message.includes('Required resource missing: ' + f.qemu));
++  await assert.rejects(readFile(join(f.root, 'windows/running.lock')), {code: 'ENOENT'});
++  await assert.rejects(readFile(f.launched), {code: 'ENOENT'});
++});
++
++test('Windows preflight inspects the actual VM dependency list without launching the VM', async t => {
++  const f = await runtimeFixture(t);
++  await writeFile(f.qemu, 'fixture runtime');
++  const result = await preflight(f.root, f.resources, [{platform: 'win32', execution: 'lifecycle'}]);
++  assert(result.passed);
++  assert(result.checks.some(row => row.path === f.qemu));
++  assert(result.checks.some(row => row.path === join(f.root, 'windows/windows.vars')));
++  await assert.rejects(readFile(f.launched), {code: 'ENOENT'});
++  await assert.rejects(readFile(join(f.root, 'windows/running.lock')), {code: 'ENOENT'});
++});

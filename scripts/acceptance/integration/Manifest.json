@@ -580,6 +580,27 @@
       "after": "50c3e974082f9de8563e8c70fd8ee41250d5c52abd84e4ddb5d3ba64126f8444",
       "beforeLines": 0,
       "afterLines": 336
+    },
+    {
+      "path": "preflight.mjs",
+      "before": "d301f362a4ce8f34431a59ce904d2009ebe3d71ae420e6f0171272d860d7f679",
+      "after": "42f4ec26f032a81552068df64781e71c8ac976050ff3f07eaa830af65ef32071",
+      "beforeLines": 48,
+      "afterLines": 52
+    },
+    {
+      "path": "windows/vm.py",
+      "before": "aa1bf44c976bc0c54d53e1e73359f090752bf8d2c1febdfa60044c185ebac1f4",
+      "after": "cb55726432eac3e63a2dbb649b9a6104bfa5763e403880e7a525e65dc4e95250",
+      "beforeLines": 234,
+      "afterLines": 243
+    },
+    {
+      "path": "runtime-inputs.test.mjs",
+      "before": null,
+      "after": "a9a8b2b402ebf6dbee3e2de8ea8e7df785ac6d82ce93f3576b203afd077bc297",
+      "beforeLines": 0,
+      "afterLines": 42
     }
   ],
   "baseNote": "mobile/queue.mjs base reconstructed from saved snapshot by reversing the documented initial lease hook"

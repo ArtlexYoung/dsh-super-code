@@ -62,7 +62,7 @@ diff --git a/references/implemented-runner.md b/references/implemented-runner.md
 new file mode 100644
 --- /dev/null
 +++ b/references/implemented-runner.md
-@@ -0,0 +1,97 @@
+@@ -0,0 +1,100 @@
 +# 已实现的统一入口
 +
 +适用：目标工作区含 `scripts/checks/run.mjs`，外层含 `acceptance/run.mjs`、`summary.mjs`、`host-leases.mjs`。先核对文件和当前分支，旧分支仍按已有入口执行。下例 `repo` 是插件仓库，`project` 是包含 `source/compatibility_package` 的外层目录；均使用实际绝对路径。
@@ -160,6 +160,9 @@ new file mode 100644
 +历史组件项 `main-full-20261125--components` 接收 `--components-evidence=<Components.json>`。需要生成清单时，按仓库 `docs/testing/Maintainability.md` 的组件说明调用外层 `component-inventory.py`，明确冻结候选、源码报告、比较基线和新输出目录。已有报告按身份和记录日期沿用；查询失败、未解释扫描命中或锁版本不一致不能通过。清单检查不代替宿主、模型或设备行为验收。
 +
 +历史 `queue-resume` 接收 `--queue-evidence=<恢复proof.json>`，按仓库维护说明用外层 `queue-evidence.mjs collect` 绑定监督程序保存的恢复摘要、SIGTERM记录及最终空操作摘要。统一入口核对原始两次attempt、候选与源码、清理、仅缺项续跑和原收据不变；已有证据不重启手机。原始文件变动会使沿用失效。报告保留当时验收器fingerprint，不能把旧恢复实验说成修改后队列已实测。
++
++
++历史 AA 全局记忆冷重启使用 `--only=mobile-followup-20261126--aa-global-memory`。只有选择此场景才设置冷重启开关；继续持有 Linux 对应版本的独占锁，共用持久容器和规范安装。执行器核对池标签、任务真实路径、HostService PID 与进程命令后，通知宿主服务先等旧 DSH 正常退出，再启动同一 profile。不得向容器保活进程发重启信号。检查手机同轮写入和回读、冷启动后同会话再次读取、两个不同 PID 及前一进程退出收据；AA 如需官方 API 重新激活，必须在结果中记录，不能称自动恢复。这里使用确定性模型调用真实记忆工具，真实模型和实体设备能力仍另列。
 diff --git a/references/resource-lifecycle.md b/references/resource-lifecycle.md
 --- a/references/resource-lifecycle.md
 +++ b/references/resource-lifecycle.md

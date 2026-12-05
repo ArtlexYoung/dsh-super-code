@@ -491,20 +491,41 @@ diff --git a/mobile/host-service-linux.mjs b/mobile/host-service-linux.mjs
 @@ -0,0 +1,2 @@
 +import {mobileHostVersion} from './host-identity.mjs';
 +import {copyPluginDependencies} from './plugin-dependencies.mjs';
-@@ -15,0 +18 @@
-+await writeFile(join(root,'HostService.json'),JSON.stringify({pid:process.pid}));
-@@ -26,2 +29,2 @@
+@@ -2 +4 @@
+-import {mkdir,readFile,writeFile,readdir,symlink,open,rename} from 'node:fs/promises';
++import {mkdir,readFile,writeFile,readdir,symlink,open,rename,realpath} from 'node:fs/promises';
+@@ -15,0 +18,3 @@
++const serviceIdentity={pid:process.pid,taskRoot:await realpath(root)};
++await writeFile(join(root,'HostService.json'),JSON.stringify(serviceIdentity));
++let restarting,stopping=false;
+@@ -26,2 +31,2 @@
 - const version=transport==='aa'?'0.2.2-rc.3':'0.2.2-rc.5';
 - const original=transport==='aa'?settings.channels.aa.host:hosts[version];
 + const version=mobileHostVersion(transport,resources);
 + const original=hosts[version];
-@@ -42,2 +45,2 @@
+@@ -42,2 +47,2 @@
 -  identity:{recipe:installedProfileRecipe,installer:createHash('sha256').update(await readFile(new URL(import.meta.url))).digest('hex'),
 -   candidate:{sha256:candidate.sha256,version:candidate.version},host:version,hostManifest:createHash('sha256').update(await readFile(join(host,'package.json'))).digest('hex'),image:resources.linuxImage,platform:process.platform,arch:process.arch,profile:'web'},
 +  identity:{recipe:installedProfileRecipe,installer:installedProfileRecipe,addons:transport==='aa'?{bridge:JSON.parse(await readFile(join(settings.channels.aa.host,'node_modules/@agents-anywhere/dsh-bridge-next/package.json'),'utf8')).version,lock:createHash('sha256').update(await readFile(join(settings.channels.aa.host,'package-lock.json'))).digest('hex'),recipe:createHash('sha256').update(await readFile(new URL('./plugin-dependencies.mjs',import.meta.url))).digest('hex'),identity:runtime.bridgeIdentity}:null,
 +   candidate:{sha256:candidate.sha256,version:candidate.version},host:version,hostManifest:createHash('sha256').update(await readFile(join(host,'package.json'))).update(await readFile(join(host,'package-lock.json'))).digest('hex'),image:resources.linuxImage,platform:process.platform,arch:process.arch,profile:'web'},
-@@ -50,0 +54 @@
+@@ -50,0 +56 @@
 +   if(transport==='aa'){const dependencies=await copyPluginDependencies(join(settings.channels.aa.host,'node_modules/@agents-anywhere/dsh-bridge-next'),join(profile,'node_modules'));await writeFile(join(staging,'BridgeDependencies.json'),JSON.stringify(dependencies,null,2));}
+@@ -76 +82 @@
+- if(transport === 'aa' && runtime.allowColdRestart) process.once('SIGUSR2', async()=>{
++ if(transport === 'aa' && runtime.allowColdRestart) process.once('SIGUSR2', ()=>{restarting=(async()=>{
+@@ -77,0 +84,2 @@
++   assert.equal(child.exitCode,null,'DSH host already exited');
++   assert.equal(child.signalCode,null,'DSH host already exited');
+@@ -82,0 +91 @@
++   assert(!stopping,'Mobile service is stopping');
+@@ -84 +93 @@
+-   await writeFile(join(task,'Cold-restart.json'),JSON.stringify({oldPid:child.pid,newPid:restarted.pid,previousExit}));
++   await writeFile(join(task,'Cold-restart.json'),JSON.stringify({servicePid:serviceIdentity.pid,taskRoot:serviceIdentity.taskRoot,oldPid:child.pid,newPid:restarted.pid,previousExit}));
+@@ -88 +97 @@
+- });
++ })();});
+@@ -93,0 +103 @@
++ stopping=true;await restarting;
 diff --git a/mobile/host-service.mjs b/mobile/host-service.mjs
 --- a/mobile/host-service.mjs
 +++ b/mobile/host-service.mjs
@@ -564,7 +585,7 @@ diff --git a/mobile/queue.mjs b/mobile/queue.mjs
 +    reserved.push(...Object.values(ports), ports.emulatorPort + 1);
 @@ -29 +35 @@
 -    tasks.push({transport, chosen, attempt, runtime: {transport, nativeHostVolume:mobileFixedHosts?.[transport]?.volume, nextGate, nextOfflineGate, independentDevice, nextEarlyLogin, androidBase:resources.android?.base?.id, androidApks:resources.android?.base?.apks, apkSha256:apkSha256?.[transport], stagedApk:resources.android?.base?.apks?.[['aa','next'].includes(transport)?'aa':'go'], deviceAfterHost: deferred.has(transport), ...ports, phoneGate: join(attempt, 'Phone.request')}});
-+    tasks.push({transport, chosen, attempt, runtime: {transport, interruptAfter:context.interruptAfter, bridgeIdentity:context.bridgeIdentity, nativeHostVolume:mobileFixedHosts?.[transport]?.volume, nextGate, nextOfflineGate, independentDevice, nextEarlyLogin, androidBase:resources.android?.base?.id, androidApks:resources.android?.base?.apks, apkSha256:apkSha256?.[transport], stagedApk:resources.android?.base?.apks?.[['aa','next'].includes(transport)?'aa':'go'], deviceAfterHost: deferred.has(transport), ...ports, phoneGate: join(attempt, 'Phone.request')}});
++    tasks.push({transport, chosen, attempt, runtime: {transport, allowColdRestart:transport==='aa'&&chosen.some(row=>row.action==='globalMemory'), interruptAfter:context.interruptAfter, bridgeIdentity:context.bridgeIdentity, nativeHostVolume:mobileFixedHosts?.[transport]?.volume, nextGate, nextOfflineGate, independentDevice, nextEarlyLogin, androidBase:resources.android?.base?.id, androidApks:resources.android?.base?.apks, apkSha256:apkSha256?.[transport], stagedApk:resources.android?.base?.apks?.[['aa','next'].includes(transport)?'aa':'go'], deviceAfterHost: deferred.has(transport), ...ports, phoneGate: join(attempt, 'Phone.request')}});
 @@ -69,0 +76 @@
 +        if(!result.cleanup?.length||result.cleanup.some(row=>!row.passed))throw Error('Mobile host cleanup failed; keep the host lease for inspection');
 @@ -75 +82,5 @@
@@ -1363,13 +1384,17 @@ diff --git a/catalog.mjs b/catalog.mjs
 + const current=suite.cases.filter(row=>!isRetired(row)).map(row=>({...row,group:row.group??'lifecycle',execution:row.execution??'lifecycle',history:[]}));
 @@ -5,0 +55 @@
 +  if(isRetired(original))continue;
-@@ -12,0 +63,14 @@
+@@ -12,0 +63,18 @@
 +  if(original.group==='settings' && ['darwin','linux'].includes(original.platform) && suite.versions.includes(original.version)){
 +   historical.push({id:original.id,group:'settings',platform:original.platform,version:original.version,channel:'web',execution:'lifecycle',driver:'drivers/settings-unix.mjs',history:[history]});
 +   continue;
 +  }
 +  if(original.id==='main-full-20261125--workflows' && suite.versions.includes('0.2.2-rc.5')){
 +   historical.push({id:original.id,group:'workflows',platform:'darwin',version:'0.2.2-rc.5',channel:'web',execution:'lifecycle',driver:'drivers/workflows-unix.mjs',browser:true,history:[history]});
++   continue;
++  }
++  if(original.id==='mobile-followup-20261126--aa-global-memory' && !excludedChannels.has('aa') && suite.versions.includes('0.2.2-rc.3')){
++   historical.push({id:original.id,group:'mobile',platform:'android',version:'0.2.2-rc.3',channel:'aa',execution:'mobile',driver:'mobile/runner.mjs',action:'globalMemory',stage:'recovery',level:'完整官方Web宿主、真实Android UI、受控模型与真实记忆工具；真实模型证据另列',completionCriteria:'同轮写入回读，原宿主正常退出后才启动新宿主，同会话冷读偏好，清理完成',history:[history]});
 +   continue;
 +  }
 +  const checkRequirements=historicalCheckRequirements[original.id];
@@ -3387,3 +3412,135 @@ new file mode 100644
 + await assert.rejects(session.chooseApproval('允许一次'),/QUEUE_INTERRUPTED/);
 + assert.equal(observed.actions.filter(row=>['tap','choose'].includes(row[0])).length,0);
 +});
+diff --git a/mobile/case-aa-global-memory.mjs b/mobile/case-aa-global-memory.mjs
+--- a/mobile/case-aa-global-memory.mjs
++++ b/mobile/case-aa-global-memory.mjs
+@@ -5 +5 @@
+-import {root, runtime, transport, adbPort, serial} from './config.mjs';
++import {root, runtime, resources, transport, adbPort, serial} from './config.mjs';
+@@ -8,0 +9 @@
++import {requestColdRestart} from './case-cold-restart.mjs';
+@@ -36,4 +37 @@
+-  const container = JSON.parse(await readFile(join(root, 'MobileContainer.json'), 'utf8'));
+-  assert.match(container.container, /^[a-f0-9]{64}$/);
+-  assert.equal(container.name, 'sc-mobile-'+process.pid, 'Container belongs to a different run');
+-  await run('docker', ['kill', '--signal=USR2', container.container]);
++  const service = await requestColdRestart({root, resources, run});
+@@ -46,0 +45,3 @@
++  assert.equal(restart.servicePid, service.pid);
++  assert.equal(restart.taskRoot, service.taskRoot);
++  assert.equal(restart.previousExit.code, 0);
+diff --git a/mobile/case-cold-restart.mjs b/mobile/case-cold-restart.mjs
+new file mode 100644
+--- /dev/null
++++ b/mobile/case-cold-restart.mjs
+@@ -0,0 +1,27 @@
++import assert from 'node:assert/strict';
++import {readFile, realpath} from 'node:fs/promises';
++import {join} from 'node:path';
++
++export async function requestColdRestart({root, resources, run}) {
++  const container = JSON.parse(await readFile(join(root, 'MobileContainer.json'), 'utf8'));
++  const service = JSON.parse(await readFile(join(root, 'HostService.json'), 'utf8'));
++  assert.equal(service.taskRoot, await realpath(root), 'Host service belongs to a different run');
++  assert(Number.isInteger(service.pid) && service.pid > 1, 'Invalid host service PID');
++  assert.match(container.container, /^[a-f0-9]{64}$/);
++  assert.equal(container.pool, true, 'Cold restart requires the registered persistent pool');
++  assert.match(container.digest, /^[a-f0-9]{64}$/);
++  const docker = resources.docker ?? 'docker';
++  const [actual] = JSON.parse((await run(docker, ['inspect', container.container])).stdout);
++  assert.equal(actual.Config.Labels['sc.acceptance.pool'], container.digest);
++  assert.equal(actual.State.Running, true);
++  // Check ownership again inside the container immediately before signalling the service.
++  const signal = `const fs=require('fs'),assert=require('assert/strict');
++const expected=JSON.parse(process.argv[1]);
++assert.equal(fs.realpathSync('/task'),expected.taskRoot,'Pool is assigned to another run');
++assert.deepEqual(JSON.parse(fs.readFileSync('/task/HostService.json')),expected);
++const command=fs.readFileSync('/proc/'+expected.pid+'/cmdline','utf8').split('\\0');
++assert(command.includes(process.argv[2]),'PID is not the mobile host service');
++process.kill(expected.pid,'SIGUSR2');`;
++  await run(docker, ['exec', container.container, 'node', '-e', signal, JSON.stringify(service), new URL('./host-service-linux.mjs', import.meta.url).pathname]);
++  return service;
++}
+diff --git a/mobile/case-modules.mjs b/mobile/case-modules.mjs
+--- a/mobile/case-modules.mjs
++++ b/mobile/case-modules.mjs
+@@ -8,0 +9 @@
++  if (row.action === 'globalMemory') modules.add('case-cold-restart.mjs');
+diff --git a/mobile/cold-restart.test.mjs b/mobile/cold-restart.test.mjs
+new file mode 100644
+--- /dev/null
++++ b/mobile/cold-restart.test.mjs
+@@ -0,0 +1,64 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {mkdtemp, rm, writeFile, readFile} from 'node:fs/promises';
++import {readFileSync, writeFileSync, realpathSync} from 'node:fs';
++import {join} from 'node:path';
++import {tmpdir} from 'node:os';
++import {runInNewContext} from 'node:vm';
++import {requestColdRestart} from './case-cold-restart.mjs';
++import {runMobile} from './queue.mjs';
++import {createScheduler} from '../scheduler.mjs';
++import {catalogFor} from '../catalog.mjs';
++import {executionFiles} from '../workflow.mjs';
++
++test('cold restart signals the owned service and rejects stale task, pool and PID identities', async t => {
++  const root=await mkdtemp(join(tmpdir(),'mobile-cold-control-'));t.after(()=>rm(root,{recursive:true,force:true}));
++  const service={pid:42,taskRoot:realpathSync(root)},container={container:'a'.repeat(64),pool:true,digest:'b'.repeat(64)};
++  const serviceFile=join(root,'HostService.json');
++  await writeFile(join(root,'MobileContainer.json'),JSON.stringify(container));await writeFile(serviceFile,JSON.stringify(service));
++  let remoteRoot=service.taskRoot,remoteService=service,label=container.digest,running=true,command=new URL('./host-service-linux.mjs',import.meta.url).pathname;
++  const signals=[],calls=[];
++  const run=async(binary,args)=>{
++    assert.equal(binary,'fixture-docker');calls.push(args[0]);
++    if(args[0]==='inspect')return {stdout:JSON.stringify([{Config:{Labels:{'sc.acceptance.pool':label}},State:{Running:running}}])};
++    assert.deepEqual(args.slice(0,4),['exec',container.container,'node','-e']);assert(!args[4].includes('\0'));
++    const fs={realpathSync:()=>remoteRoot,readFileSync:path=>path==='/task/HostService.json'?JSON.stringify(remoteService):'node\0'+command+'\0'};
++    runInNewContext(args[4],{require:name=>name==='fs'?fs:assert,process:{argv:['node',...args.slice(5)],kill:(...signal)=>signals.push(signal)}});
++    return {stdout:''};
++  };
++  const request=()=>requestColdRestart({root,resources:{docker:'fixture-docker'},run});
++  assert.deepEqual(await request(),service);assert.deepEqual(signals,[[42,'SIGUSR2']]);
++  remoteRoot='/another-run';await assert.rejects(request(),/another run/);remoteRoot=service.taskRoot;
++  remoteService={...service,pid:43};await assert.rejects(request());remoteService=service;
++  command='/unrelated-service.mjs';await assert.rejects(request(),/not the mobile host service/);
++  label='different';await assert.rejects(request());label=container.digest;
++  running=false;await assert.rejects(request());running=true;
++  const count=calls.length;
++  await writeFile(serviceFile,JSON.stringify({...service,taskRoot:'/other'}));await assert.rejects(request(),/different run/);
++  await writeFile(serviceFile,JSON.stringify({...service,pid:1}));await assert.rejects(request(),/Invalid host service PID/);
++  assert.equal(calls.length,count);assert.equal(signals.length,1);
++});
++
++test('the historical AA memory case is callable only for its supported official host',()=>{
++  const id='mobile-followup-20261126--aa-global-memory',suite={cases:[],versions:['0.2.2-rc.3'],historicalCases:[{id}],historicalManifest:{path:'history'}};
++  const [row]=catalogFor(suite);assert.equal(row.execution,'mobile');assert.equal(row.driver,'mobile/runner.mjs');assert.equal(row.action,'globalMemory');assert.equal(row.channel,'aa');assert.equal(row.stage,'recovery');
++  assert.equal(catalogFor({...suite,versions:[]})[0].execution,'unavailable');
++  assert.equal(catalogFor({...suite,excludedChannels:['aa']})[0].execution,'unavailable');
++  const hashes={'mobile/case-cold-restart.mjs':'new','mobile/case-aa-global-memory.mjs':'case'};
++  assert.equal(executionFiles(row,hashes).length,2);
++  assert.equal(executionFiles({...row,action:'allow'},hashes).length,0);
++});
++
++test('the mobile queue enables restart only for AA memory while holding its version lease',async t=>{
++  const root=await mkdtemp(join(tmpdir(),'mobile-cold-queue-'));t.after(()=>rm(root,{recursive:true,force:true}));
++  for(const [channel,action,enabled] of [['aa','globalMemory',true],['aa','allow',false],['go-ssh','memory',false]]){
++    const out=join(root,channel+'-'+action),selected=[{id:action,channel,action,execution:'mobile'}],report={environment:[],rows:[],cleanup:[]};let held=false,executed=0;
++    const context={root,output:out,identity:{},resources:{mobile:{},android:{sdk:root}},scheduler:createScheduler({devices:1,memory:16,mobileHosts:1}),
++      read:file=>JSON.parse(readFileSync(file)),save:(file,value)=>writeFileSync(file,JSON.stringify(value)),executeTask:(_id,operation)=>operation(),stopped:()=>false,
++      leaseHosts:async(system,versions,operation)=>{assert.equal(system,'linux');assert.deepEqual(versions,[channel==='aa'?'0.2.2-rc.3':'0.2.2-rc.5']);held=true;try{return await operation()}finally{held=false}},
++      command:async(_args,_cwd,env)=>{assert(held);const jobs=JSON.parse(await readFile(join(env.SC_MOBILE_OUTPUT,'Jobs.json')));assert.equal(jobs.runtime.allowColdRestart,enabled);executed++;
++        await writeFile(join(env.SC_MOBILE_OUTPUT,'Result.json'),JSON.stringify({environment:[{passed:true}],rows:[{id:action,passed:true}],cleanup:[{passed:true}]}));return {code:0};}
++    };
++    await runMobile(context,{out,selected,report,persist:()=>{}});assert.equal(executed,1);assert(report.environment.every(row=>row.passed));assert.equal(held,false);
++  }
++});
+diff --git a/mobile/resources.test.mjs b/mobile/resources.test.mjs
+--- a/mobile/resources.test.mjs
++++ b/mobile/resources.test.mjs
+@@ -36,2 +36,2 @@
+-   const context={root,output,selected,identity:{},resources:{mobile:{},android:{sdk:root}},scheduler,parallelWindows:true,
+-    read,save:(file,value)=>{jobs.set(file,value)},persist:()=>{},executeTask:(_id,fn)=>fn(),stopped:()=>false,
++   const context={root,output,selected,identity:{},resources:{mobile:{channels:{next:{harness:'0.2.3-alpha.3'}}},android:{sdk:root}},scheduler,parallelWindows:true,
++    leaseHosts:(_system,_versions,operation)=>operation(),read,save:(file,value)=>{jobs.set(file,value)},persist:()=>{},executeTask:(_id,fn)=>fn(),stopped:()=>false,

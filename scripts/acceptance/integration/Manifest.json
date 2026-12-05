@@ -54,9 +54,9 @@
     {
       "path": "mobile/host-service-linux.mjs",
       "before": "1588ccf1516578ac8253d50cbed790acc8a4d6e9d20c4445cdd94bfdf42c9f90",
-      "after": "52f37f7f4a4e661edab2218c84b87a7df78962577ec99a01dc69afff495f87af",
+      "after": "007ee34cc05baf8be1f0e82c4c8302a0ad2f448da1acd5c2ea0d897f234ea955",
       "beforeLines": 101,
-      "afterLines": 105
+      "afterLines": 111
     },
     {
       "path": "mobile/host-service.mjs",
@@ -68,7 +68,7 @@
     {
       "path": "mobile/queue.mjs",
       "before": "d54e3d5b488b9e6528165cb9d8fb20bd52cf706e58c5539a9e9edd78146ace83",
-      "after": "218533e2dfc0f99033c53c60ebcb0fcb70d84c04b9a68b3fd50c626913a876cd",
+      "after": "a74a6bb8de404674be5616411f24e1fd9e299f44cebada2f9becca01946c1569",
       "beforeLines": 97,
       "afterLines": 111
     },
@@ -110,9 +110,9 @@
     {
       "path": "catalog.mjs",
       "before": "27dd62264e9130a4d5e623871b004616ad676187cd31d1b93eb125b51bdb6fd5",
-      "after": "dc57dea8986ad5aa0da5ea8e157700021c2eb08a6409550a8c17bd99766b2d29",
+      "after": "59ba24750792ecee41009168ca68666862f19e0be76b322c86bcdf8755754be6",
       "beforeLines": 24,
-      "afterLines": 88
+      "afterLines": 92
     },
     {
       "path": "mobile/host-identity.mjs",
@@ -363,6 +363,41 @@
       "after": "c4147f6b05078bd67ee1807b9ef70dd67ccb014d549b626714438e81549c78e7",
       "beforeLines": 0,
       "afterLines": 64
+    },
+    {
+      "path": "mobile/case-aa-global-memory.mjs",
+      "before": "97dea09a3534d2335c43912db1dbd88e433f8e58452891a62b93f9f05b991c22",
+      "beforeLines": 84,
+      "after": "90d04a7284058c93eec785d2164633ff67e5088d2cbacd62f354000241c39c8b",
+      "afterLines": 85
+    },
+    {
+      "path": "mobile/case-cold-restart.mjs",
+      "before": null,
+      "beforeLines": 0,
+      "after": "606e1cd8f62481c63655263edd146450f5ee412a9390b993faa129b4fff5e82b",
+      "afterLines": 27
+    },
+    {
+      "path": "mobile/case-modules.mjs",
+      "before": "c735dd95ce18a66faed7469723e37266ed0db58227c78258bf4d3af9f2643672",
+      "beforeLines": 11,
+      "after": "8142dba20d1c3441657aa44cc650b768ad55501ed6a000a41a9ae8c704a098f7",
+      "afterLines": 12
+    },
+    {
+      "path": "mobile/cold-restart.test.mjs",
+      "before": null,
+      "beforeLines": 0,
+      "after": "6cbc34df77b858f7973948354faea646e06501aeb4f6a68709c21218420fb7a8",
+      "afterLines": 64
+    },
+    {
+      "path": "mobile/resources.test.mjs",
+      "before": "32fa3ad0de3b76764994c37da89e9045ff50451d13a454a6edd71639310f5970",
+      "beforeLines": 238,
+      "after": "2d1493a77117cf391ebb42d9aff2f6b7a2fb1870a7892b39d9c6bf9d8e7ea89c",
+      "afterLines": 238
     }
   ],
   "baseNote": "mobile/queue.mjs base reconstructed from saved snapshot by reversing the documented initial lease hook"

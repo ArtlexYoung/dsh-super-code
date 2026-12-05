@@ -1371,7 +1371,7 @@ diff --git a/workflow.mjs b/workflow.mjs
 +    assert(manifest.build?.inputDigest&&manifest.build?.outputDigest,'Missing build identity');
 +    return {status:'passed',path,sha256:createHash('sha256').update(readFileSync(path)).digest('hex'),checks:manifest.checks};
 +  }
-@@ -106,0 +118,27 @@
+@@ -106,0 +118,28 @@
 +/** Keep a version on one worker. Native macOS cases also share one foreground desktop. */
 +export function unixCaseLanes(platform, cases, jobs) {
 +  if (jobs === 1 || cases.some(row => row.dependsOn?.length)) return [cases];
@@ -1392,6 +1392,7 @@ diff --git a/workflow.mjs b/workflow.mjs
 +
 +const lifecycleDrivers = new Set(['drivers/web-unix.mjs', 'drivers/desktop-macos.mjs', 'drivers/web-windows.mjs', 'drivers/desktop-windows.mjs', 'drivers/next-windows.mjs']);
 +const uiDependencies = new Map([
++  ['desktop-directory.mjs', new Set(['desktop-directory.mjs','drivers/directory-scenario.mjs','drivers/ui-unix.mjs','drivers/settings-scenario.mjs','drivers/settings-observer.mjs','drivers/appearance-scenario.mjs','drivers/ui-process.mjs','drivers/desktop-quit.mjs','drivers/desktop-quit.ps1'])],
 +  ['desktop-appearance.mjs', new Set(['desktop-appearance.mjs','drivers/ui-unix.mjs','drivers/settings-scenario.mjs','drivers/settings-observer.mjs','drivers/appearance-scenario.mjs','drivers/ui-process.mjs','drivers/desktop-quit.mjs','drivers/desktop-quit.ps1'])],
 +  ['drivers/settings-unix.mjs', new Set(['drivers/settings-unix.mjs', 'drivers/ui-unix.mjs', 'drivers/ui-process.mjs', 'drivers/settings-scenario.mjs', 'drivers/settings-observer.mjs'])],
 +  ['drivers/workflows-unix.mjs', new Set(['drivers/workflows-unix.mjs', 'drivers/ui-unix.mjs', 'drivers/ui-process.mjs', 'drivers/settings-observer.mjs', 'drivers/workflows-scenario.mjs', 'drivers/workflows-model.mjs', 'drivers/workflows-files.mjs', 'drivers/verify-installed-archive.py'])],
@@ -1399,14 +1400,14 @@ diff --git a/workflow.mjs b/workflow.mjs
 +const uiFiles = new Set([...uiDependencies.values()].flatMap(files => [...files]));
 +const windowsLifecycleFiles = new Set(['windows-queue.mjs', 'windows-inputs.mjs', 'ConsoleChild.cs', 'ConsoleChild.ps1', 'continue-next-directory-r2.ps1', 'lifecycle-fixture-windows.mjs']);
 +
-@@ -109 +147 @@
+@@ -109 +148 @@
 -  const shared = new Set(['run.mjs','run-batch.mjs','catalog.mjs','events.mjs','timing.mjs','scheduler.mjs','workflow.mjs','preflight.mjs']);
 +  const shared = new Set(['run.mjs','run-batch.mjs','host-leases.mjs','summary.mjs','catalog.mjs','events.mjs','timing.mjs','scheduler.mjs','workflow.mjs','preflight.mjs']);
-@@ -114,0 +153,3 @@
+@@ -114,0 +154,3 @@
 +    if (name === 'queue-evidence.mjs') return !!row.queueRequirements;
 +    if (name === 'upstream-evidence.mjs') return !!row.upstreamRequirements;
 +    if (['component-evidence.mjs','component-inventory.py','component-sources.json'].includes(name)) return !!row.componentsRequirements;
-@@ -117 +158,12 @@
+@@ -117 +159,12 @@
 -    if (row.execution === 'remote') return name.startsWith('remote/') || name === 'cleanup-success.mjs';
 +    if (row.execution === 'remote') return name.startsWith('remote/') || ['cleanup-success.mjs','desktop-host.mjs','desktop-package.mjs'].includes(name);
 +    if (row.execution === 'lifecycle') {
@@ -1420,7 +1421,7 @@ diff --git a/workflow.mjs b/workflow.mjs
 +      if (name === 'worker.mjs' || name === 'lifecycle-fixture.mjs') return row.platform !== 'win32';
 +      if (name === 'linux-pool.mjs' || name === 'export-volume.py') return row.platform === 'linux';
 +    }
-@@ -130,0 +183,16 @@
+@@ -130,0 +184,16 @@
 +
 +/** Reuse candidate-bound, hash-verified source results without dispatching a host. */
 +export function sourceRequirementEvidence(row, source) {
@@ -1495,13 +1496,14 @@ diff --git a/catalog.mjs b/catalog.mjs
 + const current=suite.cases.filter(row=>!isRetired(row)).map(row=>({...row,group:row.group??'lifecycle',execution:row.execution??'lifecycle',history:[]}));
 @@ -5,0 +55 @@
 +  if(isRetired(original))continue;
-@@ -12,0 +63,25 @@
+@@ -12,0 +63,26 @@
 +  if(original.group==='settings' && ['darwin','linux'].includes(original.platform) && suite.versions.includes(original.version)){
 +   historical.push({id:original.id,group:'settings',platform:original.platform,version:original.version,channel:'web',execution:'lifecycle',driver:'drivers/settings-unix.mjs',history:[history]});
 +   continue;
 +  }
 +  if(original.id==='main-full-20261125--gap-native-ui-history'){
 +   for(const desktop of current.filter(row=>['darwin','win32'].includes(row.platform)&&row.channel?.startsWith('desktop-'))) historical.push({...desktop,id:desktop.id+'-appearance',group:'native-ui',driver:'desktop-appearance.mjs',history:[],parentRequirement:original.id,completionCriteria:'在官方原生窗口操作中英文明暗主题，关闭重开及冷重启后状态正确，正常退出；仅覆盖该登记平台/版本'});
++   for(const desktop of current.filter(row=>row.platform==='darwin'&&row.channel?.startsWith('desktop-'))) historical.push({...desktop,id:desktop.id+'-directory',group:'native-ui',driver:'desktop-directory.mjs',history:[],parentRequirement:original.id,completionCriteria:'通过真实macOS目录选择框取消/选择中文空格目录，重复选择不新增条目，冷重启保存、移除恢复与正常退出；要求已有辅助功能权限'});
 +  }
 +  if(original.id==='main-full-20261125--workflows' && suite.versions.includes('0.2.2-rc.5')){
 +   historical.push({id:original.id,group:'workflows',platform:'darwin',version:'0.2.2-rc.5',channel:'web',execution:'lifecycle',driver:'drivers/workflows-unix.mjs',browser:true,history:[history]});
@@ -2489,7 +2491,7 @@ diff --git a/drivers/ui-unix.mjs b/drivers/ui-unix.mjs
 new file mode 100644
 --- /dev/null
 +++ b/drivers/ui-unix.mjs
-@@ -0,0 +1,251 @@
+@@ -0,0 +1,252 @@
 +import assert from 'node:assert/strict';
 +import { createRequire } from 'node:module';
 +import { pathToFileURL } from 'node:url';
@@ -2657,7 +2659,7 @@ new file mode 100644
 +  page.on('websocket', socket => socket.on('socketerror', error => result.connectionErrors.push({ path: new URL(socket.url()).pathname, error: clean(String(error)) })));
 +  page.on('requestfailed', request => result.requestFailures.push({ path: new URL(request.url()).pathname, failure: request.failure()?.errorText }));
 +  if (!desktop) await page.goto(api.origin);
-+  await scenario.verify({ page, task, result, rpc, restart: async()=>{
++  await scenario.verify({ page, task, result, rpc, hostPid:()=>child.pid, restart: async()=>{
 +    assert(desktop, 'Only the Desktop appearance scenario requests a restart');
 +    await browser.close();browser=undefined;await stopHost();
 +    await start();browser=await chromium.connectOverCDP('http://127.0.0.1:'+port);
@@ -2687,7 +2689,6 @@ new file mode 100644
 +  if(exit.forced)result.forcedCleanup=true;
 +  result.hostExits.push(exit);
 +  await portFree(); exit.portReleased = true;
-+  exit.dispose = JSON.parse(await readFile(join(task, 'Dispose.json'), 'utf8'));
 +  let groupAlive = true;
 +  if (process.platform === 'win32') {
 +    const output=await run('C:/SuperCodeTools/PowerShell7/pwsh.exe',['-NoProfile','-NonInteractive','-Command',"Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -eq $env:SC_EXECUTABLE } | Select-Object -ExpandProperty ProcessId"],{windowsHide:true,timeout:10000});groupAlive=output.stdout.trim()!=='';
@@ -2695,7 +2696,9 @@ new file mode 100644
 +  if (process.platform !== 'win32') try { process.kill(-child.pid, 0); } catch (error) { if (error.code !== 'ESRCH') throw error; groupAlive = false; }
 +  exit.processGroupGone = !groupAlive;
 +  child = undefined;
-+  assert.deepEqual([exit.processGroupGone, exit.code, exit.signal, exit.dispose.completed, exit.forced, !!exit.quitError], [true, 0, null, true, false, false], 'Host lifecycle failed');
++  try { exit.dispose = JSON.parse(await readFile(join(task, 'Dispose.json'), 'utf8')); }
++  catch (error) { if (error.code !== 'ENOENT') throw error; exit.disposeMissing = true; }
++  assert.deepEqual([exit.processGroupGone, exit.code, exit.signal, exit.dispose?.completed, exit.forced, !!exit.quitError], [true, 0, null, true, false, false], 'Host lifecycle failed');
 +}
 +
 +async function finish() {
@@ -4599,7 +4602,7 @@ diff --git a/desktop-appearance.test.mjs b/desktop-appearance.test.mjs
 new file mode 100644
 --- /dev/null
 +++ b/desktop-appearance.test.mjs
-@@ -0,0 +1,40 @@
+@@ -0,0 +1,41 @@
 +import test from 'node:test';
 +import assert from 'node:assert/strict';
 +import {readFileSync} from 'node:fs';
@@ -4613,8 +4616,9 @@ new file mode 100644
 + const cases=[{id:'mac',version:'0.2.2-rc.5',platform:'darwin',channel:'desktop-latest',desktopArchiveSha256:'official'}, {id:'windows',version:'0.2.2-rc.5',platform:'win32',channel:'desktop-latest',executable:'official.exe'}, {id:'next',version:'0.2.2-rc.5',platform:'win32',channel:'next'}, {id:'removed',version:'0.2.2-alpha.2',platform:'darwin',channel:'desktop-old'}];
 + const suite={versions:['0.2.2-rc.5'],retiredVersions:['0.2.2-alpha.2'],excludedChannels:['next'],cases,historicalCases:[{id:'main-full-20261125--gap-native-ui-history'}],historicalManifest:{path:'old'}};
 + const catalog=catalogFor(suite),children=catalog.filter(row=>row.parentRequirement);
-+ assert.deepEqual(children.map(row=>row.id),['mac-appearance','windows-appearance']);assert.equal(children[0].desktopArchiveSha256,'official');assert.equal(children[1].executable,'official.exe');
-+ assert(children.every(row=>row.driver==='desktop-appearance.mjs'&&row.execution==='lifecycle'&&!row.history.length));
++ assert.deepEqual(children.map(row=>row.id),['mac-appearance','windows-appearance','mac-directory']);assert.equal(children[0].desktopArchiveSha256,'official');assert.equal(children[1].executable,'official.exe');
++ assert(children.every(row=>row.execution==='lifecycle'&&!row.history.length));
++ assert.deepEqual(children.map(row=>row.driver),['desktop-appearance.mjs','desktop-appearance.mjs','desktop-directory.mjs']);
 + assert.equal(catalog.find(row=>row.id===suite.historicalCases[0].id).execution,'unavailable');
 +});
 +test('Windows appearance uploads resolve the actual static module import tree in the guest',()=>{
@@ -4651,7 +4655,7 @@ new file mode 100644
 +import {openSettings,openTools,handleAccountSetup} from './settings-scenario.mjs';
 +
 +// Reopen a closed Settings dialog or recover a renderer reload; never repeat a settings write.
-+async function settingsNavigation(page, action) {
++export async function settingsNavigation(page, action) {
 +  const recoveries=[];
 +  for(let attempt=0;;attempt++){
 +    let documentChanged=false;
@@ -4746,7 +4750,7 @@ diff --git a/drivers/desktop-quit.mjs b/drivers/desktop-quit.mjs
 new file mode 100644
 --- /dev/null
 +++ b/drivers/desktop-quit.mjs
-@@ -0,0 +1,59 @@
+@@ -0,0 +1,71 @@
 +import assert from 'node:assert/strict';
 +import {join} from 'node:path';
 +const welcomeWatchers=new WeakMap();
@@ -4784,7 +4788,19 @@ new file mode 100644
 +}
 +export async function quitDesktop({runtime,port,pid,chromium,run,root}) {
 +  if(process.platform==='darwin'){
-+    const script='ObjC.import("AppKit"); function run(argv) { const app=$.NSRunningApplication.runningApplicationWithProcessIdentifier(Number(argv[0])); if(!app || ObjC.unwrap(app.executableURL.path)!==argv[1]) throw Error("Owned Desktop identity differs"); if(!app.terminate) throw Error("Desktop rejected termination request"); return JSON.stringify({pid:Number(argv[0]),action:"owned-application-quit-event"}); }';
++    const script=`ObjC.import("AppKit"); function run(argv) {
++      const pid=Number(argv[0]),app=$.NSRunningApplication.runningApplicationWithProcessIdentifier(pid);
++      if(!app || ObjC.unwrap(app.executableURL.path)!==argv[1]) throw Error("Owned Desktop identity differs");
++      const process=Application("System Events").applicationProcesses.whose({unixId:pid})[0];
++      process.frontmost=true;
++      const name=ObjC.unwrap(app.localizedName);
++      const menu=process.menuBars[0].menuBarItems().find(item=>item.name()===name);
++      if(!menu) throw Error("Owned Desktop application menu is unavailable: "+name);
++      const items=menu.menus[0].menuItems();
++      const item=items.find(item=>["Quit "+name,"退出 "+name,"退出"+name].includes(item.name()));
++      if(!item) throw Error("Owned Desktop Quit menu is unavailable");
++      const label=item.name();item.click();return JSON.stringify({pid,action:"owned-application-quit-menu",label});
++    }`;
 +    const result=await run('/usr/bin/osascript',['-l','JavaScript','-e',script,String(pid),runtime.desktop],{timeout:15000});
 +    return JSON.parse(result.stdout);
 +  }
@@ -5021,3 +5037,163 @@ new file mode 100644
 + const report={activeAttempt:{id:'live'},workflow:{source:{status:'passed'},tasks:[{id:'missing',dependsOn:[],completionCriteria:'verify file'},{id:'done',dependsOn:[]}]},cases:[{id:'done',status:'passed'}]};
 + const result=handoffSummary(report,'/run/Report.json');assert.equal(result.state,'running');assert.equal(result.outcome,'incomplete');assert.equal(result.totalRemaining,1);assert.equal(result.items[0].id,'missing');assert.equal(result.items[0].kind,'task');assert.equal(result.items[0].action,'inspect-missing-record');assert.equal(result.items[0].completionCriteria,'verify file');
 +});
+diff --git a/desktop-directory.mjs b/desktop-directory.mjs
+new file mode 100644
+--- /dev/null
++++ b/desktop-directory.mjs
+@@ -0,0 +1,3 @@
++import {runUiScenario} from './drivers/ui-unix.mjs';
++import {verifyDirectoryPicker} from './drivers/directory-scenario.mjs';
++await runUiScenario({name:'native-directory',surface:'desktop',verify:verifyDirectoryPicker});
+diff --git a/desktop-directory.test.mjs b/desktop-directory.test.mjs
+new file mode 100644
+--- /dev/null
++++ b/desktop-directory.test.mjs
+@@ -0,0 +1,41 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {runInNewContext} from 'node:vm';
++import {quitDesktop} from './drivers/desktop-quit.mjs';
++import {executionFiles} from './workflow.mjs';
++
++// Execute the actual JXA request against an accessibility fixture. Never send native input.
++async function quitFixture({label='Quit DeepSeek Harness',menuName='DeepSeek Harness',executable='/official/DeepSeek Harness'}={}) {
++ const clicked=[];
++ const item=name=>({name:()=>name,click:()=>clicked.push(name)});
++ const owner={frontmost:false,menuBars:[{menuBarItems:()=>[
++  {name:()=> 'Apple',menus:[{menuItems:()=>[item('退出登录“admin”…'),item('Quit other app')]}]},
++  {name:()=>menuName,menus:[{menuItems:()=>[item('About DeepSeek Harness'),item(label)]}]},
++ ]}]};
++ const sandbox={ObjC:{import(){},unwrap:value=>value},$:{NSRunningApplication:{runningApplicationWithProcessIdentifier:pid=>{
++  assert.equal(pid,123);return {executableURL:{path:executable},localizedName:'DeepSeek Harness'};
++ }}},Application:name=>{assert.equal(name,'System Events');return {applicationProcesses:{whose:query=>{assert.equal(query.unixId,123);return [owner];}}};}};
++ let result,error;
++ try { result=await quitDesktop({runtime:{desktop:'/official/DeepSeek Harness'},pid:123,run:async(file,args)=>{
++  assert.equal(file,'/usr/bin/osascript');assert.deepEqual(args.slice(0,3),['-l','JavaScript','-e']);
++  return {stdout:runInNewContext(args[3]+';run('+JSON.stringify(args.slice(4))+')',sandbox)};
++ }}); } catch (caught) {error=caught;}
++ return {clicked,result,error};
++}
++
++test('Desktop quit selects the owned application menu and never the Apple logout item',{skip:process.platform!=='darwin'},async()=>{
++ for(const label of ['Quit DeepSeek Harness','退出 DeepSeek Harness','退出DeepSeek Harness']){
++  const {clicked,result,error}=await quitFixture({label});assert.ifError(error);assert.deepEqual(clicked,[label]);assert.equal(result.pid,123);assert.equal(result.label,label);
++ }
++});
++test('Desktop quit refuses another executable, missing app menu and unrelated quit labels',{skip:process.platform!=='darwin'},async()=>{
++ for(const options of [{executable:'/another/app'},{menuName:'Another app'},{label:'退出登录“admin”…'},{label:'Quit another app'}]){
++  const {clicked,error}=await quitFixture(options);assert(error);assert.deepEqual(clicked,[]);
++ }
++});
++test('directory receipts include shared native dependencies and do not invalidate unrelated settings for directory-only changes',()=>{
++ const files=['desktop-directory.mjs','desktop-appearance.mjs','drivers/directory-scenario.mjs','drivers/appearance-scenario.mjs','drivers/ui-unix.mjs','drivers/settings-unix.mjs','drivers/settings-scenario.mjs','drivers/settings-observer.mjs','drivers/ui-process.mjs','drivers/desktop-quit.mjs'];
++ const identity=(driver,changed)=>executionFiles({driver,execution:'lifecycle',platform:'darwin'},Object.fromEntries(files.map(file=>[file,file===changed?'changed':'before'])));
++ for(const file of ['drivers/directory-scenario.mjs','drivers/appearance-scenario.mjs','drivers/ui-unix.mjs','drivers/desktop-quit.mjs'])assert.notDeepEqual(identity('desktop-directory.mjs'),identity('desktop-directory.mjs',file));
++ for(const driver of ['desktop-appearance.mjs','drivers/settings-unix.mjs'])assert.deepEqual(identity(driver),identity(driver,'drivers/directory-scenario.mjs'));
++});
+diff --git a/drivers/directory-scenario.mjs b/drivers/directory-scenario.mjs
+new file mode 100644
+--- /dev/null
++++ b/drivers/directory-scenario.mjs
+@@ -0,0 +1,101 @@
++import assert from 'node:assert/strict';
++import {mkdir,realpath,writeFile} from 'node:fs/promises';
++import {join} from 'node:path';
++import {execFile} from 'node:child_process';
++import {promisify} from 'node:util';
++import {openSettings,handleAccountSetup} from './settings-scenario.mjs';
++import {settingsNavigation} from './appearance-scenario.mjs';
++
++const run=promisify(execFile);
++const operatePanel=`on run argv
++tell application "System Events"
++ set owner to first application process whose unix id is (item 1 of argv as integer)
++ tell owner
++  set frontmost to true
++  repeat 150 times
++   if exists sheet 1 of window 1 then exit repeat
++   delay 0.1
++  end repeat
++  if not (exists sheet 1 of window 1) then error "Native directory sheet did not appear"
++  set panel to sheet 1 of window 1
++  set panelButtons to name of every button of panel
++  if item 2 of argv is "cancel" then
++   if exists button "Cancel" of panel then
++    click button "Cancel" of panel
++   else
++    click button "取消" of panel
++   end if
++  else
++   keystroke "g" using {command down, shift down}
++   repeat 100 times
++    if exists sheet 1 of panel then exit repeat
++    delay 0.1
++   end repeat
++   set locationSheet to sheet 1 of panel
++   set value of text field 1 of locationSheet to item 3 of argv
++   key code 36
++   repeat 100 times
++    if not (exists sheet 1 of panel) then exit repeat
++    delay 0.1
++   end repeat
++   if exists button "Open" of panel then
++    click button "Open" of panel
++   else
++    click button "打开" of panel
++   end if
++  end if
++  repeat 100 times
++   if not (exists sheet 1 of window 1) then exit repeat
++   delay 0.1
++  end repeat
++  if exists sheet 1 of window 1 then error "Native directory sheet did not close"
++  return panelButtons
++ end tell
++end tell
++end run`;
++
++async function openConnection(page,result) {
++ await handleAccountSetup(page,result);
++ result.settingsNavigation??=[];
++ result.settingsNavigation.push(...await settingsNavigation(page,async()=>{
++  await openSettings(page);
++  await page.getByRole('button',{name:/^(Super Code|Super Code 模式)$/,exact:true}).click();
++  await page.getByRole('button',{name:/^(Connection|连接)$/,exact:true}).click();
++ }));
++}
++
++export async function verifyDirectoryPicker({page,task,result,rpc,hostPid,restart}) {
++ assert.equal(process.platform,'darwin');assert(page.url().startsWith('dsh-app:'));
++ await openConnection(page,result);
++ const before=(await rpc('superCodeConnection/readConfig')).configuration;
++ const catalog=await rpc('superCodeConnection/directories');
++ const defaults=before.directoriesConfigured||before.allowedDirectories.length?before.allowedDirectories:catalog.items.filter(row=>row.workspace&&row.available).slice(0,32).map(row=>row.path);
++ await mkdir(join(task,'选择 中文目录'));const directory=await realpath(join(task,'选择 中文目录'));
++ result.directoryPicker=[];
++ const choose=async action=>{
++  const button=page.getByRole('button',{name:/^(Add directory|添加目录)$/,exact:true});await button.click();
++  const observation=await run('/usr/bin/osascript',['-e',operatePanel,'--',String(hostPid()),action,directory],{timeout:45000});
++  result.directoryPicker.push({action,buttons:observation.stdout.trim(),pid:hostPid()});
++  await page.waitForFunction(()=>!document.querySelector('.dsh-super-code-connection .sc-action-wait'));
++  if(action==='select')await page.locator('[data-connection-save=saved]').waitFor();
++ };
++ await choose('cancel');
++ assert.deepEqual((await rpc('superCodeConnection/readConfig')).configuration,before);
++ result.checks.push('取消真实macOS目录选择框后配置保持不变');
++ await choose('select');
++ const selected=(await rpc('superCodeConnection/readConfig')).configuration;
++ assert.deepEqual(selected,{...before,directoriesConfigured:true,allowedDirectories:[...defaults,directory],knownDirectories:[...before.knownDirectories,directory]});
++ await page.locator('.dsh-super-code-directory-list code').filter({hasText:directory}).waitFor();
++ result.checks.push('真实系统选择框返回中文及空格目录，UI与保存配置均记录准确路径');
++ await choose('select');assert.deepEqual((await rpc('superCodeConnection/readConfig')).configuration,selected);
++ result.checks.push('重复选择相同目录不新增授权或目录条目');
++ page=await restart();await openConnection(page,result);
++ assert.deepEqual((await rpc('superCodeConnection/readConfig')).configuration,selected);
++ await page.locator('.dsh-super-code-directory-list code').filter({hasText:directory}).waitFor();
++ result.checks.push('正常退出后冷启动，目录选择和授权仍保留');
++ await page.locator('.dsh-super-code-directory-row').filter({hasText:directory}).getByRole('button',{name:/^(Remove directory|移除目录): /}).click();
++ await page.locator('[data-connection-save=saved]').waitFor();
++ assert.deepEqual((await rpc('superCodeConnection/readConfig')).configuration,{...before,directoriesConfigured:true,allowedDirectories:defaults});
++ result.checks.push('移除本轮目录后仅保留初始默认目录，连接开关及其他配置不变');
++ await writeFile(join(task,'Native-directory.json'),JSON.stringify({events:result.directoryPicker,checks:result.checks},null,2));
++}

@@ -41,8 +41,8 @@
       "path": "references/implemented-scenarios.md",
       "before": null,
       "beforeLines": 0,
-      "after": "3a4394a5a1d5a92066e38b5a672be6c7597d071946a7723d93ec9b006ab0d41f",
-      "afterLines": 63
+      "after": "1185ea70388f41c58ce5114c737f336129a1272d62d75092e64c97726b5da672",
+      "afterLines": 65
     }
   ],
   "baseNote": "automated-acceptance base recovered by reversing the two documented additions"

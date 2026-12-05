@@ -32,3 +32,5 @@ node scripts/acceptance/integration/support-scope.mjs --root /外层/source/comp
 原生外观专项与设置、工作流共用生命周期；相关驱动、Windows依赖上传及PID退出校验包含在补丁中。Skill通用入口保留在 `references/implemented-runner.md`，专项细节放到 `references/implemented-scenarios.md`，按所选场景读取。实际验证结果与未通过条件见 `docs/testing/Maintainability-native-appearance.md`。
 
 真实 SSH 专项的持久服务池及退出校验也包含在补丁中。镜像保持不变，密钥、脚本和项目按轮次外置；复用记录及限制见 `docs/testing/Maintainability-ssh-reuse.md`。
+
+macOS 原生目录选择子场景、精确退出菜单选择和缺失清理收据的诊断也包含在补丁中。相关自动检查通过，真实目录完整流程及新退出方式仍未通过，恢复条件见 `docs/testing/Maintainability-native-directory.md`；不要用旧外观记录代替修改后的生命周期验证。

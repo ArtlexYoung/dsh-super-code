@@ -103,16 +103,16 @@
     {
       "path": "workflow.mjs",
       "before": "8f3960938f59f8991a8955f17fe494f4c6e94e5fde825f450ed6be0bd64ed50d",
-      "after": "f69daf431438c88cd879ef21dbf472077c78a92c50e94f0b2b504a21f49c260a",
+      "after": "9b400832afe9ab111991a22ea0461ead71c3f22be58d6834e48f591a7a0927b2",
       "beforeLines": 130,
-      "afterLines": 198
+      "afterLines": 199
     },
     {
       "path": "catalog.mjs",
       "before": "27dd62264e9130a4d5e623871b004616ad676187cd31d1b93eb125b51bdb6fd5",
-      "after": "9ee617fd2a430d458624fc70df5daa9b512065755d1db719adc318cea20f6ffa",
+      "after": "a93fe8797ff6882475c3d57b7e1b5c0f1efc17a9d2ff6c6adfe29a386a7c76be",
       "beforeLines": 24,
-      "afterLines": 99
+      "afterLines": 100
     },
     {
       "path": "mobile/host-identity.mjs",
@@ -250,9 +250,9 @@
     {
       "path": "drivers/ui-unix.mjs",
       "before": null,
-      "after": "2a0d0983d50b43e66dd912e5d4cc8eff42ea6d11156d63cecbceb51a2a52a2c4",
+      "after": "b50b2bde7c409285fdae11cdbf83fc2271df2c7e5ad6f01f7528547d038cda72",
       "beforeLines": 0,
-      "afterLines": 251
+      "afterLines": 252
     },
     {
       "path": "drivers/workflows-unix.mjs",
@@ -487,22 +487,22 @@
       "path": "desktop-appearance.test.mjs",
       "before": null,
       "beforeLines": 0,
-      "after": "758d51464db1e7e92810a8be17575b968c5ba1bee7c797e46a0d9780b3b24834",
-      "afterLines": 40
+      "after": "5d8cf39eef923ea7f04e578b46140a22fc5a15c4c09ade2090bdb572901011fa",
+      "afterLines": 41
     },
     {
       "path": "drivers/appearance-scenario.mjs",
       "before": null,
       "beforeLines": 0,
-      "after": "d3e098fd7875167a76f11325ef297093e3176d6da13b006321f1661670b69db7",
+      "after": "85d7ce0799cd72e275c9379328a5d0738242894d3e65924a5da63999278ec413",
       "afterLines": 97
     },
     {
       "path": "drivers/desktop-quit.mjs",
       "before": null,
       "beforeLines": 0,
-      "after": "3705f8647fab2e177f30262b65fd26fc981ce06947a0769907bf0177f588fd6d",
-      "afterLines": 59
+      "after": "1023f86fa246a5c9cba4ffaaa0fcdaecef6189a3250648f9eebe41579597285c",
+      "afterLines": 71
     },
     {
       "path": "drivers/desktop-quit.ps1",
@@ -545,6 +545,27 @@
       "beforeLines": 0,
       "after": "f8429acea048c22e003cdd8ebd40fdfb2b7704d7862af5efa51b95bed4d89324",
       "afterLines": 39
+    },
+    {
+      "path": "desktop-directory.mjs",
+      "before": null,
+      "beforeLines": 0,
+      "after": "c72e737cc9915b0580e1b024b7ef5e437b68a7b2e207c00942047e90663be5df",
+      "afterLines": 3
+    },
+    {
+      "path": "desktop-directory.test.mjs",
+      "before": null,
+      "beforeLines": 0,
+      "after": "00f0b17723fcd392a0407b761c77793746ab4ca17c3c9e2673aeaeec825a58d2",
+      "afterLines": 41
+    },
+    {
+      "path": "drivers/directory-scenario.mjs",
+      "before": null,
+      "beforeLines": 0,
+      "after": "7c77672a1d4c128e8be1fa2132ff74aa642ad701d5ebbf39f7bdedabdac5ddfe",
+      "afterLines": 101
     }
   ],
   "baseNote": "mobile/queue.mjs base reconstructed from saved snapshot by reversing the documented initial lease hook"

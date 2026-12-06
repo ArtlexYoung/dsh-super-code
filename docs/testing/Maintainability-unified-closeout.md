@@ -30,9 +30,9 @@ Windows ARM64 首轮预检发现原 QEMU 挂载为空，17 项受阻。已核对
 
 只读检查确认来宾 C 盘剩余 2,410,557,440 字节，可以同时容纳一份 1 GiB 测试文件和一份同目录的原子写入临时文件。原目录的第二次执行沿用 15 项，只重试大文件保存和执行待办 Desktop，用时 408.806 秒，两项均通过，虚拟机再次正常关机。报告保留首次失败、第二次结果及各自的收尾证据。
 
-当前用例报告 `Current-Report-complete.json`、统一报告 `Unified-Report-latest.json`、历史适用性登记 `Historical-applicability-go-automatic-reconnect.json` 位于设计目录 `evidence/Unified-closeout/`。65 项当前用例全部通过。105 项历史定义加一项 Windows ARM64 派生场景共 106 项，其中 50 项通过、33 项受阻、11 项待验、7 项保留历史记录、5 项排除。距离完整通过还差 44 项。用原运行的 `handoff` 查看失败和恢复条件，用 `run` 续跑。
+当前用例报告 `Current-Report-complete.json`、统一报告 `Unified-Report-latest.json`、历史适用性登记 `Historical-applicability-go-web-shortcuts.json` 位于设计目录 `evidence/Unified-closeout/`。65 项当前用例全部通过。105 项历史定义加一项 Windows ARM64 派生场景共 106 项，其中 50 项通过、33 项受阻、10 项待验、1 项失败、7 项保留历史记录、5 项排除。距离完整通过还差 44 项。用原运行的 `handoff` 查看失败和恢复条件，用 `run` 续跑。
 
-33 项受阻涉及 Windows x64、Intel Mac、实体手机和 iOS、真实模型、SSH 文件挂载、独立客户端或升级候选，以及工作台性能的 CPU 条件。Windows ARM64 已通过 26 条 Desktop 基础断言，其中 22 条与历史 AMD64 证据逐字相同。历史 AMD64 项仍需相同架构的实测。11 项待验包含移动客户端专项、原回归总项和剩余清理核对。117 条原回归要求中，91 条已关联本轮验证过的原测试入口。先核对了 6 条分发要求，3 条通过、3 条部分通过。待补的是 Windows 来宾实际首次解包及并发恢复、运行产物脱敏收据和移出功能清单对应。逐项证据见 `Historical-117-package-review.json`。
+33 项受阻涉及 Windows x64、Intel Mac、实体手机和 iOS、真实模型、SSH 文件挂载、独立客户端或升级候选，以及工作台性能的 CPU 条件。Windows ARM64 已通过 26 条 Desktop 基础断言，其中 22 条与历史 AMD64 证据逐字相同。历史 AMD64 项仍需相同架构的实测。10 项待验包含移动客户端专项、原回归总项和剩余清理核对。117 条原回归要求中，91 条已关联本轮验证过的原测试入口。先核对了 6 条分发要求，3 条通过、3 条部分通过。待补的是 Windows 来宾实际首次解包及并发恢复、运行产物脱敏收据和移出功能清单对应。逐项证据见 `Historical-117-package-review.json`。
 
 此前已核对两版 macOS ARM64 及新版 Windows ARM64 的官方 Desktop 外观和两版 macOS 的系统目录选择，5 项共 28 条界面断言、15 次正常退出。原生界面总项还缺 Windows x64 可见官方 Desktop 的语言、主题和目录框测试。既有证据见 `Historical-native-ui-crosswalk.json`。
 
@@ -46,9 +46,15 @@ Windows ARM64 目录补验使用 `--only=win32-desktop-latest-directory`。第�
 
 另外核对了两条历史清理汇总。旧 Windows x64 有 29 个临时路径的清理收据，本轮相同两版 Windows Web 与新版 Desktop 有 ARM64 私有缓存回收和虚拟机关机收据，x64 复验仍受设备条件限制。Go SSH 定向补验前后，原工作区 9 个受保护文件及 Git 暂存区摘要一致。剩余清理总项还需核对历史真实模型槽的适用条件以及各轮资源的归属。记录见 `Historical-remaining-cleanup-review.json` 和 `Historical-worktree-cleanup-protection.json`。
 
-AA 冷记忆、Relay 精简历史与审批、Go SSH 自动恢复已有统一队列通过记录。Go 同 ID 宿主隔离和 Web 快捷入口仍需在本轮登记的 APK 上复验。三个模拟设备总项还要求真实模型及各自的会话与文件行为。核对记录见 `Historical-mobile-behavior-crosswalk.json`。
+AA 冷记忆、Relay 精简历史与审批、Go SSH 自动恢复已有统一队列通过记录。Go 同 ID 宿主隔离尚待验证。手机 Web 快捷入口已接入统一入口并实跑四轮，结果见下一节。三个模拟设备总项还要求真实模型及各自的会话与文件行为。核对记录见 `Historical-mobile-behavior-crosswalk.json`。
 
 Go SSH 专项首次把系统上下文消息计作重复提交。更正后，第二轮验证了原会话自动恢复，但默认沙箱拒绝追加测试文件。第三轮在恢复后通过手机界面批准一次写入，以实际文件和事件计数核对副作用。此次使用登记的 Go APK、Android ARM64 模拟器、Linux rc.5 官方 Web 宿主和受控模型。Go 在后台停留 40.071 秒后返回原会话。宿主冷重启更换 PID 和启动凭据，原 Go 进程自动收到新回复，文件恰好增加一行。统一入口耗时 104.106 秒，正常关闭宿主、模拟器和端口，再执行同一命令时沿用原收据。三轮证据见 `Historical-go-automatic-reconnect.json`。61 项相关框架检查通过，118 个执行器文件及 6 个 Skill 文件的补丁已重放核对。
+
+## Go SSH 手机 Web 快捷入口
+
+使用本轮登记的 Go APK `17faa742…`、Android ARM64 模拟器和官方 Linux rc.5 Web 宿主。两轮出现预览确认，点按 “Continue” 后进入 Harness 首页。第三轮再次切换时没有预览确认，也进入首页。第四轮两次均在没有预览确认时直达原会话，且任务面板显示同一请求，记忆面板可以打开。随后从原生插件设置点按 “Set up on the web”，Web 打开了此前的会话页，未显示 Super Code 插件详情。手机面板历史项获得部分覆盖，原生插件快捷入口及预览确认后的导航仍需通过。
+
+四轮均核对了宿主正常退出、测试端口释放、临时 AVD 删除和共享 SDK 保留。前两轮从 Web 返回原生时还遇到驱动问题，原失败和修正后的证据均保留。每轮的候选、APK、执行输入、界面动作、原始收据和清理摘要见 `Historical-go-web-shortcuts.json`。58 项相关框架检查通过，119 个执行器文件和 6 个 Skill 文件的补丁已重放核对。
 
 ## 恢复、宿主和用量
 

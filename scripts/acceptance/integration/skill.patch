@@ -192,7 +192,7 @@ diff --git a/references/implemented-scenarios.md b/references/implemented-scenar
 new file mode 100644
 --- /dev/null
 +++ b/references/implemented-scenarios.md
-@@ -0,0 +1,81 @@
+@@ -0,0 +1,87 @@
 +# 已实现专项：按所选场景读取
 +
 +通用候选、运行、恢复与资源规则见[统一入口](implemented-runner.md)。下文只在选择对应专项或诊断该类失败时读取。
@@ -244,6 +244,12 @@ new file mode 100644
 +## Go SSH 后台返回与宿主冷重启
 +
 +`--only=mobile-followup-20261126--go-reconnect` 使用登记的 Go APK、同一规范 Linux rc.5 Web 宿主和版本锁。Go 退到后台 40 秒后返回，保持原应用进程，不点重连或重新选会话，用实际聊天发送并显示新回复。宿主冷重启时确认旧 DSH 正常退出、新 PID 就绪，再检查原 Go 进程和原会话是否自动恢复。用正常手机审批执行一次工作区内的测试写入，并核对事件和实际文件。记录 APK 摘要、是否更换启动凭据和清理收据，凭据值留在私有运行环境。普通重连场景强制停止再启动 App，证据仅覆盖重开恢复。
++
++## Go SSH 原生快捷入口
++
++`--only=remaining-acceptance-20261126--ssh-phone-native-and-web` 使用登记的 Go APK 与同一规范 Linux rc.5 Web 宿主。分别从原生会话两次点按 “Switch to Web”，核对目标会话名称和宿主已记录的请求，并检查任务和记忆面板。首次打开出现 “Preview Notice” 时，在界面点按 “Continue” 后继续核对同一目标。两次动作之间可经原生抽屉选回原会话。最后从原生 Super Code 设置点按 “Set up on the web”，检查 Web 插件页的名称及安装版本。
++
++每个快捷入口写入 `Go-web-shortcuts.ndjson`，并保存界面快照和动作记录。到达首页、留在另一会话或缺少目标特征时，该步骤失败。Web 端的手动导航不能证明快捷入口有效。仅当界面实际出现并确认预览时，才计入预览确认覆盖。清理通过与功能结果分别记录。
 +
 +## AA 审批未显示
 +

@@ -110,9 +110,9 @@
     {
       "path": "catalog.mjs",
       "before": "27dd62264e9130a4d5e623871b004616ad676187cd31d1b93eb125b51bdb6fd5",
-      "after": "676331f5f9059ae371d782f02eb9f631896e94f0bd7ef3801e2e858fe3746596",
+      "after": "c1646d4a1a8570a951245d1600289efecfa8170c3f16cb78dacf2415010583c2",
       "beforeLines": 24,
-      "afterLines": 109
+      "afterLines": 113
     },
     {
       "path": "mobile/host-identity.mjs",
@@ -382,15 +382,15 @@
       "path": "mobile/case-modules.mjs",
       "before": "c735dd95ce18a66faed7469723e37266ed0db58227c78258bf4d3af9f2643672",
       "beforeLines": 11,
-      "after": "bf31e2b23fdb8d4b2749b00243156bfdeac29bf607cef766ba67372725509c95",
-      "afterLines": 14
+      "after": "db37a68aed904f4f62ce9e5323b59ab315696b7687a7697c110dd36cc5a6d83f",
+      "afterLines": 15
     },
     {
       "path": "mobile/cold-restart.test.mjs",
       "before": null,
       "beforeLines": 0,
-      "after": "630970d8630920e33d4fd9bcbb6431420fecc80efba2b1929cf0666c1ec83778",
-      "afterLines": 75
+      "after": "a9a1e342d5b1688c1c42e6664e470a8541d2722effb9cc6b54d0fb5f868b0a57",
+      "afterLines": 87
     },
     {
       "path": "mobile/resources.test.mjs",
@@ -473,8 +473,8 @@
       "path": "mobile/mobile-cases.mjs",
       "before": "f357c934f5af7051bcbee9ae85b8882800633686ba534c349767b2ab3e3132a5",
       "beforeLines": 10,
-      "after": "1135fb590cd654df5f7520ff1e769f91feb6cc886e28650190de8b1e387093b4",
-      "afterLines": 12
+      "after": "7efcec4b35d423d7ef5d76e30840f7b6ded78bca0ab16e6700594c33b48e46bd",
+      "afterLines": 13
     },
     {
       "path": "desktop-appearance.mjs",
@@ -825,6 +825,13 @@
       "after": "80ae765c30ad8eec5b1ba092febc7394d81875a30c9a8da88366cac4f63fa16e",
       "beforeLines": 0,
       "afterLines": 131
+    },
+    {
+      "path": "mobile/case-go-web-shortcuts.mjs",
+      "before": null,
+      "after": "158d38b6d2a033c54c61a25e9420ba1853ea2a80f5dd5dc3593b252947b315a0",
+      "beforeLines": 0,
+      "afterLines": 111
     }
   ],
   "baseNote": "mobile/queue.mjs base reconstructed from saved snapshot by reversing the documented initial lease hook"

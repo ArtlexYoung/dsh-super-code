@@ -1899,7 +1899,7 @@ diff --git a/catalog.mjs b/catalog.mjs
 + const current=suite.cases.filter(row=>!isRetired(row)).map(row=>({...row,group:row.group??'lifecycle',execution:row.execution??'lifecycle',history:[]}));
 @@ -5,0 +55 @@
 +  if(isRetired(original))continue;
-@@ -12,0 +63,35 @@
+@@ -12,0 +63,39 @@
 +  if(original.group==='settings' && ['darwin','linux'].includes(original.platform) && suite.versions.includes(original.version)){
 +   historical.push({id:original.id,group:'settings',platform:original.platform,version:original.version,channel:'web',execution:'lifecycle',driver:'drivers/settings-unix.mjs',history:[history]});
 +   continue;
@@ -1923,6 +1923,10 @@ diff --git a/catalog.mjs b/catalog.mjs
 +  }
 +  if(original.id==='mobile-followup-20261126--go-reconnect' && !excludedChannels.has('go-ssh') && suite.versions.includes('0.2.2-rc.5')){
 +   historical.push({id:original.id,group:'mobile',platform:'android',version:'0.2.2-rc.5',channel:'go-ssh',execution:'mobile',driver:'mobile/runner.mjs',action:'goAutomaticReconnect',stage:'recovery',level:'官方 Web 宿主、登记的 Go APK、真实 Android 界面和受控模型',completionCriteria:'后台 40 秒返回及 DSH 冷重启后，Go 原进程自动回到同一会话，显示新回复，测试文件只追加一次，宿主与模拟器正常收尾',history:[history]});
++   continue;
++  }
++  if(original.id==='remaining-acceptance-20261126--ssh-phone-native-and-web' && !excludedChannels.has('go-ssh') && suite.versions.includes('0.2.2-rc.5')){
++   historical.push({id:original.id,group:'mobile',platform:'android',version:'0.2.2-rc.5',channel:'go-ssh',execution:'mobile',driver:'mobile/runner.mjs',action:'goWebShortcuts',level:'官方 Web 宿主、登记的 Go APK 与真实 Android 界面',completionCriteria:'从 Go 原生设置直达本轮插件详情，从原生会话首次及再次切到 Web 后直达同一会话，核对任务、记忆入口及宿主中的会话内容',history:[history]});
 +   continue;
 +  }
 +  const compactAction={'mobile-followup-20261126--compact-history':'compactHistory','remaining-acceptance-20261126--compact-live-approval':'compactLive'}[original.id];
@@ -4176,18 +4180,19 @@ new file mode 100644
 diff --git a/mobile/case-modules.mjs b/mobile/case-modules.mjs
 --- a/mobile/case-modules.mjs
 +++ b/mobile/case-modules.mjs
-@@ -3 +3,2 @@
+@@ -3 +3,3 @@
 -  settings: 'case-settings.mjs', memory: 'case-memory.mjs', reconnect: 'case-reconnect.mjs', globalMemory: 'case-aa-global-memory.mjs'
 +  settings: 'case-settings.mjs', memory: 'case-memory.mjs', reconnect: 'case-reconnect.mjs', globalMemory: 'case-aa-global-memory.mjs',
-+  goAutomaticReconnect: 'case-go-automatic-reconnect.mjs', compactHistory: 'case-compact-history.mjs', compactLive: 'case-compact-history.mjs'
-@@ -8,0 +10,2 @@
++  goAutomaticReconnect: 'case-go-automatic-reconnect.mjs', goWebShortcuts: 'case-go-web-shortcuts.mjs',
++  compactHistory: 'case-compact-history.mjs', compactLive: 'case-compact-history.mjs'
+@@ -8,0 +11,2 @@
 +  if (['globalMemory','goAutomaticReconnect'].includes(row.action)) modules.add('case-cold-restart.mjs');
 +  if (['compactHistory','compactLive'].includes(row.action))for(const name of ['compact-evidence.mjs','case-approval.mjs','case-cancel.mjs'])modules.add(name);
 diff --git a/mobile/cold-restart.test.mjs b/mobile/cold-restart.test.mjs
 new file mode 100644
 --- /dev/null
 +++ b/mobile/cold-restart.test.mjs
-@@ -0,0 +1,75 @@
+@@ -0,0 +1,87 @@
 +import test from 'node:test';
 +import assert from 'node:assert/strict';
 +import {mkdtemp, rm, writeFile, readFile} from 'node:fs/promises';
@@ -4248,6 +4253,18 @@ new file mode 100644
 + const hashes={'mobile/case-cold-restart.mjs':'restart','mobile/case-go-automatic-reconnect.mjs':'auto','mobile/case-reconnect.mjs':'relaunch'};
 + assert.deepEqual(executionFiles(row,hashes).map(([name])=>name),['mobile/case-cold-restart.mjs','mobile/case-go-automatic-reconnect.mjs']);
 + assert.deepEqual(executionFiles({...row,action:'reconnect'},hashes).map(([name])=>name),['mobile/case-reconnect.mjs']);
++});
++
++test('the historical Go Web shortcuts are callable independently of ordinary mobile settings',()=>{
++ const id='remaining-acceptance-20261126--ssh-phone-native-and-web';
++ const suite={cases:[],versions:['0.2.2-rc.5'],historicalCases:[{id}],historicalManifest:{path:'history'}};
++ const [row]=catalogFor(suite);
++ assert.deepEqual([row.id,row.execution,row.channel,row.action],[id,'mobile','go-ssh','goWebShortcuts']);
++ assert.equal(catalogFor({...suite,versions:[]})[0].execution,'unavailable');
++ assert.equal(catalogFor({...suite,excludedChannels:['go-ssh']})[0].execution,'unavailable');
++ const hashes={'mobile/case-go-web-shortcuts.mjs':'shortcuts','mobile/case-settings.mjs':'settings'};
++ assert.deepEqual(executionFiles(row,hashes).map(([name])=>name),['mobile/case-go-web-shortcuts.mjs']);
++ assert.deepEqual(executionFiles({...row,action:'settings'},hashes).map(([name])=>name),['mobile/case-settings.mjs']);
 +});
 +
 +test('the mobile queue enables only registered cold restart cases while holding the correct version lease',async t=>{
@@ -5177,8 +5194,9 @@ new file mode 100644
 diff --git a/mobile/mobile-cases.mjs b/mobile/mobile-cases.mjs
 --- a/mobile/mobile-cases.mjs
 +++ b/mobile/mobile-cases.mjs
-@@ -10,0 +11,2 @@
+@@ -10,0 +11,3 @@
 +export const goAutomaticReconnect=options=>perform('goAutomaticReconnect',options);
++export const goWebShortcuts=options=>perform('goWebShortcuts',options);
 +export const compactHistory=options=>perform('compactHistory',options),compactLive=options=>perform('compactLive',options);
 diff --git a/desktop-appearance.mjs b/desktop-appearance.mjs
 new file mode 100644
@@ -8864,4 +8882,120 @@ new file mode 100644
 +  const lines = (await readFile(join(root, 'phone-a/workspace/go-reconnect-marker.txt'), 'utf8')).split('\n');
 +  assert.deepEqual(lines, ['GO_COLD_READY', ''], 'The recovered turn must append exactly one line');
 +  return {sessionId, apkSha256, backgroundElapsedMs, background, restart, startupCredentialUnchanged, cold, markerWrites: 1};
++}
+diff --git a/mobile/case-go-web-shortcuts.mjs b/mobile/case-go-web-shortcuts.mjs
+new file mode 100644
+--- /dev/null
++++ b/mobile/case-go-web-shortcuts.mjs
+@@ -0,0 +1,111 @@
++import assert from 'node:assert/strict';
++import {appendFile} from 'node:fs/promises';
++import {join} from 'node:path';
++import {root, runtime, transport} from './config.mjs';
++import {capture, choose, edits, events, label, matches, nodes, openDrawer, pause, scrollTo, see, session, title, ui, waitFor} from './case-session.mjs';
++import {rpcFor} from './rpc.mjs';
++
++export async function goWebShortcuts() {
++  assert.equal(transport, 'go-ssh');
++  assert.match(runtime.apkSha256, /^[a-f0-9]{64}$/);
++  const rpc = await rpcFor('phone-a');
++  const inventory = await rpc('pluginManager/listBundles');
++  const plugin = (Array.isArray(inventory) ? inventory : inventory.bundles).find(row => row.name === 'dsh-super-code');
++  assert(plugin?.installed && plugin.enabled, 'Installed Super Code bundle absent');
++  const id = await session();
++  const sessionTitle = await title();
++  const history = await events();
++  const input = history.find(row => row.type === 'user/message' && row.data.source?.kind === 'user');
++  const prompt = input?.data.content.find(block => block.type === 'text')?.text;
++  assert(prompt && history.some(row => row.type === 'turn/end' && row.data.reason.kind === 'completed'), 'Seed session history is missing');
++
++  const progress = join(root, 'Go-web-shortcuts.ndjson');
++  const results = [];
++  async function record(result) {
++    results.push(result);
++    await appendFile(progress, JSON.stringify(result) + '\n', {mode: 0o600});
++    await capture(result.name);
++  }
++
++  async function observe(name, target) {
++    const deadline = performance.now() + 26000;
++    let consent = 'not-shown';
++    do {
++      await ui('snapshot');
++      if (target()) {
++        await record({name, passed: true, consent});
++        return true;
++      }
++      if (consent === 'not-shown' && matches('Preview Notice').length && matches('Continue').some(node => node.clickable === 'true')) {
++        await choose('Continue');
++        consent = 'accepted';
++      }
++      await pause(200);
++    } while (performance.now() < deadline);
++    const homeVisible = matches('Into the Unknown').length > 0 || (matches('Choose workspace').length > 0 && matches('Send message').length > 0);
++    await record({name, passed: false, consent, homeVisible, webVisible: matches('Chats and workspaces').length > 0});
++    return false;
++  }
++
++  const isSession = () => matches('Session hierarchy').length > 0
++    && nodes.some(node => label(node) === sessionTitle + ' — DeepSeek Harness')
++    && nodes.some(node => label(node) === prompt);
++  async function resumeNative() {
++    await ui('snapshot');
++    if (matches('Native features').some(node => node.clickable === 'true')) {
++      await choose('Native features');
++      await choose('Switch to native');
++    } else if (matches('Back').some(node => node.clickable === 'true')) {
++      await choose('Back');
++    }
++    await waitFor(async () => {
++      await ui('snapshot');
++      if (edits().length === 1 && matches('Chats').length && nodes.some(node => label(node).includes('View chat details'))) return true;
++      const row = matches(sessionTitle).find(node => node.clickable === 'true' && label(node) === sessionTitle);
++      if (row) {
++        await choose(label(row));
++      } else if (edits().length === 1 && matches('Chats').some(node => node.clickable === 'true') && !matches('Chats and workspaces').length) {
++        await openDrawer();
++      }
++      return false;
++    }, 35);
++  }
++
++  await openDrawer();
++  await choose('Switch to Web');
++  const first = await observe('Go-first-session-shortcut', isSession);
++  if (first) {
++    await choose('Open right sidebar');
++    await choose('Super Code Task status');
++    await see('Memory');
++    await see('Latest request');
++    assert(nodes.some(node => label(node) === prompt), 'Task panel did not display the host session request');
++    await capture('Go-task-panel');
++    await choose('Memory');
++    await see('Add memory');
++    await capture('Go-memory-panel');
++  }
++  await resumeNative();
++  await openDrawer();
++  await choose('Switch to Web');
++  await observe('Go-repeat-session-shortcut', isSession);
++  await resumeNative();
++
++  await openDrawer();
++  await choose('All features');
++  await scrollTo('Plugins&#10;Installed');
++  await choose('Plugins&#10;Installed');
++  const installed = await waitFor(async () => {
++    await ui('snapshot');
++    return nodes.find(node => node.clickable === 'true' && label(node).startsWith('Installed') && label(node).includes('Super Code'));
++  }, 40);
++  await choose(label(installed));
++  await choose('Super Code 模式');
++  await choose('Set up on the web');
++  await observe('Go-plugin-web-shortcut', () => matches('Back to plugins').length > 0
++    && nodes.some(node => label(node) === 'dsh-super-code')
++    && nodes.some(node => label(node) === 'v' + plugin.version));
++
++  assert(results.every(row => row.passed), 'Go Web shortcut did not reach its target: ' + results.filter(row => !row.passed).map(row => row.name).join(', '));
++  return {apkSha256: runtime.apkSha256, sessionId: id, pluginVersion: plugin.version, results, taskAndMemory: first};
 +}

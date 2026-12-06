@@ -202,7 +202,7 @@
       "path": "workflow.test.mjs",
       "before": "70c223d3d9ea2e81f42ed15c6721bba2caa5fad4c9143256f772c933c019595c",
       "beforeLines": 464,
-      "after": "b32aee919ea14b05151c4f021970df41ad6e430cfac49f7bd51308f9a00ceb04",
+      "after": "86aaa5ec8d4f51e3cc81c7182aa5387fb1987f6f3875d5c86823363f2662f1fc",
       "afterLines": 485
     },
     {
@@ -215,9 +215,9 @@
     {
       "path": "drivers/settings-scenario.mjs",
       "before": null,
-      "after": "a939f0638e4889f83e189b1c6afe9d45fb788b12d0d4247ee90407019fe181ee",
+      "after": "2c789c9204a67343066471a8e59f6ad844597a2a000b4a3e262d4dab478d9085",
       "beforeLines": 0,
-      "afterLines": 194
+      "afterLines": 209
     },
     {
       "path": "drivers/settings-observer.mjs",
@@ -229,7 +229,7 @@
     {
       "path": "browser-evidence.mjs",
       "before": null,
-      "after": "14fd3a46aae9b31ddb4b17e0a7df41a047c5bd77aa54f5fa39171568081e6243",
+      "after": "f3346af2642c7d9524c8662bbbd1d3da40df177d7ce7841fb21a84d96c253ac9",
       "beforeLines": 0,
       "afterLines": 102
     },
@@ -494,8 +494,8 @@
       "path": "drivers/appearance-scenario.mjs",
       "before": null,
       "beforeLines": 0,
-      "after": "85d7ce0799cd72e275c9379328a5d0738242894d3e65924a5da63999278ec413",
-      "afterLines": 97
+      "after": "c76c10f1bec765afd45f8273ed7ad1b12828b350542a572ab9aec49d74f098a4",
+      "afterLines": 100
     },
     {
       "path": "drivers/desktop-quit.mjs",
@@ -564,8 +564,8 @@
       "path": "drivers/directory-scenario.mjs",
       "before": null,
       "beforeLines": 0,
-      "after": "7c77672a1d4c128e8be1fa2132ff74aa642ad701d5ebbf39f7bdedabdac5ddfe",
-      "afterLines": 101
+      "after": "9a64661d9af6d6a5354139258fd3327e705dfacc91e134bbc1711cae9da81c91",
+      "afterLines": 106
     },
     {
       "path": "README.md",

@@ -2438,6 +2438,9 @@ diff --git a/workflow.test.mjs b/workflow.test.mjs
 @@ -164 +185 @@
 -    for (const name of ['worker.mjs', 'desktop-package.mjs', 'reports.mjs']) cpSync(new URL(name, import.meta.url), join(root, name));
 +    for (const name of ['worker.mjs', 'desktop-package.mjs', 'desktop-host.mjs', 'reports.mjs']) cpSync(new URL(name, import.meta.url), join(root, name));
+@@ -169 +190 @@
+-    writeFileSync(join(root, 'drivers/case.mjs'), `import {mkdirSync,writeFileSync,appendFileSync,existsSync} from 'node:fs';import {basename} from 'node:path';const task=process.env.SC_OUTPUT,id=basename(task);appendFileSync(${JSON.stringify(order)},JSON.stringify({id,state:'start'})+'\\n');if(id==='slow'){const end=Date.now()+5000;while(!existsSync(${JSON.stringify(join(root,'fast-finished'))})){if(Date.now()>end)throw Error('Other worker did not pull remaining cases');await new Promise(r=>setTimeout(r,10))}}if(id==='fast3')writeFileSync(${JSON.stringify(join(root,'fast-finished'))},'');mkdirSync(task);writeFileSync(task+'/Result.json',JSON.stringify({passed:true,archiveSha256:'${sha}'}));appendFileSync(${JSON.stringify(order)},JSON.stringify({id,state:'end'})+'\\n');`);
++    writeFileSync(join(root, 'drivers/case.mjs'), `import {mkdirSync,writeFileSync,appendFileSync,existsSync} from 'node:fs';import {basename} from 'node:path';const task=process.env.SC_OUTPUT,id=basename(task);appendFileSync(${JSON.stringify(order)},JSON.stringify({id,state:'start'})+'\\n');if(id==='slow'){const end=Date.now()+5000;while(!existsSync(${JSON.stringify(join(root,'fast-finished'))})){if(Date.now()>end)throw Error('Other worker did not pull remaining cases');await new Promise(r=>setTimeout(r,10))}}mkdirSync(task);writeFileSync(task+'/Result.json',JSON.stringify({passed:true,archiveSha256:'${sha}'}));appendFileSync(${JSON.stringify(order)},JSON.stringify({id,state:'end'})+'\\n');if(id==='fast3')writeFileSync(${JSON.stringify(join(root,'fast-finished'))},'');`);
 @@ -436 +457 @@
 -  writeFileSync(join(root,'mobile/config.mjs'),"export const resources={android:{}};export const root=process.env.SC_MOBILE_OUTPUT,transport='aa',aaControlPort=0,adbPort=0,controlPort=0,serial='fixture';");
 +  writeFileSync(join(root,'mobile/config.mjs'),"export const resources={android:{}};export const root=process.env.SC_MOBILE_OUTPUT,remoteTask='/task/phone-a',hostRoot=root,transport='aa',aaControlPort=0,adbPort=0,controlPort=0,serial='fixture';");
@@ -2454,7 +2457,7 @@ diff --git a/drivers/settings-scenario.mjs b/drivers/settings-scenario.mjs
 new file mode 100644
 --- /dev/null
 +++ b/drivers/settings-scenario.mjs
-@@ -0,0 +1,194 @@
+@@ -0,0 +1,209 @@
 +import assert from 'node:assert/strict';
 +import { writeFile } from 'node:fs/promises';
 +import { join } from 'node:path';
@@ -2489,8 +2492,13 @@ new file mode 100644
 +  const setup = page.getByRole('dialog', { name: /^(Get started|开始使用|Add an API key to get started|添加一个 API Key 开始使用)$/ });
 +  await page.addLocatorHandler(preview.or(setup).last(), async () => {
 +    try {
-+      // A delayed account prompt behind Settings does not obstruct the active dialog.
-+      if (await page.getByRole('dialog', { name: /^(Settings|设置)$/, exact: true }).isVisible()) return;
++      const settings = page.getByRole('dialog', { name: /^(Settings|设置)$/, exact: true });
++      // The official setup prompt can appear on either side of Settings.
++      // Its full-window mask receives clicks when the prompt is on top.
++      if (await settings.isVisible() && await settings.evaluate(dialog => {
++        const { left, top } = dialog.getBoundingClientRect();
++        return dialog.contains(document.elementFromPoint(left + 16, top + 20));
++      })) return;
 +      const later = page.getByRole('button', { name: /^(Configure later|稍后配置)$/ });
 +      if (await later.isVisible()) { await later.click(); return; }
 +      if (await preview.isVisible()) { await preview.click(); return; }
@@ -2534,9 +2542,19 @@ new file mode 100644
 +    await page.waitForLoadState('domcontentloaded');
 +  }
 +  await writeFile(join(task, 'LanguageTransition.json'), JSON.stringify({ languageClickedAt, settledAt: new Date().toISOString(), changed }));
-+  await openSettings(page, true);
-+  await openTools(page, true);
-+  await page.getByText('5 / 30 profiles', { exact: true }).waitFor();
++  const tools = page.getByText('5 / 30 profiles', { exact: true });
++  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
++  const openEnglishTools = async () => {
++    await openTools(page, true);
++    await tools.waitFor();
++  };
++  try {
++    await openEnglishTools();
++  } catch (error) {
++    if (await settings.isVisible()) throw error;
++    result.languageNavigationRecovery = { reason: 'Settings closed after locale change', at: new Date().toISOString() };
++    await openEnglishTools();
++  }
 +  await page.screenshot({ path: join(task, 'Tools-en-dark.png'), animations: 'disabled' });
 +  checks.push('英文深色工具页显示五套预置');
 +  await page.setViewportSize({ width: 820, height: 740 });
@@ -2692,7 +2710,7 @@ new file mode 100644
 + ["test/builtin/workbench/analysis/usage-filter.browser.mjs", "906361837a753a79f78b62b4e2650cd531546e825f9228a6323ef9a8312258ae", 3],
 + ["test/builtin/workbench/components/conversation-reading.browser.mjs", "be0122eadc5d0f9c3527eb1bc110b5f56cd3ea69231ac75fa580ef5ded1bf3b5", 6],
 + ["test/builtin/workbench/components/conversation-table.browser.mjs", "9d00dbb07506f67d099c5dfef9b885635a266d01fedf03bd93a21173130947ad", 34],
-+ ["test/builtin/workbench/components/drafts.browser.mjs", "489e15b95b2d6ef71135c0a7a9bf213f795dc4b1cb99bfc8a9e53d54ac9ddd0a", 16],
++ ["test/builtin/workbench/components/drafts.browser.mjs", "2fc8cb121d1f07113deaad5ea96a283d388974f9ade27a6e3cace7a149cee756", 16],
 + ["test/builtin/workbench/components/edit-review.browser.mjs", "876c179d68a09d935088e826dcf3651084a10882218868092d294dacbdee8700", 10],
 + ["test/builtin/workbench/components/file-move.browser.mjs", "91c9728a78d992c61ee9f19622eeb439b20076328930408668f1e696809ba98f", 7],
 + ["test/builtin/workbench/components/file-search.browser.mjs", "07d676789249ebf433f68398c28f8b22dab28c109988aba0bc7ab513950442d1", 14],
@@ -2713,7 +2731,7 @@ new file mode 100644
 + ["test/builtin/workbench/components/study-recovery.browser.mjs", "f2f51781d054f1e2112336ccc6f021e9f45acf1af4f1214cb1c20a59fe10d04a", 7],
 + ["test/builtin/workbench/components/tab-management.browser.mjs", "37d0832bc913bcd2d066f6726cc78f25fe498311df6e1fb7c013a1bd496578e0", 30],
 + ["test/builtin/workbench/components/usability.browser.mjs", "7e4433eec2526159f40c24761e28b03d1c808a760d906e0f4ca7380780944a50", 25],
-+ ["test/builtin/workbench/components/ux.browser.mjs", "dfdd79e24603748994b2019ce4be54205d6e96cb8abb32d023470214c91c9414", 8],
++ ["test/builtin/workbench/components/ux.browser.mjs", "c5207bc67740211c66844cb22900891de0f2a561f4f8e8be49271fb0d8fa25c0", 8],
 + ["test/builtin/workbench/editor/documentation.browser.mjs", "a7d6bd1d864a2cf4781f5c016049a83965d7c581c97f83c7e02ebf052f2f1295", 8],
 + ["test/builtin/workbench/editor/legibility.browser.mjs", "1c4013d6e1dda06f82a899be2956fc98cd06efbe836ebae4477868852ffc8c98", 12],
 + ["test/builtin/workbench/editor/location.browser.mjs", "95d164497483e03d012bea21a96680b6ef7ff794e244b5bbccd495abeca04c53", 11],
@@ -5106,7 +5124,7 @@ diff --git a/drivers/appearance-scenario.mjs b/drivers/appearance-scenario.mjs
 new file mode 100644
 --- /dev/null
 +++ b/drivers/appearance-scenario.mjs
-@@ -0,0 +1,97 @@
+@@ -0,0 +1,100 @@
 +import assert from 'node:assert/strict';
 +import {writeFile} from 'node:fs/promises';
 +import {join} from 'node:path';
@@ -5136,7 +5154,7 @@ new file mode 100644
 +    await page.getByText(/^(English|中文)$/,{exact:true}).waitFor();
 +  });
 +}
-+async function language(page, english) {
++async function language(page, english, transitions) {
 +  await general(page);
 +  const current=page.getByText(/^(English|中文)$/, {exact:true});
 +  const wanted=english?'English':'中文';
@@ -5147,11 +5165,10 @@ new file mode 100644
 +  void response.catch(()=>{});
 +  await page.getByText(wanted,{exact:true}).click();
 +  const synchronized=await response;assert.equal(synchronized.status(),200);
-+  // Changing the installed preset's language reloads the renderer after the response.
-+  // Opening Settings before that navigation loses the dialog on older Desktop releases.
-+  await page.waitForFunction(previous=>performance.timeOrigin!==previous,previousDocument);
-+  await page.waitForLoadState('domcontentloaded');
++  // Desktop releases can change locale in place or reload their renderer.
 +  await page.waitForFunction(english=>document.documentElement.lang.startsWith(english?'en':'zh'),english);
++  const currentDocument=await page.evaluate(()=>performance.timeOrigin);
++  transitions.push({language:english?'en':'zh',newDocument:currentDocument!==previousDocument});
 +  await settingsNavigation(page,async()=>{
 +    await openSettings(page,english);
 +    await page.getByText(english?'General':'通用设置',{exact:true}).waitFor();
@@ -5186,8 +5203,9 @@ new file mode 100644
 +  assert(page.url().startsWith('dsh-app:'),'Use the actual official Desktop window');
 +  await handleAccountSetup(page,result);
 +  result.appearance=[];
++  result.languageTransitions=[];
 +  for(const english of [false,true]){
-+    await language(page,english);
++    await language(page,english,result.languageTransitions);
 +    for(const dark of [false,true]){
 +      await general(page);await page.getByText(english?(dark?'Dark':'Light'):(dark?'深色':'浅色'),{exact:true}).click();
 +      const name='Appearance-'+(english?'en':'zh')+'-'+(dark?'dark':'light');
@@ -5202,7 +5220,10 @@ new file mode 100644
 +  result.appearance.push(await captureState(page,task,'Appearance-cold',true,true));
 +  result.checks.push('原官方Desktop正常退出后冷启动，仍保持英文深色和同一插件配置');
 +  const settings=await rpc('superCodeToolSettings/readConfig');assert.equal(settings.configuration.custom.length,0,'Appearance checks must preserve profile content');
-+  await writeFile(join(task,'Appearance.json'),JSON.stringify({states:result.appearance,checks:result.checks},null,2));
++  const dialog=page.getByRole('dialog',{name:'Settings',exact:true});
++  await dialog.getByRole('button',{name:'Close',exact:true}).click();
++  await dialog.waitFor({state:'hidden'});
++  await writeFile(join(task,'Appearance.json'),JSON.stringify({states:result.appearance,checks:result.checks,settingsDismissed:true},null,2));
 +}
 diff --git a/drivers/desktop-quit.mjs b/drivers/desktop-quit.mjs
 new file mode 100644
@@ -5568,7 +5589,7 @@ diff --git a/drivers/directory-scenario.mjs b/drivers/directory-scenario.mjs
 new file mode 100644
 --- /dev/null
 +++ b/drivers/directory-scenario.mjs
-@@ -0,0 +1,101 @@
+@@ -0,0 +1,106 @@
 +import assert from 'node:assert/strict';
 +import {mkdir,realpath,writeFile} from 'node:fs/promises';
 +import {join} from 'node:path';
@@ -5632,6 +5653,7 @@ new file mode 100644
 +  await openSettings(page);
 +  await page.getByRole('button',{name:/^(Super Code|Super Code 模式)$/,exact:true}).click();
 +  await page.getByRole('button',{name:/^(Connection|连接)$/,exact:true}).click();
++  await page.getByRole('button',{name:/^(Add directory|添加目录)$/}).waitFor();
 + }));
 +}
 +
@@ -5668,7 +5690,11 @@ new file mode 100644
 + await page.locator('[data-connection-save=saved]').waitFor();
 + assert.deepEqual((await rpc('superCodeConnection/readConfig')).configuration,{...before,directoriesConfigured:true,allowedDirectories:defaults});
 + result.checks.push('移除本轮目录后仅保留初始默认目录，连接开关及其他配置不变');
-+ await writeFile(join(task,'Native-directory.json'),JSON.stringify({events:result.directoryPicker,checks:result.checks},null,2));
++ const settings=page.getByRole('dialog',{name:/^(Settings|设置)$/,exact:true});
++ const close=settings.getByRole('button',{name:/^(Close|关闭)$/,exact:true});
++ await close.click();
++ await settings.waitFor({state:'hidden'});
++ await writeFile(join(task,'Native-directory.json'),JSON.stringify({events:result.directoryPicker,checks:result.checks,settingsDismissed:true},null,2));
 +}
 diff --git a/README.md b/README.md
 --- a/README.md

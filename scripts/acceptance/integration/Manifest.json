@@ -752,16 +752,16 @@
     {
       "path": "mobile/active-profile.mjs",
       "before": null,
-      "after": "21cbeebf8068542a24e6ed948d7d5cfa3084d4e26ee6902e823e68e0c92db9c3",
+      "after": "2a46033bfe9eeafea60ee7f1851f1e6d5657b2b4aca0a27fee87a1b9fb9bc8a5",
       "beforeLines": 0,
-      "afterLines": 169
+      "afterLines": 195
     },
     {
       "path": "mobile/active-profile.test.mjs",
       "before": null,
-      "after": "6e167ae315677a7bc1ce9aacc68022d21566a1e3b935da516f7ff4a70db779a1",
+      "after": "4f99bba285ff672702aa695e3eaad9b09ed68536bad34bfff77bf2e20837a97e",
       "beforeLines": 0,
-      "afterLines": 126
+      "afterLines": 159
     },
     {
       "path": "mobile/host-pool.test.mjs",

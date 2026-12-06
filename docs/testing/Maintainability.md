@@ -99,6 +99,8 @@ Windows输入分别保存：候选tgz使用完整包SHA作为名称，脚本使�
 
 Linux手机通道现复用经过内容核对的活动依赖目录，每轮保留独立配置和会话；安装身份、故障恢复与实测见[活动安装复用](Maintainability-active-installation.md)。
 
+活动安装改用有界并发核对。两棵实际共享挂载文件树的对照结果与 13 项手机完整复验见[活动安装文件核对耗时](Maintainability-active-tree-io.md)。
+
 官方 Linux rc.5 在两个 0.5.0 候选包之间切换后，Go SSH 设置用例的通过收据在中断和续跑期间保持一致。运行条件与逐阶段耗时见[候选包切换与中断续跑](Maintainability-active-switch-resume.md)。
 
 Linux手机模板现将实际官方安装配方纳入身份，运行目录和观察器变化可以复用安装结果；适用边界及补验证据见[安装缓存身份修复](Maintainability-install-recipe.md)。

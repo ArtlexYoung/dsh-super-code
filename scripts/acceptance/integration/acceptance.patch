@@ -7596,10 +7596,10 @@ diff --git a/mobile/active-profile.mjs b/mobile/active-profile.mjs
 new file mode 100644
 --- /dev/null
 +++ b/mobile/active-profile.mjs
-@@ -0,0 +1,169 @@
+@@ -0,0 +1,195 @@
 +import assert from 'node:assert/strict';
 +import {createHash} from 'node:crypto';
-+import {existsSync} from 'node:fs';
++import {createReadStream, existsSync} from 'node:fs';
 +import {mkdir, mkdtemp, readFile, readdir, readlink, lstat, realpath, rename, rm, symlink, writeFile} from 'node:fs/promises';
 +import {join, resolve} from 'node:path';
 +import {fileURLToPath} from 'node:url';
@@ -7613,19 +7613,45 @@ new file mode 100644
 +  await rename(path + '.partial', path);
 +}
 +
-+/** Hash contents and permissions without following links into the canonical DSH. */
++const siblingsPerBatch = 16;
++
++async function readTreeEntry(directory, relative) {
++  const path = join(directory, relative);
++  const stat = await lstat(path);
++  const mode = stat.mode & 0o777;
++  if (stat.isDirectory()) return {relative, mode, kind: 'directory', content: null};
++  if (stat.isSymbolicLink()) return {relative, mode, kind: 'link', content: await readlink(path)};
++  assert(stat.isFile(), 'Unsupported active installation entry');
++  const hash = createHash('sha256');
++  const stream = createReadStream(path, {highWaterMark: Math.min(65536, Math.max(1, stat.size + 1))});
++  for await (const chunk of stream) hash.update(chunk);
++  return {relative, mode, kind: 'file', content: hash.digest('hex'), size: stat.size};
++}
++
 +export async function activeTreeIdentity(directory) {
-+  const digest = createHash('sha256'); let files = 0, bytes = 0;
-+  async function visit(relative) {
-+    const path = join(directory, relative), stat = await lstat(path);
-+    const kind = stat.isDirectory() ? 'directory' : stat.isSymbolicLink() ? 'link' : 'file';
-+    assert(stat.isDirectory() || stat.isSymbolicLink() || stat.isFile(), 'Unsupported active installation entry');
-+    const content = stat.isSymbolicLink() ? await readlink(path) : stat.isFile() ? hash(await readFile(path)) : null;
-+    digest.update(JSON.stringify([relative, kind, stat.mode & 0o777, content]) + '\n');
-+    if (stat.isFile()) {files++; bytes += stat.size;}
-+    if (stat.isDirectory()) for (const name of (await readdir(path)).sort()) await visit(join(relative, name));
++  const digest = createHash('sha256');
++  let files = 0;
++  let bytes = 0;
++  async function visit({relative, mode, kind, content, size}) {
++    digest.update(JSON.stringify([relative, kind, mode, content]) + '\n');
++    if (kind === 'file') {
++      files++;
++      bytes += size;
++    }
++    if (kind !== 'directory') return;
++    const names = (await readdir(join(directory, relative))).sort();
++    for (let start = 0; start < names.length; start += siblingsPerBatch) {
++      const batch = names.slice(start, start + siblingsPerBatch);
++      // Finish all I/O before descending, including siblings that followed a failure.
++      const results = await Promise.allSettled(batch.map(name => readTreeEntry(directory, join(relative, name))));
++      for (const result of results) {
++        if (result.status === 'rejected') throw result.reason;
++        await visit(result.value);
++      }
++    }
 +  }
-+  await visit(''); return {sha256: digest.digest('hex'), files, bytes};
++  await visit(await readTreeEntry(directory, ''));
++  return {sha256: digest.digest('hex'), files, bytes};
 +}
 +
 +async function processIdentity(pid) {
@@ -7770,17 +7796,18 @@ diff --git a/mobile/active-profile.test.mjs b/mobile/active-profile.test.mjs
 new file mode 100644
 --- /dev/null
 +++ b/mobile/active-profile.test.mjs
-@@ -0,0 +1,126 @@
+@@ -0,0 +1,159 @@
 +import test from 'node:test';
 +import assert from 'node:assert/strict';
-+import {mkdtemp, mkdir, writeFile, readFile, readdir, realpath, rm, symlink} from 'node:fs/promises';
++import {chmod, lstat, mkdtemp, mkdir, writeFile, readFile, readdir, realpath, rm, symlink} from 'node:fs/promises';
++import {createHash} from 'node:crypto';
 +import {tmpdir} from 'node:os';
 +import {join} from 'node:path';
 +import {createRequire} from 'node:module';
 +import {spawn} from 'node:child_process';
 +import {once} from 'node:events';
 +import {prepareInstalledProfile} from './installed-profile.mjs';
-+import {acquireActiveProfile, recoverActiveProfile, assertActiveUnused} from './active-profile.mjs';
++import {acquireActiveProfile, recoverActiveProfile, activeTreeIdentity, assertActiveUnused} from './active-profile.mjs';
 +
 +const normal = [{pid: 123, code: 0, signal: null}];
 +async function fixture(t) {
@@ -7896,6 +7923,38 @@ new file mode 100644
 +  await assertActiveUnused(['/owned/profile'], proc);
 +  await symlink('/owned/profile/module.js', join(processRoot, 'fd/4'));
 +  await assert.rejects(assertActiveUnused(['/owned/profile'], proc), /open file/);
++});
++
++test('batched tree verification matches the stored depth-first receipt across directories and links', async t => {
++  const root = await mkdtemp(join(tmpdir(), 'active-tree-receipt-'));
++  t.after(() => rm(root, {recursive: true, force: true}));
++  const rows = [];
++  async function record(relative, kind, content) {
++    const mode = (await lstat(join(root, relative))).mode & 0o777;
++    rows.push([relative, kind, mode, content]);
++  }
++  const hash = bytes => createHash('sha256').update(bytes).digest('hex');
++  await record('', 'directory', null);
++  const nested = 'file-04/nested';
++  const large = Buffer.alloc(180000, 13);
++  for (let number = 0; number < 34; number++) {
++    const name = 'file-' + String(number).padStart(2, '0');
++    if (number === 4) {
++      await mkdir(join(root, name));
++      await record(name, 'directory', null);
++      await writeFile(join(root, nested), large);
++      await record(nested, 'file', hash(large));
++      continue;
++    }
++    await writeFile(join(root, name), name);
++    await record(name, 'file', hash(name));
++  }
++  await symlink('missing', join(root, 'unresolved'));
++  await record('unresolved', 'link', 'missing');
++  const expected = hash(rows.map(row => JSON.stringify(row) + '\n').join(''));
++  assert.deepEqual(await activeTreeIdentity(root), {sha256: expected, files: 34, bytes: large.length + 33 * 7});
++  await chmod(join(root, nested), ((await lstat(join(root, nested))).mode & 0o777) ^ 0o100);
++  assert.notEqual((await activeTreeIdentity(root)).sha256, expected);
 +});
 diff --git a/mobile/host-pool.test.mjs b/mobile/host-pool.test.mjs
 new file mode 100644

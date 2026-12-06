@@ -62,7 +62,7 @@ diff --git a/references/implemented-runner.md b/references/implemented-runner.md
 new file mode 100644
 --- /dev/null
 +++ b/references/implemented-runner.md
-@@ -0,0 +1,90 @@
+@@ -0,0 +1,92 @@
 +# 已实现的统一入口
 +
 +适用：目标工作区含 `scripts/checks/run.mjs`，外层含 `acceptance/run.mjs`、`summary.mjs`、`host-leases.mjs`。先核对文件和当前分支，旧分支仍按已有入口执行。下例 `repo` 是插件仓库，`project` 是包含 `source/compatibility_package` 的外层目录；均使用实际绝对路径。
@@ -97,6 +97,8 @@ new file mode 100644
 +```
 +
 +`state=finished` 表示本轮结束；只有 `outcome=passed` 才表示选择范围、源码证据及清理都满足要求。`incomplete` 和 `failed` 均不能宣布完整验收通过。摘要保留报告路径、失败 ID 和遗漏条数，完整日志在文件中；优先读取失败对应文件的有限范围。
++
++失败摘要中的 `failureId` 可用于 `run.mjs explain <ID> --output=<原运行目录> --snapshot=<摘要中的snapshot>`。默认只返回原断言、报告字段位置和已记录证据路径；需要日志内容时加 `--file=0`（编号按 `files` 顺序），先读约1.5 KiB的尾部。返回的 `previousOffset=0` 表示可以从头分页；分页同时传 `--offset=<字节位置> --snapshot=<原snapshot> --file-sha=<该文件sha256>`，继续使用 `nextOffset`，为 `null` 时结束。报告或文件变化会拒绝接续，重新从status/explain取得身份；缺文件保持错误。每次输出含换行不超过8 KiB，超长原因标记截断并保留原报告位置。此命令只读记录，不启动环境、不重新验收，也不证明旧进程已经退出。摘要另列候选、选择总数、实跑/证据核对/沿用通过数、环境与清理统计；被省略问题数量仍保留，可从handoff按页取得其ID。
 +
 +接续失败或缺项时，先运行 `run.mjs handoff --output="$run_directory"`。它只读原报告，返回原候选、范围、未运行项、前置条件、失败/清理证据和处理动作，每页最多8 KiB，不读取当前环境配置或启动环境。存在 `nextOffset` 时，下一页同时传 `--offset=<nextOffset> --snapshot=<snapshot>`；报告变化则从第一页重读。超长单项用 `details` 中的 JSON Pointer 定位原报告。此入口显示已记录状态，不重新核验证据或进程；`running` 仍需等待原进程句柄，条件未变的阻塞项不重跑。
 +

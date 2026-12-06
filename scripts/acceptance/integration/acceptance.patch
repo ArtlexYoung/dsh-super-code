@@ -372,7 +372,7 @@ new file mode 100644
 +test('lifecycle fingerprints retain platform helpers, the selected driver and unknown inputs', async () => {
 + const {executionFiles}=await import('./workflow.mjs');
 + const files=['drivers/web-unix.mjs','drivers/web-windows.mjs','drivers/desktop-macos.mjs','drivers/desktop-windows.mjs','windows/offline.sb','windows/electron-web.mjs','windows-inputs.mjs','linux-pool.mjs','worker.mjs','desktop-host.mjs','new-helper.mjs'];
-+ const hashes=Object.fromEntries([...files,'candidate-content.py'].map(file=>[file,'hash']));
++ const hashes=Object.fromEntries([...files,'candidate-content.py','failure-explain.mjs'].map(file=>[file,'hash']));
 + const forHost=(platform,driver)=>executionFiles({platform,driver,execution:'lifecycle'},hashes).map(([name])=>name);
 + assert.deepEqual(forHost('darwin',files[2]),[files[2],'worker.mjs','desktop-host.mjs','new-helper.mjs','candidate-content.py']);
 + assert.deepEqual(forHost('linux',files[0]),[files[0],'linux-pool.mjs','worker.mjs','desktop-host.mjs','new-helper.mjs','candidate-content.py']);
@@ -733,15 +733,21 @@ diff --git a/run.mjs b/run.mjs
 +import {beginAttempt,finishAttempt,publishJson as save,assertPreviousAttemptClosed,measuredCriticalPath} from './reports.mjs';
 @@ -28 +38,0 @@
 -const suite=read(join(root,'Suite.json')),resources=read(join(root,'Resources.json')),catalog=catalogFor(suite);
-@@ -30,0 +41,15 @@
+@@ -30,0 +41,21 @@
 +if(mode==='compare-candidates'){
 + const required=['previous','candidate','previous-sha','candidate-sha','output'];
 + for(const name of required)assert(option(name),'compare-candidates requires --'+name);
 + const argumentsForComparison=['--previous',option('previous'),'--current',option('candidate'),'--previous-sha',option('previous-sha'),'--current-sha',option('candidate-sha'),'--output',option('output')];
 + execFileSync('python3',[join(root,'candidate-content.py'),...argumentsForComparison],{stdio:'inherit'});process.exit(0);
 +}
-+if(['status','handoff'].includes(mode)){
++if(['status','handoff','explain'].includes(mode)){
 + const directory=option('output');assert(directory,mode+' requires --output');const path=resolve(directory,'Report.json');
++ if(mode==='explain'){
++  assert(existsSync(path),'Report does not exist');assert(args[0]&&!args[0].startsWith('--'),'explain requires a failure ID');
++  const {explainFailure}=await import('./failure-explain.mjs');
++  const number=name=>option(name)===undefined?undefined:Number(option(name));
++  console.log(JSON.stringify(await explainFailure(read(path),path,args[0],{snapshot:option('snapshot'),file:number('file'),offset:number('offset'),fileSha:option('file-sha')})));process.exit(0);
++ }
 + const summary=existsSync(path)?mode==='handoff'?handoffSummary(read(path),path,{offset:Number(option('offset','0')),snapshot:option('snapshot')}):compactSummary(read(path),path):{state:'not-started',report:path};
 + console.log(JSON.stringify(summary));process.exit(0);
 +}
@@ -749,16 +755,16 @@ diff --git a/run.mjs b/run.mjs
 +const windowsDesktopReleases=Object.fromEntries(suite.cases.filter(row=>row.platform==='win32'&&row.channel?.startsWith('desktop-')&&row.executable).map(row=>[row.version,row.executable]));
 +const macDesktopReleases=Object.fromEntries(suite.cases.filter(row=>row.platform==='darwin'&&row.desktopArchiveSha256).map(row=>[row.version,{version:row.version,sha256:row.desktopArchiveSha256}]));
 +if(['run','probe','plan'].includes(mode))assert(option('candidate')||option('build-workspace'),'Specify --candidate=<tgz> or --build-workspace=<registered id> before preparing environments');
-@@ -40,0 +66,5 @@
+@@ -40,0 +72,5 @@
 +const androidGraphics=option('android-graphics');
 +if(androidGraphics!==undefined){
 + assert(['host','swiftshader'].includes(androidGraphics),'Choose --android-graphics=host or --android-graphics=swiftshader');
 + resources.android.graphics=androidGraphics;
 +}
-@@ -55 +85 @@
+@@ -55 +91 @@
 -assert(['shared','isolated','parallel'].includes(windowsMode),'Windows mode must be shared, isolated or parallel');
 +assert(windowsMode==='shared','Unique-host acceptance requires --windows-mode=shared');
-@@ -63 +93,6 @@
+@@ -63 +99,6 @@
 -const requested=catalog.filter(row=>(!platforms.length||platforms.includes(row.platform))&&(!groups.length||groups.includes(row.group))&&(!only.length||only.includes(row.id)));
 +const scope=option('scope','all');
 +assert(['all','current'].includes(scope),'Choose --scope=all or --scope=current');
@@ -766,16 +772,16 @@ diff --git a/run.mjs b/run.mjs
 +const scopedCatalog=scope==='current'?catalog.filter(row=>currentIds.has(row.id)):catalog;
 +const selectionScope=scope==='current'?{name:scope,historicalCasesOutsideScope:catalog.length-scopedCatalog.length}:undefined;
 +const requested=scopedCatalog.filter(row=>(!platforms.length||platforms.includes(row.platform))&&(!groups.length||groups.includes(row.group))&&(!only.length||only.includes(row.id)));
-@@ -65,0 +101,2 @@
+@@ -65,0 +107,2 @@
 +const interruptAfter=option('interrupt-after');
 +if(interruptAfter)assert(selected.some(row=>row.id===interruptAfter&&row.execution==='mobile'&&['settings','allow','decline'].includes(row.action)),'--interrupt-after requires a selected mobile settings/allow/decline case');
-@@ -83 +120 @@
+@@ -83 +126 @@
 -for(const row of cases)assert(existsSync(join(root,row.driver)),`Missing driver: ${row.id}`);
 +for(const row of cases.filter(row=>row.execution!=='checks'))assert(existsSync(join(root,row.driver)),`Missing driver: ${row.id}`);
-@@ -85,0 +123,2 @@
+@@ -85,0 +129,2 @@
 +const hostLeaseDirectory=join(root,'host-leases');
 +const leaseHosts=(platform,versions,operation)=>withHostLeases(hostLeaseDirectory,[...new Set(versions)].map(version=>({system:platform,version})),{run:explicitOutput??'acceptance'},operation,{before:()=>{assertHostsIdle(platform,versions,{resources,maps});if(platform==='darwin')for(const version of versions.filter(version=>macDesktopReleases[version])){const executable=macDesktopExecutable(version);if(existsSync(executable))checkReleased(resolve(executable,'../../..'));}}});
-@@ -154,5 +193,4 @@
+@@ -154,5 +199,4 @@
 -const mobileAndroid=mobileChannelsSelected.length?{boot:resources.android.base?'prepared-snapshot':'cold',base:resources.android.base?.id,uiReader:uiReaderHash?'resident':'stock',uiReaderSha256:uiReaderHash}:undefined;
 -const windowsResumeBase=option('windows-resume-base');
 -const windowsBase=!needsWindows?undefined:windowsResumeBase
@@ -785,37 +791,37 @@ diff --git a/run.mjs b/run.mjs
 +assert(!option('windows-resume-base'),'Unique-host acceptance reuses the canonical Windows disks; resume clones are not a second installation');
 +// The canonical mutable disks are already registered under windows/. Do not clone per candidate.
 +const windowsBase=undefined;
-@@ -195 +233 @@
+@@ -195 +239 @@
 -function sourceFiles(directory){return readdirSync(directory,{withFileTypes:true}).flatMap(entry=>entry.isFile()&&/\.(mjs|py|cs|ps1|java)$/.test(entry.name)?[join(directory,entry.name)]:[])}
 +function sourceFiles(directory){return readdirSync(directory,{withFileTypes:true}).flatMap(entry=>entry.isFile()&&(/\.(mjs|py|cs|ps1|java|sb)$/.test(entry.name)||entry.name==='component-sources.json')?[join(directory,entry.name)]:[])}
-@@ -196,0 +235,4 @@
+@@ -196,0 +241,4 @@
 +const browserEvidence=readBrowserEvidence(option('browser-evidence'),sourceEvidence);
 +const upstreamEvidence=readUpstreamEvidence(option('upstream-evidence'));
 +const componentsEvidence=readComponentEvidence(option('components-evidence'));
 +const queueEvidence=readQueueEvidence(option('queue-evidence'));
-@@ -212,3 +254,3 @@
+@@ -212,3 +260,3 @@
 -if(linuxMobileChannels.length&&resources.mobile?.linuxHosts){
 - const versions=Object.fromEntries(linuxMobileChannels.map(channel=>[channel,channel==='aa'?'0.2.2-rc.3':'0.2.2-rc.5']));
 - const hosts=Object.fromEntries(linuxMobileChannels.map(channel=>[versions[channel],channel==='aa'?mobileChannels.aa.host:maps.linux[versions[channel]]]));
 +if(linuxMobileChannels.length&&resources.linuxHosts){
 + const versions=Object.fromEntries(linuxMobileChannels.map(channel=>[channel,mobileHostVersion(channel,resources)]));
 + const hosts=Object.fromEntries(linuxMobileChannels.map(channel=>[versions[channel],maps.linux[versions[channel]]]));
-@@ -216 +258 @@
+@@ -216 +264 @@
 - const layer=readLinuxHostLayer(resolve(root,resources.mobile.linuxHosts),resources.linuxImage,hosts);
 + const layer=readLinuxHostLayer(resolve(root,resources.linuxHosts),resources.linuxImage,hosts);
-@@ -238 +280,3 @@
+@@ -238 +286,3 @@
 -const mobileIdentity=Object.fromEntries(mobileChannelsSelected.map(channel=>[channel,{resources:mobileResources,channel:mobileChannels?.[channel],
 +const sharedMobile=sharedMobileTasks(mobileChannelsSelected.map(transport=>({transport,chosen:cases.filter(row=>row.execution==='mobile'&&(row.channel??'go-ssh')===transport),runtime:{nativeHostVolume:mobileFixedHosts[transport]?.volume,interruptAfter}})));
 +const sharedMobileIdentity=sharedMobile.length?{channels:sharedMobile.map(task=>({channel:task.transport,cases:task.chosen.map(({history,...row})=>row),inputs:channelInputs[task.transport],resources:mobileChannels?.[task.transport]}))}:undefined;
 +const mobileIdentity=Object.fromEntries(mobileChannelsSelected.map(channel=>[channel,{resources:mobileResources,channel:mobileChannels?.[channel],...(sharedMobile.some(task=>task.transport===channel)?{sharedHost:sharedMobileIdentity}:{}),
-@@ -243 +287,5 @@
+@@ -243 +293,5 @@
 -const caseFingerprints=Object.fromEntries(cases.map(row=>{
 +const browserInputs=Object.fromEntries([...new Set(cases.filter(row=>row.group==='settings'||row.browser).map(row=>row.platform))].map(platform=>{
 + const file=resources.browsers?.[platform];assert(file&&existsSync(file),'Missing registered browser for '+platform);
 + return [platform,{path:realpathSync(file),sha256:hash(file)}];
 +}));
 +function caseIdentity(row){
-@@ -246,4 +294,10 @@
+@@ -246,4 +300,10 @@
 - const inputs={...(row.platform==='win32'||row.channel==='next'?{windowsExecution}:{}),...(row.platform==='linux'&&row.execution==='lifecycle'&&linuxHostLayer?{linuxHostLayer:{image:linuxHostLayer.image,volume:linuxHostLayer.volume,volumeIdentity:linuxHostLayer.volumeIdentity,host:linuxHostLayer.hosts[row.version]}}:{}),budget:caseBudget(row,budget),candidate:identity.sha256,version:candidateVersion,definition,files,environment:row.execution==='mobile'?mobileIdentity[row.channel??'go-ssh']:row.execution==='remote'?{resources,maps,remoteIdentity,node:process.version}:{resources,maps,windowsJobs,linuxJobs,darwinJobs,linuxStorage,node:process.version}};
 - return [row.id,createHash('sha256').update(JSON.stringify(inputs)).digest('hex')];
 -}));
@@ -830,11 +836,11 @@ diff --git a/run.mjs b/run.mjs
 +const coldLoadFrom=option('cold-load-from')?resolve(option('cold-load-from')):undefined,shadow=args.includes('--shadow-inherit');
 +const coldLoadIdentity=coldLoadFrom?hash(join(coldLoadFrom,'Report.json')):undefined;
 +const fingerprint=createHash('sha256').update(JSON.stringify({candidate:identity,selected,selectionScope,resources,maps,windowsJobs,linuxJobs,darwinJobs,linuxStorage,linuxHostLayer,sourceHashes,mobileIdentity,remoteIdentity,browserInputs,budget,sourceEvidence,browserEvidence,upstreamEvidence,componentsEvidence,queueEvidence,windowsExecution,interruptAfter,coldLoadIdentity,shadow})).digest('hex');
-@@ -272 +326,2 @@
+@@ -272 +332,2 @@
 - const directory=claim&&existsSync(claim)?read(claim).output:batch?.directory;
 + const assigned=active?readShared(join(batch.directory,'Lanes.json'))?.[row.id]:undefined;
 + const directory=claim&&existsSync(claim)?read(claim).output:assigned??batch?.directory;
-@@ -282,17 +336,0 @@
+@@ -282,17 +342,0 @@
 -function inheritPassed(){
 - for(const previousOutput of list('inherit-from')){
 -  const path=resolve(previousOutput);assert(path!==output,'Cannot inherit the current output');
@@ -852,40 +858,40 @@ diff --git a/run.mjs b/run.mjs
 -  }
 - }
 -}
-@@ -305,0 +344,2 @@
+@@ -305,0 +350,2 @@
 +}else if(mode==='plan'&&args.includes('--compact')){
 + console.log(JSON.stringify({candidate:identity.sha256,selectionScope:selectionScope??{name:'all'},selected:selected.length,runnable:cases.length,blocked:unavailable.length,platforms:summarize(selected.map(row=>({status:row.platform}))),source:sourceEvidence.status}));
-@@ -307 +347 @@
+@@ -307 +353 @@
 - console.log(JSON.stringify({entry:import.meta.filename,candidate:identity,fingerprint,output,budget,workflow,windowsExecution,linuxJobs,darwinJobs,windowsJobs,linuxHostLayer,mobileFixedHosts,mobileDeviceAdmission,mobileAndroid,counts:summarize(selected.map(row=>({...row,status:unavailable.includes(row)?'blocked':'runnable'}))),cases:selected,resources,scope:'Historical evidence retains its original candidate; it is never a current-candidate pass.'},null,2));
 + console.log(JSON.stringify({selectionScope,entry:import.meta.filename,candidate:identity,fingerprint,output,budget,workflow,windowsExecution,linuxJobs,darwinJobs,windowsJobs,linuxHostLayer,mobileFixedHosts,mobileDeviceAdmission,mobileAndroid,counts:summarize(selected.map(row=>({...row,status:unavailable.includes(row)?'blocked':'runnable'}))),cases:selected,resources,scope:'Historical evidence retains its original candidate; it is never a current-candidate pass.'},null,2));
-@@ -310,0 +351,3 @@
+@@ -310,0 +357,3 @@
 +}else if(mode==='run'&&prior?.state==='finished'&&!prior.executionComplete&&!retry.length&&!option('resume-condition')){
 + assert.equal(prior.fingerprint,fingerprint,'Inputs changed; use a new output directory and inherit intact evidence');
 + console.log(JSON.stringify(compactSummary(prior,reportFile)));process.exitCode=prior.outcome==='passed'?0:1;
-@@ -315,0 +359 @@
+@@ -315,0 +365 @@
 +  verifyReuseProof(receipt);
-@@ -317 +361 @@
+@@ -317 +367 @@
 - console.log(JSON.stringify(prior,null,2));process.exitCode=prior.complete?0:1;
 + console.log(JSON.stringify(compactSummary(prior,reportFile)));process.exitCode=prior.outcome==='passed'?0:1;
-@@ -323 +367 @@
+@@ -323 +373 @@
 - else save(join(output,'Inputs.json'),{fingerprint,caseFingerprints,cases:selected,candidate:identity});
 + else save(join(output,'Inputs.json'),{fingerprint,caseFingerprints,caseBehaviorFingerprints,cases:selected,candidate:identity,browserInputs});
-@@ -325,0 +370,2 @@
+@@ -325,0 +376,2 @@
 + const condition=option('resume-condition')?hash(resolve(option('resume-condition'))):undefined;
 + if(condition&&prior)assert.notEqual(condition,prior.resumeCondition,'Resume condition has not changed; inspect the previous blocker');
-@@ -327 +373 @@
+@@ -327 +379 @@
 - const report={workflow,executionContext:{budget,linuxJobs,darwinJobs,windowsJobs,linuxStorage,windowsExecution,linuxHostLayer,mobileFixedHosts,mobileDeviceAdmission,mobileAndroid},reportVersion:sourceHashes['reports.mjs'],activeAttempt:{id:attemptRecord.id,evidence:attemptRecord.evidence},attempts:attemptRecord.previous,fingerprint,caseFingerprints,mode,candidate:identity,startedAt:new Date().toISOString(),environment:[],rows:[],cleanup:[],complete:false,executionComplete:false,scope:'Selected requirements; blocked historical scenarios remain visible and are not passes.'};
 + const report={selectionScope,resumeCondition:condition,workflow,executionContext:{budget,linuxJobs,darwinJobs,windowsJobs,linuxStorage,windowsExecution,linuxHostLayer,browserInputs,mobileFixedHosts,mobileDeviceAdmission,mobileAndroid},reportVersion:sourceHashes['reports.mjs'],activeAttempt:{id:attemptRecord.id,evidence:attemptRecord.evidence},attempts:attemptRecord.previous,fingerprint,caseFingerprints,caseBehaviorFingerprints,mode,candidate:identity,startedAt:new Date().toISOString(),environment:[],rows:[],cleanup:[],complete:false,executionComplete:false,scope:'Selected requirements; blocked historical scenarios remain visible and are not passes.'};
-@@ -352 +398,4 @@
+@@ -352 +404,4 @@
 -  if(mode==='run')inheritPassed();
 +  if(mode==='run')report.reuseDecisions=inheritPassed({output,cases,identity,caseFingerprints,caseBehaviorFingerprints,receiptFor,save,sourceEvidence,coldLoadFrom,shadow,caseIdentity,attemptId:attemptRecord.id,previousOutputs:list('inherit-from'),coldCase:row=>{
 +   const found=catalog.find(value=>value.id==='linux-web-'+row.version&&value.driver==='drivers/web-unix.mjs'&&value.group==='lifecycle');
 +   return found?{...found,dependsOn:[...(found.dependsOn??[]),...(found.sessionPrerequisites??[])]}:undefined;
 +  }});
-@@ -369 +418 @@
+@@ -369 +424 @@
 -   const pending=pendingCases(cases.filter(row=>laneFor(row)===lane),{retry,receiptFor,read});
 +   const pending=pendingCases(cases.filter(row=>laneFor(row)===lane),{retry,receiptFor,read,sharedMobileChannels:sharedMobile.map(task=>task.transport)});
-@@ -383,0 +433,7 @@
+@@ -383,0 +439,7 @@
 +  function checkProof(row) {
 +   if(row.queueRequirements)return queueRequirementEvidence(queueEvidence,sourceEvidence,identity);
 +   if(row.componentsRequirements)return componentRequirementEvidence(componentsEvidence,sourceEvidence,identity);
@@ -893,7 +899,7 @@ diff --git a/run.mjs b/run.mjs
 +   if(row.browserRequirements)return browserRequirementEvidence(row.browserRequirements,browserEvidence);
 +   return sourceRequirementEvidence(row,sourceEvidence);
 +  }
-@@ -384,0 +441,9 @@
+@@ -384,0 +447,9 @@
 +   checks:({directory,cases,report})=>{
 +    report.environment.push({platform:'checks',passed:true,scope:'Verified candidate-bound check receipts; no runtime started'});
 +    for(const row of cases){
@@ -903,33 +909,33 @@ diff --git a/run.mjs b/run.mjs
 +    }
 +    report.cleanup.push({platform:'checks',passed:true,scope:'No host or browser resources acquired'});
 +   },
-@@ -386,2 +451,2 @@
+@@ -386,2 +457,2 @@
 -   remote:({directory,cases,report,check})=>mode==='probe'?report.environment.push({platform:'remote',...check}):scheduler.run('remote',{memory:2,cpu:1},()=>remote(directory,cases,report)),
 -   win32:({directory,cases,report,persist},{taskIds,executeTask})=>runWindows({root,resources,suite,candidate,candidateVersion,fingerprint,mode,read,save,hash,stopped:()=>cancelled,persist,windowsJobs,scheduler,session:sessionFor('win32'),prepareWindows:taskIds.includes('windows/prepare')?operation=>executeTask('windows/prepare',operation):operation=>operation()},directory,cases,report),
 +   remote:({directory,cases,report,check})=>mode==='probe'?report.environment.push({platform:'remote',...check}):leaseHosts('darwin',cases.map(row=>row.version).filter(Boolean),()=>scheduler.run('remote',{memory:2,cpu:1},()=>remote(directory,cases,report))),
 +   win32:({directory,cases,report,persist},{taskIds,executeTask})=>leaseHosts('win32',cases.map(row=>row.version),()=>runWindows({root,windowsDesktopReleases,resources,suite,candidate,candidateVersion,fingerprint,mode,read,save,hash,stopped:()=>cancelled,persist,windowsJobs,scheduler,session:sessionFor('win32'),prepareWindows:taskIds.includes('windows/prepare')?operation=>executeTask('windows/prepare',operation):operation=>operation()},directory,cases,report)),
-@@ -391 +456 @@
+@@ -391 +462 @@
 -    return runMobile({root,output,identity,resources,aaWeb,webInputs,nextPayload,apkSha256,mobileFixedHosts,read,save,command,scheduler,session:sessionFor('mobile'),isolatedWindows,parallelWindows,attemptId:attemptRecord.id,executeTask,stopped:()=>cancelled},{out:directory,selected:cases,report,persist});
 +    return runMobile({root,output,identity,resources,aaWeb,webInputs,nextPayload,apkSha256,mobileFixedHosts,read,save,command,scheduler,session:sessionFor('mobile'),isolatedWindows,parallelWindows,attemptId:attemptRecord.id,executeTask,leaseHosts,interruptAfter,bridgeIdentity:createHash('sha256').update(JSON.stringify(channelInputs.aa??null)).digest('hex'),stopped:()=>cancelled},{out:directory,selected:cases,report,persist});
-@@ -396 +461 @@
+@@ -396 +467 @@
 -   return runBatch({lane,chosen,attemptRecord,mode,output,identity,caseFingerprints,retry,receiptFor,read,save,hash,stopped:()=>cancelled},{
 +   return runBatch({lane,chosen,attemptRecord,mode,output,identity,caseFingerprints,caseBehaviorFingerprints,sharedMobileChannels:sharedMobile.map(task=>task.transport),retry,receiptFor,read,save,hash,stopped:()=>cancelled},{
-@@ -402 +467 @@
+@@ -402 +473 @@
 -  };let result;try{result=await (lane==='mobile'?perform():executeTask(lane,perform));return result;}catch(error){const blocked={environment:[{platform:lane,passed:false,reason:error.message}],rows:[],cleanup:[{platform:lane,passed:true,notStarted:true}]};const out=join(output,lane);mkdirSync(out,{recursive:true});save(join(out,'Platform-report.json'),blocked);report.environment.push(...blocked.environment);report.cleanup.push(...blocked.cleanup);}finally{
 +  };let result;try{result=await (lane==='mobile'?perform():executeTask(lane,perform));return result;}catch(error){const blocked={environment:[{platform:lane,passed:false,reason:error.message}],rows:[],cleanup:[{platform:lane,passed:false,reason:'Lane failed; inspect the retained host lease and owned resources'}]};const out=join(output,lane);mkdirSync(out,{recursive:true});save(join(out,'Platform-report.json'),blocked);report.environment.push(...blocked.environment);report.cleanup.push(...blocked.cleanup);}finally{
-@@ -422,2 +487,2 @@
+@@ -422,2 +493,2 @@
 -  finishAttempt(report,attemptRecord);delete report.activeAttempt;save(reportFile,report);
 -  console.log(JSON.stringify({output,status:report.status,counts:report.counts,durationMs:report.durationMs,complete:report.complete,executionComplete:report.executionComplete,problems:[...report.environment,...report.cleanup].filter(row=>!row.passed)},null,2));process.exitCode=report.complete?0:1;
 +  finishAttempt(report,attemptRecord);delete report.activeAttempt;Object.assign(report,runOutcome(report));save(reportFile,report);
 +  console.log(JSON.stringify(compactSummary(report,reportFile)));process.exitCode=(mode==='probe'?report.executionComplete:report.outcome==='passed')?0:1;
-@@ -431,0 +497,2 @@
+@@ -431,0 +503,2 @@
 +  const release=macDesktopReleases[row.version];
 +  const desktop=release?prepareDesktopHost(root,release):undefined;
-@@ -433 +500,2 @@
+@@ -433 +506,2 @@
 -  const exit=await command([process.execPath,join(root,row.driver),row.version],root,{SC_ROOT:root,SC_PRODUCT:resources.product,SC_OUTPUT:task,SC_PACKAGE:candidate,SC_PACKAGE_VERSION:candidateVersion},join(out,row.id+'.log'));
 +  const exit=await command([process.execPath,join(root,row.driver),row.version],root,{SC_ROOT:root,SC_PRODUCT:resources.product,SC_OUTPUT:task,SC_PACKAGE:candidate,SC_PACKAGE_VERSION:candidateVersion,...(desktop?{SC_DESKTOP_HOST:JSON.stringify(desktop)}:{})},join(out,row.id+'.log'));
 +  if(desktop)checkReleased(desktop.directory);
-@@ -436,2 +504,15 @@
+@@ -436,2 +510,15 @@
 -  save(join(out,row.id+'.json'),receipt);report.rows.push(receipt);report.cleanup.push({platform:'darwin',group:'remote',passed:result?.containerRemoved===true&&result?.hostExits?.every(value=>value.code===0),evidence});
 -  if(receipt.passed)await command([process.execPath,join(root,'cleanup-success.mjs'),task],root,{});
 +  const server=result?.sshServerCleanup;
@@ -947,7 +953,7 @@ diff --git a/run.mjs b/run.mjs
 +  }
 +  save(join(out,row.id+'.json'),receipt);report.rows.push(receipt);report.cleanup.push(cleanup);
 +  assert(cleanup.passed,receipt.reason);
-@@ -441,10 +522,11 @@
+@@ -441,10 +528,11 @@
 - const jobs=platform==='linux'?linuxJobs:selected.every(row=>row.channel==='web')?darwinJobs:1;
 - if(mode==='run'&&jobs>1&&selected.length>1&&!selected.some(row=>row.dependsOn?.length)){
 -  const queue=join(out,'claims');mkdirSync(queue,{recursive:true});
@@ -969,15 +975,15 @@ diff --git a/run.mjs b/run.mjs
 +  return leaseHosts(platform,rows.map(row=>row.version),()=>unixWorker(platform,directory,rows,report,undefined,ports[index]));
 + }));
 + const failure=settled.find(result=>result.status==='rejected');if(failure)throw failure.reason;
-@@ -460,0 +543 @@
+@@ -460,0 +549 @@
 + assert(!existsSync(join(out,'Storage.json'))||read(join(out,'Storage.json')).status!=='retained-export-failed','Inspect retained Linux storage before replay');
-@@ -465,2 +548,3 @@
+@@ -465,2 +554,3 @@
 - save(join(out,'Jobs.json'),{platform,queue,port,hosts,hostManifests,mode,candidate,candidateVersion,cases:selected,allowForeground,product:resources.product,cancelFile:join(output,'Cancel.request'),webNodeOverrides:resources.webNodeOverrides?.[platform]});
 - const worker=join(root,'worker.mjs');let volume,container;let argv=[process.execPath,worker,root,out];
 + save(join(out,'Jobs.json'),{platform,queue,port,hosts,hostManifests,desktopReleases:platform==='darwin'?macDesktopReleases:undefined,mode,candidate,candidateVersion,cases:selected,allowForeground,product:resources.product,cancelFile:join(output,'Cancel.request'),webNodeOverrides:resources.webNodeOverrides?.[platform]});
 + const worker=join(root,'worker.mjs');let pool,work;
 + let argv=[process.execPath,worker,root,out];
-@@ -468,13 +552,5 @@
+@@ -468,13 +558,5 @@
 -  assert.equal(execFileSync(resources.docker,['image','inspect',image,'--format','{{.Id}}'],{encoding:'utf8'}).trim(),image);
 -  const storage=queue?['--mount',`type=bind,source=${queue},target=${queue}`]:[];
 -  if(fixed?.kind==='volume')storage.push('--mount',`type=volume,source=${fixed.volume},target=/dsh-acceptance-hosts,readonly`);
@@ -996,16 +1002,16 @@ diff --git a/run.mjs b/run.mjs
 +  work='/acceptance-work/'+createHash('sha256').update(out).digest('hex').slice(0,24);
 +  argv=[resources.docker,'exec','--env','SC_WORK_ROOT='+work,pool.name,'node',worker,root,out];
 +  save(join(out,'Storage.json'),{...pool,work,output:out,status:'reused-persistent-environment'});
-@@ -482 +557,0 @@
+@@ -482 +563,0 @@
 - if(volume)save(join(out,'Storage.json'),{volume,container,output:out,status:'running'});
-@@ -484 +558,0 @@
+@@ -484 +564,0 @@
 - if(volume)save(join(out,'Storage.json'),{volume,container,output:out,status:'awaiting-export'});
-@@ -486 +560,3 @@
+@@ -486 +566,3 @@
 - if(volume)try{exportVolume({root,resources,save,volume,container,out,selected,rows:r.rows})}catch(error){report.cleanup.push({platform,passed:false,reason:'Inspect retained Linux storage: '+join(out,'Storage.json')});throw error}
 + if(pool){
 +  exportPoolEvidence({pool,work,out,rows:r.rows,save,copy:([,source,staging])=>copyContainerEvidence({root,resources,source,staging})});
 + }
-@@ -490 +566,3 @@
+@@ -490 +572,3 @@
 - report.cleanup.push({platform,passed:(exit.code===0||interrupted||completedWithFailedCase)&&!exit.signal,interrupted,exit});
 + const cleaned=(exit.code===0||interrupted||completedWithFailedCase)&&!exit.signal;
 + report.cleanup.push({platform,passed:cleaned,interrupted,exit});
@@ -1014,7 +1020,7 @@ diff --git a/summary.mjs b/summary.mjs
 new file mode 100644
 --- /dev/null
 +++ b/summary.mjs
-@@ -0,0 +1,71 @@
+@@ -0,0 +1,96 @@
 +import { createHash } from 'node:crypto';
 +
 +export function runOutcome(report) {
@@ -1025,13 +1031,34 @@ new file mode 100644
 + if(rows.some(row=>row.status==='failed')||failures.length)return {state:'finished',outcome:'failed'};
 + return {state:'finished',outcome:report.complete&&report.workflow?.source?.status==='passed'?'passed':'incomplete'};
 +}
-+export function compactSummary(report,path,limit=8192) {
-+ const rows=report.cases??[],counts={};for(const row of rows)counts[row.status]=(counts[row.status]??0)+1;
-+ const problems=[...rows.filter(row=>['failed','blocked'].includes(row.status)),...report.environment??[],...report.cleanup??[]].filter(row=>row.passed===false||['failed','blocked'].includes(row.status));
++/** One identity per recorded failure; matching text alone does not imply a shared cause. */
++export function failureIndex(report) {
 + const groups=new Map();
-+ for(const row of problems){const reason=String(row.reason??row.error??'Required check did not pass'),key=createHash('sha256').update(JSON.stringify([row.id,row.platform,row.transport,reason,report.fingerprint])).digest('hex').slice(0,16);groups.set(key,{failureId:key,id:row.id,platform:row.platform,reason:reason.slice(0,600),evidence:row.evidence});}
-+ const summary={...runOutcome(report),report:path,selectionScope:report.selectionScope,counts,complete:report.complete===true,source:report.workflow?.source?.status??'unverified',durationMs:report.durationMs,problems:[...groups.values()],omittedProblems:0};
-+ while(Buffer.byteLength(JSON.stringify(summary))>limit&&summary.problems.length){summary.problems.pop();summary.omittedProblems++;}
++ const sources=['cases','environment','cleanup'].flatMap(kind=>(report[kind]??[]).map((row,index)=>({kind,row,details:`#/${kind}/${index}`})));
++ if(report.workflow?.source?.status!=='passed')sources.unshift({kind:'source',row:{...report.workflow?.source,passed:false,reason:report.workflow?.source?.reason??'Candidate-bound source/build evidence is missing'},details:'#/workflow/source'});
++ for(const {kind,row,details} of sources){
++  if(row.passed!==false&&!['failed','blocked'].includes(row.status))continue;
++  const reason=String(row.reason??row.error??'Required check did not pass');
++  const identity=[kind,row.id,row.platform,row.transport,row.resource,reason,row.evidence,row.log,report.candidate?.sha256,row.caseFingerprint??report.fingerprint];
++  const failureId=createHash('sha256').update(JSON.stringify(identity)).digest('hex').slice(0,16);
++  const previous=groups.get(failureId);
++  if(previous){previous.details.push(details);continue;}
++  groups.set(failureId,{failureId,kind,id:row.id,platform:row.platform,transport:row.transport,resource:row.resource,status:row.status??'failed',ownerComponent:row.ownerComponent??'unknown',reason,evidence:row.evidence??(kind==='source'?row.path:undefined),log:row.log,details:[details]});
++ }
++ return [...groups.values()];
++}
++
++export function reportSnapshot(report) {return createHash('sha256').update(JSON.stringify(report)).digest('hex');}
++function receiptCounts(rows=[]) {
++ return {passed:rows.filter(row=>row.passed===true).length,failed:rows.filter(row=>row.passed===false).length,unknown:rows.filter(row=>typeof row.passed!=='boolean').length};
++}
++export function compactSummary(report,path,limit) {
++ const outcome=runOutcome(report),rows=report.cases??[],counts={};for(const row of rows)counts[row.status]=(counts[row.status]??0)+1;
++ const problems=failureIndex(report),passed=rows.filter(row=>row.status==='passed');
++ const summary={...outcome,report:path,snapshot:reportSnapshot(report),candidate:report.candidate?{sha256:report.candidate.sha256,version:report.candidate.version}:undefined,selectionScope:report.selectionScope,selected:rows.length,counts,execution:{fresh:passed.filter(row=>!row.inheritedFrom&&row.execution!=='checks').length,verified:passed.filter(row=>!row.inheritedFrom&&row.execution==='checks').length,reused:passed.filter(row=>row.inheritedFrom).length},complete:report.complete===true,source:report.workflow?.source?.status??'unverified',durationMs:report.durationMs,environment:receiptCounts(report.environment),cleanup:receiptCounts(report.cleanup),problems:problems.map(({reason,details,log,...row})=>({...row,reason:reason.slice(0,600),occurrences:details.length})),totalProblems:problems.length,omittedProblems:0};
++ const budget=limit??(outcome.outcome==='passed'?2047:8191);
++ while(Buffer.byteLength(JSON.stringify(summary))>budget&&summary.problems.length){summary.problems.pop();summary.omittedProblems++;}
++ if(Buffer.byteLength(JSON.stringify(summary))>budget)throw new Error('Summary metadata exceeds byte limit; inspect Report.json directly');
 + return summary;
 +}
 +
@@ -1054,7 +1081,7 @@ new file mode 100644
 +
 +function handoffSnapshot(report,offset,snapshot) {
 + if(!Number.isSafeInteger(offset)||offset<0)throw new Error('handoff offset must be a non-negative integer');
-+ const digest=createHash('sha256').update(JSON.stringify(report)).digest('hex');
++ const digest=reportSnapshot(report);
 + if(offset>0&&!snapshot)throw new Error('Supply the first page snapshot when paging');
 + if(snapshot&&snapshot!==digest)throw new Error('Report changed; read handoff again from offset 0');
 + return digest;
@@ -1063,7 +1090,11 @@ new file mode 100644
 +/** A read-only page of unfinished work; it never grants permission to retry. */
 +export function handoffSummary(report,path,{offset=0,snapshot,limit=8191}={}) {
 + const digest=handoffSnapshot(report,offset,snapshot);
-+ const entries=unfinishedItems(report),counts={};
++ const indexed=new Map(failureIndex(report).flatMap(row=>row.details.map(pointer=>[pointer,row.failureId])));
++ const entries=unfinishedItems(report).map(row=>{
++  const pointer={source:'#/workflow/source',task:`#/workflow/tasks/${row.index}`,case:`#/cases/${row.index}`}[row.kind]??`#/${row.kind}/${row.index}`;
++  return {...row,failureId:indexed.get(pointer)};
++ }),counts={};
 + if(offset>entries.length)throw new Error('handoff offset exceeds the unfinished items');
 + for(const row of report.cases??[])counts[row.status??'unrecorded']=(counts[row.status??'unrecorded']??0)+1;
 + const summary={...runOutcome(report),report:path,snapshot:digest,candidate:report.candidate,selectionScope:report.selectionScope,recordedAt:report.updatedAt??report.finishedAt,counts,source:report.workflow?.source?.status??'unverified',totalRemaining:entries.length,offset,nextOffset:null,items:[],policy:'Recorded state only, not reverified evidence. Keep the original candidate and selection; inspect failures and cleanup before retry. Resume blocked work only after its condition changes. While running, observe the original process handle; do not start another run.'};
@@ -1077,9 +1108,9 @@ new file mode 100644
 +  if(Buffer.byteLength(JSON.stringify(summary))<=limit)continue;
 +  summary.items.pop();summary.nextOffset=index;
 +  if(summary.items.length)break;
-+  const {kind,index:rowIndex,status,action}=entries[index];
++  const {kind,index:rowIndex,status,action,failureId}=entries[index];
 +  const pointer={source:'#/workflow/source',task:`#/workflow/tasks/${rowIndex}`,case:`#/cases/${rowIndex}`};
-+  summary.items.push({kind,index:rowIndex,status,action,details:pointer[kind]??`#/${kind}/${rowIndex}`,oversized:true});
++  summary.items.push({kind,index:rowIndex,status,action,failureId,details:pointer[kind]??`#/${kind}/${rowIndex}`,oversized:true});
 +  summary.nextOffset=index+1<entries.length?index+1:null;
 +  if(Buffer.byteLength(JSON.stringify(summary))>limit)throw new Error('Handoff metadata exceeds byte limit; inspect Report.json directly');
 +  break;
@@ -1120,7 +1151,7 @@ diff --git a/unified.test.mjs b/unified.test.mjs
 +});
 @@ -12 +37 @@
 - for(const name of ['run.mjs','run-batch.mjs','linux-storage.mjs','build-candidate.mjs','preflight.mjs','workflow.mjs','scheduler.mjs','reports.mjs','catalog.mjs','worker.mjs','desktop-package.mjs','cleanup-success.mjs','windows-queue.mjs','queue.mjs','events.mjs','timing.mjs'])cpSync(new URL(name,import.meta.url),join(root,name));
-+ for(const name of ['host-leases.mjs','linux-pool.mjs','summary.mjs','run.mjs','run-batch.mjs','receipt-reuse.mjs','candidate-content.py','linux-storage.mjs','build-candidate.mjs','preflight.mjs','workflow.mjs','scheduler.mjs','reports.mjs','catalog.mjs','browser-evidence.mjs','upstream-evidence.mjs','component-evidence.mjs','queue-evidence.mjs','component-inventory.py','component-sources.json','worker.mjs','desktop-package.mjs','desktop-host.mjs','cleanup-success.mjs','windows-queue.mjs','windows-inputs.mjs','queue.mjs','events.mjs','timing.mjs'])cpSync(new URL(name,import.meta.url),join(root,name));
++ for(const name of ['host-leases.mjs','linux-pool.mjs','summary.mjs','run.mjs','run-batch.mjs','receipt-reuse.mjs','candidate-content.py','failure-explain.mjs','linux-storage.mjs','build-candidate.mjs','preflight.mjs','workflow.mjs','scheduler.mjs','reports.mjs','catalog.mjs','browser-evidence.mjs','upstream-evidence.mjs','component-evidence.mjs','queue-evidence.mjs','component-inventory.py','component-sources.json','worker.mjs','desktop-package.mjs','desktop-host.mjs','cleanup-success.mjs','windows-queue.mjs','windows-inputs.mjs','queue.mjs','events.mjs','timing.mjs'])cpSync(new URL(name,import.meta.url),join(root,name));
 @@ -14 +39 @@
 - for(const name of ['ports.mjs','leases.mjs','queue.mjs','case-modules.mjs','phases.mjs'])cpSync(new URL('./mobile/'+name,import.meta.url),join(root,'mobile',name));
 + for(const name of ['host-identity.mjs','ports.mjs','leases.mjs','queue.mjs','case-modules.mjs','phases.mjs','shared-host.mjs','rpc.mjs'])cpSync(new URL('./mobile/'+name,import.meta.url),join(root,'mobile',name));
@@ -1317,7 +1348,7 @@ diff --git a/unified.test.mjs b/unified.test.mjs
 -  assert.match(result.stdout,/"complete": true/);assert.equal(f.calls().length,priorCalls+1);
 +  const onlyNext=join(f.directory,'only-next');const result=await execute(process.execPath,[join(f.root,'run.mjs'),'run','--candidate='+f.suite.candidate.path,'--source-evidence='+f.sourceEvidence,'--only=relay-reconnect','--output='+onlyNext,'--inherit-from='+output]);
 +  assert.match(result.stdout,/"complete":\s*true/);assert.equal(f.calls().length,priorCalls+1);
-@@ -595,0 +689,272 @@
+@@ -595,0 +689,289 @@
 +
 +
 +test('successful cases without source evidence return incomplete and do not restart on repeat',async()=>{
@@ -1590,6 +1621,23 @@ diff --git a/unified.test.mjs b/unified.test.mjs
 +  const report=read(join(result.output,'Report.json'));assert.equal(report.reuseDecisions[0].eligible,false);assert.equal(report.reuseDecisions[0].reason,'Candidate content changed');assert(report.cases.every(row=>!row.inheritedFrom));assert.equal(f.calls().length,4);
 + }finally{f.dispose()}
 +});
++
++
++test('explain uses recorded failure IDs without loading configuration, acquiring locks or rewriting evidence',async()=>{
++ const f=fixture();try{
++  mkdirSync(f.output);const evidence=join(f.output,'failure.log');writeFileSync(evidence,'上下文🙂'.repeat(4000)+'\nactual exit timeout\n');
++  const report={complete:false,candidate:{sha256:'original'},cases:[{id:'one',status:'failed',reason:'actual exit timeout',evidence}],workflow:{source:{status:'passed'}},cleanup:[{passed:false,reason:'process still running',evidence}]};
++  const path=join(f.output,'Report.json');writeFileSync(path,JSON.stringify(report));const before=readFileSync(path),originalEvidence=readFileSync(evidence);
++  writeFileSync(join(f.root,'Resources.json'),'invalid JSON');writeFileSync(join(f.root,'Suite.json'),'invalid JSON');
++  const status=await f.launch('status');assert.equal(status.code,0,status.stderr);const summary=JSON.parse(status.stdout);assert.equal(summary.candidate.sha256,'original');assert.equal(summary.cleanup.failed,1);
++  const id=summary.problems.find(row=>row.id==='one').failureId;
++  const explained=await f.launch('explain',id,'--snapshot='+summary.snapshot);assert.equal(explained.code,0,explained.stderr);const detail=JSON.parse(explained.stdout);assert.equal(detail.problem.reason,'actual exit timeout');assert.equal(detail.file,undefined);
++  const tail=await f.launch('explain',id,'--file=0','--snapshot='+summary.snapshot);assert.equal(tail.code,0,tail.stderr);assert(JSON.parse(tail.stdout).file.text.endsWith('actual exit timeout\n'));assert(Buffer.byteLength(tail.stdout)<=8192);
++  const handoff=await f.launch('handoff');assert.equal(JSON.parse(handoff.stdout).items.find(row=>row.id==='one').failureId,id);
++  assert.equal((await f.launch('explain','unknown')).code,1);assert.equal((await f.launch('explain',id,'--file=99')).code,1);
++  assert.equal(f.calls().length,0);assert(!existsSync(join(f.root,'acceptance.lock')));assert(!existsSync(join(f.root,'host-leases')));assert(readFileSync(path).equals(before));assert(readFileSync(evidence).equals(originalEvidence));
++ }finally{f.dispose()}
++});
 diff --git a/windows-queue.mjs b/windows-queue.mjs
 --- a/windows-queue.mjs
 +++ b/windows-queue.mjs
@@ -1710,11 +1758,13 @@ diff --git a/workflow.mjs b/workflow.mjs
 @@ -109 +148 @@
 -  const shared = new Set(['run.mjs','run-batch.mjs','catalog.mjs','events.mjs','timing.mjs','scheduler.mjs','workflow.mjs','preflight.mjs']);
 +  const shared = new Set(['run.mjs','run-batch.mjs','receipt-reuse.mjs','candidate-content.py','host-leases.mjs','summary.mjs','catalog.mjs','events.mjs','timing.mjs','scheduler.mjs','workflow.mjs','preflight.mjs']);
-@@ -114,0 +154,3 @@
+@@ -113,0 +153 @@
++    if (name === 'failure-explain.mjs') return false; // Explicit read-only mode; never used for dispatch or receipt selection.
+@@ -114,0 +155,3 @@
 +    if (name === 'queue-evidence.mjs') return !!row.queueRequirements;
 +    if (name === 'upstream-evidence.mjs') return !!row.upstreamRequirements;
 +    if (['component-evidence.mjs','component-inventory.py','component-sources.json'].includes(name)) return !!row.componentsRequirements;
-@@ -117 +159,12 @@
+@@ -117 +160,12 @@
 -    if (row.execution === 'remote') return name.startsWith('remote/') || name === 'cleanup-success.mjs';
 +    if (row.execution === 'remote') return name.startsWith('remote/') || ['cleanup-success.mjs','desktop-host.mjs','desktop-package.mjs'].includes(name);
 +    if (row.execution === 'lifecycle') {
@@ -1728,7 +1778,7 @@ diff --git a/workflow.mjs b/workflow.mjs
 +      if (name === 'worker.mjs' || name === 'lifecycle-fixture.mjs') return row.platform !== 'win32';
 +      if (name === 'linux-pool.mjs' || name === 'export-volume.py') return row.platform === 'linux';
 +    }
-@@ -130,0 +184,16 @@
+@@ -130,0 +185,16 @@
 +
 +/** Reuse candidate-bound, hash-verified source results without dispatching a host. */
 +export function sourceRequirementEvidence(row, source) {
@@ -5321,10 +5371,10 @@ diff --git a/summary.test.mjs b/summary.test.mjs
 new file mode 100644
 --- /dev/null
 +++ b/summary.test.mjs
-@@ -0,0 +1,39 @@
+@@ -0,0 +1,59 @@
 +import test from 'node:test';
 +import assert from 'node:assert/strict';
-+import {handoffSummary} from './summary.mjs';
++import {handoffSummary,compactSummary,failureIndex} from './summary.mjs';
 +
 +test('handoff includes missing source, pending prerequisites, failures and cleanup without claiming readiness',()=>{
 + const report={complete:false,candidate:{sha256:'candidate'},cases:[{id:'good',status:'passed'},{id:'failed',status:'failed',error:'assertion'},{id:'next',status:'pending'},{id:'blocked',status:'blocked',reason:'device missing'},{id:'live',status:'running'}],workflow:{tasks:[{id:'next',dependsOn:['good','failed'],completionCriteria:'file saved',requires:['host']} ]},environment:[{passed:false,error:'same',platform:'win32'},{passed:false,error:'same',platform:'win32'}],cleanup:[{passed:false,error:'exit timeout'}]};
@@ -5345,7 +5395,7 @@ new file mode 100644
 + do {const page=handoffSummary(report,'/run/Report.json',{offset,snapshot});assert(Buffer.byteLength(JSON.stringify(page))<=8192);assert.equal(page.totalRemaining,31);seen.push(...page.items.map(row=>row.id));offset=page.nextOffset;snapshot=page.snapshot;}while(offset!==null);
 + assert.deepEqual(seen,cases.map(row=>row.id));
 + const oversized=handoffSummary({...report,cases:[{...cases[0],reason:'长'.repeat(20000)}]},'/run/Report.json');
-+ assert.equal(oversized.items[0].oversized,true);assert.equal(oversized.items[0].details,'#/cases/0');assert.equal(oversized.nextOffset,null);
++ assert.equal(oversized.items[0].oversized,true);assert.equal(oversized.items[0].details,'#/cases/0');assert.equal(oversized.nextOffset,null);assert.equal(oversized.items[0].failureId,failureIndex({...report,cases:[{...cases[0],reason:'长'.repeat(20000)}]})[0].failureId);
 + assert.throws(()=>handoffSummary(report,'/report',{offset:-1}),/offset/);assert.throws(()=>handoffSummary(report,'/report',{offset:1.5}),/offset/);
 + assert.throws(()=>handoffSummary(report,'/report',{offset:1}),/snapshot/);
 + assert.throws(()=>handoffSummary({...report,updatedAt:'changed'},'/report',{offset:1,snapshot}),/Report changed/);
@@ -5360,6 +5410,26 @@ new file mode 100644
 +test('handoff preserves planned tasks with missing result records during startup',()=>{
 + const report={activeAttempt:{id:'live'},workflow:{source:{status:'passed'},tasks:[{id:'missing',dependsOn:[],completionCriteria:'verify file'},{id:'done',dependsOn:[]}]},cases:[{id:'done',status:'passed'}]};
 + const result=handoffSummary(report,'/run/Report.json');assert.equal(result.state,'running');assert.equal(result.outcome,'incomplete');assert.equal(result.totalRemaining,1);assert.equal(result.items[0].id,'missing');assert.equal(result.items[0].kind,'task');assert.equal(result.items[0].action,'inspect-missing-record');assert.equal(result.items[0].completionCriteria,'verify file');
++});
++
++
++test('compact success identifies candidate, selection, reused passes and cleanup within 2 KiB',()=>{
++ const report={complete:true,candidate:{sha256:'a'.repeat(64),version:'0.5.0'},durationMs:18,workflow:{source:{status:'passed'}},cases:[{id:'fresh',status:'passed'},{id:'old',status:'passed',inheritedFrom:'/original'},{id:'proof',execution:'checks',status:'passed'}],environment:[{passed:true}],cleanup:[{passed:true},{reason:'not recorded'}]};
++ const before=JSON.stringify(report),result=compactSummary(report,'/report');
++ assert.equal(result.candidate.sha256,report.candidate.sha256);assert.equal(result.selected,3);assert.deepEqual(result.execution,{fresh:1,verified:1,reused:1});assert.deepEqual(result.cleanup,{passed:1,failed:0,unknown:1});assert.equal(result.totalProblems,0);assert(Buffer.byteLength(JSON.stringify(result)+'\n')<=2048);assert.equal(JSON.stringify(report),before);
++});
++
++test('failure identities distinguish cleanup and cases and group only identical recorded failures',()=>{
++ const shared={passed:false,reason:'timeout',platform:'linux',evidence:'/a.log'};
++ const report={candidate:{sha256:'a'},fingerprint:'run',workflow:{source:{status:'passed'}},cases:[{id:'one',status:'failed',reason:'timeout'}],environment:[shared,shared,{...shared,evidence:'/b.log'}],cleanup:[shared]};
++ const failures=failureIndex(report);assert.equal(failures.length,4);assert.equal(failures.find(row=>row.kind==='environment').details.length,2);assert.equal(new Set(failures.map(row=>row.failureId)).size,4);
++ assert.deepEqual(failureIndex({...report,updatedAt:'later'}).map(row=>row.failureId),failures.map(row=>row.failureId));assert.notDeepEqual(failureIndex({...report,candidate:{sha256:'b'}}).map(row=>row.failureId),failures.map(row=>row.failureId));
++ const summary=compactSummary(report,'/report');assert.equal(summary.cleanup.failed,1);assert.equal(summary.environment.failed,3);assert.equal(summary.totalProblems,4);
++});
++
++test('summary reports missing source and keeps aggregate failure counts when details are omitted',()=>{
++ const report={cases:Array.from({length:40},(_,index)=>({id:'case-'+index,status:'failed',reason:'坏'.repeat(3000)})),cleanup:[{passed:false,reason:'still active'}]};
++ const result=compactSummary(report,'/report');assert.equal(result.source,'unverified');assert.equal(result.totalProblems,42);assert.equal(result.problems.length+result.omittedProblems,42);assert.equal(result.cleanup.failed,1);assert(Buffer.byteLength(JSON.stringify(result)+'\n')<=8192);
 +});
 diff --git a/desktop-directory.mjs b/desktop-directory.mjs
 new file mode 100644
@@ -5606,18 +5676,27 @@ diff --git a/README.md b/README.md
 -
 -| 长期复用 | 每轮独立创建 |
 +| 资源 | 当前做法 |
-@@ -78,125 +11,6 @@
+@@ -78,4 +11,6 @@
 -| Linux 基础镜像、Postgres、Redis、Relay 四个精确镜像 ID | 容器、数据库内容、随机账号与凭据 |
 -| 17 个版本宿主、Android SDK/系统镜像、预装 APK 快照、按候选身份保存的安装模板 | 模板副本、profile、工作文件、Android AVD 数据 |
 -| Windows 只读底盘及已登记依赖 | Windows 差分写盘、固件变量、任务目录、桌面配置和会话 |
 -| 按输入摘要生成的 AA Web 静态文件 | 各通道自己的 Web/API 代理、端口、日志和结果 |
--
++| 官方 DSH | 每系统每版本一份规范安装，最多运行一个实例。官方 Desktop 存在时，其内置 Harness 同时供桌面和 Web 使用。不同通道共用版本锁，切换前确认原实例正常退出。 |
++| Linux | 生命周期用例在同一个持久离线容器中按需并行。手机宿主因网络需求使用另一持久池，共用规范只读宿主卷与版本锁；增加执行槽不按槽新建容器。SSH 服务也有独立的持久池。 |
++| Windows | 使用 `shared` 模式和已登记的规范可写两盘；每轮复用同一 VM，不新建差分盘。候选按包 SHA、脚本按内容摘要复用。 |
++| macOS | 复用规范官方应用及已登记的其他版本安装。应用缓存持久保留，使用前核对签名和身份，不为每个场景解包另一份。 |
++| 候选和脚本 | 放在镜像外，插件或测试迭代不要求重建镜像。功能用例使用私有 profile、会话和工作目录；安装、升级、卸载专项仍执行原步骤。 |
++| 收尾 | 记录正常退出、端口释放、结果导出及清理收据，保留持久容器、卷和规范安装。失败现场与历史结果不覆盖，不执行全局清理。 |
+@@ -83 +18 @@
 -Android 无窗口实例使用各自的虚拟网络、数据目录和 ADB。`Resources.json.android.graphics` 记录当前主机的渲染配置。使用预装快照时核对安装包身份；没有快照时实际安装 APK。应用启动前，先从该台模拟器检查本轮 SSH 或 HTTP 端点，再进入手机界面操作。AA 使用本轮独立 ADB 将手机回环端口转发给验收服务，结束后显式移除转发。登录与审批依然由实际应用执行。
--
++[host-leases.mjs](host-leases.mjs) 管理统一入口内的版本互斥；外部人工进程或旧入口需要先检查冲突，不能假定已经纳入管理。同版本串行，不同版本只在资源预算允许时并行。测试配置不覆盖日常配置。
+@@ -85 +20 @@
 -AA Web 使用官方 `NEXT_OUTPUT=export` 构建，不修改第三方源码。缓存位于 `Resources.json.cache/aa-web/<输入摘要>`，输入覆盖源码（包含 CSS、图片）、依赖锁记录、Node 版本及构建脚本。首次构建在临时目录完成，成功后原子公布；复用时核对全部输出文件摘要。构建失败只保留本轮日志；已有缓存缺收据或内容损坏时明确失败，不能把半成品当可用环境。升级源码或依赖锁会生成新条目，历史产物不自动删除。
--
++## 一次执行，读取短报告
+@@ -87 +22 @@
 -AA 每轮的数据库、账号和登录均重新创建。动态服务地址由每轮代理决定，静态文件可以跨轮复用。复用时核对输出摘要，需要构建时才申请构建和启动名额。续跑时，如果所选场景已有全部通过收据，入口直接返回已有报告。
--
++只读比对两个冻结候选使用 `node run.mjs compare-candidates --previous=<原tgz> --candidate=<新tgz> --previous-sha=<原SHA256> --candidate-sha=<新SHA256> --output=<新的JSON文件>`。它不加载环境配置、不启动宿主，只忽略非可执行的普通 `.DS_Store`，其余内容和归档属性必须一致，链接和不规范路径拒绝。输出 `hostReuseAuthorized=false`：内容相同不能代替源码报告、用例输入、离线安装或冷加载验证；旧收据保持实际受测包身份。
+@@ -89,55 +24 @@
 -Go SSH、AA 和 Relay 按资源预算独立准备。默认允许两台 Android 准备或保留会话，获得操作许可的通道才能连接和操作界面，默认一个操作槽。待跑通道多于设备名额时，优先给场景较多的通道提前准备设备，并留一个名额给先就绪的宿主。所有端口先统一分配并相互排除。宿主准备失败会取消设备等待并收尾。
 -
 -各平台完成自己的预检后即可开始准备。从已登记底盘启动的每个 Windows 实例保留一个启动名额和一个 CPU 调度额度直到来宾注册。沿用原规范盘时，启动占两个名额，QMP 确认进入运行状态后让出一个。`Boot-timing.json` 记录两个阶段的耗时和注册结果，超时也记录实际等待。
@@ -5673,16 +5752,22 @@ diff --git a/README.md b/README.md
 -## 2026-11-28 验收加速
 -
 -三个系统按统一资源预算派发，资源允许时并行，批次耗时主要由最长依赖路径决定。Linux 容器负责 Linux 用例。默认 Windows Web 两槽。Linux 独立矩阵默认四槽，macOS Web 独立矩阵默认三槽。存在其他验收模块时分别限制为三槽和两槽，全局 CPU 额度默认六。显式 `--linux-jobs`、`--darwin-jobs` 和 `--cpu-jobs` 可用于对照测量。macOS Web 多槽使用不同本机端口、可写目录和独立宿主进程。Windows 原生桌面及 NEXT 在 Web 阶段完成后单独串行运行，防止共用图形桌面和调试端口冲突。
--
--```sh
++在外层项目根目录执行。沿用内容和环境仍匹配的源码报告及冻结候选；只有缺少有效报告或输入改变时，才通过产品仓库的 `scripts/checks/run.mjs --mode full` 补相应检查和构建。
+@@ -146,3 +27,4 @@
 -# 验证明确的候选；日常沿用默认并发和存储即可
 -node source/compatibility_package/dsh-super-code/acceptance/run.mjs run \
 -  --candidate=/包的绝对路径 --package-version=0.4.4
--
++runner='source/compatibility_package/dsh-super-code/acceptance/run.mjs'
++candidate='/已有的/dsh-super-code-0.5.0.tgz'
++source_report='/已有源码检查/Report.json'
++output='/本轮新的结果目录'
+@@ -150,3 +32,2 @@
 -# 独立 Linux 矩阵使用六槽（每槽独立容器和目录）
 -node source/compatibility_package/dsh-super-code/acceptance/run.mjs run \
 -  --platform=linux --group=lifecycle --linux-jobs=6 --linux-storage=volume
--
++# 先看范围；不启动宿主
++node "$runner" plan --candidate="$candidate" --source-evidence="$source_report" --compact
+@@ -154,10 +35,2 @@
 -# 兼容调试：恢复每个平台单槽和主机目录存储；三个系统仍可同时执行
 -node source/compatibility_package/dsh-super-code/acceptance/run.mjs run \
 -  --linux-jobs=1 --darwin-jobs=1 --windows-jobs=1 --linux-hosts=bind --linux-storage=bind --output=/新的结果目录
@@ -5693,15 +5778,19 @@ diff --git a/README.md b/README.md
 -Windows 启动后核对来宾控制器内容摘要。与本机脚本不一致时，先在来宾保留 `C:/DSHAcceptance/agent.mjs.before-<旧摘要>`，写入新版，再正常关机并重启一次；第二次仍不匹配就失败。首次升级的额外启动时间计入报告。公共输入按摘要复用，每个输出目录使用独立来宾任务路径；每用例仍使用空安装缓存及隔离 profile。两槽 Web 端口分别为 27484、27494。
 -
 -事件夹具改为追加 `Events-<会话>.ndjson`，包含 reset 记录和增量事件，读取器按偏移读取。冷启动时替换该会话已有快照，保留完整历史。`Result.json.timing` 记录安装、四次宿主启动和退出耗时；Web 结果的 `hostExits` 记录每次退出码、是否强制退出、端口释放。Windows 仅在本驱动发出控制台中断后接受宿主按 SIGINT 契约返回的 130；退出码本身不等于所有插件内部清理都完成。不会减少断言、版本、冷启动或卸载恢复步骤。
--
++# 默认范围包含当前用例与历史要求，缺条件的项目保留未验证
++node "$runner" run --candidate="$candidate" --source-evidence="$source_report" --output="$output"
+@@ -165,6 +38,3 @@
 -收到 SIGINT/SIGTERM 后停止派发新用例，等待正在执行的用例完成并收尾。再次运行相同命令只继续未开始的项目；已开始而缺收据的项目会拒绝重放，需先检查原现场。调度器收到取消后仍可能等待一个完整用例，不应重复强制结束进程。
 -
 -Linux 导出失败时，按 `Storage.json` 的 container 和 volume 定位，先确认本轮容器已退出，再由主机导出：
 -
 -```sh
 -docker cp 'Storage.json 中的容器名:/acceptance-work/用例ID' '/新证据目录'
--```
--
++# 等待原运行句柄，按需读取短状态或接续信息
++node "$runner" status --output="$output"
++node "$runner" handoff --output="$output"
+@@ -173,136 +43 @@
 -保留存储的目录会拒绝直接重试，防止覆盖 Storage.json 后丢失恢复位置。核对结果、日志及会话文件完整后才能删除记录中的本轮容器和卷。不要执行全局 prune。更详细的原件恢复、实测范围与结果在 [本轮优化报告](../../../validation/dsh-super-code/acceptance-speed-20261128/REPORT.md)。
 -
 -## 2026-11-28 手机与远程统一入口
@@ -5732,30 +5821,21 @@ diff --git a/README.md b/README.md
 -`remote-ssh` 在 macOS 完整 rc.5 宿主与独立 Linux SSH 服务器之间检查远端/本地工具隔离、真实读写、只读拒绝、取消、断开、服务器重启和冷恢复，不调用外部模型。它不等于外部真实模型评测或物理网络掉线检查。
 -
 -手机端口统一从分配器的首选值向后查找空闲位置，记录在本轮 `mobile/<通道>/Ports.json`。所有驱动读取同一份 `Jobs.json`，不会连接或停止占用首选端口的其他任务。模拟器、ADB、容器与服务均有自己的标识和收尾记录。SDK、宿主、Docker 镜像和候选安装模板复用；每轮首次登录、应用启动和会话仍独立验证，安装生命周期由专用用例覆盖。
-+| 官方 DSH | 每系统每版本一份规范安装，最多运行一个实例。官方 Desktop 存在时，其内置 Harness 同时供桌面和 Web 使用。不同通道共用版本锁，切换前确认原实例正常退出。 |
-+| Linux | 生命周期用例在同一个持久离线容器中按需并行。手机宿主因网络需求使用另一持久池，共用规范只读宿主卷与版本锁；增加执行槽不按槽新建容器。SSH 服务也有独立的持久池。 |
-+| Windows | 使用 `shared` 模式和已登记的规范可写两盘；每轮复用同一 VM，不新建差分盘。候选按包 SHA、脚本按内容摘要复用。 |
-+| macOS | 复用规范官方应用及已登记的其他版本安装。应用缓存持久保留，使用前核对签名和身份，不为每个场景解包另一份。 |
-+| 候选和脚本 | 放在镜像外，插件或测试迭代不要求重建镜像。功能用例使用私有 profile、会话和工作目录；安装、升级、卸载专项仍执行原步骤。 |
-+| 收尾 | 记录正常退出、端口释放、结果导出及清理收据，保留持久容器、卷和规范安装。失败现场与历史结果不覆盖，不执行全局清理。 |
-@@ -204 +18 @@
+-
 -`Report.json` 每秒更新，`cases` 是统一状态清单，`counts` 是各状态数量。`rows` 保留已得到最终结果的项目。`complete=true` 表示本次所选范围全部通过。`executionComplete=true` 表示当前可运行的所选项目已经通过且收尾成功，再次运行会直接返回。AA 和 Relay 均可验证允许一次、拒绝、取消，以及手机应用重开后恢复会话。全局记忆、桌面冷重启、原生 x64、iOS、真实模型等历史范围仍按各自的原定义和证据查阅。
-+[host-leases.mjs](host-leases.mjs) 管理统一入口内的版本互斥；外部人工进程或旧入口需要先检查冲突，不能假定已经纳入管理。同版本串行，不同版本只在资源预算允许时并行。测试配置不覆盖日常配置。
-@@ -206 +20 @@
+-
 -续跑与重试也使用 `run`：
-+## 一次执行，读取短报告
-@@ -208,4 +22 @@
+-
 -- 原命令再次运行：跳过已通过项目，补跑未开始的项目。准备失败但收尾完成时，可直接重试准备。
 -- 已有失败结果：原命令加 `--retry=phone-allow`，只重试列出的失败项，同时继续未开始的项目。每次重试写到新的 `attempts/`，保留原失败证据。
 -- 已开始但缺最终收据，或者上次收尾失败：拒绝自动重放。检查对应 `Batch.json`、进程、端口和副作用后，用新输出目录复验；不要删除锁或改成通过来绕过检查。
 -- 改过代码、候选、资源或选择范围时，使用新输出目录。传入 `--inherit-from=/原结果目录` 可继承通过项。入口逐项比较候选、场景、相关驱动和资源的摘要，核对证据内容，并要求原环境与收尾成功。局部补验的报告会保留已继承手机通道的环境与收尾收据，下一轮可继续从该目录继承。旧报告缺少这些收据时，传入 `--inherit-from=/补验目录,/原结果目录`，入口会依次查找每项证据。
-+只读比对两个冻结候选使用 `node run.mjs compare-candidates --previous=<原tgz> --candidate=<新tgz> --previous-sha=<原SHA256> --candidate-sha=<新SHA256> --output=<新的JSON文件>`。它不加载环境配置、不启动宿主，只忽略非可执行的普通 `.DS_Store`，其余内容和归档属性必须一致，链接和不规范路径拒绝。输出 `hostReuseAuthorized=false`：内容相同不能代替源码报告、用例输入、离线安装或冷加载验证；旧收据保持实际受测包身份。
-@@ -213,3 +24 @@
+-
 -手机 `Result.json.timing` 区分宿主准备、模拟器准备、连接、各场景和收尾；`UI-metrics.json` 记录操作、界面树采集和截图数量。轮询只读取状态，关键检查点保存脱敏证据，含凭据的界面不保存截图。事件日志共用 `events.mjs`，保留事件时间、冷启动 reset 和按偏移读取。远程宿主退出共用 `timing.mjs`，正常退出后会立即清除超时计时器。
 -
 -入口自动检查：
-+在外层项目根目录执行。沿用内容和环境仍匹配的源码报告及冻结候选；只有缺少有效报告或输入改变时，才通过产品仓库的 `scripts/checks/run.mjs --mode full` 补相应检查和构建。
-@@ -218,7 +27,4 @@
+-
+-```sh
 -node --test 'source/compatibility_package/dsh-super-code/acceptance/acceptance.test.mjs' \
 -  'source/compatibility_package/dsh-super-code/acceptance/unified.test.mjs'
 -```
@@ -5763,18 +5843,10 @@ diff --git a/README.md b/README.md
 -本轮实现、失败原件、真实 0.4.4 验证与耗时见 [统一优化记录](../../../validation/dsh-super-code/acceptance-unified-20261128/PLAN.md)。历史脚本和原成绩未被改写。
 -
 -显式使用 Linux 一槽时，Go SSH 阶段与 Linux 生命周期、独立 SSH 同时运行，最多需要三个本任务容器。AA 还需要独立 PostgreSQL 和 Redis，Relay 还需要原中转服务。手机通道使用独立环境，宿主按预算提前准备。`Resources.json.mobile.linuxHosts` 登记原生手机宿主卷，Go SSH、AA、Relay 根据各自宿主版本只读挂载已有卷，并核对模块清单和锁文件。候选安装模板、每轮配置及账号、手机会话和端口仍各自独立。增加 Linux 槽数不会缩短手机的界面操作或取消观察窗。
-+runner='source/compatibility_package/dsh-super-code/acceptance/run.mjs'
-+candidate='/已有的/dsh-super-code-0.5.0.tgz'
-+source_report='/已有源码检查/Report.json'
-+output='/本轮新的结果目录'
-@@ -225,0 +32,2 @@
-+# 先看范围；不启动宿主
-+node "$runner" plan --candidate="$candidate" --source-evidence="$source_report" --compact
-@@ -227 +35,2 @@
+-
+-
 -## AA 和 Relay 手机远控
-+# 默认范围包含当前用例与历史要求，缺条件的项目保留未验证
-+node "$runner" run --candidate="$candidate" --source-evidence="$source_report" --output="$output"
-@@ -229,7 +38,3 @@
+-
 -从 `run.mjs` 运行 `Suite.json.cases` 中的用例。现用手机通道为 `go-ssh`、`aa` 和 `relay`。输出按 `mobile/<通道>` 保存候选身份、准备、连接、逐项事件和文件证据、计时及收尾。一个通道准备失败，报告会写出该通道的阻塞原因，并继续其他通道。成功证据按通道校验，缩小选择范围时可复用仍匹配的结果。
 -
 -```sh
@@ -5782,10 +5854,8 @@ diff --git a/README.md b/README.md
 -  --only=phone-aa-allow,phone-aa-decline,phone-aa-cancel,phone-aa-reconnect,phone-relay-allow,phone-relay-decline,phone-relay-cancel,phone-relay-reconnect \
 -  --candidate='/包的绝对路径.tgz' --package-version=0.4.4 \
 -  --output='/新的结果目录'
-+# 等待原运行句柄，按需读取短状态或接续信息
-+node "$runner" status --output="$output"
-+node "$runner" handoff --output="$output"
-@@ -238,77 +43 @@
+-```
+-
 -AA 使用原桥接、原连接器和隔离账号，连接器在线后发现并启动 DSH 运行实例，并核对同步的外部会话 ID。Relay 使用原中转服务与插件，从手机确认连接前独立核对宿主指纹。
 -
 -手机长草稿使用全选删除，短字段使用少量删除，再分短段输入；长段连续按键曾在 Flutter 留下截断内容，发送前会等待并核对完整文字。界面树采集失败只重试读取，不重放消息、批准或文件操作。取消场景仍保留完整 65 秒观察。本轮固定 0.4.4 候选的 Go SSH 5 项、AA/Relay/NEXT 各 4 项合计 17/17 通过；24 项运行器检查通过。各自的证据来源、耗时和保留缺口见 [本轮报告](../../../validation/dsh-super-code/acceptance-mobile-channels-20261128/REPORT.md)。
@@ -5857,24 +5927,18 @@ diff --git a/README.md b/README.md
 -`Suite.json.sessionPrerequisites` 声明会话内前置动作。只选重连时，入口自动加入对应取消场景；只选 Go 记忆恢复时自动加入 Go 取消。新会话需要建立原状态时，前置动作记为 `contextFor` 并保留原收据。前置动作曾失败时仍须明确 `--retry`，不会因补依赖自动重放未知写入。
 -
 -手机动作与连接模块按实际调用动态加载，同一模块表也用于计算证据指纹。修改重连实现仅使对应重连失效；新一轮再执行必要取消前置动作，其他未变场景可按 `--inherit-from` 继承。修改共享会话、调度或环境仍须复验所有受影响项目。
--
--`plan.workflow.mobile` 和执行器使用同一阶段定义：宿主/设备准备 → 连接 → 顺序场景 → 必须执行的清理。每通道 `Phases.json` 保存等待、执行、通过、失败或阻塞及时间。失败现场统一保存新读取的脱敏 UI、最近回合事件类型、待审批数量、连接状态和标记文件是否存在；UI 采集失败仍保存其他证据，诊断错误不覆盖原失败。不记录消息正文或工具参数，不通过重发请求获取现场。
--
--本次代码、自动检查、真实运行与耗时对照保存在 `source/validation/dsh-super-code/acceptance-stages-20261129/`。持续 UI 控制进程尚未接入：现有 SDK 缺少 Android 编译平台与 dex 编译工具，保留实时 UI 读取；双手机仍是显式实验选项。
--
--完成 SSH 底盘准备后，Windows 命令控制使用 SSH 和 PowerShell 7.7.0。固定底盘保存 pwsh、OpenSSH 服务、验收控制公钥和交互式控制器计划任务；私钥只在宿主缓存，每轮随机端口、known_hosts、命令收据和候选状态独立。QEMU 只在宿主 127.0.0.1 转发 SSH 端口。`Session.json` 指向当前 `generation-*`，其中 `launch.json.ports.ssh` 是本轮端口，`SSH-ready.json` 记录实际 shell 版本及启动耗时。
 +只验当前登记范围时，给 `plan` 和 `run` 同时加 `--scope=current`，报告会注明未选历史项目数量；这不等于完整历史覆盖通过。精准补验用 `--only=<已登记ID,...>`。macOS 原生桌面需要已有的前台操作授权，并显式加 `--allow-foreground`；否则保留 blocked。
-@@ -316 +45 @@
--`windows/session.mjs` 返回的 `command(script)` 可以执行 PowerShell 并返回 `{code,stdout,stderr}`，中文、空格路径和非零退出码均保留。安装、进程查询和日志读取走该入口。NEXT 等 GUI 仍由 `DSHAcceptance` Interactive 计划任务在登录桌面中运行；SSH 会话本身位于 session 0，不用于替代原生桌面验收。原验收脚本中的 `C:/SuperCodeTools/PowerShell7` 通过 junction 指向同一份 7.7.0。
+@@ -310 +45 @@
+-`plan.workflow.mobile` 和执行器使用同一阶段定义：宿主/设备准备 → 连接 → 顺序场景 → 必须执行的清理。每通道 `Phases.json` 保存等待、执行、通过、失败或阻塞及时间。失败现场统一保存新读取的脱敏 UI、最近回合事件类型、待审批数量、连接状态和标记文件是否存在；UI 采集失败仍保存其他证据，诊断错误不覆盖原失败。不记录消息正文或工具参数，不通过重发请求获取现场。
 +候选身份、源码证据、选择范围及执行器共同参与判断。`probe` 会实际准备所选环境，只用于需要的环境检查，不能代替功能验收，也不是纯只读诊断。无需为每次 `run` 先执行一次 `probe`。
-@@ -318 +47 @@
--`prepare-windows` 使用缓存 `windows/control/Downloads.json` 中已下载且与官方 SHA 一致的 PowerShell/OpenSSH 文件；缺少文件或校验失败会停止准备。准备流程安装服务和计划任务、正常关机后冷启验证 SSH、清理动态状态，再保存只读底盘。Windows OpenSSH 当前采用官方 ARM64 `10.4.0.0p1-Preview`，其 Preview 标签与 PowerShell 7.7.0 稳定版分别记录。
+@@ -312 +47 @@
+-本次代码、自动检查、真实运行与耗时对照保存在 `source/validation/dsh-super-code/acceptance-stages-20261129/`。持续 UI 控制进程尚未接入：现有 SDK 缺少 Android 编译平台与 dex 编译工具，保留实时 UI 读取；双手机仍是显式实验选项。
 +`state=finished` 只表示运行结束；`outcome=passed` 才表示本轮所选范围、源码证据和清理均通过。`incomplete`、`failed` 和缺设备不能改写为通过。完整结果保存在 `Report.json`，不用反复输出整份报告。
-@@ -320 +49 @@
--NEXT 手机验收还需隔离 `%APPDATA%/DSH NEXT/home`：官方应用在这里记录手工选择和上次使用的数据目录，单独设置 `DSH_HOME` 或 Electron `user-data-dir` 不会隔离这些记录。`mobile/next-location.mjs` 在本轮专用来宾中暂存原目录，创建本轮空的真实目录；NEXT 退出后核对目录身份，把本轮内容保存在同一卷的 `DSH NEXT/acceptance/<运行摘要>`，恢复原目录。官方应用拒绝向 junction 保存配置，因此这里不用链接。已有链接、所有权文件或未收尾的备份会阻止再次接管。回归已覆盖原文件原样恢复、原目录不存在及并发拒绝；实机证据见 `acceptance-five-minutes-20261201/REPORT-r17.md`。
+@@ -314 +49 @@
+-完成 SSH 底盘准备后，Windows 命令控制使用 SSH 和 PowerShell 7.7.0。固定底盘保存 pwsh、OpenSSH 服务、验收控制公钥和交互式控制器计划任务；私钥只在宿主缓存，每轮随机端口、known_hosts、命令收据和候选状态独立。QEMU 只在宿主 127.0.0.1 转发 SSH 端口。`Session.json` 指向当前 `generation-*`，其中 `launch.json.ports.ssh` 是本轮端口，`SSH-ready.json` 记录实际 shell 版本及启动耗时。
 +## 接续与失败处理
-@@ -322 +51,7 @@
--Windows 静态休眠底盘可用 `--windows-resume-base=/静态缓存目录` 显式选择。`windows/resume.mjs` 核对只读磁盘和父盘身份、固定控制器摘要以及至少两次独立恢复、重复 SSH 和收尾证据；每轮仍创建独立差分盘。恢复使用固定虚拟网卡与 UTC，SSH 把本轮随机控制地址写入差分盘，再启动交互控制器。静态盘没有候选、连接器账号或验收会话。普通冷启动底盘继续作为默认。
+@@ -316 +51,7 @@
+-`windows/session.mjs` 返回的 `command(script)` 可以执行 PowerShell 并返回 `{code,stdout,stderr}`，中文、空格路径和非零退出码均保留。安装、进程查询和日志读取走该入口。NEXT 等 GUI 仍由 `DSHAcceptance` Interactive 计划任务在登录桌面中运行；SSH 会话本身位于 session 0，不用于替代原生桌面验收。原验收脚本中的 `C:/SuperCodeTools/PowerShell7` 通过 junction 指向同一份 7.7.0。
 +- 相同输入且已有完整有效证据时，沿原输出目录运行即可返回结果，不启动环境。不要为续接会话重跑已通过的测试。
 +- 改动候选或执行输入时，使用新输出目录；`--inherit-from=/原结果目录` 只继承身份、相关输入、原证据及收尾均匹配的通过项。
 +- 跨候选包沿用目前只开放已登记的 Linux Web 设置场景。新目录使用 `--inherit-from=<原运行目录> --cold-load-from=<当前包生命周期运行目录>`：两包实际归档须同版本且除非可执行普通 `.DS_Store` 外全部内容和属性相同；原/新源码检查、用例行为指纹、原证据和清理都须有效。同系统、同 DSH 版本的 `linux-web-<版本>` 生命周期必须用当前包新实跑，包含离线安装、四次正常退出和冷加载记忆断言，不能继承。首次启用或变更判断规则时，先加 `--shadow-inherit`，记录判断后仍实跑设置；确认结果后再启用沿用。其他组、行为变化或包内容不同的项继续实跑，旧报告缺行为指纹时不沿用。收据的 `currentCandidate` 是本轮包，`testedCandidate` 是实际受测包，`reuseProof` 保存内容比较、原报告、源码和当前包冷加载的摘要；后续沿用和空操作仍核对证据，原收据不改写。只有选择范围通过，不能扩写为全部系统或版本通过。
@@ -5882,18 +5946,27 @@ diff --git a/README.md b/README.md
 +- `handoff` 只读原报告，按页返回原候选、失败、前提和证据路径。下一页同时传入返回的 `--offset=<nextOffset>` 与 `--snapshot=<snapshot>`；报告变化后从第一页重读。
 +- 缺终止收据、`Recovery.json`、`retained-export-failed` 或未确认退出时，先查本轮进程归属、端口和副作用。进程查询失败不等于没有进程，不自动删锁或回收共享资源。
 +- 环境前提未变时，不重复启动相同失败项。自动化连接、签名校验或进程查询失败，只能说明当前检查未成功；没有进一步证据时，不据此断言用户系统损坏或需要重装。
-@@ -324 +59 @@
--恢复实例暂占两个启动名额，避免 Windows 恢复与 Android 系统启动争抢资源。就绪后释放启动名额，其他阶段继续按统一调度执行。恢复后的 ACPI 电源按钮曾未触发关机，因此优先通过 SSH 执行 `shutdown.exe /s /t 0`，保留命令及进程退出收据；SSH不可用时仍请求ACPI并如实记录是否退出。两次独立恢复用了36.758秒和36.595秒；组合验收及负载限制以 `acceptance-five-minutes-20261201/PLAN.md` 的实际记录为准，不能由启动探针推定完整23项通过。
+@@ -318 +59 @@
+-`prepare-windows` 使用缓存 `windows/control/Downloads.json` 中已下载且与官方 SHA 一致的 PowerShell/OpenSSH 文件；缺少文件或校验失败会停止准备。准备流程安装服务和计划任务、正常关机后冷启验证 SSH、清理动态状态，再保存只读底盘。Windows OpenSSH 当前采用官方 ARM64 `10.4.0.0p1-Preview`，其 Preview 标签与 PowerShell 7.7.0 稳定版分别记录。
 +## 计时和 AI 用量
-@@ -326 +61 @@
--## 候选安装模板与功能副本
+@@ -320 +61 @@
+-NEXT 手机验收还需隔离 `%APPDATA%/DSH NEXT/home`：官方应用在这里记录手工选择和上次使用的数据目录，单独设置 `DSH_HOME` 或 Electron `user-data-dir` 不会隔离这些记录。`mobile/next-location.mjs` 在本轮专用来宾中暂存原目录，创建本轮空的真实目录；NEXT 退出后核对目录身份，把本轮内容保存在同一卷的 `DSH NEXT/acceptance/<运行摘要>`，恢复原目录。官方应用拒绝向 junction 保存配置，因此这里不用链接。已有链接、所有权文件或未收尾的备份会阻止再次接管。回归已覆盖原文件原样恢复、原目录不存在及并发拒绝；实机证据见 `acceptance-five-minutes-20261201/REPORT-r17.md`。
 +运行器负责调度、等待、保存原日志与收尾。AI 等待原执行句柄，只按需读取 `status`、`handoff` 和失败对应日志的有限范围。不要把全部历史正文、输入清单和资源目录树带入每轮对话。
-@@ -328 +63 @@
--四条手机通道共用 `mobile/installed-profile.mjs`：模板按候选 SHA-256、版本、宿主身份、平台、架构和准备实现寻址，保存在 `Resources.json.cache/installed-profiles`。首次缺少模板时使用官方 CLI 离线安装，只归档 `package.json` 与完整 `node_modules`；模板不启动服务，不含账号、会话、端口或工具夹具。发布前生成 SHA-256，后续复用先校验归档。Windows 模板导出到宿主，因此每轮差分盘销毁后仍可复用。
+@@ -322 +63 @@
+-Windows 静态休眠底盘可用 `--windows-resume-base=/静态缓存目录` 显式选择。`windows/resume.mjs` 核对只读磁盘和父盘身份、固定控制器摘要以及至少两次独立恢复、重复 SSH 和收尾证据；每轮仍创建独立差分盘。恢复使用固定虚拟网卡与 UTC，SSH 把本轮随机控制地址写入差分盘，再启动交互控制器。静态盘没有候选、连接器账号或验收会话。普通冷启动底盘继续作为默认。
 +总耗时使用报告中的实际运行窗口；并行阶段耗时不能相加。镜像、规范安装、候选缓存、可写工作区分别计量，不能把共享镜像的名义大小相加当作磁盘增量。
-@@ -330 +65 @@
--功能用例解开归档得到各自可写的副本，不与模板或其他用例共享可写模块。绝对路径、Observer、模型夹具、OAuth 和会话在复制之后生成。NEXT 启动后仍调用官方插件接口核对候选版本、已安装且启用。`InstallationPreparation.json` / `ProfilePreparation.json` 记录模板身份、是否命中、原始安装耗时及本次复制耗时；首次准备计入整轮时间。Web/桌面/NEXT 安装、升级和卸载生命周期驱动继续执行真实安装。
+@@ -324 +65 @@
+-恢复实例暂占两个启动名额，避免 Windows 恢复与 Android 系统启动争抢资源。就绪后释放启动名额，其他阶段继续按统一调度执行。恢复后的 ACPI 电源按钮曾未触发关机，因此优先通过 SSH 执行 `shutdown.exe /s /t 0`，保留命令及进程退出收据；SSH不可用时仍请求ACPI并如实记录是否退出。两次独立恢复用了36.758秒和36.595秒；组合验收及负载限制以 `acceptance-five-minutes-20261201/PLAN.md` 的实际记录为准，不能由启动探针推定完整23项通过。
 +产品仓库 `scripts/checks/usage.mjs` 按响应 ID 统计实际日志，区分输入、缓存、未缓存和输出，缺字段或来源不明保留不完整，价格未知保留未知。短输出字节数与空操作耗时不能代替完整验收 token 或费用。当前完整包仍约 57.52 MB，完整验收速度和成本目标仍未全部满足，具体以对应候选报告为准。
+@@ -326 +67 @@
+-## 候选安装模板与功能副本
++## 按失败 ID 读取证据
+@@ -328 +69 @@
+-四条手机通道共用 `mobile/installed-profile.mjs`：模板按候选 SHA-256、版本、宿主身份、平台、架构和准备实现寻址，保存在 `Resources.json.cache/installed-profiles`。首次缺少模板时使用官方 CLI 离线安装，只归档 `package.json` 与完整 `node_modules`；模板不启动服务，不含账号、会话、端口或工具夹具。发布前生成 SHA-256，后续复用先校验归档。Windows 模板导出到宿主，因此每轮差分盘销毁后仍可复用。
++`status --output=<目录>` 返回候选、所选数量、实跑/证据核对/沿用通过数、环境和清理统计及失败 ID。成功摘要最多2 KiB，失败最多8 KiB，省略详情保留总数。`handoff` 的失败项使用相同ID。
+@@ -330 +71 @@
+-功能用例解开归档得到各自可写的副本，不与模板或其他用例共享可写模块。绝对路径、Observer、模型夹具、OAuth 和会话在复制之后生成。NEXT 启动后仍调用官方插件接口核对候选版本、已安装且启用。`InstallationPreparation.json` / `ProfilePreparation.json` 记录模板身份、是否命中、原始安装耗时及本次复制耗时；首次准备计入整轮时间。Web/桌面/NEXT 安装、升级和卸载生命周期驱动继续执行真实安装。
++使用 `explain <failureId> --output=<目录> --snapshot=<status中的snapshot>` 读取原失败原因及报告字段位置；加 `--file=0` 读取 `files` 第一个已登记文件的尾部。编号只能选择报告中已有路径。返回 `previousOffset=0` 时可从头读取，使用 `--offset=0 --file-sha=<返回sha256> --snapshot=<返回snapshot>`；后续按 `nextOffset` 继续，为null时结束。分页以UTF-8字节为单位，报告/文件变化后拒绝接续。输出最多8 KiB，超长原因明确标记截断。只读诊断不加载环境配置、不取得锁或启动宿主，不授予重试，也不证明旧进程存活或退出。
 diff --git a/README-history-20261205.md b/README-history-20261205.md
 new file mode 100644
 --- /dev/null
@@ -7108,4 +7181,163 @@ new file mode 100644
 +  'source-log':read(f.sourceEvidence.path).checks[0].evidence
 + }[field];writeFileSync(target,'changed');
 + assert.throws(()=>verifyReuseProof(receipt),/reuse proof changed|Source check evidence changed/);
++});
+diff --git a/failure-explain.mjs b/failure-explain.mjs
+new file mode 100644
+--- /dev/null
++++ b/failure-explain.mjs
+@@ -0,0 +1,85 @@
++import assert from 'node:assert/strict';
++import {open,stat} from 'node:fs/promises';
++import {createHash} from 'node:crypto';
++import {dirname,resolve} from 'node:path';
++import {failureIndex,reportSnapshot,runOutcome} from './summary.mjs';
++
++const limit=8191;
++const size=value=>Buffer.byteLength(JSON.stringify(value));
++function validatePage(report,{snapshot,offset,file}) {
++ const digest=reportSnapshot(report);
++ assert(snapshot===undefined||snapshot===digest,'Report changed; read status and explain again');
++ assert(offset===undefined||Number.isSafeInteger(offset)&&offset>=0,'explain offset must be a non-negative integer');
++ assert(file!==undefined||offset===undefined,'explain offset requires --file');
++ assert(offset===undefined||snapshot,'Supply --snapshot when paging evidence');
++ return digest;
++}
++function fileReferences(problem,reportPath) {
++ return [...new Set([problem.log,problem.evidence].filter(Boolean))].map(path=>({path:resolve(dirname(reportPath),path)}));
++}
++function boundedReason(result,budget) {
++ const reason=result.problem.reason;
++ result.problem.reason=reason.slice(0,1800);result.problem.reasonTruncated=result.problem.reason.length<reason.length;
++ while(size(result)>budget&&result.problem.reason.length){result.problem.reason=result.problem.reason.slice(0,-100);result.problem.reasonTruncated=true;}
++ assert(size(result)<=budget,'Explanation metadata exceeds byte limit; inspect the report location');
++ return result;
++}
++async function fileDigest(handle) {
++ const hash=createHash('sha256');
++ for await(const chunk of handle.createReadStream({start:0,autoClose:false}))hash.update(chunk);
++ return hash.digest('hex');
++}
++function decodePage(buffer,tail) {
++ let start=0;
++ // Tail offsets may split UTF-8; explicit offsets must use a returned boundary.
++ if(tail)while(start<buffer.length&&(buffer[start]&0xc0)===0x80)start++;
++ let end=Math.min(4096,buffer.length);
++ while(end>start&&end<buffer.length&&(buffer[end]&0xc0)===0x80)end--;
++ const text=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(buffer.subarray(start,end));
++ return {start,text};
++}
++function textPage(buffer,{path,digest,offset,bytes,tail,budget}) {
++ const decoded=decodePage(buffer,tail);
++ const page={path,sha256:digest,bytes,offset:offset+decoded.start,endOffset:0,nextOffset:null,previousOffset:offset+decoded.start>0?0:null,text:decoded.text};
++ const points=Array.from(page.text);
++ do {
++  page.text=points.join('');page.endOffset=page.offset+Buffer.byteLength(page.text);
++  page.nextOffset=page.endOffset<bytes?page.endOffset:null;
++  if(size(page)<=budget)break;
++  points.pop();
++ }while(points.length);
++ assert(size(page)<=budget&&(!buffer.length||page.text.length),'Evidence metadata exceeds byte limit');
++ return page;
++}
++async function evidencePage(path,options,budget) {
++ // Check file type before opening so a recorded FIFO or device cannot block diagnosis.
++ const info=await stat(path);assert(info.isFile(),'Recorded evidence is not a regular file');
++ const handle=await open(path,'r');
++ try {
++  const before=await handle.stat();assert(before.isFile(),'Recorded evidence is not a regular file');
++  const digest=await fileDigest(handle);
++  assert(options.fileSha===undefined||options.fileSha===digest,'Evidence changed; restart explanation without offsets');
++  assert(options.offset===undefined||options.fileSha,'Supply --file-sha when paging evidence');
++  const offset=options.offset??Math.max(0,before.size-1536);
++  assert(offset<=before.size,'explain offset exceeds evidence size');
++  const buffer=Buffer.alloc(Math.min(4099,before.size-offset));
++  const {bytesRead}=await handle.read(buffer,0,buffer.length,offset);
++  const page=textPage(buffer.subarray(0,bytesRead),{path,digest,offset,bytes:before.size,tail:options.offset===undefined,budget});
++  const after=await handle.stat();assert.equal(await fileDigest(handle),digest,'Evidence changed while reading');
++  assert(before.ino===after.ino&&before.size===after.size&&before.mtimeMs===after.mtimeMs,'Evidence changed while reading');
++  return page;
++ }finally{await handle.close();}
++}
++
++/** Read recorded diagnostics only; no permission to retry or claim a process has stopped. */
++export async function explainFailure(report,reportPath,failureId,options={}) {
++ const snapshot=validatePage(report,options),problem=failureIndex(report).find(row=>row.failureId===failureId);
++ assert(problem,'Unknown failure ID; read status for this report');
++ const result=boundedReason({...runOutcome(report),report:reportPath,snapshot,candidate:report.candidate?.sha256,problem:{...problem,details:problem.details.slice(0,8),omittedLocations:Math.max(0,problem.details.length-8)},files:fileReferences(problem,reportPath),policy:'Recorded failure only; no host dispatch, functional revalidation or retry. Check original process ownership before recovery.'},options.file===undefined?limit:limit-3072);
++ if(options.file===undefined)return result;
++ assert(Number.isSafeInteger(options.file)&&options.file>=0&&options.file<result.files.length,'Unknown evidence file index');
++ const path=result.files[options.file].path;
++ result.file=await evidencePage(path,options,limit-size(result)-10);
++ assert(size(result)<=limit,'Explanation exceeds byte limit');
++ return result;
++}
+diff --git a/failure-explain.test.mjs b/failure-explain.test.mjs
+new file mode 100644
+--- /dev/null
++++ b/failure-explain.test.mjs
+@@ -0,0 +1,64 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {mkdtempSync,writeFileSync,readFileSync,rmSync,mkdirSync} from 'node:fs';
++import {tmpdir} from 'node:os';
++import {join} from 'node:path';
++import {failureIndex,compactSummary} from './summary.mjs';
++import {explainFailure} from './failure-explain.mjs';
++
++function fixture(t,text){
++ const directory=mkdtempSync(join(tmpdir(),'failure-explain-'));t.after(()=>rmSync(directory,{recursive:true,force:true}));
++ const evidence=join(directory,'Result.json');writeFileSync(evidence,text);
++ const report={fingerprint:'same',candidate:{sha256:'a'.repeat(64)},cases:[{id:'one',status:'failed',reason:'Original assertion failed',evidence}],workflow:{source:{status:'passed'}},cleanup:[{passed:true}]};
++ return {directory,evidence,report,path:join(directory,'Report.json'),id:failureIndex(report)[0].failureId};
++}
++
++test('explanation resolves summary failure ID without opening missing files or changing reports',async t=>{
++ const f=fixture(t,'saved');rmSync(f.evidence);const before=JSON.stringify(f.report),summary=compactSummary(f.report,f.path);
++ const result=await explainFailure(f.report,f.path,summary.problems[0].failureId);assert.equal(result.problem.id,'one');assert.equal(result.problem.ownerComponent,'unknown');assert.deepEqual(result.problem.details,['#/cases/0']);assert.equal(result.files[0].path,f.evidence);assert.equal(result.file,undefined);assert.equal(JSON.stringify(f.report),before);
++ await assert.rejects(explainFailure(f.report,f.path,f.id,{file:0}),/ENOENT/);
++ await assert.rejects(explainFailure(f.report,f.path,'unknown'),/Unknown failure ID/);
++});
++
++test('default evidence tail remains bounded for a long line with Chinese and emoji',async t=>{
++ const original='开始'+('中文🙂'.repeat(10000))+'\nAssertion: actual differs\n',f=fixture(t,original);
++ const result=await explainFailure(f.report,f.path,f.id,{file:0});assert(result.file.text.endsWith('Assertion: actual differs\n'));assert(!result.file.text.includes('\ufffd'));assert(result.file.offset>0);assert.equal(result.file.nextOffset,null);assert.equal(result.file.previousOffset,0);assert(Buffer.byteLength(JSON.stringify(result)+'\n')<=8192);assert.equal(readFileSync(f.evidence,'utf8'),original);
++});
++
++test('explicit file pages preserve complete Unicode without omissions or duplication',async t=>{
++ const original='\uFEFF开始'+('中文🙂\n'.repeat(1700))+'结束',f=fixture(t,original);let offset=0,fileSha,pages=[];
++ const snapshot=compactSummary(f.report,f.path).snapshot;
++ const first=await explainFailure(f.report,f.path,f.id,{file:0});fileSha=first.file.sha256;
++ do{const result=await explainFailure(f.report,f.path,f.id,{file:0,offset,fileSha,snapshot});pages.push(result.file.text);assert.equal(result.file.offset,offset);assert(Buffer.byteLength(JSON.stringify(result)+'\n')<=8192);offset=result.file.nextOffset;}while(offset!==null);
++ assert.equal(pages.join(''),original);
++});
++
++test('pagination rejects changed report, changed file, invalid offset and arbitrary file selection',async t=>{
++ const f=fixture(t,'saved original');const first=await explainFailure(f.report,f.path,f.id,{file:0});
++ const page={file:0,offset:0,snapshot:first.snapshot,fileSha:first.file.sha256};
++ await assert.rejects(explainFailure({...f.report,updatedAt:'changed'},f.path,f.id,page),/Report changed/);
++ writeFileSync(f.evidence,'changed original');await assert.rejects(explainFailure(f.report,f.path,f.id,page),/Evidence changed/);
++ for(const offset of [-1,1.5,NaN])await assert.rejects(explainFailure(f.report,f.path,f.id,{...page,offset}),/non-negative integer/);
++ await assert.rejects(explainFailure(f.report,f.path,f.id,{file:0,offset:0}),/snapshot/);
++ await assert.rejects(explainFailure(f.report,f.path,f.id,{file:0,offset:0,snapshot:first.snapshot}),/file-sha/);
++ await assert.rejects(explainFailure(f.report,f.path,f.id,{file:1}),/Unknown evidence file/);
++ await assert.rejects(explainFailure(f.report,f.path,f.id,{file:'/etc/passwd'}),/Unknown evidence file/);
++});
++
++test('empty evidence is readable and directories are refused without reading their contents',async t=>{
++ const f=fixture(t,'');const empty=await explainFailure(f.report,f.path,f.id,{file:0});assert.equal(empty.file.text,'');assert.equal(empty.file.nextOffset,null);
++ rmSync(f.evidence);mkdirSync(f.evidence);await assert.rejects(explainFailure(f.report,f.path,f.id,{file:0}),/regular file/);
++});
++
++test('oversized failure reason retains report pointer and explicit truncation',async t=>{
++ const f=fixture(t,'small');f.report.cases[0].reason='长断言🙂'.repeat(5000);
++ const result=await explainFailure(f.report,f.path,failureIndex(f.report)[0].failureId,{file:0});assert.equal(result.problem.reasonTruncated,true);assert.deepEqual(result.problem.details,['#/cases/0']);assert(Buffer.byteLength(JSON.stringify(result)+'\n')<=8192);
++});
++
++
++test('escaped control text and long reasons stay within the combined page budget',async t=>{
++ const original='"\t\n'.repeat(3000)+'done',f=fixture(t,original);f.report.cases[0].reason='原因🙂'.repeat(2000);
++ const id=failureIndex(f.report)[0].failureId,first=await explainFailure(f.report,f.path,id,{file:0});let offset=0,parts=[];
++ do{const result=await explainFailure(f.report,f.path,id,{file:0,offset,snapshot:first.snapshot,fileSha:first.file.sha256});assert(Buffer.byteLength(JSON.stringify(result)+'\n')<=8192);parts.push(result.file.text);offset=result.file.nextOffset;}while(offset!==null);
++ assert.equal(parts.join(''),original);
 +});

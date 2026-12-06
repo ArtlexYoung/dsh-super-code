@@ -591,7 +591,7 @@
     {
       "path": "windows/vm.py",
       "before": "aa1bf44c976bc0c54d53e1e73359f090752bf8d2c1febdfa60044c185ebac1f4",
-      "after": "cb55726432eac3e63a2dbb649b9a6104bfa5763e403880e7a525e65dc4e95250",
+      "after": "d8433f8c65c6f023a3f9ef2b482af620a6d6d75a832428cfb08fa540de892baf",
       "beforeLines": 234,
       "afterLines": 243
     },

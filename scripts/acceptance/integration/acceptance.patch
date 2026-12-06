@@ -6416,6 +6416,9 @@ diff --git a/windows/vm.py b/windows/vm.py
 +        args = ['/usr/bin/sandbox-exec', '-f', str(SANDBOX), '/usr/bin/env', 'DYLD_FRAMEWORK_PATH=' + str(FRAMEWORKS), str(LAUNCHER), str(QEMU),
 +                '-name', 'dsh-canonical-acceptance', '-L', str(QEMU_RESOURCES), '-nodefaults', '-machine', 'virt,highmem=on,gic-version=3', '-accel', 'hvf', '-cpu', 'host', '-smp', '4', '-m', '6G', '-rtc', 'base=utc,clock=host' if resume else 'base=localtime,clock=host',
 +                '-drive', 'if=pflash,format=raw,unit=0,readonly=on,file=' + str(FIRMWARE), '-drive', 'if=pflash,format=raw,unit=1,file=' + str(disks / 'windows.vars'),
+@@ -172 +178 @@
+-                '-netdev', 'user,id=net,restrict=off,hostfwd=tcp:127.0.0.1:' + str(ports['cdp']) + '-:9235,hostfwd=tcp:127.0.0.1:' + str(ports['ssh']) + '-:22', '-device', nic, '-fw_cfg', 'name=opt/org.tianocore/UninstallMemAttrProtocol,string=y']
++                '-netdev', 'user,id=net,restrict=off,hostfwd=tcp:127.0.0.1:' + str(ports['cdp']) + '-:9235,hostfwd=tcp:127.0.0.1:' + str(ports['ssh']) + '-:22', '-device', nic]
 @@ -204 +210 @@
 -    parser.add_argument('mode', choices=['start', 'clone-base', 'overlays', 'qmp', 'type', 'keys', 'screen'])
 +    parser.add_argument('mode', choices=['inputs', 'start', 'clone-base', 'overlays', 'qmp', 'type', 'keys', 'screen'])

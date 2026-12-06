@@ -192,10 +192,16 @@ diff --git a/references/implemented-scenarios.md b/references/implemented-scenar
 new file mode 100644
 --- /dev/null
 +++ b/references/implemented-scenarios.md
-@@ -0,0 +1,69 @@
+@@ -0,0 +1,75 @@
 +# 已实现专项：按所选场景读取
 +
 +通用候选、运行、恢复与资源规则见[统一入口](implemented-runner.md)。下文只在选择对应专项或诊断该类失败时读取。
++
++## 工作台历史性能复验
++
++用统一入口选择 `--only=main-full-20261125--performance`，传同一冻结候选及其 `--source-evidence`，为新一轮使用新的输出目录。该项复用 macOS ARM64 官方 0.2.2-rc.5 内置 Web 宿主及版本锁。`drivers/workbench-performance-inputs.json` 登记基线包、历史协议和浏览器输入，`Performance-inputs.json` 保存本轮核对结果。
++
++两组原场景分别演练基线、候选和真实 SIGTERM 清理。每组正式计时前要求四次采样的 CPU 空闲率均至少为 60%，然后采集 20 个基线样本和 10 对交替样本。CPU 或基线波动前提未满足时，保留样本和清理收据，待条件变化后只补该项。整矩阵耗时单独记录。
 +
 +## 历史设置页面复验
 +

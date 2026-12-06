@@ -50,3 +50,5 @@ Go SSH 与 Relay 的普通场景现共用一个官方 rc.5 进程，外层补丁
 Linux手机宿主的官方安装步骤已独立为 `mobile/linux-profile-installation.mjs` 并纳入安装模板身份；外层补丁现为107文件，Skill为6文件，全部回放SHA一致。真实三项首次安装与后续模板命中、正常退出均通过；每轮活动副本仍会复制。详见 [安装缓存身份修复](../../../docs/testing/Maintainability-install-recipe.md)。
 
 Linux手机活动安装复用与收尾分支已纳入补丁，当前110个外层文件、6个Skill文件，回放SHA一致。目录按版本占用，文件修改或异常退出保留现场，显式恢复只处理原池内的已停止使用者。实现与实测范围见 [活动安装复用](../../../docs/testing/Maintainability-active-installation.md)。
+
+工作台历史性能已接入统一入口。补丁回放核对了 114 个外层文件和 6 个 Skill 文件，逐文件 SHA 一致。`mobile/environment.mjs` 的他人既存差异仍排除在更新之外。性能输入由清单按 SHA 校验，运行时复用现有基线、历史协议和浏览器资产。真实演练结果及恢复条件见[统一验收进度](../../../docs/testing/Maintainability-unified-closeout.md)。

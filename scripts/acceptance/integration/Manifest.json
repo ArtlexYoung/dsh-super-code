@@ -75,9 +75,9 @@
     {
       "path": "run.mjs",
       "before": "d497a78716fb0d6a6b2b7006774b65b750bb854ee1f289fece2b52800ef92e46",
-      "after": "f012de03af513b4b9bce579f750bb86feffbbe9f94a8eea0f031b5f2302f0775",
+      "after": "db36490ac4f4cfa7b558ff482881c5f7037b546b9a67f9e7c0c21b1a8560ac54",
       "beforeLines": 491,
-      "afterLines": 575
+      "afterLines": 578
     },
     {
       "path": "summary.mjs",
@@ -103,16 +103,16 @@
     {
       "path": "workflow.mjs",
       "before": "8f3960938f59f8991a8955f17fe494f4c6e94e5fde825f450ed6be0bd64ed50d",
-      "after": "34782412397b2ca2bf1b50c24fb4bf662df7e917894adaaf29fc174a6cc24a77",
+      "after": "ebf3ebb5a1f1a33a39707c7c16349f0855f24dea59bdeb50eb78066b789a7e00",
       "beforeLines": 130,
-      "afterLines": 200
+      "afterLines": 201
     },
     {
       "path": "catalog.mjs",
       "before": "27dd62264e9130a4d5e623871b004616ad676187cd31d1b93eb125b51bdb6fd5",
-      "after": "a93fe8797ff6882475c3d57b7e1b5c0f1efc17a9d2ff6c6adfe29a386a7c76be",
+      "after": "89ecf77f14d207d725822a0981e1d0931b3c0f787973ddf96c58ec6f91428ebe",
       "beforeLines": 24,
-      "afterLines": 100
+      "afterLines": 104
     },
     {
       "path": "mobile/host-identity.mjs",
@@ -145,9 +145,9 @@
     {
       "path": "worker.mjs",
       "before": "512057dad83c76b67132c2b46b00b7c058832adea4837023782c4c9b44b82c5d",
-      "after": "578a34eeda3f05a961fa85ad8cecbe7f96e933bd86ac1e761cce09a40755527c",
+      "after": "79852c3bd28cbf9cc41d4fdb3cfb58b19618a3038bb93fe843bc6e0e36b1d773",
       "beforeLines": 70,
-      "afterLines": 81
+      "afterLines": 86
     },
     {
       "path": "drivers/web-unix.mjs",
@@ -202,8 +202,8 @@
       "path": "workflow.test.mjs",
       "before": "70c223d3d9ea2e81f42ed15c6721bba2caa5fad4c9143256f772c933c019595c",
       "beforeLines": 464,
-      "after": "86aaa5ec8d4f51e3cc81c7182aa5387fb1987f6f3875d5c86823363f2662f1fc",
-      "afterLines": 485
+      "after": "422961b117ed5902e251958cac6ad8cb3886c0ee156cb2d08129963fe00c2840",
+      "afterLines": 501
     },
     {
       "path": "drivers/settings-unix.mjs",
@@ -250,9 +250,9 @@
     {
       "path": "drivers/ui-unix.mjs",
       "before": null,
-      "after": "497bd7a4dee05fd98c7a40c7b3a031936f0758074eff8e1ca147f8624f5841d6",
+      "after": "6e8ff9ab5e95f003c962da5472b26cbec51afb4a532a06726c6d0e8a11fe46a2",
       "beforeLines": 0,
-      "afterLines": 252
+      "afterLines": 254
     },
     {
       "path": "drivers/workflows-unix.mjs",
@@ -769,6 +769,34 @@
       "after": "d4bc59c49d49662e16e08675ecbb1d65fd6391d64f2028a1cacc7b2ed8e746d7",
       "beforeLines": 0,
       "afterLines": 23
+    },
+    {
+      "path": "drivers/workbench-performance-inputs.json",
+      "before": null,
+      "after": "fca2cbef07b2600a4e8541f6558ad4c2269bb97ed09d24ffe83ed031f68fbd56",
+      "beforeLines": 0,
+      "afterLines": 78
+    },
+    {
+      "path": "drivers/workbench-performance-inputs.mjs",
+      "before": null,
+      "after": "f00253379a82703a64f87a9631d612734461a1d2d59c7b48a9c17fa031197a8d",
+      "beforeLines": 0,
+      "afterLines": 32
+    },
+    {
+      "path": "drivers/workbench-performance-sample.mjs",
+      "before": null,
+      "after": "95bdac7131e1a0fde6c59b70951ba047daf6ae5495811cea08c9a2db88b570bd",
+      "beforeLines": 0,
+      "afterLines": 80
+    },
+    {
+      "path": "drivers/workbench-performance.mjs",
+      "before": null,
+      "after": "6576b78be3ce23c974216a797e5c4c6f71ec4a02f734ee99e2f9881b046b16e1",
+      "beforeLines": 0,
+      "afterLines": 161
     }
   ],
   "baseNote": "mobile/queue.mjs base reconstructed from saved snapshot by reversing the documented initial lease hook"

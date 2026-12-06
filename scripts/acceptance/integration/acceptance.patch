@@ -5208,7 +5208,7 @@ diff --git a/drivers/desktop-quit.mjs b/drivers/desktop-quit.mjs
 new file mode 100644
 --- /dev/null
 +++ b/drivers/desktop-quit.mjs
-@@ -0,0 +1,71 @@
+@@ -0,0 +1,64 @@
 +import assert from 'node:assert/strict';
 +import {join} from 'node:path';
 +const welcomeWatchers=new WeakMap();
@@ -5249,15 +5249,8 @@ new file mode 100644
 +    const script=`ObjC.import("AppKit"); function run(argv) {
 +      const pid=Number(argv[0]),app=$.NSRunningApplication.runningApplicationWithProcessIdentifier(pid);
 +      if(!app || ObjC.unwrap(app.executableURL.path)!==argv[1]) throw Error("Owned Desktop identity differs");
-+      const process=Application("System Events").applicationProcesses.whose({unixId:pid})[0];
-+      process.frontmost=true;
-+      const name=ObjC.unwrap(app.localizedName);
-+      const menu=process.menuBars[0].menuBarItems().find(item=>item.name()===name);
-+      if(!menu) throw Error("Owned Desktop application menu is unavailable: "+name);
-+      const items=menu.menus[0].menuItems();
-+      const item=items.find(item=>["Quit "+name,"退出 "+name,"退出"+name].includes(item.name()));
-+      if(!item) throw Error("Owned Desktop Quit menu is unavailable");
-+      const label=item.name();item.click();return JSON.stringify({pid,action:"owned-application-quit-menu",label});
++      if(!app.terminate) throw Error("Desktop rejected termination request");
++      return JSON.stringify({pid,action:"owned-application-quit-event"});
 +    }`;
 +    const result=await run('/usr/bin/osascript',['-l','JavaScript','-e',script,String(pid),runtime.desktop],{timeout:15000});
 +    return JSON.parse(result.stdout);
@@ -5527,41 +5520,43 @@ diff --git a/desktop-directory.test.mjs b/desktop-directory.test.mjs
 new file mode 100644
 --- /dev/null
 +++ b/desktop-directory.test.mjs
-@@ -0,0 +1,41 @@
+@@ -0,0 +1,43 @@
 +import test from 'node:test';
 +import assert from 'node:assert/strict';
 +import {runInNewContext} from 'node:vm';
 +import {quitDesktop} from './drivers/desktop-quit.mjs';
 +import {executionFiles} from './workflow.mjs';
 +
-+// Execute the actual JXA request against an accessibility fixture. Never send native input.
-+async function quitFixture({label='Quit DeepSeek Harness',menuName='DeepSeek Harness',executable='/official/DeepSeek Harness'}={}) {
-+ const clicked=[];
-+ const item=name=>({name:()=>name,click:()=>clicked.push(name)});
-+ const owner={frontmost:false,menuBars:[{menuBarItems:()=>[
-+  {name:()=> 'Apple',menus:[{menuItems:()=>[item('退出登录“admin”…'),item('Quit other app')]}]},
-+  {name:()=>menuName,menus:[{menuItems:()=>[item('About DeepSeek Harness'),item(label)]}]},
-+ ]}]};
-+ const sandbox={ObjC:{import(){},unwrap:value=>value},$:{NSRunningApplication:{runningApplicationWithProcessIdentifier:pid=>{
-+  assert.equal(pid,123);return {executableURL:{path:executable},localizedName:'DeepSeek Harness'};
-+ }}},Application:name=>{assert.equal(name,'System Events');return {applicationProcesses:{whose:query=>{assert.equal(query.unixId,123);return [owner];}}};}};
-+ let result,error;
-+ try { result=await quitDesktop({runtime:{desktop:'/official/DeepSeek Harness'},pid:123,run:async(file,args)=>{
++// Evaluate the actual request with a fake AppKit object. Never send native input.
++function requestQuit({executable='/official/DeepSeek Harness',accepted=true,missing=false}={}) {
++ let requests=0;
++ const sandbox={
++  ObjC:{import(){},unwrap:value=>value},
++  $:{NSRunningApplication:{runningApplicationWithProcessIdentifier:pid=>{
++   assert.equal(pid,123);
++   if(missing)return null;
++   return {executableURL:{path:executable},get terminate(){requests++;return accepted;}};
++  }}},
++ };
++ const operation=quitDesktop({runtime:{desktop:'/official/DeepSeek Harness'},pid:123,run:async(file,args)=>{
 +  assert.equal(file,'/usr/bin/osascript');assert.deepEqual(args.slice(0,3),['-l','JavaScript','-e']);
 +  return {stdout:runInNewContext(args[3]+';run('+JSON.stringify(args.slice(4))+')',sandbox)};
-+ }}); } catch (caught) {error=caught;}
-+ return {clicked,result,error};
++ }});
++ return {operation,requests:()=>requests};
 +}
 +
-+test('Desktop quit selects the owned application menu and never the Apple logout item',{skip:process.platform!=='darwin'},async()=>{
-+ for(const label of ['Quit DeepSeek Harness','退出 DeepSeek Harness','退出DeepSeek Harness']){
-+  const {clicked,result,error}=await quitFixture({label});assert.ifError(error);assert.deepEqual(clicked,[label]);assert.equal(result.pid,123);assert.equal(result.label,label);
-+ }
++test('Desktop sends a normal quit request to the exact owned application',{skip:process.platform!=='darwin'},async()=>{
++ const {operation,requests}=requestQuit();
++ assert.deepEqual(await operation,{pid:123,action:'owned-application-quit-event'});
++ assert.equal(requests(),1);
 +});
-+test('Desktop quit refuses another executable, missing app menu and unrelated quit labels',{skip:process.platform!=='darwin'},async()=>{
-+ for(const options of [{executable:'/another/app'},{menuName:'Another app'},{label:'退出登录“admin”…'},{label:'Quit another app'}]){
-+  const {clicked,error}=await quitFixture(options);assert(error);assert.deepEqual(clicked,[]);
++test('Desktop quit preserves identity mismatch and a rejected request',{skip:process.platform!=='darwin'},async()=>{
++ for(const options of [{executable:'/another/app'},{missing:true}]){
++  const {operation,requests}=requestQuit(options);
++  await assert.rejects(operation,/Owned Desktop identity differs/);assert.equal(requests(),0);
 + }
++ const {operation,requests}=requestQuit({accepted:false});
++ await assert.rejects(operation,/Desktop rejected termination request/);assert.equal(requests(),1);
 +});
 +test('directory receipts include shared native dependencies and do not invalidate unrelated settings for directory-only changes',()=>{
 + const files=['desktop-directory.mjs','desktop-appearance.mjs','drivers/directory-scenario.mjs','drivers/appearance-scenario.mjs','drivers/ui-unix.mjs','drivers/settings-unix.mjs','drivers/settings-scenario.mjs','drivers/settings-observer.mjs','drivers/ui-process.mjs','drivers/desktop-quit.mjs'];

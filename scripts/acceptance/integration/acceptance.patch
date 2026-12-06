@@ -434,15 +434,47 @@ new file mode 100644
 diff --git a/mobile/environment.mjs b/mobile/environment.mjs
 --- a/mobile/environment.mjs
 +++ b/mobile/environment.mjs
-@@ -193 +193 @@
+@@ -2 +2,2 @@
+-import {transport,runtime,settings,devicePorts,aaPort,aaControlPort,aaWebPort,postgresPort,redisPort,relayPort,adbPort,emulatorPort,sshPort,hostPort,controlPort,serial,hostStopGraceSeconds} from './config.mjs';
++import {transport,runtime,hostRoot,settings,devicePorts,aaPort,aaControlPort,aaWebPort,postgresPort,redisPort,relayPort,adbPort,emulatorPort,sshPort,hostPort,controlPort,serial,hostStopGraceSeconds} from './config.mjs';
++import {configureSharedChannel} from './shared-host.mjs';
+@@ -18,0 +20 @@
++ const shared=runtime.sharedHost,ownedPorts=shared?ports.filter(port=>!Object.values(shared.ports).includes(port)):ports;
+@@ -31 +33 @@
+-  for(const port of ports)assert(!await listening(port),'Port already occupied: '+port);
++  for(const port of ownedPorts)assert(!await listening(port),'Port already occupied: '+port);
+@@ -125,0 +128 @@
++  if(!shared){
+@@ -133,0 +137 @@
++  }
+@@ -145,0 +150 @@
++  if(shared)await measure('host-channel-switch',async()=>configureSharedChannel({root,runtime,transport,candidate,rpc:await rpcFor('phone-a'),run}));
+@@ -152 +157 @@
+-   const raw=await readFile(root+'/phone-a/Host.log','utf8'),token=/token=([^\s\x1b]+)/.exec(raw)?.[1],origin='http://127.0.0.1:'+hostPort;
++   const raw=await readFile(hostRoot+'/phone-a/Host.log','utf8'),token=/token=([^\s\x1b]+)/.exec(raw)?.[1],origin='http://127.0.0.1:'+hostPort;
+@@ -173,0 +179,4 @@
++  if(shared)await step('shared-host-retained',async()=>{
++   await configureSharedChannel({root,runtime,transport:'go-ssh',candidate:JSON.parse(await readFile(root+'/Candidate.json','utf8')),rpc:await rpcFor('phone-a'),run,record:'SharedHostRelease.json'});
++   return {owner:shared.directory,pid:shared.pid,retainedForQueue:true,hostExit:'verified-by-queue-after-all-channels'};
++  });
+@@ -176 +185 @@
+-  if(existsSync(root+'/MobileHostProcesses.json'))await step('hosts',async()=>{
++  if(!shared&&existsSync(root+'/MobileHostProcesses.json'))await step('hosts',async()=>{
+@@ -191 +200 @@
+-  if(existsSync(root+'/MobileContainer.json'))await step('container',async()=>{
++  if(!shared&&existsSync(root+'/MobileContainer.json'))await step('container',async()=>{
+@@ -193 +202 @@
 -   const container=JSON.parse((await run('docker',['inspect',record.container])).stdout)[0];assert.equal(container.Config.Labels['sc.acceptance'],containerName);
 +   const container=JSON.parse((await run('docker',['inspect',record.container])).stdout)[0];assert.equal(record.pool?container.Config.Labels['sc.acceptance.pool']:container.Config.Labels['sc.acceptance'],record.pool?record.digest:containerName);
-@@ -195,2 +195,3 @@
+@@ -195,2 +204,3 @@
 -   const state=JSON.parse((await run('docker',['inspect','--format','{{json .State}}',record.container])).stdout);assert.equal(state.ExitCode,0,'Container abnormal exit');
 -   await run('docker',['rm','-v',record.container]);return {removed:true,state};
 +   const state=JSON.parse((await run('docker',['inspect','--format','{{json .State}}',record.container])).stdout);assert(!state.Running&&!state.OOMKilled&&!state.Error,'Container did not stop cleanly');
 +   assert(record.pool?[0,143].includes(state.ExitCode):state.ExitCode===0,'Container abnormal exit: '+state.ExitCode);
 +   if(!record.pool)await run('docker',['rm','-v',record.container]);return {removed:!record.pool,retainedReusable:!!record.pool,state};
+@@ -199 +209 @@
+-  await step('ports',async()=>{const open=[];for(const port of ports)if(await listening(port))open.push(port);assert.equal(open.length,0,'Owned ports remain open');return {open}});
++  await step('ports',async()=>{const open=[];for(const port of ownedPorts)if(await listening(port))open.push(port);assert.equal(open.length,0,'Owned ports remain open');return {open,sharedHostPorts:shared?.ports}});
 diff --git a/mobile/host-pool.mjs b/mobile/host-pool.mjs
 new file mode 100644
 --- /dev/null
@@ -511,36 +543,45 @@ diff --git a/mobile/host-service-linux.mjs b/mobile/host-service-linux.mjs
 +   candidate:{sha256:candidate.sha256,version:candidate.version},host:version,hostManifest:createHash('sha256').update(await readFile(join(host,'package.json'))).update(await readFile(join(host,'package-lock.json'))).digest('hex'),image:resources.linuxImage,platform:process.platform,arch:process.arch,profile:'web'},
 @@ -50,0 +56 @@
 +   if(transport==='aa'){const dependencies=await copyPluginDependencies(join(settings.channels.aa.host,'node_modules/@agents-anywhere/dsh-bridge-next'),join(profile,'node_modules'));await writeFile(join(staging,'BridgeDependencies.json'),JSON.stringify(dependencies,null,2));}
-@@ -66 +72 @@
+@@ -60 +66,2 @@
+- const observer=join(profile,'Observer.mjs');await writeFile(observer,`import{captureEvents}from${JSON.stringify(new URL('../events.mjs',import.meta.url).href)};import{writeFileSync,appendFileSync}from'node:fs';export const inject=['sessions'];export function apply(ctx){captureEvents(ctx,${JSON.stringify(task)});const save=message=>appendFileSync(${JSON.stringify(task+'/RuntimeLog.ndjson')},JSON.stringify(message,(key,value)=>/token|password|secret|cookie|privateKey/i.test(key)?'REDACTED':value instanceof Error?{name:value.name,message:value.message,stack:value.stack}:value)+'\\n');for(const message of ctx.logger.buffer??[])save(message);ctx.logger.exporter({export:save});}`);
++ const eventDirectory=runtime.sharedChannels?`session=>${JSON.stringify(runtime.sharedChannels.map(directory=>join(directory,'phone-a')))}.find(directory=>session.header.cwd===directory+'/workspace')??${JSON.stringify(task)}`:JSON.stringify(task);
++ const observer=join(profile,'Observer.mjs');await writeFile(observer,`import{captureEvents}from${JSON.stringify(new URL('../events.mjs',import.meta.url).href)};import{writeFileSync,appendFileSync}from'node:fs';export const inject=['sessions'];export function apply(ctx){captureEvents(ctx,${eventDirectory});const save=message=>appendFileSync(${JSON.stringify(task+'/RuntimeLog.ndjson')},JSON.stringify(message,(key,value)=>/token|password|secret|cookie|privateKey/i.test(key)?'REDACTED':value instanceof Error?{name:value.name,message:value.message,stack:value.stack}:value)+'\\n');for(const message of ctx.logger.buffer??[])save(message);ctx.logger.exporter({export:save});}`);
+@@ -62 +69 @@
+- await writeFile(join(profile,'cordis.patch.yml'),JSON.stringify([{insert:[{id:'mobile-observer',name:pathToFileURL(observer).href},{id:'phone-fixture',name:pathToFileURL(fixture).href}]},{id:'agent-default-model',config:model.selected},{id:'session-telemetry-otel',disabled:true},...(transport==='relay'?[{id:'ds-harness-remote',config:{enabled:true,role:'host',serverUrl:'http://'+relayAddress+':'+relayPort,codex:{enabled:false}}}]:[])]));
++ await writeFile(join(profile,'cordis.patch.yml'),JSON.stringify([{insert:[{id:'mobile-observer',name:pathToFileURL(observer).href},{id:'phone-fixture',name:pathToFileURL(fixture).href}]},{id:'agent-default-model',config:model.selected},{id:'session-telemetry-otel',disabled:true},...(transport==='relay'?[{id:'ds-harness-remote',...(runtime.sharedChannels?{disabled:true}:{}),config:{enabled:true,role:'host',serverUrl:'http://'+relayAddress+':'+relayPort,codex:{enabled:false}}}]:[])]));
+@@ -66,2 +73,2 @@
 -  const child = spawn('node',[req.resolve('@deepseek-ai/dsh/lib/bin.js'),'--profile','web','--no-open','--host','127.0.0.1','--port',String(port)],{
+-   cwd:join(task,'workspace'),env:{...process.env,DSH_HOME:join(task,'home'),DSH_AGENTS_HOME:join(task,'agents'),NODE_PATH:join(host,'node_modules')},stdio:['ignore',log.fd,log.fd],
 +  const child = spawn('node',[...(runtime.compactHistory?['--inspect=127.0.0.1:0']:[]),req.resolve('@deepseek-ai/dsh/lib/bin.js'),'--profile','web','--no-open','--host','127.0.0.1','--port',String(port)],{
-@@ -74,0 +81,5 @@
++   cwd:join(task,'workspace'),env:{...process.env,...(runtime.sharedChannels?{SC_PHONE_SESSION_TASK:'1'}:{}),DSH_HOME:join(task,'home'),DSH_AGENTS_HOME:join(task,'agents'),NODE_PATH:join(host,'node_modules')},stdio:['ignore',log.fd,log.fd],
+@@ -74,0 +82,5 @@
 + if(runtime.compactHistory){
 +  assert.equal(transport,'relay');const log=await open(join(root,'Compact-observer.log'),'wx',0o600);
 +  compactObserver=spawn('node',[new URL('./compact-observer.mjs',import.meta.url).pathname],{stdio:['ignore',log.fd,log.fd]});await log.close();
 +  await writeFile(join(root,'Compact-observer-process.json'),JSON.stringify({pid:compactObserver.pid}));
 + }
-@@ -76 +87 @@
+@@ -76 +88 @@
 - if(transport === 'aa' && runtime.allowColdRestart) process.once('SIGUSR2', async()=>{
 + if(transport === 'aa' && runtime.allowColdRestart) process.once('SIGUSR2', ()=>{restarting=(async()=>{
-@@ -77,0 +89,2 @@
+@@ -77,0 +90,2 @@
 +   assert.equal(child.exitCode,null,'DSH host already exited');
 +   assert.equal(child.signalCode,null,'DSH host already exited');
-@@ -82,0 +96 @@
+@@ -82,0 +97 @@
 +   assert(!stopping,'Mobile service is stopping');
-@@ -84 +98 @@
+@@ -84 +99 @@
 -   await writeFile(join(task,'Cold-restart.json'),JSON.stringify({oldPid:child.pid,newPid:restarted.pid,previousExit}));
 +   await writeFile(join(task,'Cold-restart.json'),JSON.stringify({servicePid:serviceIdentity.pid,taskRoot:serviceIdentity.taskRoot,oldPid:child.pid,newPid:restarted.pid,previousExit}));
-@@ -88 +102 @@
+@@ -88 +103 @@
 - });
 + })();});
-@@ -93,0 +108,5 @@
+@@ -93,0 +109,5 @@
 + stopping=true;await restarting;
 + if(compactObserver){
 +  const code=await new Promise(resolve=>{if(compactObserver.exitCode!==null)return resolve(compactObserver.exitCode);compactObserver.once('exit',resolve);compactObserver.kill('SIGTERM')});
 +  await writeFile(join(root,'Compact-observer-stopped.json'),JSON.stringify({pid:compactObserver.pid,code}));
 + }
-@@ -100 +119 @@
+@@ -100 +120 @@
 - process.exit(0);
 + process.exit(compactObserver&&compactObserver.exitCode!==0?1:0);
 diff --git a/mobile/host-service.mjs b/mobile/host-service.mjs
@@ -570,8 +611,10 @@ diff --git a/mobile/host-service.mjs b/mobile/host-service.mjs
 -await writeFile(join(root,'MobileContainer.json'),JSON.stringify({container,name,ports:[sshPort,hostPort]}));
 +const record=await measure('container-start',()=>mobilePool({base,root,resources,runtime})),container=record.container;
 +await writeFile(join(root,'MobileContainer.json'),JSON.stringify(record));
-@@ -38,0 +24 @@
+@@ -39 +24,2 @@
+-const control=createServer(async(req,res)=>{try{let data;if(req.url==='/login'&&transport==='relay')data=JSON.parse(await readFile(root+'/Private-relay.json','utf8'));else if(req.url==='/ssh')data={host:'10.0.2.2',port:sshPort,user:'root',password};else if(req.url?.startsWith('/token/')){const machine=req.url.split('/').at(-1);assert.ok(['phone-a'].includes(machine));const log=await readFile(join(root,machine,'Host.log'),'utf8');data={token:/token=([^\s\x1b]+)/.exec(log)?.[1]};assert.ok(data.token)}else {res.writeHead(404);res.end();return}res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify(data))}catch{res.writeHead(503);res.end('{}')}});
 +const service=spawn(resources.docker??'docker',['exec',container,'node',base+'/source/compatibility_package/dsh-super-code/acceptance/mobile/host-service-linux.mjs'],{stdio:['ignore','inherit','inherit']});
++const control=createServer(async(req,res)=>{try{let data;if(req.url==='/login'&&transport==='relay')data=JSON.parse(await readFile((runtime.sharedRelayRoot??root)+'/Private-relay.json','utf8'));else if(req.url==='/ssh')data={host:'10.0.2.2',port:sshPort,user:'root',password};else if(req.url?.startsWith('/token/')){const machine=req.url.split('/').at(-1);assert.ok(['phone-a'].includes(machine));const log=await readFile(join(root,machine,'Host.log'),'utf8');data={token:/token=([^\s\x1b]+)/.exec(log)?.[1]};assert.ok(data.token)}else {res.writeHead(404);res.end();return}res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify(data))}catch{res.writeHead(503);res.end('{}')}});
 @@ -41 +27,9 @@
 -let ending=false;async function stop(){if(ending)return;ending=true;control.close();await run('docker',['stop','-t',String(hostStopGraceSeconds),container]);await writeFile(join(root,'MobileContainerExit.json'),(await run('docker',['inspect','--format','{{json .State}}',container])).stdout);process.exit(0)}
 +let ending=false;async function stop(){
@@ -588,41 +631,79 @@ diff --git a/mobile/queue.mjs b/mobile/queue.mjs
 +++ b/mobile/queue.mjs
 @@ -0,0 +1 @@
 +import {mobileHostVersion} from './host-identity.mjs';
-@@ -8 +9 @@
+@@ -5,0 +7 @@
++import {createSharedHost,sharedMobileTasks} from './shared-host.mjs';
+@@ -8 +10 @@
 -  const {root, output, identity, resources, aaWeb, webInputs, apkSha256, mobileFixedHosts, read, save, command, scheduler, session, isolatedWindows, parallelWindows, attemptId, executeTask, stopped} = context;
 +  const {root, output, identity, resources, aaWeb, webInputs, apkSha256, mobileFixedHosts, read, save, command, scheduler, session, isolatedWindows, parallelWindows, attemptId, executeTask, leaseHosts, stopped} = context;
-@@ -21,0 +23,3 @@
+@@ -21,0 +24,3 @@
 +  const poolFile=join(resources.cache??out,'mobile-host-pool.json');
 +  const previousPool=existsSync(poolFile)?read(poolFile):undefined;
 +  let sharedPorts=previousPool&&previousPool.identity?.image===resources.linuxImage?{sshPort:previousPool.identity.sshPort,hostPort:previousPool.identity.hostPort}:undefined;
-@@ -25 +29,3 @@
+@@ -25 +30,3 @@
 -    const ports = await selectMobilePorts({transport}, reserved);reserved.push(...Object.values(ports), ports.emulatorPort + 1);
 +    const ports = await selectMobilePorts({transport,...sharedPorts}, reserved);
 +    if(transport!=='next'){if(sharedPorts)Object.assign(ports,sharedPorts);else sharedPorts={sshPort:ports.sshPort,hostPort:ports.hostPort};}
 +    reserved.push(...Object.values(ports), ports.emulatorPort + 1);
-@@ -29 +35 @@
+@@ -29 +36 @@
 -    tasks.push({transport, chosen, attempt, runtime: {transport, nativeHostVolume:mobileFixedHosts?.[transport]?.volume, nextGate, nextOfflineGate, independentDevice, nextEarlyLogin, androidBase:resources.android?.base?.id, androidApks:resources.android?.base?.apks, apkSha256:apkSha256?.[transport], stagedApk:resources.android?.base?.apks?.[['aa','next'].includes(transport)?'aa':'go'], deviceAfterHost: deferred.has(transport), ...ports, phoneGate: join(attempt, 'Phone.request')}});
 +    tasks.push({transport, chosen, attempt, runtime: {transport, compactHistory:transport==='relay'&&chosen.some(row=>['compactHistory','compactLive'].includes(row.action)), allowColdRestart:transport==='aa'&&chosen.some(row=>row.action==='globalMemory'), interruptAfter:context.interruptAfter, bridgeIdentity:context.bridgeIdentity, nativeHostVolume:mobileFixedHosts?.[transport]?.volume, nextGate, nextOfflineGate, independentDevice, nextEarlyLogin, androidBase:resources.android?.base?.id, androidApks:resources.android?.base?.apks, apkSha256:apkSha256?.[transport], stagedApk:resources.android?.base?.apks?.[['aa','next'].includes(transport)?'aa':'go'], deviceAfterHost: deferred.has(transport), ...ports, phoneGate: join(attempt, 'Phone.request')}});
-@@ -69,0 +76 @@
+@@ -57 +64 @@
+-      return scheduler.run('mobile/'+transport,{memory:mobileMemory.host,mobileHosts:1},async()=>{
++      const execute=async()=>{
+@@ -69,0 +77 @@
 +        if(!result.cleanup?.length||result.cleanup.some(row=>!row.passed))throw Error('Mobile host cleanup failed; keep the host lease for inspection');
-@@ -75 +82,5 @@
+@@ -72 +80,3 @@
+-      });
++      };
++      if(runtime.sharedHost)return execute();
++      return scheduler.run('mobile/'+transport,{memory:mobileMemory.host,mobileHosts:1},execute);
+@@ -75 +85,4 @@
 -      if (!runtime.nextGate) { await executeTask('mobile/'+transport, run); return; }
 +      if (!runtime.nextGate) {
 +        const version=mobileHostVersion(transport,resources);
-+        await executeTask('mobile/'+transport,()=>leaseHosts(transport==='next'?'win32':'linux',[version],run));
-+        return;
++        return await executeTask('mobile/'+transport,()=>runtime.sharedHost?run():leaseHosts(transport==='next'?'win32':'linux',[version],run));
 +      }
-@@ -79,2 +90,4 @@
+@@ -79,2 +92,4 @@
 -        save(runtime.nextGate, {windowsSession:task.windowsSession, input:task.input});
 -        return runner;
 +        return leaseHosts('win32',[mobileHostVersion('next',resources)],async()=>{
 +          save(runtime.nextGate, {windowsSession:task.windowsSession, input:task.input});
 +          return runner;
 +        });
-@@ -96 +109,2 @@
+@@ -93,0 +109 @@
++      return {passed:false};
+@@ -96 +112,29 @@
 -  await Promise.all([...tasks.map(runChannel), offline, web]);
-+  let linuxQueue=Promise.resolve();
-+  await Promise.all([...tasks.map(task=>task.transport==='next'?runChannel(task):(linuxQueue=linuxQueue.then(()=>runChannel(task)))), offline, web]);
++  const shared=sharedMobileTasks(tasks);
++  async function runShared(){
++    const directory=join(out,'shared-rc5');
++    try{
++      await leaseHosts('linux',['0.2.2-rc.5'],()=>scheduler.run('mobile/shared-host',{memory:mobileMemory.host,mobileHosts:1},async()=>{
++        const host=createSharedHost({directory,tasks:shared,candidate:identity,resources,stopped});let passed=false,cleanup;
++        try{
++          const start=performance.now();
++          const descriptor=await scheduler.run('mobile/shared-start',{cpu:1,startup:1},()=>host.start());
++          report.sharedHosts=[{...descriptor,prepareMs:performance.now()-start,channels:shared.map(task=>task.transport)}];persist();
++          const first=await runChannel(shared[0]);
++          if(first?.passed&&!stopped())passed=(await runChannel(shared[1]))?.passed===true;
++          if(!passed)report.environment.push({platform:'android',transport:'relay',passed:false,reason:'Shared host group did not complete; inspect channel state before retry'});
++        }finally{
++          cleanup=await host.stop();
++          for(const task of shared)report.cleanup.push({platform:'android',transport:task.transport,resource:'shared-host',...cleanup,evidence:join(directory,'Cleanup.json')});
++          persist();
++        }
++        if(!cleanup.passed||shared.some(task=>report.cleanup.some(row=>row.transport===task.transport&&!row.passed)))throw Error('Shared mobile host cleanup failed; retain its version lease');
++        if(passed){const retired=await host.retire();report.cleanup.push({platform:'android',resource:'shared-installation-copy',...retired,evidence:retired.receipt});persist();}
++        return {passed};
++      }));
++    }catch(error){report.environment.push({platform:'android',passed:false,reason:error.message});persist();}
++  }
++  const linux=async()=>{
++    if(shared.length)await runShared();
++    for(const task of tasks.filter(task=>task.transport!=='next'&&!shared.includes(task)))await runChannel(task);
++  };
++  await Promise.all([linux(),...tasks.filter(task=>task.transport==='next').map(runChannel),offline,web]);
 diff --git a/run.mjs b/run.mjs
 --- a/run.mjs
 +++ b/run.mjs
@@ -644,11 +725,12 @@ diff --git a/run.mjs b/run.mjs
 @@ -6 +14 @@
 -import {workflowPlan,readSourceEvidence} from './workflow.mjs';
 +import {workflowPlan,readSourceEvidence,sourceRequirementEvidence} from './workflow.mjs';
-@@ -11,0 +20 @@
+@@ -11,0 +20,2 @@
 +import {mobileHostVersion} from './mobile/host-identity.mjs';
-@@ -28 +36,0 @@
++import {sharedMobileTasks} from './mobile/shared-host.mjs';
+@@ -28 +37,0 @@
 -const suite=read(join(root,'Suite.json')),resources=read(join(root,'Resources.json')),catalog=catalogFor(suite);
-@@ -30,0 +39,9 @@
+@@ -30,0 +40,9 @@
 +if(['status','handoff'].includes(mode)){
 + const directory=option('output');assert(directory,mode+' requires --output');const path=resolve(directory,'Report.json');
 + const summary=existsSync(path)?mode==='handoff'?handoffSummary(read(path),path,{offset:Number(option('offset','0')),snapshot:option('snapshot')}):compactSummary(read(path),path):{state:'not-started',report:path};
@@ -658,16 +740,16 @@ diff --git a/run.mjs b/run.mjs
 +const windowsDesktopReleases=Object.fromEntries(suite.cases.filter(row=>row.platform==='win32'&&row.channel?.startsWith('desktop-')&&row.executable).map(row=>[row.version,row.executable]));
 +const macDesktopReleases=Object.fromEntries(suite.cases.filter(row=>row.platform==='darwin'&&row.desktopArchiveSha256).map(row=>[row.version,{version:row.version,sha256:row.desktopArchiveSha256}]));
 +if(['run','probe','plan'].includes(mode))assert(option('candidate')||option('build-workspace'),'Specify --candidate=<tgz> or --build-workspace=<registered id> before preparing environments');
-@@ -40,0 +58,5 @@
+@@ -40,0 +59,5 @@
 +const androidGraphics=option('android-graphics');
 +if(androidGraphics!==undefined){
 + assert(['host','swiftshader'].includes(androidGraphics),'Choose --android-graphics=host or --android-graphics=swiftshader');
 + resources.android.graphics=androidGraphics;
 +}
-@@ -55 +77 @@
+@@ -55 +78 @@
 -assert(['shared','isolated','parallel'].includes(windowsMode),'Windows mode must be shared, isolated or parallel');
 +assert(windowsMode==='shared','Unique-host acceptance requires --windows-mode=shared');
-@@ -63 +85,6 @@
+@@ -63 +86,6 @@
 -const requested=catalog.filter(row=>(!platforms.length||platforms.includes(row.platform))&&(!groups.length||groups.includes(row.group))&&(!only.length||only.includes(row.id)));
 +const scope=option('scope','all');
 +assert(['all','current'].includes(scope),'Choose --scope=all or --scope=current');
@@ -675,16 +757,16 @@ diff --git a/run.mjs b/run.mjs
 +const scopedCatalog=scope==='current'?catalog.filter(row=>currentIds.has(row.id)):catalog;
 +const selectionScope=scope==='current'?{name:scope,historicalCasesOutsideScope:catalog.length-scopedCatalog.length}:undefined;
 +const requested=scopedCatalog.filter(row=>(!platforms.length||platforms.includes(row.platform))&&(!groups.length||groups.includes(row.group))&&(!only.length||only.includes(row.id)));
-@@ -65,0 +93,2 @@
+@@ -65,0 +94,2 @@
 +const interruptAfter=option('interrupt-after');
 +if(interruptAfter)assert(selected.some(row=>row.id===interruptAfter&&row.execution==='mobile'&&['settings','allow','decline'].includes(row.action)),'--interrupt-after requires a selected mobile settings/allow/decline case');
-@@ -83 +112 @@
+@@ -83 +113 @@
 -for(const row of cases)assert(existsSync(join(root,row.driver)),`Missing driver: ${row.id}`);
 +for(const row of cases.filter(row=>row.execution!=='checks'))assert(existsSync(join(root,row.driver)),`Missing driver: ${row.id}`);
-@@ -85,0 +115,2 @@
+@@ -85,0 +116,2 @@
 +const hostLeaseDirectory=join(root,'host-leases');
 +const leaseHosts=(platform,versions,operation)=>withHostLeases(hostLeaseDirectory,[...new Set(versions)].map(version=>({system:platform,version})),{run:explicitOutput??'acceptance'},operation,{before:()=>{assertHostsIdle(platform,versions,{resources,maps});if(platform==='darwin')for(const version of versions.filter(version=>macDesktopReleases[version])){const executable=macDesktopExecutable(version);if(existsSync(executable))checkReleased(resolve(executable,'../../..'));}}});
-@@ -154,5 +185,4 @@
+@@ -154,5 +186,4 @@
 -const mobileAndroid=mobileChannelsSelected.length?{boot:resources.android.base?'prepared-snapshot':'cold',base:resources.android.base?.id,uiReader:uiReaderHash?'resident':'stock',uiReaderSha256:uiReaderHash}:undefined;
 -const windowsResumeBase=option('windows-resume-base');
 -const windowsBase=!needsWindows?undefined:windowsResumeBase
@@ -694,69 +776,77 @@ diff --git a/run.mjs b/run.mjs
 +assert(!option('windows-resume-base'),'Unique-host acceptance reuses the canonical Windows disks; resume clones are not a second installation');
 +// The canonical mutable disks are already registered under windows/. Do not clone per candidate.
 +const windowsBase=undefined;
-@@ -195 +225 @@
+@@ -195 +226 @@
 -function sourceFiles(directory){return readdirSync(directory,{withFileTypes:true}).flatMap(entry=>entry.isFile()&&/\.(mjs|py|cs|ps1|java)$/.test(entry.name)?[join(directory,entry.name)]:[])}
 +function sourceFiles(directory){return readdirSync(directory,{withFileTypes:true}).flatMap(entry=>entry.isFile()&&(/\.(mjs|py|cs|ps1|java|sb)$/.test(entry.name)||entry.name==='component-sources.json')?[join(directory,entry.name)]:[])}
-@@ -196,0 +227,4 @@
+@@ -196,0 +228,4 @@
 +const browserEvidence=readBrowserEvidence(option('browser-evidence'),sourceEvidence);
 +const upstreamEvidence=readUpstreamEvidence(option('upstream-evidence'));
 +const componentsEvidence=readComponentEvidence(option('components-evidence'));
 +const queueEvidence=readQueueEvidence(option('queue-evidence'));
-@@ -212,3 +246,3 @@
+@@ -212,3 +247,3 @@
 -if(linuxMobileChannels.length&&resources.mobile?.linuxHosts){
 - const versions=Object.fromEntries(linuxMobileChannels.map(channel=>[channel,channel==='aa'?'0.2.2-rc.3':'0.2.2-rc.5']));
 - const hosts=Object.fromEntries(linuxMobileChannels.map(channel=>[versions[channel],channel==='aa'?mobileChannels.aa.host:maps.linux[versions[channel]]]));
 +if(linuxMobileChannels.length&&resources.linuxHosts){
 + const versions=Object.fromEntries(linuxMobileChannels.map(channel=>[channel,mobileHostVersion(channel,resources)]));
 + const hosts=Object.fromEntries(linuxMobileChannels.map(channel=>[versions[channel],maps.linux[versions[channel]]]));
-@@ -216 +250 @@
+@@ -216 +251 @@
 - const layer=readLinuxHostLayer(resolve(root,resources.mobile.linuxHosts),resources.linuxImage,hosts);
 + const layer=readLinuxHostLayer(resolve(root,resources.linuxHosts),resources.linuxImage,hosts);
-@@ -242,0 +277,4 @@
+@@ -238 +273,3 @@
+-const mobileIdentity=Object.fromEntries(mobileChannelsSelected.map(channel=>[channel,{resources:mobileResources,channel:mobileChannels?.[channel],
++const sharedMobile=sharedMobileTasks(mobileChannelsSelected.map(transport=>({transport,chosen:cases.filter(row=>row.execution==='mobile'&&(row.channel??'go-ssh')===transport),runtime:{nativeHostVolume:mobileFixedHosts[transport]?.volume,interruptAfter}})));
++const sharedMobileIdentity=sharedMobile.length?{channels:sharedMobile.map(task=>({channel:task.transport,cases:task.chosen.map(({history,...row})=>row),inputs:channelInputs[task.transport],resources:mobileChannels?.[task.transport]}))}:undefined;
++const mobileIdentity=Object.fromEntries(mobileChannelsSelected.map(channel=>[channel,{resources:mobileResources,channel:mobileChannels?.[channel],...(sharedMobile.some(task=>task.transport===channel)?{sharedHost:sharedMobileIdentity}:{}),
+@@ -242,0 +280,4 @@
 +const browserInputs=Object.fromEntries([...new Set(cases.filter(row=>row.group==='settings'||row.browser).map(row=>row.platform))].map(platform=>{
 + const file=resources.browsers?.[platform];assert(file&&existsSync(file),'Missing registered browser for '+platform);
 + return [platform,{path:realpathSync(file),sha256:hash(file)}];
 +}));
-@@ -246 +284 @@
+@@ -246 +287 @@
 - const inputs={...(row.platform==='win32'||row.channel==='next'?{windowsExecution}:{}),...(row.platform==='linux'&&row.execution==='lifecycle'&&linuxHostLayer?{linuxHostLayer:{image:linuxHostLayer.image,volume:linuxHostLayer.volume,volumeIdentity:linuxHostLayer.volumeIdentity,host:linuxHostLayer.hosts[row.version]}}:{}),budget:caseBudget(row,budget),candidate:identity.sha256,version:candidateVersion,definition,files,environment:row.execution==='mobile'?mobileIdentity[row.channel??'go-ssh']:row.execution==='remote'?{resources,maps,remoteIdentity,node:process.version}:{resources,maps,windowsJobs,linuxJobs,darwinJobs,linuxStorage,node:process.version}};
 + const inputs={...(row.execution==='checks'?{sourceEvidence,...(row.browserRequirements?{browserEvidence}:{}),...(row.upstreamRequirements?{upstreamEvidence}:{}),...(row.componentsRequirements?{componentsEvidence}:{}),...(row.queueRequirements?{queueEvidence}:{})}:{}),...((row.group==='settings'||row.browser)?{browser:browserInputs[row.platform]}:{}),...(row.platform==='win32'&&windowsDesktopReleases[row.version]?{desktopExecutable:windowsDesktopReleases[row.version]}:{}),...(row.platform==='darwin'&&macDesktopReleases[row.version]?{desktopRelease:macDesktopReleases[row.version]}:{}),...(row.platform==='win32'||row.channel==='next'?{windowsExecution}:{}),...(row.platform==='linux'&&row.execution==='lifecycle'&&linuxHostLayer?{linuxHostLayer:{image:linuxHostLayer.image,volume:linuxHostLayer.volume,volumeIdentity:linuxHostLayer.volumeIdentity,host:linuxHostLayer.hosts[row.version]}}:{}),budget:caseBudget(row,budget),candidate:identity.sha256,version:candidateVersion,definition,files,environment:row.execution==='mobile'?mobileIdentity[row.channel??'go-ssh']:row.execution==='remote'?{resources,maps,remoteIdentity,node:process.version}:{resources,maps,windowsJobs,linuxJobs,darwinJobs,linuxStorage,node:process.version}};
-@@ -249 +287 @@
+@@ -249 +290 @@
 -const fingerprint=createHash('sha256').update(JSON.stringify({candidate:identity,selected,resources,maps,windowsJobs,linuxJobs,darwinJobs,linuxStorage,linuxHostLayer,sourceHashes,mobileIdentity,remoteIdentity,budget,sourceEvidence,windowsExecution})).digest('hex');
 +const fingerprint=createHash('sha256').update(JSON.stringify({candidate:identity,selected,selectionScope,resources,maps,windowsJobs,linuxJobs,darwinJobs,linuxStorage,linuxHostLayer,sourceHashes,mobileIdentity,remoteIdentity,browserInputs,budget,sourceEvidence,browserEvidence,upstreamEvidence,componentsEvidence,queueEvidence,windowsExecution,interruptAfter})).digest('hex');
-@@ -272 +310,2 @@
+@@ -272 +313,2 @@
 - const directory=claim&&existsSync(claim)?read(claim).output:batch?.directory;
 + const assigned=active?readShared(join(batch.directory,'Lanes.json'))?.[row.id]:undefined;
 + const directory=claim&&existsSync(claim)?read(claim).output:assigned??batch?.directory;
-@@ -285,0 +325,2 @@
+@@ -285,0 +328,2 @@
 +  assertPreviousAttemptClosed(previous);
 +  assert(!previous.activeAttempt&&previous.finishedAt,'Inherited source has not finished');
-@@ -289,0 +331,3 @@
+@@ -289,0 +334,3 @@
 +   assert.equal(previous.candidate?.sha256,identity.sha256,'Inherited candidate differs: '+row.id);
 +   assert.equal(receipt.passed,true,'Inherited receipt is not passed: '+row.id);
 +   assert.equal(receipt.caseFingerprint,caseFingerprints[row.id],'Inherited receipt fingerprint differs: '+row.id);
-@@ -305,0 +350,2 @@
+@@ -305,0 +353,2 @@
 +}else if(mode==='plan'&&args.includes('--compact')){
 + console.log(JSON.stringify({candidate:identity.sha256,selectionScope:selectionScope??{name:'all'},selected:selected.length,runnable:cases.length,blocked:unavailable.length,platforms:summarize(selected.map(row=>({status:row.platform}))),source:sourceEvidence.status}));
-@@ -307 +353 @@
+@@ -307 +356 @@
 - console.log(JSON.stringify({entry:import.meta.filename,candidate:identity,fingerprint,output,budget,workflow,windowsExecution,linuxJobs,darwinJobs,windowsJobs,linuxHostLayer,mobileFixedHosts,mobileDeviceAdmission,mobileAndroid,counts:summarize(selected.map(row=>({...row,status:unavailable.includes(row)?'blocked':'runnable'}))),cases:selected,resources,scope:'Historical evidence retains its original candidate; it is never a current-candidate pass.'},null,2));
 + console.log(JSON.stringify({selectionScope,entry:import.meta.filename,candidate:identity,fingerprint,output,budget,workflow,windowsExecution,linuxJobs,darwinJobs,windowsJobs,linuxHostLayer,mobileFixedHosts,mobileDeviceAdmission,mobileAndroid,counts:summarize(selected.map(row=>({...row,status:unavailable.includes(row)?'blocked':'runnable'}))),cases:selected,resources,scope:'Historical evidence retains its original candidate; it is never a current-candidate pass.'},null,2));
-@@ -310,0 +357,3 @@
+@@ -310,0 +360,3 @@
 +}else if(mode==='run'&&prior?.state==='finished'&&!prior.executionComplete&&!retry.length&&!option('resume-condition')){
 + assert.equal(prior.fingerprint,fingerprint,'Inputs changed; use a new output directory and inherit intact evidence');
 + console.log(JSON.stringify(compactSummary(prior,reportFile)));process.exitCode=prior.outcome==='passed'?0:1;
-@@ -317 +366 @@
+@@ -317 +369 @@
 - console.log(JSON.stringify(prior,null,2));process.exitCode=prior.complete?0:1;
 + console.log(JSON.stringify(compactSummary(prior,reportFile)));process.exitCode=prior.outcome==='passed'?0:1;
-@@ -323 +372 @@
+@@ -323 +375 @@
 - else save(join(output,'Inputs.json'),{fingerprint,caseFingerprints,cases:selected,candidate:identity});
 + else save(join(output,'Inputs.json'),{fingerprint,caseFingerprints,cases:selected,candidate:identity,browserInputs});
-@@ -325,0 +375,2 @@
+@@ -325,0 +378,2 @@
 + const condition=option('resume-condition')?hash(resolve(option('resume-condition'))):undefined;
 + if(condition&&prior)assert.notEqual(condition,prior.resumeCondition,'Resume condition has not changed; inspect the previous blocker');
-@@ -327 +378 @@
+@@ -327 +381 @@
 - const report={workflow,executionContext:{budget,linuxJobs,darwinJobs,windowsJobs,linuxStorage,windowsExecution,linuxHostLayer,mobileFixedHosts,mobileDeviceAdmission,mobileAndroid},reportVersion:sourceHashes['reports.mjs'],activeAttempt:{id:attemptRecord.id,evidence:attemptRecord.evidence},attempts:attemptRecord.previous,fingerprint,caseFingerprints,mode,candidate:identity,startedAt:new Date().toISOString(),environment:[],rows:[],cleanup:[],complete:false,executionComplete:false,scope:'Selected requirements; blocked historical scenarios remain visible and are not passes.'};
 + const report={selectionScope,resumeCondition:condition,workflow,executionContext:{budget,linuxJobs,darwinJobs,windowsJobs,linuxStorage,windowsExecution,linuxHostLayer,browserInputs,mobileFixedHosts,mobileDeviceAdmission,mobileAndroid},reportVersion:sourceHashes['reports.mjs'],activeAttempt:{id:attemptRecord.id,evidence:attemptRecord.evidence},attempts:attemptRecord.previous,fingerprint,caseFingerprints,mode,candidate:identity,startedAt:new Date().toISOString(),environment:[],rows:[],cleanup:[],complete:false,executionComplete:false,scope:'Selected requirements; blocked historical scenarios remain visible and are not passes.'};
-@@ -383,0 +435,7 @@
+@@ -369 +423 @@
+-   const pending=pendingCases(cases.filter(row=>laneFor(row)===lane),{retry,receiptFor,read});
++   const pending=pendingCases(cases.filter(row=>laneFor(row)===lane),{retry,receiptFor,read,sharedMobileChannels:sharedMobile.map(task=>task.transport)});
+@@ -383,0 +438,7 @@
 +  function checkProof(row) {
 +   if(row.queueRequirements)return queueRequirementEvidence(queueEvidence,sourceEvidence,identity);
 +   if(row.componentsRequirements)return componentRequirementEvidence(componentsEvidence,sourceEvidence,identity);
@@ -764,7 +854,7 @@ diff --git a/run.mjs b/run.mjs
 +   if(row.browserRequirements)return browserRequirementEvidence(row.browserRequirements,browserEvidence);
 +   return sourceRequirementEvidence(row,sourceEvidence);
 +  }
-@@ -384,0 +443,9 @@
+@@ -384,0 +446,9 @@
 +   checks:({directory,cases,report})=>{
 +    report.environment.push({platform:'checks',passed:true,scope:'Verified candidate-bound check receipts; no runtime started'});
 +    for(const row of cases){
@@ -774,30 +864,33 @@ diff --git a/run.mjs b/run.mjs
 +    }
 +    report.cleanup.push({platform:'checks',passed:true,scope:'No host or browser resources acquired'});
 +   },
-@@ -386,2 +453,2 @@
+@@ -386,2 +456,2 @@
 -   remote:({directory,cases,report,check})=>mode==='probe'?report.environment.push({platform:'remote',...check}):scheduler.run('remote',{memory:2,cpu:1},()=>remote(directory,cases,report)),
 -   win32:({directory,cases,report,persist},{taskIds,executeTask})=>runWindows({root,resources,suite,candidate,candidateVersion,fingerprint,mode,read,save,hash,stopped:()=>cancelled,persist,windowsJobs,scheduler,session:sessionFor('win32'),prepareWindows:taskIds.includes('windows/prepare')?operation=>executeTask('windows/prepare',operation):operation=>operation()},directory,cases,report),
 +   remote:({directory,cases,report,check})=>mode==='probe'?report.environment.push({platform:'remote',...check}):leaseHosts('darwin',cases.map(row=>row.version).filter(Boolean),()=>scheduler.run('remote',{memory:2,cpu:1},()=>remote(directory,cases,report))),
 +   win32:({directory,cases,report,persist},{taskIds,executeTask})=>leaseHosts('win32',cases.map(row=>row.version),()=>runWindows({root,windowsDesktopReleases,resources,suite,candidate,candidateVersion,fingerprint,mode,read,save,hash,stopped:()=>cancelled,persist,windowsJobs,scheduler,session:sessionFor('win32'),prepareWindows:taskIds.includes('windows/prepare')?operation=>executeTask('windows/prepare',operation):operation=>operation()},directory,cases,report)),
-@@ -391 +458 @@
+@@ -391 +461 @@
 -    return runMobile({root,output,identity,resources,aaWeb,webInputs,nextPayload,apkSha256,mobileFixedHosts,read,save,command,scheduler,session:sessionFor('mobile'),isolatedWindows,parallelWindows,attemptId:attemptRecord.id,executeTask,stopped:()=>cancelled},{out:directory,selected:cases,report,persist});
 +    return runMobile({root,output,identity,resources,aaWeb,webInputs,nextPayload,apkSha256,mobileFixedHosts,read,save,command,scheduler,session:sessionFor('mobile'),isolatedWindows,parallelWindows,attemptId:attemptRecord.id,executeTask,leaseHosts,interruptAfter,bridgeIdentity:createHash('sha256').update(JSON.stringify(channelInputs.aa??null)).digest('hex'),stopped:()=>cancelled},{out:directory,selected:cases,report,persist});
-@@ -402 +469 @@
+@@ -396 +466 @@
+-   return runBatch({lane,chosen,attemptRecord,mode,output,identity,caseFingerprints,retry,receiptFor,read,save,hash,stopped:()=>cancelled},{
++   return runBatch({lane,chosen,attemptRecord,mode,output,identity,caseFingerprints,sharedMobileChannels:sharedMobile.map(task=>task.transport),retry,receiptFor,read,save,hash,stopped:()=>cancelled},{
+@@ -402 +472 @@
 -  };let result;try{result=await (lane==='mobile'?perform():executeTask(lane,perform));return result;}catch(error){const blocked={environment:[{platform:lane,passed:false,reason:error.message}],rows:[],cleanup:[{platform:lane,passed:true,notStarted:true}]};const out=join(output,lane);mkdirSync(out,{recursive:true});save(join(out,'Platform-report.json'),blocked);report.environment.push(...blocked.environment);report.cleanup.push(...blocked.cleanup);}finally{
 +  };let result;try{result=await (lane==='mobile'?perform():executeTask(lane,perform));return result;}catch(error){const blocked={environment:[{platform:lane,passed:false,reason:error.message}],rows:[],cleanup:[{platform:lane,passed:false,reason:'Lane failed; inspect the retained host lease and owned resources'}]};const out=join(output,lane);mkdirSync(out,{recursive:true});save(join(out,'Platform-report.json'),blocked);report.environment.push(...blocked.environment);report.cleanup.push(...blocked.cleanup);}finally{
-@@ -422,2 +489,2 @@
+@@ -422,2 +492,2 @@
 -  finishAttempt(report,attemptRecord);delete report.activeAttempt;save(reportFile,report);
 -  console.log(JSON.stringify({output,status:report.status,counts:report.counts,durationMs:report.durationMs,complete:report.complete,executionComplete:report.executionComplete,problems:[...report.environment,...report.cleanup].filter(row=>!row.passed)},null,2));process.exitCode=report.complete?0:1;
 +  finishAttempt(report,attemptRecord);delete report.activeAttempt;Object.assign(report,runOutcome(report));save(reportFile,report);
 +  console.log(JSON.stringify(compactSummary(report,reportFile)));process.exitCode=(mode==='probe'?report.executionComplete:report.outcome==='passed')?0:1;
-@@ -431,0 +499,2 @@
+@@ -431,0 +502,2 @@
 +  const release=macDesktopReleases[row.version];
 +  const desktop=release?prepareDesktopHost(root,release):undefined;
-@@ -433 +502,2 @@
+@@ -433 +505,2 @@
 -  const exit=await command([process.execPath,join(root,row.driver),row.version],root,{SC_ROOT:root,SC_PRODUCT:resources.product,SC_OUTPUT:task,SC_PACKAGE:candidate,SC_PACKAGE_VERSION:candidateVersion},join(out,row.id+'.log'));
 +  const exit=await command([process.execPath,join(root,row.driver),row.version],root,{SC_ROOT:root,SC_PRODUCT:resources.product,SC_OUTPUT:task,SC_PACKAGE:candidate,SC_PACKAGE_VERSION:candidateVersion,...(desktop?{SC_DESKTOP_HOST:JSON.stringify(desktop)}:{})},join(out,row.id+'.log'));
 +  if(desktop)checkReleased(desktop.directory);
-@@ -436,2 +506,15 @@
+@@ -436,2 +509,15 @@
 -  save(join(out,row.id+'.json'),receipt);report.rows.push(receipt);report.cleanup.push({platform:'darwin',group:'remote',passed:result?.containerRemoved===true&&result?.hostExits?.every(value=>value.code===0),evidence});
 -  if(receipt.passed)await command([process.execPath,join(root,'cleanup-success.mjs'),task],root,{});
 +  const server=result?.sshServerCleanup;
@@ -815,7 +908,7 @@ diff --git a/run.mjs b/run.mjs
 +  }
 +  save(join(out,row.id+'.json'),receipt);report.rows.push(receipt);report.cleanup.push(cleanup);
 +  assert(cleanup.passed,receipt.reason);
-@@ -441,10 +524,11 @@
+@@ -441,10 +527,11 @@
 - const jobs=platform==='linux'?linuxJobs:selected.every(row=>row.channel==='web')?darwinJobs:1;
 - if(mode==='run'&&jobs>1&&selected.length>1&&!selected.some(row=>row.dependsOn?.length)){
 -  const queue=join(out,'claims');mkdirSync(queue,{recursive:true});
@@ -837,15 +930,15 @@ diff --git a/run.mjs b/run.mjs
 +  return leaseHosts(platform,rows.map(row=>row.version),()=>unixWorker(platform,directory,rows,report,undefined,ports[index]));
 + }));
 + const failure=settled.find(result=>result.status==='rejected');if(failure)throw failure.reason;
-@@ -460,0 +545 @@
+@@ -460,0 +548 @@
 + assert(!existsSync(join(out,'Storage.json'))||read(join(out,'Storage.json')).status!=='retained-export-failed','Inspect retained Linux storage before replay');
-@@ -465,2 +550,3 @@
+@@ -465,2 +553,3 @@
 - save(join(out,'Jobs.json'),{platform,queue,port,hosts,hostManifests,mode,candidate,candidateVersion,cases:selected,allowForeground,product:resources.product,cancelFile:join(output,'Cancel.request'),webNodeOverrides:resources.webNodeOverrides?.[platform]});
 - const worker=join(root,'worker.mjs');let volume,container;let argv=[process.execPath,worker,root,out];
 + save(join(out,'Jobs.json'),{platform,queue,port,hosts,hostManifests,desktopReleases:platform==='darwin'?macDesktopReleases:undefined,mode,candidate,candidateVersion,cases:selected,allowForeground,product:resources.product,cancelFile:join(output,'Cancel.request'),webNodeOverrides:resources.webNodeOverrides?.[platform]});
 + const worker=join(root,'worker.mjs');let pool,work;
 + let argv=[process.execPath,worker,root,out];
-@@ -468,13 +554,5 @@
+@@ -468,13 +557,5 @@
 -  assert.equal(execFileSync(resources.docker,['image','inspect',image,'--format','{{.Id}}'],{encoding:'utf8'}).trim(),image);
 -  const storage=queue?['--mount',`type=bind,source=${queue},target=${queue}`]:[];
 -  if(fixed?.kind==='volume')storage.push('--mount',`type=volume,source=${fixed.volume},target=/dsh-acceptance-hosts,readonly`);
@@ -864,16 +957,16 @@ diff --git a/run.mjs b/run.mjs
 +  work='/acceptance-work/'+createHash('sha256').update(out).digest('hex').slice(0,24);
 +  argv=[resources.docker,'exec','--env','SC_WORK_ROOT='+work,pool.name,'node',worker,root,out];
 +  save(join(out,'Storage.json'),{...pool,work,output:out,status:'reused-persistent-environment'});
-@@ -482 +559,0 @@
+@@ -482 +562,0 @@
 - if(volume)save(join(out,'Storage.json'),{volume,container,output:out,status:'running'});
-@@ -484 +560,0 @@
+@@ -484 +563,0 @@
 - if(volume)save(join(out,'Storage.json'),{volume,container,output:out,status:'awaiting-export'});
-@@ -486 +562,3 @@
+@@ -486 +565,3 @@
 - if(volume)try{exportVolume({root,resources,save,volume,container,out,selected,rows:r.rows})}catch(error){report.cleanup.push({platform,passed:false,reason:'Inspect retained Linux storage: '+join(out,'Storage.json')});throw error}
 + if(pool){
 +  exportPoolEvidence({pool,work,out,rows:r.rows,save,copy:([,source,staging])=>copyContainerEvidence({root,resources,source,staging})});
 + }
-@@ -490 +568,3 @@
+@@ -490 +571,3 @@
 - report.cleanup.push({platform,passed:(exit.code===0||interrupted||completedWithFailedCase)&&!exit.signal,interrupted,exit});
 + const cleaned=(exit.code===0||interrupted||completedWithFailedCase)&&!exit.signal;
 + report.cleanup.push({platform,passed:cleaned,interrupted,exit});
@@ -975,7 +1068,7 @@ diff --git a/unified.test.mjs b/unified.test.mjs
 + for(const name of ['host-leases.mjs','linux-pool.mjs','summary.mjs','run.mjs','run-batch.mjs','linux-storage.mjs','build-candidate.mjs','preflight.mjs','workflow.mjs','scheduler.mjs','reports.mjs','catalog.mjs','browser-evidence.mjs','upstream-evidence.mjs','component-evidence.mjs','queue-evidence.mjs','component-inventory.py','component-sources.json','worker.mjs','desktop-package.mjs','desktop-host.mjs','cleanup-success.mjs','windows-queue.mjs','windows-inputs.mjs','queue.mjs','events.mjs','timing.mjs'])cpSync(new URL(name,import.meta.url),join(root,name));
 @@ -14 +23 @@
 - for(const name of ['ports.mjs','leases.mjs','queue.mjs','case-modules.mjs','phases.mjs'])cpSync(new URL('./mobile/'+name,import.meta.url),join(root,'mobile',name));
-+ for(const name of ['host-identity.mjs','ports.mjs','leases.mjs','queue.mjs','case-modules.mjs','phases.mjs'])cpSync(new URL('./mobile/'+name,import.meta.url),join(root,'mobile',name));
++ for(const name of ['host-identity.mjs','ports.mjs','leases.mjs','queue.mjs','case-modules.mjs','phases.mjs','shared-host.mjs','rpc.mjs'])cpSync(new URL('./mobile/'+name,import.meta.url),join(root,'mobile',name));
 @@ -16 +25,2 @@
 - const candidate=join(directory,'candidate.tgz');mkdirSync(join(directory,'package'));writeFileSync(join(directory,'package/package.json'),JSON.stringify({name:'dsh-super-code',version:'test'}));execFileSync('tar',['-czf',candidate,'-C',directory,'package']);const sha256=createHash('sha256').update(readFileSync(candidate)).digest('hex');
 + const candidate=join(directory,'candidate.tgz');mkdirSync(join(directory,'package'));writeFileSync(join(directory,'package/package.json'),JSON.stringify({name:'dsh-super-code',version:'0.0.0-test'}));execFileSync('tar',['-czf',candidate,'-C',directory,'package']);const sha256=createHash('sha256').update(readFileSync(candidate)).digest('hex');
@@ -1109,9 +1202,24 @@ diff --git a/unified.test.mjs b/unified.test.mjs
 @@ -272 +349 @@
 -  await execute(process.execPath,[join(f.root,'run.mjs'),'run','--output='+final,'--inherit-from='+next]);
 +  await execute(process.execPath,[join(f.root,'run.mjs'),'run','--candidate='+f.suite.candidate.path,'--source-evidence='+f.sourceEvidence,'--output='+final,'--inherit-from='+next]);
+@@ -305 +382 @@
+- writeFileSync(join(directory,'mobile/config.mjs'),`export const resources={android:{}};export const root=${JSON.stringify(directory)},transport=${JSON.stringify(transport)},aaControlPort=1,aaWebPort=1,relayPort=1,sshPort=1,hostPort=1,adbPort=1,controlPort=1,serial='isolated',deviceHost=transport==='aa'?'127.0.0.1':'10.0.2.2';`);
++ writeFileSync(join(directory,'mobile/config.mjs'),`export const resources={android:{}};export const root=${JSON.stringify(directory)},remoteTask='/task/phone-a',hostRoot=root,transport=${JSON.stringify(transport)},aaControlPort=1,aaWebPort=1,relayPort=1,sshPort=1,hostPort=1,adbPort=1,controlPort=1,serial='isolated',deviceHost=transport==='aa'?'127.0.0.1':'10.0.2.2';`);
 @@ -358 +435 @@
 -  const child=spawn(process.execPath,[join(f.root,'run.mjs'),'run','--output='+f.output],{stdio:'ignore'}),done=new Promise(resolve=>child.once('exit',resolve));
 +  const child=spawn(process.execPath,[join(f.root,'run.mjs'),'run','--candidate='+f.suite.candidate.path,'--source-evidence='+f.sourceEvidence,'--output='+f.output],{stdio:'ignore'}),done=new Promise(resolve=>child.once('exit',resolve));
+@@ -369 +446 @@
+-  writeFileSync(join(directory,'mobile/config.mjs'),`export const resources={android:{}};export const root=${JSON.stringify(directory)},transport='go-ssh',aaControlPort=1,aaWebPort=1,relayPort=1,sshPort=1,hostPort=1,adbPort=1,controlPort=1,serial='isolated';`);
++  writeFileSync(join(directory,'mobile/config.mjs'),`export const resources={android:{}};export const root=${JSON.stringify(directory)},remoteTask='/task/phone-a',hostRoot=root,transport='go-ssh',aaControlPort=1,aaWebPort=1,relayPort=1,sshPort=1,hostPort=1,adbPort=1,controlPort=1,serial='isolated';`);
+@@ -385 +462 @@
+-  writeFileSync(join(directory,'mobile/config.mjs'),`export const resources={android:{}};export const root=${JSON.stringify(directory)},transport='go-ssh',aaControlPort=1,adbPort=1,controlPort=1,serial='isolated'`);
++  writeFileSync(join(directory,'mobile/config.mjs'),`export const resources={android:{}};export const root=${JSON.stringify(directory)},remoteTask='/task/phone-a',hostRoot=root,transport='go-ssh',aaControlPort=1,adbPort=1,controlPort=1,serial='isolated'`);
+@@ -456 +533 @@
+-  writeFileSync(join(directory,'mobile/config.mjs'),`export const resources={android:{}};export const root=${JSON.stringify(directory)},transport='next',aaControlPort=1,adbPort=1,controlPort=1,serial='isolated'`);
++  writeFileSync(join(directory,'mobile/config.mjs'),`export const resources={android:{}};export const root=${JSON.stringify(directory)},remoteTask='/task/phone-a',hostRoot=root,transport='next',aaControlPort=1,adbPort=1,controlPort=1,serial='isolated'`);
+@@ -471 +548 @@
+-    return [composer,{text:'Ran 1 commands',bounds:'[0,180][100,200]'},{text:'Ran 1 commands',bounds:'[0,80][100,100]'},{text:'Waiting for your response below…'},...(state.scrolled?[{text:'Deny',clickable:'true',enabled:'true',bounds:state.approvalReads++===0?'[60,180][98,199]':'[60,175][98,194]'}]:[])];
++    return [composer,{text:'Ran 1 commands',enabled:'true',bounds:'[0,180][100,200]'},{text:'Ran 1 commands',enabled:'true',bounds:'[0,80][100,100]'},{text:'Waiting for your response below…'},...(state.scrolled?[{text:'Deny',clickable:'true',enabled:'true',bounds:state.approvalReads++===0?'[60,180][98,199]':'[60,175][98,194]'}]:[])];
 @@ -491 +568 @@
 -  writeFileSync(join(f.directory,'Ready'),'ready');assert.equal((await f.launch('run')).code,0);const count=f.calls().length;
 +  writeFileSync(join(f.directory,'Ready'),'ready');assert.equal((await f.launch('run','--resume-condition='+join(f.directory,'Ready'))).code,0);const count=f.calls().length;
@@ -1141,6 +1249,9 @@ diff --git a/unified.test.mjs b/unified.test.mjs
 @@ -544 +621 @@
 -  const before=readFileSync(calls,'utf8');await assert.rejects(execute(process.execPath,[join(f.root,'run.mjs'),'run','--only=unknown','--build-workspace=fixture','--output='+f.output],options));assert.equal(readFileSync(calls,'utf8'),before);
 +  const before=readFileSync(calls,'utf8');await assert.rejects(execute(process.execPath,[join(f.root,'run.mjs'),'run','--candidate='+f.suite.candidate.path,'--source-evidence='+f.sourceEvidence,'--only=unknown','--build-workspace=fixture','--output='+f.output],options));assert.equal(readFileSync(calls,'utf8'),before);
+@@ -557 +634 @@
+-  writeFileSync(join(directory,'mobile/config.mjs'),`export const resources={android:{}};export const root=${JSON.stringify(directory)},transport='go-ssh',aaControlPort=1,aaWebPort=1,relayPort=1,sshPort=1,hostPort=1,adbPort=1,controlPort=1,serial='fixture',deviceHost='10.0.2.2';`);
++  writeFileSync(join(directory,'mobile/config.mjs'),`export const resources={android:{}};export const root=${JSON.stringify(directory)},remoteTask='/task/phone-a',hostRoot=root,transport='go-ssh',aaControlPort=1,aaWebPort=1,relayPort=1,sshPort=1,hostPort=1,adbPort=1,controlPort=1,serial='fixture',deviceHost='10.0.2.2';`);
 @@ -578,2 +655,2 @@
 -  const output=join(f.directory,'changed'),res=await execute(process.execPath,[join(f.root,'run.mjs'),'run','--output='+output,'--inherit-from='+f.output]);
 -  assert.match(res.stdout,/"complete": true/);assert.equal(f.calls().length,priorCalls+1);
@@ -2135,6 +2246,9 @@ diff --git a/workflow.test.mjs b/workflow.test.mjs
 @@ -164 +185 @@
 -    for (const name of ['worker.mjs', 'desktop-package.mjs', 'reports.mjs']) cpSync(new URL(name, import.meta.url), join(root, name));
 +    for (const name of ['worker.mjs', 'desktop-package.mjs', 'desktop-host.mjs', 'reports.mjs']) cpSync(new URL(name, import.meta.url), join(root, name));
+@@ -436 +457 @@
+-  writeFileSync(join(root,'mobile/config.mjs'),"export const resources={android:{}};export const root=process.env.SC_MOBILE_OUTPUT,transport='aa',aaControlPort=0,adbPort=0,controlPort=0,serial='fixture';");
++  writeFileSync(join(root,'mobile/config.mjs'),"export const resources={android:{}};export const root=process.env.SC_MOBILE_OUTPUT,remoteTask='/task/phone-a',hostRoot=root,transport='aa',aaControlPort=0,adbPort=0,controlPort=0,serial='fixture';");
 diff --git a/drivers/settings-unix.mjs b/drivers/settings-unix.mjs
 new file mode 100644
 --- /dev/null
@@ -3463,7 +3577,7 @@ diff --git a/mobile/runner.mjs b/mobile/runner.mjs
 +   break;
 +  }
 @@ -97,0 +108,7 @@
-+ if(['go-ssh','aa','relay'].includes(jobs.runtime.transport)&&result.environment.every(row=>row.passed)&&result.cleanup.every(row=>row.passed)&&result.rows.length===jobs.cases.length&&result.rows.every(row=>row.passed)){
++ if(!jobs.runtime.sharedHost&&['go-ssh','aa','relay'].includes(jobs.runtime.transport)&&result.environment.every(row=>row.passed)&&result.cleanup.every(row=>row.passed)&&result.rows.length===jobs.cases.length&&result.rows.every(row=>row.passed)){
 +  try{
 +   const {stdout}=await timer.measure('installation-retirement',()=>promisify(execFile)('python3',[fileURLToPath(new URL('./installation-retirement.py',import.meta.url)),'retire',root],{timeout:120000,maxBuffer:1024*1024}));
 +   const retired=JSON.parse(stdout);result.cleanup.push({platform:'android',resource:'installation-copy',...retired,evidence:retired.receipt});
@@ -3618,6 +3732,9 @@ new file mode 100644
 diff --git a/mobile/case-session.mjs b/mobile/case-session.mjs
 --- a/mobile/case-session.mjs
 +++ b/mobile/case-session.mjs
+@@ -1 +1 @@
+-import {root,resources,transport,aaControlPort,adbPort,controlPort,serial} from './config.mjs';
++import {root,remoteTask,resources,transport,aaControlPort,adbPort,controlPort,serial} from './config.mjs';
 @@ -58 +58 @@
 - let expanded=false,scrolls=0,previousBounds;
 + const expanded=new Set();let scrolls=0,previousBounds;
@@ -3642,6 +3759,8 @@ diff --git a/mobile/case-session.mjs b/mobile/case-session.mjs
 +   }
 @@ -78,0 +81 @@
 +  if(!expanded.size)return false;
+@@ -138,0 +142 @@
++ text=text.replaceAll('/task/phone-a',remoteTask);
 diff --git a/mobile/approval-navigation.test.mjs b/mobile/approval-navigation.test.mjs
 new file mode 100644
 --- /dev/null
@@ -3661,7 +3780,7 @@ new file mode 100644
 + const source=await readFile(new URL('case-session.mjs',import.meta.url),'utf8');
 + await writeFile(join(root,'case-session.mjs'),source.replace("'../events.mjs'","'./events.mjs'"));
 + await writeFile(join(root,'events.mjs'),'export const createEventReader=()=>async()=>[];');
-+ await writeFile(join(root,'config.mjs'),`export const root=${JSON.stringify(root)},resources={android:{}},transport='aa',aaControlPort=0,adbPort=0,controlPort=0,serial='test';`);
++ await writeFile(join(root,'config.mjs'),`export const root=${JSON.stringify(root)},resources={android:{}},remoteTask='/task/phone-a',hostRoot=root,transport='aa',aaControlPort=0,adbPort=0,controlPort=0,serial='test';`);
 + await writeFile(join(root,'android-ui.mjs'),`
 +  import assert from 'node:assert/strict';
 +  export const observed={actions:[],snapshots:0,stage:${mode==='visible'?2:0}};
@@ -3847,6 +3966,9 @@ diff --git a/mobile/resources.test.mjs b/mobile/resources.test.mjs
 -    read,save:(file,value)=>{jobs.set(file,value)},persist:()=>{},executeTask:(_id,fn)=>fn(),stopped:()=>false,
 +   const context={root,output,selected,identity:{},resources:{mobile:{channels:{next:{harness:'0.2.3-alpha.3'}}},android:{sdk:root}},scheduler,parallelWindows:true,
 +    leaseHosts:(_system,_versions,operation)=>operation(),read,save:(file,value)=>{jobs.set(file,value)},persist:()=>{},executeTask:(_id,fn)=>fn(),stopped:()=>false,
+@@ -161 +161 @@
+-  for(const name of ['runner.mjs','environment.mjs','config.mjs','leases.mjs','case-modules.mjs','phases.mjs'])await cp(new URL(name,import.meta.url),join(root,'mobile',name));
++  for(const name of ['runner.mjs','environment.mjs','config.mjs','leases.mjs','case-modules.mjs','phases.mjs','shared-host.mjs'])await cp(new URL(name,import.meta.url),join(root,'mobile',name));
 diff --git a/mobile/installation-retirement.py b/mobile/installation-retirement.py
 new file mode 100644
 --- /dev/null
@@ -4398,9 +4520,15 @@ new file mode 100644
 diff --git a/mobile/PhoneFixture.mjs b/mobile/PhoneFixture.mjs
 --- a/mobile/PhoneFixture.mjs
 +++ b/mobile/PhoneFixture.mjs
-@@ -32,0 +33,2 @@
+@@ -3,0 +4 @@
++import {dirname} from 'node:path';
+@@ -11,0 +13 @@
++   const task=process.env.SC_PHONE_SESSION_TASK&&session?dirname(session.header.cwd):process.env.SC_PHONE_TASK??'/task/phone-a';
+@@ -33 +35,3 @@
+-   if(command)command=command.replaceAll('/task/phone-a',process.env.SC_PHONE_TASK??'/task/phone-a');
 +   if(prompt.includes('COMPACT_HISTORY_SEED'))command="python3 -c \"print('COMPACT_SEED_VALUE_' * 80)\"";
 +   if(command&&prompt.includes('compact-'))command=command.replace(/\b(allowed|denied|start|late)\.txt/g,'compact-$1.txt');
++   if(command)command=command.replaceAll('/task/phone-a',task);
 diff --git a/mobile/case-approval.mjs b/mobile/case-approval.mjs
 --- a/mobile/case-approval.mjs
 +++ b/mobile/case-approval.mjs
@@ -6197,3 +6325,263 @@ diff --git a/linux-storage.mjs b/linux-storage.mjs
 -   execFileSync('python3',[join(root,'export-volume.py'),archive,staging]);
 -   unlinkSync(archive);
 +   copyContainerEvidence({root,resources,source:`${container}:/acceptance-work/${row.id}`,staging});
+diff --git a/events.mjs b/events.mjs
+--- a/events.mjs
++++ b/events.mjs
+@@ -15 +15,2 @@
+-    appendFileSync(join(directory, `Events-${session.id}.ndjson`), JSON.stringify({reset, events: added}) + '\n');
++    const destination = typeof directory === 'function' ? directory(session) : directory;
++    appendFileSync(join(destination, `Events-${session.id}.ndjson`), JSON.stringify({reset, events: added}) + '\n');
+diff --git a/mobile/config.mjs b/mobile/config.mjs
+--- a/mobile/config.mjs
++++ b/mobile/config.mjs
+@@ -5,0 +6,2 @@
++export const hostRoot=runtime.sharedHost?.directory??root;
++export const remoteTask=runtime.sharedHost?root+'/phone-a':'/task/phone-a';
+diff --git a/mobile/connect-go.mjs b/mobile/connect-go.mjs
+--- a/mobile/connect-go.mjs
++++ b/mobile/connect-go.mjs
+@@ -1 +1 @@
+-import {root,sshPort,hostPort,deviceHost} from './config.mjs';
++import {root,remoteTask,sshPort,hostPort,deviceHost} from './config.mjs';
+@@ -33 +33 @@
+- assert(edits().length>=3);await fill(edits().length-3,String(hostPort));await ui('secret',String(edits().length-2),'token','phone-a');await fill(edits().length-1,'/task/phone-a/workspace');await choose('Save');
++ assert(edits().length>=3);await fill(edits().length-3,String(hostPort));await ui('secret',String(edits().length-2),'token','phone-a');await fill(edits().length-1,remoteTask+'/workspace');await choose('Save');
+diff --git a/mobile/connect-relay.mjs b/mobile/connect-relay.mjs
+--- a/mobile/connect-relay.mjs
++++ b/mobile/connect-relay.mjs
+@@ -1 +1 @@
+-import {root,relayPort,deviceHost} from './config.mjs';
++import {root,hostRoot,relayPort,deviceHost} from './config.mjs';
+@@ -22 +22 @@
+-   const logs=(await readFile(root+'/phone-a/RuntimeLog.ndjson','utf8')).trim().split('\n').flatMap(line=>JSON.parse(line).args??[]);
++   const logs=(await readFile(hostRoot+'/phone-a/RuntimeLog.ndjson','utf8')).trim().split('\n').flatMap(line=>JSON.parse(line).args??[]);
+diff --git a/mobile/mobile-control.mjs b/mobile/mobile-control.mjs
+--- a/mobile/mobile-control.mjs
++++ b/mobile/mobile-control.mjs
+@@ -1 +1 @@
+-import {root,hostPort} from './config.mjs';
++import {root,hostRoot,remoteTask,runtime,transport,hostPort} from './config.mjs';
+@@ -7 +7 @@
+-const port=hostPort,origin='http://127.0.0.1:'+port,raw=await readFile(join(task,'Host.log'),'utf8'),token=/token=([^\s\x1b]+)/.exec(raw)?.[1];assert.ok(token,'Host not ready');
++const port=hostPort,origin='http://127.0.0.1:'+port,raw=await readFile(join(hostRoot,machine,'Host.log'),'utf8'),token=/token=([^\s\x1b]+)/.exec(raw)?.[1];assert.ok(token,'Host not ready');
+@@ -12 +12,2 @@
+- const created=await rpc('session/create',{cwd:'/task/'+machine+'/workspace',agentPreset:'super-code'}),id=created.id||created.sessionId;const model=JSON.parse(await readFile(join(root,'Private-model.json'),'utf8'));
++ const created=await rpc('session/create',{cwd:remoteTask+'/workspace',agentPreset:'super-code'}),id=created.id||created.sessionId;const model=JSON.parse(await readFile(join(hostRoot,'Private-model.json'),'utf8'));
++ if(runtime.sharedHost)await rpc('session/rename',{sessionId:id,title:'Mobile acceptance '+transport});
+diff --git a/mobile/rpc.mjs b/mobile/rpc.mjs
+--- a/mobile/rpc.mjs
++++ b/mobile/rpc.mjs
+@@ -32,2 +32,2 @@
+-  assert.equal(machine, 'phone-a');const {root, hostPort} = await import('./config.mjs');
+-  const origin = 'http://127.0.0.1:' + hostPort, raw = await readFile(join(root, machine, 'Host.log'), 'utf8');
++  assert.equal(machine, 'phone-a');const {root, hostRoot, hostPort} = await import('./config.mjs');
++  const origin = 'http://127.0.0.1:' + hostPort, raw = await readFile(join(hostRoot, machine, 'Host.log'), 'utf8');
+diff --git a/mobile/shared-host.mjs b/mobile/shared-host.mjs
+new file mode 100644
+--- /dev/null
++++ b/mobile/shared-host.mjs
+@@ -0,0 +1,91 @@
++import assert from 'node:assert/strict';
++import {readFile,writeFile,mkdir,open} from 'node:fs/promises';
++import {existsSync} from 'node:fs';
++import {spawn,execFile} from 'node:child_process';
++import {promisify} from 'node:util';
++import {join} from 'node:path';
++import {createConnection} from 'node:net';
++import {waitForExit} from '../timing.mjs';
++
++const execute=promisify(execFile),read=async file=>JSON.parse(await readFile(file,'utf8'));
++const ordinary=new Set(['settings','allow','decline','cancel','memory','reconnect']);
++export function sharedMobileTasks(tasks){
++ const pair=['go-ssh','relay'].map(name=>tasks.find(task=>task.transport===name));
++ if(pair.some(task=>!task||!task.runtime.nativeHostVolume||task.runtime.interruptAfter||task.chosen.some(row=>!ordinary.has(row.action))))return [];
++ if(pair[0].runtime.nativeHostVolume!==pair[1].runtime.nativeHostVolume)return [];
++ return pair;
++}
++async function listening(port){return new Promise(resolve=>{const socket=createConnection({host:'127.0.0.1',port});socket.once('connect',()=>{socket.destroy();resolve(true)});socket.once('error',()=>resolve(false));socket.setTimeout(200,()=>{socket.destroy();resolve(false)})});}
++
++export function createSharedHost({directory,tasks,candidate,resources,stopped}){
++ const first=tasks[0].runtime,relay=tasks[1],ports={sshPort:first.sshPort,hostPort:first.hostPort,controlPort:first.controlPort};
++ const save=(name,value)=>writeFile(join(directory,name),JSON.stringify(value,null,2)+'\n');
++ let child,identity,container;
++ async function ready(check){
++  const deadline=Date.now()+180000;
++  for(;;){assert(!stopped(),'QUEUE_INTERRUPTED');assert(child.exitCode===null&&child.signalCode===null,'Shared host control exited');const value=await check();if(value)return value;assert(Date.now()<deadline,'Shared host readiness timeout');await new Promise(resolve=>setTimeout(resolve,200));}
++ }
++ async function start(){
++  await mkdir(directory,{recursive:true});
++  for(const port of Object.values(ports))assert(!await listening(port),'Shared host port already occupied: '+port);
++  const runtime={transport:'relay',...ports,relayPort:relay.runtime.relayPort,nativeHostVolume:first.nativeHostVolume,sharedChannels:tasks.map(task=>task.attempt),sharedRelayRoot:relay.attempt};
++  await save('Jobs.json',{candidate,resources,runtime,cases:tasks.flatMap(task=>task.chosen)});await save('Candidate.json',candidate);
++  await save('Module-run.json',{directory,candidate,cases:tasks.flatMap(task=>task.chosen.map(row=>row.id)),owner:'shared-mobile-host'});
++  for(const task of tasks){await mkdir(join(task.attempt,'phone-a/workspace'),{recursive:true});await writeFile(join(task.attempt,'phone-a/workspace/input.txt'),'REMOTE_A: 17 + 25 = 42\n');}
++  const log=await open(join(directory,'host-control.log'),'wx',0o600);
++  child=spawn(process.execPath,[new URL('./host-service.mjs',import.meta.url).pathname],{cwd:directory,env:{...process.env,SC_MOBILE_OUTPUT:directory,SC_MOBILE_CONTAINER:'shared-mobile-'+process.pid},stdio:['ignore',log.fd,log.fd]});await log.close();
++  await save('OwnedProcesses.json',{control:child.pid});
++  await ready(async()=>existsSync(join(directory,'MobileHostProcesses.json'))&&existsSync(join(directory,'phone-a/Host.log'))&&/token=/.test(await readFile(join(directory,'phone-a/Host.log'),'utf8')));
++  [identity]=await read(join(directory,'MobileHostProcesses.json'));assert.equal(identity.version,'0.2.2-rc.5');
++  container=await read(join(directory,'MobileContainer.json'));
++  const descriptor={directory,candidate:candidate.sha256,pid:identity.pid,version:identity.version,container:container.container,ports};
++  await save('SharedHost.json',descriptor);
++  for(const task of tasks){task.runtime.sharedHost=descriptor;Object.assign(task.runtime,ports);await writeFile(join(task.attempt,'MobileContainer.json'),JSON.stringify(container));await writeFile(join(task.attempt,'MobileHostProcesses.json'),JSON.stringify([{...identity,sharedOwner:directory}]))}
++  return descriptor;
++ }
++ async function stop(){
++  await mkdir(directory,{recursive:true});
++  const result={passed:true,owner:directory,steps:[]};
++  try{
++   if(child){child.kill('SIGTERM');await waitForExit(child,75000);assert.equal(child.exitCode,0,'Shared host control did not exit normally');
++    const exits=await read(join(directory,'MobileHostExits.json'));assert(exits.length&&exits.every(row=>row.code===0&&!row.signal),'Shared host abnormal exit');result.steps.push({id:'hosts',passed:true,exits});}
++   for(const port of Object.values(ports))assert(!await listening(port),'Shared host port remains open: '+port);
++   result.steps.push({id:'ports',passed:true,open:[]});
++  }catch(error){result.passed=false;result.reason=error.message;}
++  await save('Cleanup.json',result);return result;
++ }
++ async function retire(){
++  await finishSharedHost(directory,tasks);
++  const {stdout}=await execute('python3',[new URL('./installation-retirement.py',import.meta.url).pathname,'retire',directory],{timeout:120000,maxBuffer:1024*1024});return JSON.parse(stdout);
++ }
++ return {start,stop,retire};
++}
++
++export async function finishSharedHost(directory,tasks){
++ const candidate=await read(join(directory,'Candidate.json')),jobs=await read(join(directory,'Jobs.json'));
++ assert.deepEqual(jobs.candidate,candidate);
++ const result={candidate,environment:[],rows:[],cleanup:[await read(join(directory,'Cleanup.json'))]};
++ for(const task of tasks){
++  assert.deepEqual(await read(join(task.attempt,'Candidate.json')),candidate,'Channel candidate differs');
++  const channel=await read(join(task.attempt,'Result.json'));
++  assert.deepEqual(channel.rows.map(row=>row.id).sort(),task.chosen.map(row=>row.id).sort(),'Channel incomplete');
++  for(const key of ['environment','rows','cleanup']){assert(channel[key].length,'Missing channel '+key);result[key].push(...channel[key]);}
++ }
++ assert.deepEqual(result.rows.map(row=>row.id).sort(),jobs.cases.map(row=>row.id).sort(),'Shared selection differs');
++ assert([...result.environment,...result.rows,...result.cleanup].every(row=>row.passed),'Shared group failed');
++ result.finishedAt=new Date().toISOString();await writeFile(join(directory,'Result.json'),JSON.stringify(result,null,2)+'\n');return result;
++}
++
++/** Use the official manager while the queue owns the version lease. */
++export async function configureSharedChannel({root,runtime,transport,candidate,rpc,run=execute,record='SharedHostChannel.json'}){
++ const host=runtime.sharedHost;
++ assert.equal(host.candidate,candidate.sha256,'Shared candidate differs');
++ const descriptor=await read(join(host.directory,'SharedHost.json'));assert.deepEqual(host,descriptor,'Shared host owner changed');
++ await run('docker',['exec',host.container,'node','-e',"const fs=require('fs');const pid=Number(process.argv[1]);const command=fs.readFileSync('/proc/'+pid+'/cmdline','utf8');if(!command.includes('/dsh-acceptance-hosts/'+process.argv[2]+'/'))throw Error('Host identity differs');process.kill(pid,0)",String(host.pid),host.version]);
++ const relay=(await rpc('pluginManager/listPlugins')).find(row=>row.moduleName==='ds-harness-remote');assert(relay,'Shared Relay plugin missing');
++ const enabled=transport==='relay';
++ let change;
++ if(relay.enabled!==enabled){change=await rpc('pluginManager/setPluginEnabled',{id:relay.entryId,enabled});assert.equal(change.application,'applied','Relay switch requires a restart or failed');}
++ const current=(await rpc('pluginManager/listPlugins')).find(row=>row.entryId===relay.entryId);assert.equal(current.enabled,enabled);
++ await writeFile(join(root,record),JSON.stringify({owner:host.directory,pid:host.pid,channel:transport,relayEnabled:enabled,application:change?.application??'unchanged'}));
++}
+diff --git a/mobile/shared-host.test.mjs b/mobile/shared-host.test.mjs
+new file mode 100644
+--- /dev/null
++++ b/mobile/shared-host.test.mjs
+@@ -0,0 +1,94 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {mkdtemp,mkdir,writeFile,readFile,rm} from 'node:fs/promises';
++import {tmpdir} from 'node:os';
++import {join} from 'node:path';
++import {sharedMobileTasks,configureSharedChannel,finishSharedHost} from './shared-host.mjs';
++import {captureEvents,createEventReader} from '../events.mjs';
++import {pendingCases,runBatch} from '../run-batch.mjs';
++import {mkdirSync,writeFileSync,readFileSync} from 'node:fs';
++import {createHash} from 'node:crypto';
++
++test('shared host selection groups only ordinary Go and Relay work and keeps disruptive scopes separate',()=>{
++ const task=(transport,action='allow')=>({transport,chosen:[{action}],runtime:{nativeHostVolume:'canonical'}});
++ const go=task('go-ssh'),relay=task('relay'),aa=task('aa');
++ assert.deepEqual(sharedMobileTasks([relay,aa,go]),[go,relay]);
++ assert.deepEqual(sharedMobileTasks([go]),[]);
++ for(const action of ['compactHistory','compactLive','globalMemory','coldRestart'])assert.deepEqual(sharedMobileTasks([go,task('relay',action)]),[]);
++ assert.deepEqual(sharedMobileTasks([go,{...relay,runtime:{...relay.runtime,interruptAfter:'allow'}}]),[]);
++ assert.deepEqual(sharedMobileTasks([go,{...relay,runtime:{nativeHostVolume:'other'}}]),[]);
++});
++
++test('shared channel uses official enablement and rejects stale ownership, candidate and restart-required results',async t=>{
++ const root=await mkdtemp(join(tmpdir(),'shared-host-channel-'));t.after(()=>rm(root,{recursive:true,force:true}));
++ const host={directory:root,pid:55,version:'0.2.2-rc.5',candidate:'candidate',container:'pool'};
++ await writeFile(join(root,'SharedHost.json'),JSON.stringify(host));
++ const changes=[];let enabled=false,application='applied',running=true;
++ const rpc=async(method,args)=>{
++  if(method==='pluginManager/listPlugins')return [{entryId:'relay',moduleName:'ds-harness-remote',enabled}];
++  assert.equal(method,'pluginManager/setPluginEnabled');changes.push(args);if(application==='applied')enabled=args.enabled;return {application};
++ };
++ const run=async(_command,args)=>{assert(running,'Host exited');assert.deepEqual(args.slice(-2),['55','0.2.2-rc.5']);return {stdout:''}};
++ const invoke=(transport='relay',candidate='candidate')=>configureSharedChannel({root,runtime:{sharedHost:host},transport,candidate:{sha256:candidate},rpc,run});
++ await invoke('go-ssh');assert.equal(changes.length,0);
++ await invoke();assert.equal(JSON.parse(await readFile(join(root,'SharedHostChannel.json'))).pid,55);
++ await invoke('go-ssh');assert.deepEqual(changes,[{id:'relay',enabled:true},{id:'relay',enabled:false}]);
++ await assert.rejects(invoke('relay','other'),/candidate differs/);
++ application='restart-required';await assert.rejects(invoke(),/restart or failed/);assert.equal(enabled,false);
++ running=false;await assert.rejects(invoke(),/Host exited/);running=true;
++ await writeFile(join(root,'SharedHost.json'),JSON.stringify({...host,pid:56}));await assert.rejects(invoke(),/owner changed/);
++});
++
++test('one observer routes independent sessions without modifying an earlier channel journal',async t=>{
++ const root=await mkdtemp(join(tmpdir(),'shared-host-events-'));t.after(()=>rm(root,{recursive:true,force:true}));
++ for(const name of ['go','relay'])await mkdir(join(root,name));
++ let listener;captureEvents({on:(event,handler)=>{assert.equal(event,'session/event');listener=handler}},session=>join(root,session.channel));
++ const goEvents=[{type:'user/message',seq:1,data:{channel:'go'}}],relayEvents=[{type:'user/message',seq:1,data:{channel:'relay'}}];
++ const go={id:'go',channel:'go',ownEvents:()=>goEvents},relay={id:'relay',channel:'relay',ownEvents:()=>relayEvents};
++ listener(go,goEvents[0]);const before=await readFile(join(root,'go/Events-go.ndjson'));
++ listener(relay,relayEvents[0]);relayEvents.push({type:'turn/end',seq:2,data:{reason:'completed'}});listener(relay,relayEvents[1]);
++ assert((await readFile(join(root,'go/Events-go.ndjson'))).equals(before));
++ assert.deepEqual(await createEventReader(join(root,'go'))('go'),goEvents);
++ assert.deepEqual(await createEventReader(join(root,'relay'))('relay'),relayEvents);
++});
++
++test('an incomplete shared group reruns both channels while a complete group starts nothing',async t=>{
++ const output=await mkdtemp(join(tmpdir(),'shared-host-batch-'));t.after(()=>rm(output,{recursive:true,force:true}));
++ mkdirSync(join(output,'mobile'));
++ const chosen=[{id:'go',channel:'go-ssh',action:'allow'},{id:'relay',channel:'relay',action:'allow'}];
++ const read=file=>JSON.parse(readFileSync(file)),save=(file,data)=>writeFileSync(file,JSON.stringify(data));
++ const receiptFor=row=>join(output,'mobile',row.id+'.json');
++ save(receiptFor(chosen[0]),{id:'go',passed:true,evidence:'old'});
++ let executed=0;
++ const context={lane:'mobile',chosen,attemptRecord:{id:'first'},mode:'run',output,identity:{sha256:'candidate'},retry:[],receiptFor,read,save,stopped:()=>false,sharedMobileChannels:['go-ssh','relay'],caseFingerprints:{go:'g',relay:'r'},hash:file=>createHash('sha256').update(readFileSync(file)).digest('hex')};
++ const actions={prepare:async()=>({passed:true}),publish:()=>{},retained:passed=>assert(passed),execute:async({cases,directory,report})=>{
++  executed++;assert.deepEqual(cases,chosen);
++  report.environment.push({passed:true});report.cleanup.push({passed:true});
++  for(const row of cases){const evidence=join(directory,row.id+'-result.json');save(evidence,{passed:true});report.rows.push({id:row.id,passed:true,evidence});}
++ }};
++ assert.equal((await runBatch(context,actions)).passed,true);assert.equal(executed,1);
++ assert.equal((await runBatch({...context,attemptRecord:{id:'second'}},actions)).passed,true);assert.equal(executed,1);
++});
++
++test('shared preflight includes both channels and requires explicit retry of a failed sibling',async t=>{
++ const output=await mkdtemp(join(tmpdir(),'shared-host-pending-'));t.after(()=>rm(output,{recursive:true,force:true}));
++ const chosen=[{id:'go',channel:'go-ssh'},{id:'relay',channel:'relay'}];
++ const read=file=>JSON.parse(readFileSync(file)),receiptFor=row=>join(output,row.id+'.json');
++ const options={retry:[],receiptFor,read,sharedMobileChannels:['go-ssh','relay']};
++ await writeFile(receiptFor(chosen[0]),JSON.stringify({passed:true}));
++ assert.deepEqual(pendingCases(chosen,options),chosen);
++ await writeFile(receiptFor(chosen[0]),JSON.stringify({passed:false}));
++ assert.throws(()=>pendingCases(chosen,options),/Shared case requires explicit retry: go/);
++ assert.deepEqual(pendingCases(chosen,{...options,retry:['go']}),chosen);
++});
++
++test('shared retirement requires terminal evidence for every selected channel and candidate',async t=>{
++ const root=await mkdtemp(join(tmpdir(),'shared-host-terminal-'));t.after(()=>rm(root,{recursive:true,force:true}));
++ const candidate={sha256:'candidate'},tasks=['go','relay'].map(id=>({attempt:join(root,id),chosen:[{id}]}));
++ const save=(file,data)=>writeFile(file,JSON.stringify(data));
++ await save(join(root,'Candidate.json'),candidate);await save(join(root,'Jobs.json'),{candidate,cases:tasks.flatMap(task=>task.chosen)});await save(join(root,'Cleanup.json'),{passed:true});
++ for(const task of tasks){await mkdir(task.attempt);await save(join(task.attempt,'Candidate.json'),candidate);await save(join(task.attempt,'Result.json'),{environment:[{passed:true}],rows:task.chosen.map(row=>({...row,passed:true})),cleanup:[{passed:true}]});}
++ const result=await finishSharedHost(root,tasks);assert.equal(result.rows.length,2);assert(result.finishedAt);
++ await save(join(tasks[1].attempt,'Candidate.json'),{sha256:'other'});await assert.rejects(finishSharedHost(root,tasks),/candidate differs/);
++ await save(join(tasks[1].attempt,'Candidate.json'),candidate);await save(join(tasks[1].attempt,'Result.json'),{environment:[{passed:true}],rows:[],cleanup:[{passed:true}]});await assert.rejects(finishSharedHost(root,tasks),/Channel incomplete/);
++});
+diff --git a/run-batch.mjs b/run-batch.mjs
+--- a/run-batch.mjs
++++ b/run-batch.mjs
+@@ -8,2 +8,2 @@
+-export function pendingCases(cases, {retry,receiptFor,read}) {
+- return cases.filter(row=>{
++export function pendingCases(cases, {retry,receiptFor,read,sharedMobileChannels}) {
++ const missing=cases.filter(row=>{
+@@ -12,0 +13,4 @@
++ if(!missing.some(row=>sharedMobileChannels?.includes(row.channel??'go-ssh')))return missing;
++ const required=cases.filter(row=>missing.includes(row)||sharedMobileChannels.includes(row.channel??'go-ssh'));
++ for(const row of required)assert(!existsSync(receiptFor(row))||read(receiptFor(row)).passed||retry.includes(row.id),'Shared case requires explicit retry: '+row.id);
++ return required;

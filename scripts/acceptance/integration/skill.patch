@@ -62,7 +62,7 @@ diff --git a/references/implemented-runner.md b/references/implemented-runner.md
 new file mode 100644
 --- /dev/null
 +++ b/references/implemented-runner.md
-@@ -0,0 +1,86 @@
+@@ -0,0 +1,88 @@
 +# 已实现的统一入口
 +
 +适用：目标工作区含 `scripts/checks/run.mjs`，外层含 `acceptance/run.mjs`、`summary.mjs`、`host-leases.mjs`。先核对文件和当前分支，旧分支仍按已有入口执行。下例 `repo` 是插件仓库，`project` 是包含 `source/compatibility_package` 的外层目录；均使用实际绝对路径。
@@ -129,6 +129,8 @@ new file mode 100644
 +有官方 Desktop 的系统和版本，以登记的桌面应用内置 Harness 作为 Web、桌面的共同安装。macOS 将已登记归档解包到持久缓存，后续核对签名及摘要。Windows 读取规范磁盘上的官方应用。同版本共用路径和版本锁。旧测试安装保留作历史证据。
 +
 +已实现的是统一入口管理范围的互斥与恢复；外部人工启动、尚未接入的旧入口仍须先检查冲突，不能声称锁会自动接管它们。只运行可用环境，缺设备或其他任务占用在覆盖表里保留。真实模型专项另行明确范围，确定性夹具通过不代替真实模型行为证据。
++
++同时选择普通 Go SSH 和 Relay 场景时，两通道共享一个 rc.5 宿主进程和版本锁，分别保存工作目录、会话及事件。Relay 插件通过官方管理器启停；最终正常退出由队列的共享宿主收据证明，通道局部清理不等于宿主已退出。只选一个通道，或包含冷启动、精简观测、中断专项时，沿用独占流程。复验身份包含共享组合；缺项会补跑同组两通道，已有失败仍需显式 `--retry`。按通道选择使用已有 `--only=<场景ID,...>`，入口不支持 `--channel`。
 +
 +## 记录实际用量
 +

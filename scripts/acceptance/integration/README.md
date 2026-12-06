@@ -42,3 +42,5 @@ Windows运行库预检补丁新增三文件，当前外层共86文件。本机Sk
 设置页面补验又修复了异步路由观察绕过收尾和持久池导出硬链接被拒绝的问题，外层补丁现为90文件。UI观察辅助文件已登记到场景依赖与Windows上传清单；关闭浏览器前等待观察完成，错误仍进入失败收据。持久池与旧卷共用独立文件解包器。67个不同自动检查得到通过结果；Linux13版设置130断言通过，macOS/Windows相关真实UI仍待复验。原失败和恢复依据见 `docs/testing/Maintainability-settings-recovery.md`。
 
 继承收据的入口现已核对来源结束状态、候选SHA和单项收据指纹。15项定向检查通过，已结束的部分失败运行仍可提供完整通过项；异常来源在派发前停止。外层仍为90文件、Skill为6文件，补丁回放通过。详见 `docs/testing/Maintainability-receipt-inheritance.md`。
+
+Go SSH 与 Relay 的普通场景现共用一个官方 rc.5 进程，外层补丁扩展为99文件，Skill仍为6文件，回放摘要全部一致。`mobile/environment.mjs` 中本次共享宿主改动已单独提取，其余既存差异继续排除。13项功能首轮的回收失败保留，修复后两项完整收尾补验通过；不能记成修复后完整13项重跑。详见 `docs/testing/Maintainability-shared-mobile-host.md`。

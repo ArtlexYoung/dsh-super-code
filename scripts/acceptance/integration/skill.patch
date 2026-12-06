@@ -62,7 +62,7 @@ diff --git a/references/implemented-runner.md b/references/implemented-runner.md
 new file mode 100644
 --- /dev/null
 +++ b/references/implemented-runner.md
-@@ -0,0 +1,84 @@
+@@ -0,0 +1,86 @@
 +# 已实现的统一入口
 +
 +适用：目标工作区含 `scripts/checks/run.mjs`，外层含 `acceptance/run.mjs`、`summary.mjs`、`host-leases.mjs`。先核对文件和当前分支，旧分支仍按已有入口执行。下例 `repo` 是插件仓库，`project` 是包含 `source/compatibility_package` 的外层目录；均使用实际绝对路径。
@@ -123,6 +123,8 @@ new file mode 100644
 +Windows的候选tgz按包SHA共用，执行脚本目录按文件名与内容摘要共用，pnpm缓存独立于并发数和用例选择。查看Windows环境收据的 `inputs` 和 `filePreparation`：相同文件应记录命中，换候选只增加对应包；输入损坏由现有摘要检查重新传输。`filePreparation` 只统计准备执行脚本与候选包的读取、校验和传输，控制消息、宿主清点与结果回传另计；命中不能直接写成整轮零传输或稳定提速。保留规范安装和旧证据，不为了复用清空用户目录或已有缓存。
 +
 +Windows预检从 `windows/vm.py inputs <磁盘目录>` 读取实际启动器、QEMU、固件、资源目录、隔离配置和三份磁盘文件的路径，在获取宿主锁、启动VM前检查文件存在。此命令只输出路径，不启动VM或挂载镜像；路径齐全也不等于环境行为验收通过。原运行库镜像已卸载时，优先核对现有镜像身份与挂载条件，缺文件保留阻塞，不重装DSH或新建差分盘来绕过。
++
++Android使用共享资源中登记的渲染模式。若启动超时且日志有图形错误，先保留原失败并单独诊断；确认软件渲染能够启动和正常退出后，可在新输出目录加 `--android-graphics=swiftshader` 补验。也支持显式 `--android-graphics=host`；参数只改变本次运行，参与用例与快照身份，报告的 `executionContext.mobileAndroid.graphics` 记录实际选择，不改共享 `Resources.json`。`prepare-android` 与后续 `run` 必须使用同一模式才能复用对应快照；仅切换模式不重建SDK或官方DSH安装。启动诊断通过不代表手机功能通过，不无条件重试整组场景。
 +
 +有官方 Desktop 的系统和版本，以登记的桌面应用内置 Harness 作为 Web、桌面的共同安装。macOS 将已登记归档解包到持久缓存，后续核对签名及摘要。Windows 读取规范磁盘上的官方应用。同版本共用路径和版本锁。旧测试安装保留作历史证据。
 +

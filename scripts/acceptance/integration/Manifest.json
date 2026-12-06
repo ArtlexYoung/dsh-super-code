@@ -54,9 +54,9 @@
     {
       "path": "mobile/host-service-linux.mjs",
       "before": "1588ccf1516578ac8253d50cbed790acc8a4d6e9d20c4445cdd94bfdf42c9f90",
-      "after": "d8fab937d4faab7083fb1c262cd69b71f3b8050d422d1928b729dbfd0bfd8744",
+      "after": "5aca2cab93ee889df3aec2b9108a92f6a8cbf32620c0c1893edfad3aa4282175",
       "beforeLines": 101,
-      "afterLines": 121
+      "afterLines": 111
     },
     {
       "path": "mobile/host-service.mjs",
@@ -734,6 +734,20 @@
       "after": "96189444c07d612591ec31217e58f9cc123537a03cea684171475f503126d2d1",
       "beforeLines": 0,
       "afterLines": 64
+    },
+    {
+      "path": "mobile/linux-profile-installation.mjs",
+      "before": null,
+      "after": "33122e8fe873d76d5ffafad6b3021640797519cb59a3a2a2d9f948c4a6fbe55b",
+      "beforeLines": 0,
+      "afterLines": 48
+    },
+    {
+      "path": "mobile/linux-profile-installation.test.mjs",
+      "before": null,
+      "after": "8ececf68212559e15b9aa64bd345269796cab6874a8bed4ff027fc7f721d0cc1",
+      "beforeLines": 0,
+      "afterLines": 109
     }
   ],
   "baseNote": "mobile/queue.mjs base reconstructed from saved snapshot by reversing the documented initial lease hook"

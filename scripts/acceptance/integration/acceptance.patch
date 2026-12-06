@@ -522,10 +522,13 @@ diff --git a/mobile/host-service-linux.mjs b/mobile/host-service-linux.mjs
 +++ b/mobile/host-service-linux.mjs
 @@ -0,0 +1,2 @@
 +import {mobileHostVersion} from './host-identity.mjs';
-+import {copyPluginDependencies} from './plugin-dependencies.mjs';
++import {prepareLinuxInstalledProfile} from './linux-profile-installation.mjs';
 @@ -2 +4 @@
 -import {mkdir,readFile,writeFile,readdir,symlink,open,rename} from 'node:fs/promises';
 +import {mkdir,readFile,writeFile,readdir,symlink,open,rename,realpath} from 'node:fs/promises';
+@@ -11 +13 @@
+-import {installedProfileRecipe, prepareInstalledProfile, copyInstalledProfile} from './installed-profile.mjs';
++import {copyInstalledProfile} from './installed-profile.mjs';
 @@ -15,0 +18,3 @@
 +const serviceIdentity={pid:process.pid,taskRoot:await realpath(root)};
 +await writeFile(join(root,'HostService.json'),JSON.stringify(serviceIdentity));
@@ -535,52 +538,61 @@ diff --git a/mobile/host-service-linux.mjs b/mobile/host-service-linux.mjs
 - const original=transport==='aa'?settings.channels.aa.host:hosts[version];
 + const version=mobileHostVersion(transport,resources);
 + const original=hosts[version];
-@@ -42,2 +47,2 @@
+@@ -41,12 +46,3 @@
+- const template=await measure('candidate-template',async()=>prepareInstalledProfile({cache:'/installed-profiles',
 -  identity:{recipe:installedProfileRecipe,installer:createHash('sha256').update(await readFile(new URL(import.meta.url))).digest('hex'),
 -   candidate:{sha256:candidate.sha256,version:candidate.version},host:version,hostManifest:createHash('sha256').update(await readFile(join(host,'package.json'))).digest('hex'),image:resources.linuxImage,platform:process.platform,arch:process.arch,profile:'web'},
-+  identity:{recipe:installedProfileRecipe,installer:installedProfileRecipe,addons:transport==='aa'?{bridge:JSON.parse(await readFile(join(settings.channels.aa.host,'node_modules/@agents-anywhere/dsh-bridge-next/package.json'),'utf8')).version,lock:createHash('sha256').update(await readFile(join(settings.channels.aa.host,'package-lock.json'))).digest('hex'),recipe:createHash('sha256').update(await readFile(new URL('./plugin-dependencies.mjs',import.meta.url))).digest('hex'),identity:runtime.bridgeIdentity}:null,
-+   candidate:{sha256:candidate.sha256,version:candidate.version},host:version,hostManifest:createHash('sha256').update(await readFile(join(host,'package.json'))).update(await readFile(join(host,'package-lock.json'))).digest('hex'),image:resources.linuxImage,platform:process.platform,arch:process.arch,profile:'web'},
-@@ -50,0 +56 @@
-+   if(transport==='aa'){const dependencies=await copyPluginDependencies(join(settings.channels.aa.host,'node_modules/@agents-anywhere/dsh-bridge-next'),join(profile,'node_modules'));await writeFile(join(staging,'BridgeDependencies.json'),JSON.stringify(dependencies,null,2));}
-@@ -60 +66,2 @@
+-  install:async({home,profile,staging})=>{
+-   await writeFile(join(profile,'package.json'),JSON.stringify({name:'remaining-acceptance',private:true,dsh:{profile:{bundles:['@deepseek-ai/dsh-base','@deepseek-ai/dsh-web-app']}}}));
+-   const started=performance.now();
+-   const install=spawn('node',[req.resolve('@deepseek-ai/dsh/lib/bin.js'),'plugin','--profile','web','add',candidate.path,'--offline','--store-dir',join(home,'pnpm-store')],{cwd:staging,env:{...process.env,DSH_HOME:home},stdio:['ignore','pipe','pipe']});
+-   let installLog='';install.stdout.on('data',b=>installLog+=b);install.stderr.on('data',b=>installLog+=b);
+-   const installCode=await new Promise((resolve,reject)=>{install.once('error',reject);install.once('exit',resolve)});
+-   await writeFile(join(staging,'Install.log'),installLog);await writeFile(join(task,'Install.log'),installLog);assert.equal(installCode,0,'Official CLI installation failed');
+-   return {method:'official-web-cli',durationMs:performance.now()-started,version:candidate.version};
+-  }}));
++ const template=await measure('candidate-template',()=>prepareLinuxInstalledProfile({cache:'/installed-profiles',
++  host,version,candidate,image:resources.linuxImage,logDirectory:task,
++  ...(transport==='aa'?{bridgeHost:settings.channels.aa.host,bridgeIdentity:runtime.bridgeIdentity}:{})}));
+@@ -60 +56,2 @@
 - const observer=join(profile,'Observer.mjs');await writeFile(observer,`import{captureEvents}from${JSON.stringify(new URL('../events.mjs',import.meta.url).href)};import{writeFileSync,appendFileSync}from'node:fs';export const inject=['sessions'];export function apply(ctx){captureEvents(ctx,${JSON.stringify(task)});const save=message=>appendFileSync(${JSON.stringify(task+'/RuntimeLog.ndjson')},JSON.stringify(message,(key,value)=>/token|password|secret|cookie|privateKey/i.test(key)?'REDACTED':value instanceof Error?{name:value.name,message:value.message,stack:value.stack}:value)+'\\n');for(const message of ctx.logger.buffer??[])save(message);ctx.logger.exporter({export:save});}`);
 + const eventDirectory=runtime.sharedChannels?`session=>${JSON.stringify(runtime.sharedChannels.map(directory=>join(directory,'phone-a')))}.find(directory=>session.header.cwd===directory+'/workspace')??${JSON.stringify(task)}`:JSON.stringify(task);
 + const observer=join(profile,'Observer.mjs');await writeFile(observer,`import{captureEvents}from${JSON.stringify(new URL('../events.mjs',import.meta.url).href)};import{writeFileSync,appendFileSync}from'node:fs';export const inject=['sessions'];export function apply(ctx){captureEvents(ctx,${eventDirectory});const save=message=>appendFileSync(${JSON.stringify(task+'/RuntimeLog.ndjson')},JSON.stringify(message,(key,value)=>/token|password|secret|cookie|privateKey/i.test(key)?'REDACTED':value instanceof Error?{name:value.name,message:value.message,stack:value.stack}:value)+'\\n');for(const message of ctx.logger.buffer??[])save(message);ctx.logger.exporter({export:save});}`);
-@@ -62 +69 @@
+@@ -62 +59 @@
 - await writeFile(join(profile,'cordis.patch.yml'),JSON.stringify([{insert:[{id:'mobile-observer',name:pathToFileURL(observer).href},{id:'phone-fixture',name:pathToFileURL(fixture).href}]},{id:'agent-default-model',config:model.selected},{id:'session-telemetry-otel',disabled:true},...(transport==='relay'?[{id:'ds-harness-remote',config:{enabled:true,role:'host',serverUrl:'http://'+relayAddress+':'+relayPort,codex:{enabled:false}}}]:[])]));
 + await writeFile(join(profile,'cordis.patch.yml'),JSON.stringify([{insert:[{id:'mobile-observer',name:pathToFileURL(observer).href},{id:'phone-fixture',name:pathToFileURL(fixture).href}]},{id:'agent-default-model',config:model.selected},{id:'session-telemetry-otel',disabled:true},...(transport==='relay'?[{id:'ds-harness-remote',...(runtime.sharedChannels?{disabled:true}:{}),config:{enabled:true,role:'host',serverUrl:'http://'+relayAddress+':'+relayPort,codex:{enabled:false}}}]:[])]));
-@@ -66,2 +73,2 @@
+@@ -66,2 +63,2 @@
 -  const child = spawn('node',[req.resolve('@deepseek-ai/dsh/lib/bin.js'),'--profile','web','--no-open','--host','127.0.0.1','--port',String(port)],{
 -   cwd:join(task,'workspace'),env:{...process.env,DSH_HOME:join(task,'home'),DSH_AGENTS_HOME:join(task,'agents'),NODE_PATH:join(host,'node_modules')},stdio:['ignore',log.fd,log.fd],
 +  const child = spawn('node',[...(runtime.compactHistory?['--inspect=127.0.0.1:0']:[]),req.resolve('@deepseek-ai/dsh/lib/bin.js'),'--profile','web','--no-open','--host','127.0.0.1','--port',String(port)],{
 +   cwd:join(task,'workspace'),env:{...process.env,...(runtime.sharedChannels?{SC_PHONE_SESSION_TASK:'1'}:{}),DSH_HOME:join(task,'home'),DSH_AGENTS_HOME:join(task,'agents'),NODE_PATH:join(host,'node_modules')},stdio:['ignore',log.fd,log.fd],
-@@ -74,0 +82,5 @@
+@@ -74,0 +72,5 @@
 + if(runtime.compactHistory){
 +  assert.equal(transport,'relay');const log=await open(join(root,'Compact-observer.log'),'wx',0o600);
 +  compactObserver=spawn('node',[new URL('./compact-observer.mjs',import.meta.url).pathname],{stdio:['ignore',log.fd,log.fd]});await log.close();
 +  await writeFile(join(root,'Compact-observer-process.json'),JSON.stringify({pid:compactObserver.pid}));
 + }
-@@ -76 +88 @@
+@@ -76 +78 @@
 - if(transport === 'aa' && runtime.allowColdRestart) process.once('SIGUSR2', async()=>{
 + if(transport === 'aa' && runtime.allowColdRestart) process.once('SIGUSR2', ()=>{restarting=(async()=>{
-@@ -77,0 +90,2 @@
+@@ -77,0 +80,2 @@
 +   assert.equal(child.exitCode,null,'DSH host already exited');
 +   assert.equal(child.signalCode,null,'DSH host already exited');
-@@ -82,0 +97 @@
+@@ -82,0 +87 @@
 +   assert(!stopping,'Mobile service is stopping');
-@@ -84 +99 @@
+@@ -84 +89 @@
 -   await writeFile(join(task,'Cold-restart.json'),JSON.stringify({oldPid:child.pid,newPid:restarted.pid,previousExit}));
 +   await writeFile(join(task,'Cold-restart.json'),JSON.stringify({servicePid:serviceIdentity.pid,taskRoot:serviceIdentity.taskRoot,oldPid:child.pid,newPid:restarted.pid,previousExit}));
-@@ -88 +103 @@
+@@ -88 +93 @@
 - });
 + })();});
-@@ -93,0 +109,5 @@
+@@ -93,0 +99,5 @@
 + stopping=true;await restarting;
 + if(compactObserver){
 +  const code=await new Promise(resolve=>{if(compactObserver.exitCode!==null)return resolve(compactObserver.exitCode);compactObserver.once('exit',resolve);compactObserver.kill('SIGTERM')});
 +  await writeFile(join(root,'Compact-observer-stopped.json'),JSON.stringify({pid:compactObserver.pid,code}));
 + }
-@@ -100 +120 @@
+@@ -100 +110 @@
 - process.exit(0);
 + process.exit(compactObserver&&compactObserver.exitCode!==0?1:0);
 diff --git a/mobile/host-service.mjs b/mobile/host-service.mjs
@@ -7340,4 +7352,171 @@ new file mode 100644
 + const id=failureIndex(f.report)[0].failureId,first=await explainFailure(f.report,f.path,id,{file:0});let offset=0,parts=[];
 + do{const result=await explainFailure(f.report,f.path,id,{file:0,offset,snapshot:first.snapshot,fileSha:first.file.sha256});assert(Buffer.byteLength(JSON.stringify(result)+'\n')<=8192);parts.push(result.file.text);offset=result.file.nextOffset;}while(offset!==null);
 + assert.equal(parts.join(''),original);
++});
+diff --git a/mobile/linux-profile-installation.mjs b/mobile/linux-profile-installation.mjs
+new file mode 100644
+--- /dev/null
++++ b/mobile/linux-profile-installation.mjs
+@@ -0,0 +1,48 @@
++import assert from 'node:assert/strict';
++import {createHash} from 'node:crypto';
++import {readFile, writeFile} from 'node:fs/promises';
++import {createRequire} from 'node:module';
++import {join} from 'node:path';
++import {spawn} from 'node:child_process';
++import {installedProfileRecipe, prepareInstalledProfile} from './installed-profile.mjs';
++import {copyPluginDependencies} from './plugin-dependencies.mjs';
++
++const hash = bytes => createHash('sha256').update(bytes).digest('hex');
++const installerRecipe = hash(await readFile(new URL(import.meta.url)));
++
++/** Only installation inputs belong in this key; SSH, observers and run directories do not. */
++export async function prepareLinuxInstalledProfile({cache, host, version, candidate, image, logDirectory, bridgeHost, bridgeIdentity}) {
++  const bridgeSource = bridgeHost && join(bridgeHost, 'node_modules/@agents-anywhere/dsh-bridge-next');
++  const addons = bridgeHost ? {
++    bridge: JSON.parse(await readFile(join(bridgeSource, 'package.json'), 'utf8')).version,
++    lock: hash(await readFile(join(bridgeHost, 'package-lock.json'))),
++    recipe: hash(await readFile(new URL('./plugin-dependencies.mjs', import.meta.url))),
++    identity: bridgeIdentity,
++  } : null;
++  const hostManifest = createHash('sha256').update(await readFile(join(host, 'package.json')))
++    .update(await readFile(join(host, 'package-lock.json'))).digest('hex');
++  const identity = {recipe: installedProfileRecipe, installer: installerRecipe, addons,
++    candidate: {sha256: candidate.sha256, version: candidate.version}, host: version,
++    hostManifest, image, platform: process.platform, arch: process.arch, profile: 'web'};
++  return prepareInstalledProfile({cache, identity, install: async ({home, profile, staging}) => {
++    await writeFile(join(profile, 'package.json'), JSON.stringify({name: 'remaining-acceptance', private: true,
++      dsh: {profile: {bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app']}}}));
++    const started = performance.now();
++    const require = createRequire(join(host, 'package.json'));
++    const child = spawn('node', [require.resolve('@deepseek-ai/dsh/lib/bin.js'), 'plugin', '--profile', 'web',
++      'add', candidate.path, '--offline', '--store-dir', join(home, 'pnpm-store')],
++    {cwd: staging, env: {...process.env, DSH_HOME: home}, stdio: ['ignore', 'pipe', 'pipe']});
++    let log = '';
++    child.stdout.on('data', bytes => log += bytes);
++    child.stderr.on('data', bytes => log += bytes);
++    const code = await new Promise((resolve, reject) => {child.once('error', reject); child.once('exit', resolve);});
++    await writeFile(join(staging, 'Install.log'), log);
++    await writeFile(join(logDirectory, 'Install.log'), log);
++    assert.equal(code, 0, 'Official CLI installation failed');
++    if (bridgeSource) {
++      const dependencies = await copyPluginDependencies(bridgeSource, join(profile, 'node_modules'));
++      await writeFile(join(staging, 'BridgeDependencies.json'), JSON.stringify(dependencies, null, 2));
++    }
++    return {method: 'official-web-cli', durationMs: performance.now() - started, version: candidate.version};
++  }});
++}
+diff --git a/mobile/linux-profile-installation.test.mjs b/mobile/linux-profile-installation.test.mjs
+new file mode 100644
+--- /dev/null
++++ b/mobile/linux-profile-installation.test.mjs
+@@ -0,0 +1,109 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {mkdtemp, mkdir, writeFile, readFile, readdir, rm, copyFile, appendFile} from 'node:fs/promises';
++import {tmpdir} from 'node:os';
++import {join} from 'node:path';
++import {pathToFileURL} from 'node:url';
++import {prepareLinuxInstalledProfile} from './linux-profile-installation.mjs';
++import {copyInstalledProfile} from './installed-profile.mjs';
++
++async function fixture(t) {
++  const root = await mkdtemp(join(tmpdir(), 'linux-install-recipe-'));
++  t.after(() => rm(root, {recursive: true, force: true}));
++  const host = join(root, 'host'), logDirectory = join(root, 'first-run');
++  const cli = join(host, 'node_modules/@deepseek-ai/dsh/lib/bin.js');
++  await mkdir(join(cli, '..'), {recursive: true});
++  await mkdir(logDirectory);
++  await writeFile(join(host, 'package.json'), '{"name":"fixture"}');
++  await writeFile(join(host, 'package-lock.json'), '{"lockfileVersion":3}');
++  const calls = join(root, 'Calls.ndjson');
++  await writeFile(cli, `const fs = require('node:fs'), path = require('node:path');
++fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify({args:process.argv.slice(2),home:process.env.DSH_HOME,realHome:fs.realpathSync(process.env.DSH_HOME),cwd:process.cwd()})+'\\n');
++const profile = path.join(process.env.DSH_HOME,'profiles/web');
++const manifest = JSON.parse(fs.readFileSync(path.join(profile,'package.json')));
++manifest.dsh.profile.bundles.push('dsh-super-code');
++manifest.dependencies = {'dsh-super-code':'file:'+process.argv[6]};
++fs.writeFileSync(path.join(profile,'package.json'),JSON.stringify(manifest));
++fs.mkdirSync(path.join(profile,'node_modules/dsh-super-code'),{recursive:true});
++fs.writeFileSync(path.join(profile,'node_modules/dsh-super-code/package.json'),' {"version":"0.5.0"}');
++console.log('fixture installation completed');
++`);
++  const options = {cache: join(root, 'cache'), host, version: '0.2.2-rc.5', image: 'image-id',
++    logDirectory, candidate: {path: join(root, 'candidate.tgz'), sha256: 'a'.repeat(64), version: '0.5.0'}};
++  return {root, cli, calls, options};
++}
++
++test('official CLI inputs are preserved; another run reuses only installation output', async t => {
++  const {root, calls, options} = await fixture(t);
++  const first = await prepareLinuxInstalledProfile(options);
++  assert.equal(first.reused, false);
++  const records = (await readFile(calls, 'utf8')).trim().split('\n').map(JSON.parse);
++  assert.equal(records.length, 1);
++  assert.deepEqual(records[0].args, ['plugin', '--profile', 'web', 'add', options.candidate.path,
++    '--offline', '--store-dir', join(records[0].home, 'pnpm-store')]);
++  assert.equal(records[0].realHome, join(records[0].cwd, 'home'));
++  assert.match(await readFile(join(options.logDirectory, 'Install.log'), 'utf8'), /completed/);
++  const nextRun = join(root, 'next-run'); await mkdir(nextRun);
++  await writeFile(join(nextRun, 'Observer.mjs'), 'export const changed = true;');
++  const second = await prepareLinuxInstalledProfile({...options, logDirectory: nextRun});
++  assert.equal(second.reused, true); assert.equal(second.key, first.key);
++  assert.equal((await readFile(calls, 'utf8')).trim().split('\n').length, 1);
++  const profile = join(root, 'consumer');
++  await copyInstalledProfile(second, profile, '/current.tgz');
++  assert.deepEqual(JSON.parse(await readFile(join(profile, 'package.json'))).dsh.profile.bundles,
++    ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-super-code']);
++  assert.deepEqual((await readdir(profile)).sort(), ['node_modules', 'package.json']);
++});
++
++test('candidate, host lock and image changes invalidate the template', async t => {
++  const {options} = await fixture(t);
++  const first = await prepareLinuxInstalledProfile(options);
++  const candidate = await prepareLinuxInstalledProfile({...options,
++    candidate: {...options.candidate, sha256: 'b'.repeat(64)}});
++  assert.notEqual(candidate.key, first.key); assert.equal(candidate.reused, false);
++  const image = await prepareLinuxInstalledProfile({...options, image: 'new-image'});
++  assert.notEqual(image.key, first.key);
++  await writeFile(join(options.host, 'package-lock.json'), '{"lockfileVersion":3,"changed":true}');
++  const host = await prepareLinuxInstalledProfile(options);
++  assert.notEqual(host.key, first.key); assert.equal(host.reused, false);
++});
++
++test('AA installation binds the bridge closure identity and lock', async t => {
++  const {root, options} = await fixture(t);
++  const bridgeHost = join(root, 'bridge'), source = join(bridgeHost, 'node_modules/@agents-anywhere/dsh-bridge-next');
++  await mkdir(source, {recursive: true});
++  await writeFile(join(source, 'package.json'), '{"name":"@agents-anywhere/dsh-bridge-next","version":"1.0.0"}');
++  await writeFile(join(bridgeHost, 'package-lock.json'), '{"lockfileVersion":3}');
++  const aa = {...options, bridgeHost, bridgeIdentity: {sha256: 'original-closure'}};
++  const first = await prepareLinuxInstalledProfile(aa);
++  assert.equal((await prepareLinuxInstalledProfile(aa)).reused, true);
++  assert.notEqual(first.key, (await prepareLinuxInstalledProfile(options)).key);
++  const profile = join(root, 'consumer'); await copyInstalledProfile(first, profile, '/current.tgz');
++  assert.equal(JSON.parse(await readFile(join(profile, 'node_modules/@agents-anywhere/dsh-bridge-next/package.json'))).version, '1.0.0');
++  assert.notEqual((await prepareLinuxInstalledProfile({...aa, bridgeIdentity: {sha256: 'changed-closure'}})).key, first.key);
++  await writeFile(join(bridgeHost, 'package-lock.json'), '{"lockfileVersion":3,"changed":true}');
++  assert.notEqual((await prepareLinuxInstalledProfile(aa)).key, first.key);
++});
++
++test('editing the actual installation recipe cannot reuse a previous template', async t => {
++  const {root, options} = await fixture(t);
++  const original = await prepareLinuxInstalledProfile(options);
++  const changed = join(root, 'changed-recipe'); await mkdir(changed);
++  for (const name of ['linux-profile-installation.mjs', 'installed-profile.mjs', 'plugin-dependencies.mjs']) {
++    await copyFile(new URL('./' + name, import.meta.url), join(changed, name));
++  }
++  await appendFile(join(changed, 'linux-profile-installation.mjs'), '\n// changed installation recipe\n');
++  const revised = await import(pathToFileURL(join(changed, 'linux-profile-installation.mjs')).href);
++  const next = await revised.prepareLinuxInstalledProfile(options);
++  assert.notEqual(next.identity.installer, original.identity.installer);
++  assert.notEqual(next.key, original.key); assert.equal(next.reused, false);
++  assert.equal(next.identity.recipe, original.identity.recipe);
++});
++
++test('failed official installation retains its log and publishes no reusable template', async t => {
++  const {cli, options} = await fixture(t);
++  await writeFile(cli, "console.error('fixture installer failure'); process.exit(7);");
++  await assert.rejects(prepareLinuxInstalledProfile(options), /Official CLI installation failed/);
++  assert.match(await readFile(join(options.logDirectory, 'Install.log'), 'utf8'), /installer failure/);
++  assert.deepEqual(await readdir(options.cache), []);
 +});

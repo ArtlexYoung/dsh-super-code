@@ -46,3 +46,5 @@ Windows运行库预检补丁新增三文件，当前外层共86文件。本机Sk
 Go SSH 与 Relay 的普通场景现共用一个官方 rc.5 进程，外层补丁扩展为99文件，Skill仍为6文件，回放摘要全部一致。`mobile/environment.mjs` 中本次共享宿主改动已单独提取，其余既存差异继续排除。13项功能首轮的回收失败保留，修复后两项完整收尾补验通过；不能记成修复后完整13项重跑。详见 `docs/testing/Maintainability-shared-mobile-host.md`。
 
 候选内容核对新增 `candidate-content.py` 及相关测试，外层补丁现为101文件、Skill为6文件，回放通过。统一 `compare-candidates` 只读实际归档并创建报告，不授权跨候选宿主沿用。适用范围与未完成门槛见 `docs/testing/Maintainability-candidate-content.md`。
+
+Linux手机宿主的官方安装步骤已独立为 `mobile/linux-profile-installation.mjs` 并纳入安装模板身份；外层补丁现为107文件，Skill为6文件，全部回放SHA一致。真实三项首次安装与后续模板命中、正常退出均通过；每轮活动副本仍会复制。详见 [安装缓存身份修复](../../../docs/testing/Maintainability-install-recipe.md)。

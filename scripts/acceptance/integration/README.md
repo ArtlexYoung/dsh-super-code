@@ -40,3 +40,5 @@ macOS 原生目录选择子场景、精确退出菜单选择和缺失清理收�
 Windows运行库预检补丁新增三文件，当前外层共86文件。本机Skill仍为六文件。`windows/vm.py inputs <磁盘目录>` 只输出实际启动器、QEMU、固件、资源与磁盘路径，`preflight.mjs` 在获取宿主锁和启动VM前检查存在性，不自动挂载镜像。两项新回归及相邻共40项通过；真实缺QEMU环境在269毫秒内阻止17项派发，VM和版本锁均未创建。证据见设计目录 `evidence/S7/runtime-preflight/Delivery-check.json`，这不等于Windows功能验收通过。
 
 设置页面补验又修复了异步路由观察绕过收尾和持久池导出硬链接被拒绝的问题，外层补丁现为90文件。UI观察辅助文件已登记到场景依赖与Windows上传清单；关闭浏览器前等待观察完成，错误仍进入失败收据。持久池与旧卷共用独立文件解包器。67个不同自动检查得到通过结果；Linux13版设置130断言通过，macOS/Windows相关真实UI仍待复验。原失败和恢复依据见 `docs/testing/Maintainability-settings-recovery.md`。
+
+继承收据的入口现已核对来源结束状态、候选SHA和单项收据指纹。15项定向检查通过，已结束的部分失败运行仍可提供完整通过项；异常来源在派发前停止。外层仍为90文件、Skill为6文件，补丁回放通过。详见 `docs/testing/Maintainability-receipt-inheritance.md`。

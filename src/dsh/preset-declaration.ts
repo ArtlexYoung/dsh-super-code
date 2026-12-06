@@ -12,13 +12,8 @@ const presetModule = '@deepseek-ai/dsh-agent-preset'
 const bundledToken = 'bundle:dsh-super-code'
 const validId = /^[a-z0-9][a-z0-9-]{0,63}$/
 
-// Match Loader's JSON dialect and keep expressions as data; only the host evaluates them.
-export const declarationSchema: yaml.Schema = yaml.JSON_SCHEMA.extend(new yaml.Type('tag:yaml.org,2002:js', {
-  kind: 'scalar', construct: (value: string) => ({ __jsExpr: value }),
-  predicate: (value: unknown) => !!value && typeof value === 'object'
-    && Object.keys(value).length === 1 && typeof (value as { __jsExpr?: unknown }).__jsExpr === 'string',
-  represent: (value: object) => (value as { __jsExpr: string }).__jsExpr,
-}))
+import { declarationSchema } from './preset-schema.js'
+export { declarationSchema } from './preset-schema.js'
 
 export interface DeclarationConfig {
   id: string

@@ -1,0 +1,32 @@
+import { spawn } from 'node:child_process';
+import { open } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
+
+export function packageExecutable(root, name, binary) {
+  const require = createRequire(join(root, 'package.json'));
+  return join(dirname(require.resolve(`${name}/package.json`)), binary);
+}
+
+export function npmCommand(args) {
+  const cli = process.env.npm_execpath;
+  if (cli?.endsWith('npm-cli.js')) return [process.execPath, cli, ...args];
+  return [process.platform === 'win32' ? 'npm.cmd' : 'npm', ...args];
+}
+
+export async function runCommand(argv, { root, log, env = process.env, signal } = {}) {
+  const output = await open(log, 'w');
+  const started = performance.now();
+  try {
+    await new Promise((resolve, reject) => {
+      const child = spawn(argv[0], argv.slice(1), { cwd: root, env, signal,
+        stdio: ['ignore', output.fd, output.fd], shell: argv[0].endsWith('.cmd') });
+      child.once('error', reject);
+      child.once('exit', (code, exitSignal) => {
+        if (code === 0) resolve();
+        else reject(new Error(`Command failed (${exitSignal || code}); see ${log}`));
+      });
+    });
+    return { elapsedMs: performance.now() - started, log };
+  } finally { await output.close(); }
+}

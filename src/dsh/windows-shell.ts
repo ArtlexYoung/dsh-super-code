@@ -1,9 +1,9 @@
+import { hostModule } from './adapters/host-modules.js'
+export { hostModule, hostRequire } from './adapters/host-modules.js'
 import { windowsShellInstructions } from './windows-shell-instructions.js'
 /** Select the host's standard shell tool; Windows can use the bundled Bash executable. */
 import { addAbortListener } from 'node:events'
-import { createRequire } from 'node:module'
 import { win32 } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import type { Context, Plugin } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
@@ -80,20 +80,6 @@ export function bundledBashProvider(Base: ShellConstructor, runtime: WindowsRunt
       return [current().bash, '--noprofile', '--norc', '-c', spec.command]
     }
   }
-}
-
-/** Resolve the running host's modules, including installed directory presets and Desktop profiles. */
-export function hostRequire(ctx: Context): NodeJS.Require {
-  const profile = ctx.get('profileContext') as { installAnchor?: string } | undefined
-  // Directory-preset hosts predate profileContext; their root retains the profile's module fallback links.
-  const anchor = profile?.installAnchor ?? (ctx.root.baseUrl
-    ? new URL('package.json', ctx.root.baseUrl)
-    : new URL('../../package.json', import.meta.url))
-  return createRequire(anchor)
-}
-
-export async function hostModule(ctx: Context, name: string): Promise<Record<string, unknown>> {
-  return await import(pathToFileURL(hostRequire(ctx).resolve(name)).href)
 }
 
 async function hostTool(ctx: Context, name: string): Promise<Plugin.Object> {

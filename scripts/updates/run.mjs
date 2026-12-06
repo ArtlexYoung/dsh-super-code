@@ -1,5 +1,4 @@
-import { mkdir, mkdtemp, writeFile, rename, cp, lstat, realpath, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, mkdtemp, writeFile, rename, cp, lstat } from 'node:fs/promises';
 import { resolve, join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -7,6 +6,7 @@ import { sources, command, inspectSource, prepareSource } from './sources.mjs';
 import { inspectDependencies, updateDependencies } from './dependencies.mjs';
 import { acquireLock, updateCheckout } from './checkout.mjs';
 import { developmentInstall } from './install.mjs';
+import { runChecks } from '../checks/run.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const usage = 'npm run updates:check [-- --only oil-ui,mattpocock,pstack,openspec,impeccable,taste-skill,ui-ux-pro-max,dependencies]\n'
@@ -36,19 +36,9 @@ export async function inspectUpdates(directory, only) {
 }
 
 export async function verifyCandidate(directory, logDirectory) {
-  // Fixtures must not discover the parent project's Git or node_modules.
-  const testRoot = await realpath(await mkdtemp(join(tmpdir(), 'super-code-maintenance-tests-')));
-  await writeFile(join(logDirectory, 'test-root.txt'), testRoot + '\n');
-  const checks = [
-    ['build', ['run', 'build']], ['typecheck', ['run', 'typecheck']],
-    ['skills', ['run', 'skills:check']],
-    ['tests', ['exec', '--no', '--', 'tsx', '--test', '--test-concurrency=4', 'test/**/*.test.ts']], ['distribution', ['run', 'pack:check']],
-  ];
-  for (const [name, args] of checks) {
-    try { await writeFile(join(logDirectory, `${name}.log`), await command('npm', args, directory, { timeout: 600000, env: { ...process.env, SUPER_CODE_TEST_ROOT: testRoot } })); }
-    catch (error) { await writeFile(join(logDirectory, `${name}.log`), `${error.stdout || ''}\n${error.stderr || ''}`); throw new Error(`${name} failed; see ${name}.log`); }
-  }
-  await rm(testRoot, { recursive: true, force: true });
+  const result = await runChecks({ root: directory, mode: 'full', output: join(logDirectory, 'checks') });
+  if (result.outcome !== 'passed') throw new Error(`Candidate checks failed; see ${result.reportPath}`);
+  return result.candidate;
 }
 
 async function prepareDependencies(directory, checkout, changed) {

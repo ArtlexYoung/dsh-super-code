@@ -1,3 +1,4 @@
+import { sessionEvidenceSource } from './adapters/session-evidence.js'
 /** Agent-scoped tools and logged runtime context, using the installed Harness API. */
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
@@ -17,7 +18,7 @@ import { createMemberBrief, validateMemberResult } from '../core/delegation.js'
 import { z as json } from 'zod'
 import { createGuidanceSelector, GUIDED_INSTRUCTIONS } from '../core/guidance.js'
 import type { GuidedRoute } from '../core/guidance.js'
-import { listToolEvidence, readToolEvidence, toolEvidenceRef } from '../core/tool-evidence.js'
+import { listToolEvidence, readToolEvidence, toolEvidenceRef } from '../core/evidence-reader.js'
 import { TaskMemoryStore } from '../task-memory-store.js'
 import { LongMemoryStore, longMemoryContext, memoryWorkspace, memoryGlobalNamespace, GLOBAL_PREFERENCES_TOPIC } from '../long-memory.js'
 import { batchSafety, classifyMemoryAction, classifyTaskAction } from '../core/batch-policy.js'
@@ -169,10 +170,10 @@ export function apply(ctx: Context, config: Config = {}): void {
         const recordId = args.recordId ?? (args.eventSeq === undefined ? undefined : `event:${args.eventSeq}`)
         if (args.action === 'evidence') {
           exec.signal.throwIfAborted()
-          if (args.record === undefined) return JSON.stringify(await listToolEvidence(session.seq, args.eventSeq ?? session.seq, seq => session.eventAt(SessionSeq(seq)), exec.signal))
+          if (args.record === undefined) return JSON.stringify(await listToolEvidence(sessionEvidenceSource(session.id, session.seq, seq => session.eventAt(SessionSeq(seq))), args.eventSeq ?? session.seq, exec.signal))
           const input = prepared.evidence!
           const ref = 'ref' in input ? input.ref : toolEvidenceRef({ ...input, sessionId: session.id })
-          return JSON.stringify(readToolEvidence(session.id, ref, seq => session.eventAt(SessionSeq(seq)), input.offset))
+          return JSON.stringify(readToolEvidence(sessionEvidenceSource(session.id, session.seq, seq => session.eventAt(SessionSeq(seq))), ref, input.offset))
         }
         const mutating = ['create', 'update', 'focus', 'archive', 'restore'].includes(args.action)
         if (!mutating) {
@@ -312,7 +313,7 @@ export function apply(ctx: Context, config: Config = {}): void {
                 sourceAvailability = 'available'
               } else {
                 const ref = toolEvidenceRef({ sessionId: sourceSession.id, callSeq: entry.source.callSeq, resultSeq: entry.source.eventSeq })
-                sourceAvailability = readToolEvidence(sourceSession.id, ref, seq => sourceSession.eventAt(SessionSeq(seq))).kind === 'recorded' ? 'available' : 'unavailable'
+                sourceAvailability = readToolEvidence(sessionEvidenceSource(sourceSession.id, sourceSession.seq, seq => sourceSession.eventAt(SessionSeq(seq))), ref).kind === 'recorded' ? 'available' : 'unavailable'
               }
             } catch { sourceAvailability = 'unavailable' }
           }
@@ -337,7 +338,7 @@ export function apply(ctx: Context, config: Config = {}): void {
             } else {
               if (entry.source.kind !== 'tool' || entry.sourceVersion !== task?.sourceVersion) throw new Error('A fact or experience needs current tool evidence and version')
               const ref = toolEvidenceRef({ sessionId: session.id, callSeq: entry.source.callSeq, resultSeq: entry.source.eventSeq })
-              const observed = readToolEvidence(session.id, ref, seq => session.eventAt(SessionSeq(seq)))
+              const observed = readToolEvidence(sessionEvidenceSource(session.id, session.seq, seq => session.eventAt(SessionSeq(seq))), ref)
               if (observed.kind !== 'recorded' || (entry.kind === 'fact' && observed.outcome !== 'tool-returned')) {
                 throw new Error('Tool source is unavailable or failed')
               }

@@ -2,7 +2,7 @@
 import { z } from 'zod'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
-import { recordedToolResult } from './core/host-messages.js'
+import { recordedToolResult } from './dsh/adapters/host-messages.js'
 
 const entry = z.object({ id: z.string().max(96), summary: z.string().max(120) })
 const rowSchema = entry.extend({

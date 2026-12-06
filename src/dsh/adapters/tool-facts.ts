@@ -1,0 +1,45 @@
+import type { Context } from '@deepseek-ai/cordis'
+import type { Agent } from '@deepseek-ai/dsh-agent'
+import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
+import type { ToolModeDecision } from '../../core/tool-policy.js'
+import { toolModePolicy } from '../../core/tool-policy.js'
+import { toolAllowed, registeredTool } from '../tool-access.js'
+import { toolGroups } from '../tool-profiles.js'
+import { strengthStatusTool, usesEnhancedTurn } from '../preset-strength.js'
+
+const localTools = new Set([
+  ...toolGroups.filter(group => ['shell', 'jobs', 'subagent', 'workflow'].includes(group.id)).flatMap(group => group.tools),
+  'powershell', 'terminal', 'exec_command', 'write_stdin', 'spawn_agent', 'delegate_task',
+  'create_agent', 'create_team', 'team', 'worktree', 'create_worktree', 'jobs',
+])
+
+// 轻量远程未提供挂载验证信号；文件修改统一交给远端，避免普通本机目录被当作挂载。
+const mountedWriteTools = new Set([
+  ...toolGroups.find(group => group.id === 'files')!.tools.filter(name => !['read', 'read_image'].includes(name)),
+  'str_replace_editor',
+])
+
+export function remoteUnsupported(name: string): boolean {
+  return localTools.has(name) || /(?:^|_)(?:subagent|worktree)(?:_|$)/.test(name)
+    || mountedWriteTools.has(name)
+}
+
+export function remoteTools(tools: readonly ToolDefinition[]): boolean {
+  return tools.some(tool => tool.name === 'remote_bash')
+}
+
+// Windows 创建进程还需要目录末尾的分隔符和终止字符。
+const windowsWorkingDirectoryLimit = 259
+export function windowsLongDirectory(agent: Agent): boolean {
+  return process.platform === 'win32' && (agent.session.header.cwd?.length ?? 0) >= windowsWorkingDirectoryLimit
+}
+
+export function toolExecution(ctx: Context, agent: Agent, requested: 'native' | 'ptc'): ToolModeDecision {
+  return toolModePolicy({ requested, remote: !!registeredTool(ctx, 'remote_bash', agent),
+    windowsLongDirectory: windowsLongDirectory(agent), enhanced: usesEnhancedTurn(agent) })
+}
+
+export function visible<T extends { readonly name: string }>(ctx: Context, tools: readonly T[], agent?: Agent): T[] {
+  const enhanced = usesEnhancedTurn(agent)
+  return tools.filter(tool => (tool.name !== strengthStatusTool || enhanced) && toolAllowed(ctx, agent, tool.name))
+}

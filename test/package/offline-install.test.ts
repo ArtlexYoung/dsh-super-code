@@ -6,9 +6,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { validationRoot } from '../validation-root.js'
+import { packageCandidate } from './candidate.js'
 
 test('local tgz installs offline with empty cache and default peer resolution', { timeout: 180000 }, async (t) => {
   const root = fileURLToPath(new URL('../../', import.meta.url))
+  const { tarball } = await packageCandidate()
   await mkdir(validationRoot, { recursive: true })
   const evidence = await mkdtemp(join(validationRoot, 'offline-peers-'))
   const dir = await mkdtemp(join(tmpdir(), 'super-code-offline-peers-'))
@@ -18,10 +20,7 @@ test('local tgz installs offline with empty cache and default peer resolution', 
     cli ? process.execPath : 'npm', cli ? [cli, ...args] : args,
     { cwd, env, encoding: 'utf8', timeout: 80000, maxBuffer: 4 * 1024 * 1024, shell: !cli && process.platform === 'win32' },
   )
-  const packed = npm(['pack', '--json', '--ignore-scripts', '--pack-destination', dir], root)
-  await writeFile(join(evidence, 'Pack.log'), packed.stdout + packed.stderr)
-  assert.equal(packed.status, 0, packed.stderr || String(packed.error))
-  const tarball = join(dir, JSON.parse(packed.stdout)[0].filename)
+  await writeFile(join(evidence, 'Candidate.txt'), tarball + '\n')
   const installDir = join(dir, '安装 目录')
   const cache = join(dir, 'cache')
   await mkdir(installDir)
@@ -35,7 +34,7 @@ test('local tgz installs offline with empty cache and default peer resolution', 
   const installed = npm([
     'install', tarball, '--offline', '--cache', cache, '--no-audit', '--no-fund',
     '--legacy-peer-deps=false', '--force=false',
-  ], installDir, { ...process.env, npm_config_userconfig: config, npm_config_globalconfig: globalConfig })
+  ], installDir, { ...process.env, npm_config_userconfig: config, npm_config_globalconfig: globalConfig, npm_config_update_notifier: 'false' })
   await writeFile(join(evidence, 'Install.log'), installed.stdout + installed.stderr)
   assert.equal(installed.status, 0, installed.stderr || String(installed.error))
   const modules = join(installDir, 'node_modules')

@@ -1,24 +1,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import { spawnSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { existsSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { packageCandidate } from './candidate.js'
+import { createHash } from 'node:crypto'
 import { gzipSync } from 'node:zlib'
 
 test('npm ships every runtime resource once and retains public exports and third-party notices', { timeout: 90000 }, async () => {
-  const root = fileURLToPath(new URL('../../', import.meta.url))
-  const cli = process.env.npm_execpath?.endsWith('npm-cli.js') ? process.env.npm_execpath : false
-  const args = ['pack', '--dry-run', '--json', '--ignore-scripts']
-  const packed = spawnSync(cli ? process.execPath : 'npm', cli ? [cli, ...args] : args, {
-    cwd: root, encoding: 'utf8', timeout: 80000, maxBuffer: 4 * 1024 * 1024,
-    shell: !cli && process.platform === 'win32',
-  })
-  assert.equal(packed.status, 0, packed.stderr || String(packed.error))
-  const files = new Set<string>(JSON.parse(packed.stdout)[0].files.map((row: { path: string }) => row.path))
+  const { root, files } = await packageCandidate()
   assert.ok([...files].every(path => !path.split('/').includes('..')), 'Bundled dependencies must stay inside the package')
   for (const file of ['README.md', 'README.en.md']) {
     const readme = await readFile(join(root, file), 'utf8')
@@ -28,7 +19,7 @@ test('npm ships every runtime resource once and retains public exports and third
       assert.ok(files.has(image.replace(/^\.\//, '')), file + ': unbundled image ' + image)
     }
   }
-  const pkg = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8'))
+  const pkg = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
   for (const name of Object.keys(pkg.dependencies)) {
     assert.ok(files.has('node_modules/' + name + '/package.json'), name + ' must ship for offline installation')
   }
@@ -60,7 +51,7 @@ test('npm ships every runtime resource once and retains public exports and third
   assert.ok(![...files].some(path => /^presets\/super-code\/(skills|skill-packs)\//.test(path)), 'Builtin resources are not duplicated in presets')
   for (const pack of ['openspec', 'mattpocock', 'ui-ux-pro-max', 'taste-skill', 'impeccable']) {
     const prefix = `builtin/skills/${pack}/`
-    const distribution = JSON.parse(await readFile(new URL(`../../${prefix}distribution.json`, import.meta.url), 'utf8'))
+    const distribution = JSON.parse(await readFile(join(root, prefix, 'distribution.json'), 'utf8'))
     for (const { path } of Object.values(distribution.files) as { path: string }[]) assert.ok(files.has(prefix + path), pack + '/' + path)
     for (const name of ['LICENSE', 'UPSTREAM.md', 'distribution.json']) assert.ok(files.has(prefix + name), pack + '/' + name)
   }
@@ -92,7 +83,7 @@ test('npm ships every runtime resource once and retains public exports and third
   ])), { level: 9 }).byteLength
   assert.ok(compressedTaste < 250_000, `Taste Skill gzip payload exceeds 250 KB: ${compressedTaste} bytes`)
   const prefix = 'builtin/skills/pstack/'
-  const manifest = JSON.parse(await readFile(new URL(`../../${prefix}dsh/adaptation.json`, import.meta.url), 'utf8'))
+  const manifest = JSON.parse(await readFile(join(root, prefix, 'dsh/adaptation.json'), 'utf8'))
   for (const path of [...Object.keys(manifest.files), 'adaptation.json']) assert.ok(files.has(prefix + 'dsh/' + path), path)
   assert.equal([...files].filter(path => path.startsWith(prefix + 'dsh/skills/') && path.endsWith('/SKILL.md')).length, 58)
   assert.ok(files.has(prefix + 'LICENSE'))
@@ -103,9 +94,9 @@ test('npm ships every runtime resource once and retains public exports and third
   assert.ok(![...files].some(path => /^builtin\/(settings|sidebar|ui)\//.test(path)), 'Frontend source stays in Git; npm loads the compiled client without a duplicate source tree')
   for (const shim of ['openspec', 'openspec.cmd']) assert.ok(files.has('builtin/openspec/bin/' + shim))
   assert.equal(pkg.dependencies['@fission-ai/openspec'], '1.17.0', 'the CLI matches the pinned Skill distribution')
-  const windows = JSON.parse(await readFile(new URL('../../builtin/windows/manifest.json', import.meta.url), 'utf8'))
+  const windows = JSON.parse(await readFile(join(root, 'builtin/windows/manifest.json'), 'utf8'))
   for (const file of windows.files) assert.ok(files.has('builtin/windows/' + file.asset), file.asset)
-  const sources = JSON.parse(await readFile(new URL('../../builtin/windows/sources.json', import.meta.url), 'utf8'))
+  const sources = JSON.parse(await readFile(join(root, 'builtin/windows/sources.json'), 'utf8'))
   assert.ok(files.has('builtin/windows/' + sources.busybox.source.bundled), 'the exact corresponding BusyBox source ships with its binaries')
   assert.ok(files.has('builtin/windows/licenses/BusyBox-LICENSE.txt'))
   for (const path of [

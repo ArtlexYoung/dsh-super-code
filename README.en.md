@@ -2,7 +2,7 @@
 
 [中文](README.md) · English
 
-[![npm total downloads](https://img.shields.io/npm/dt/dsh-super-code?label=npm%20downloads)](https://npmtrends.com/dsh-super-code) [![Latest npm release](https://img.shields.io/npm/v/dsh-super-code)](https://www.npmjs.com/package/dsh-super-code) [![18 supported Harness versions](https://img.shields.io/badge/Harness-18%20versions-blue)](docs/en/Compatibility.md) [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+[![npm total downloads](https://img.shields.io/npm/dt/dsh-super-code?label=npm%20downloads)](https://npmtrends.com/dsh-super-code) [![Latest npm release](https://img.shields.io/npm/v/dsh-super-code)](https://www.npmjs.com/package/dsh-super-code) [![16 supported Harness versions](https://img.shields.io/badge/Harness-16%20versions-blue)](docs/en/Compatibility.md) [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
 A coding plugin for DeepSeek Harness designed to make development easier and use fewer tokens. It includes the Super Code preset, a code workbench, workflow consoles, Windows compatibility, and remote development support.
 
@@ -117,11 +117,11 @@ Versions follow `major.performance.maintenance`. The second number changes for c
 
 # 3 Install
 
-Compatibility checks cover 18 DeepSeek Harness versions.
+Compatibility checks cover 16 DeepSeek Harness versions.
 
 - `0.1.5-rc.3`, `0.1.7-rc.2`, and `0.2.0-rc.2`
 - `0.2.1-rc.1` through `0.2.1-rc.5`
-- `0.2.2-alpha.2`, `0.2.2-alpha.3`, and `0.2.2-rc.1` through `0.2.2-rc.5`
+- `0.2.2-rc.1` through `0.2.2-rc.5`
 - `0.2.3-alpha.1`, `0.2.3-alpha.2`, and `0.2.3-alpha.3`
 
 [Compatibility record](docs/en/Compatibility.md)
@@ -136,7 +136,7 @@ Open **Plugins → Add plugin** in the left sidebar, enter `dsh-super-code`, the
 
 ## 3.2 Web / CLI
 
-Harness `0.2.2-alpha.2` through `0.2.3-alpha.1` requires Node.js `24.9.0` or later. For `0.2.3-alpha.2` and `0.2.3-alpha.3`, use `24.22.3` or later in the 24.x series, or `26.13.1` or later. The plugin itself supports Node.js `22.0.0`.
+Harness `0.2.2-rc.1` through `0.2.3-alpha.1` requires Node.js `24.9.0` or later. For `0.2.3-alpha.2` and `0.2.3-alpha.3`, use `24.22.3` or later in the 24.x series, or `26.13.1` or later. The plugin itself supports Node.js `22.0.0`.
 
 ```bash
 npm install -g @deepseek-ai/dsh            # skip if dsh is already installed

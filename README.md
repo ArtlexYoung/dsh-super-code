@@ -2,7 +2,7 @@
 
 中文 · [English](README.en.md)
 
-[![npm 总下载量](https://img.shields.io/npm/dt/dsh-super-code?label=npm%20downloads)](https://npmtrends.com/dsh-super-code) [![npm 当前发布版本](https://img.shields.io/npm/v/dsh-super-code)](https://www.npmjs.com/package/dsh-super-code) [![支持 18 个 Harness 版本](https://img.shields.io/badge/Harness-18%20versions-blue)](docs/Compatibility.md) [![许可证：Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+[![npm 总下载量](https://img.shields.io/npm/dt/dsh-super-code?label=npm%20downloads)](https://npmtrends.com/dsh-super-code) [![npm 当前发布版本](https://img.shields.io/npm/v/dsh-super-code)](https://www.npmjs.com/package/dsh-super-code) [![支持 16 个 Harness 版本](https://img.shields.io/badge/Harness-16%20versions-blue)](docs/Compatibility.md) [![许可证：Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
 更聪明、更节省、更好用的 DeepSeek Harness 编程工具，包含 Super Code 编程预设、代码工作台、工作流工作台、Windows 兼容、远程支持以及更多功能。
 
@@ -116,11 +116,11 @@
 
 # 3 安装
 
-验证过的 DeepSeek Harness 版本（18 个）：
+验证过的 DeepSeek Harness 版本（16 个）：
 
 - `0.1.5-rc.3`、`0.1.7-rc.2`、`0.2.0-rc.2`
 - `0.2.1-rc.1` ～ `0.2.1-rc.5`
-- `0.2.2-alpha.2`、`0.2.2-alpha.3`、`0.2.2-rc.1` ～ `0.2.2-rc.5`
+- `0.2.2-rc.1` ～ `0.2.2-rc.5`
 - `0.2.3-alpha.1`、`0.2.3-alpha.2`、`0.2.3-alpha.3`
 
 后续 `0.2.3` 系列的 alpha、rc 和正式版允许安装；未发布版本仍需实际验证。`0.2.4` 及更高系列不自动放行。
@@ -135,7 +135,7 @@
 
 ## 3.2 Web / 命令行版
 
-Harness `0.2.2-alpha.2` 至 `0.2.3-alpha.1` 要求 Node.js `24.9.0` 或更新版本。`0.2.3-alpha.2` 和 `0.2.3-alpha.3` 需要 24.x 中的 `24.22.3` 及以上版本，或 `26.13.1` 及以上版本。插件单独运行时支持 Node.js `22.0.0`。
+Harness `0.2.2-rc.1` 至 `0.2.3-alpha.1` 要求 Node.js `24.9.0` 或更新版本。`0.2.3-alpha.2` 和 `0.2.3-alpha.3` 需要 24.x 中的 `24.22.3` 及以上版本，或 `26.13.1` 及以上版本。插件单独运行时支持 Node.js `22.0.0`。
 
 ```bash
 npm install -g @deepseek-ai/dsh            # 已安装 dsh 命令可跳过

@@ -1,0 +1,136 @@
+[
+  {
+    "id": "mattpocock",
+    "title": "Matt Pocock",
+    "directory": "skills",
+    "configKeys": [
+      "mattpocockSkills",
+      "grillMeSkill"
+    ],
+    "metadata": "distribution.json",
+    "license": "LICENSE",
+    "runtimeRequirements": [],
+    "update": {
+      "policy": "check",
+      "repo": "mattpocock/skills",
+      "prefix": "",
+      "manifest": ".claude-plugin/plugin.json"
+    }
+  },
+  {
+    "id": "pstack",
+    "title": "PStack",
+    "directory": "dsh/skills",
+    "configKeys": [
+      "pstackSkills"
+    ],
+    "metadata": "distribution.json",
+    "license": "LICENSE",
+    "runtimeRequirements": [
+      "DSH adapters; optional external providers per Skill"
+    ],
+    "update": {
+      "policy": "check",
+      "repo": "cursor/plugins",
+      "prefix": "pstack",
+      "manifest": "pstack/.cursor-plugin/plugin.json"
+    }
+  },
+  {
+    "id": "openspec",
+    "title": "OpenSpec",
+    "directory": "skills",
+    "configKeys": [
+      "openspecSkills"
+    ],
+    "metadata": "distribution.json",
+    "license": "LICENSE",
+    "runtimeRequirements": [
+      "bundled OpenSpec CLI"
+    ],
+    "update": {
+      "policy": "check",
+      "repo": "Fission-AI/OpenSpec",
+      "prefix": "",
+      "manifest": "package.json"
+    }
+  },
+  {
+    "id": "oil-ui",
+    "title": "oil-ui",
+    "directory": "",
+    "configKeys": [
+      "oilUiSkill"
+    ],
+    "metadata": "distribution.json",
+    "license": "LICENSE",
+    "runtimeRequirements": [],
+    "update": {
+      "policy": "check",
+      "repo": "oil-oil/oil-ui",
+      "prefix": "",
+      "manifest": "SKILL.md"
+    }
+  },
+  {
+    "id": "ui-ux-pro-max",
+    "title": "UI UX PRO MAX",
+    "directory": "skills",
+    "configKeys": [
+      "uiUxProMaxSkill"
+    ],
+    "metadata": "distribution.json",
+    "license": "LICENSE",
+    "runtimeRequirements": [
+      "Python 3 for search scripts"
+    ],
+    "update": {
+      "policy": "manual",
+      "repo": "nextlevelbuilder/ui-ux-pro-max-skill",
+      "prefix": "",
+      "reason": "Review the bundled data, font licenses and local scripts before upgrading",
+      "releasePattern": "^v(\\d+\\.\\d+\\.\\d+)$",
+      "license": "MIT"
+    }
+  },
+  {
+    "id": "taste-skill",
+    "title": "taste-skill",
+    "directory": "skills",
+    "configKeys": [
+      "tasteSkill"
+    ],
+    "metadata": "distribution.json",
+    "license": "LICENSE",
+    "runtimeRequirements": [],
+    "update": {
+      "policy": "manual",
+      "repo": "Leonxlnx/taste-skill",
+      "prefix": "",
+      "reason": "Review the bundled Skill selection and local adaptations before upgrading",
+      "releasePattern": "^v(\\d+\\.\\d+\\.\\d+)$",
+      "license": "MIT"
+    }
+  },
+  {
+    "id": "impeccable",
+    "title": "impeccable",
+    "directory": "skills",
+    "configKeys": [
+      "impeccableSkill"
+    ],
+    "metadata": "distribution.json",
+    "license": "LICENSE",
+    "runtimeRequirements": [
+      "Node.js; upstream engine may require network when absent"
+    ],
+    "update": {
+      "policy": "manual",
+      "repo": "pbakaus/impeccable",
+      "prefix": "",
+      "reason": "Review the DSH launcher, engine references and third-party notices before upgrading",
+      "releasePattern": "^skill-v(\\d+\\.\\d+\\.\\d+)$",
+      "license": "Apache-2.0"
+    }
+  }
+]

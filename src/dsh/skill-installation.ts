@@ -16,7 +16,7 @@ type Resources = z.infer<typeof resourceSchema>
 type SkillDigest = { digest: string; resources: Resources }
 const identity = (stat: import('node:fs').BigIntStats): string =>
   [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs, stat.mode].join(':')
-export type SkillCopyError = 'conflict' | 'modified' | 'write-failed' | 'path-unavailable'
+export type SkillCopyError = 'conflict' | 'modified' | 'write-failed' | 'path-unavailable' | 'resource-missing' | 'resource-invalid'
 
 async function exists(path: string): Promise<boolean> {
   try { await lstat(path); return true }

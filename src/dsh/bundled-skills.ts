@@ -1,3 +1,4 @@
+import { skillCatalog } from '../core/skill-catalog.js'
 /** Package switches around the host's native parser, ranking and resource loader. */
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
@@ -37,22 +38,15 @@ export function registerBundledSkills(ctx: Context, config: Config,
   // User copies continue to load their own original, possibly customized files.
   if (migrated) root = fileURLToPath(new URL('../../builtin/skills/', import.meta.url))
   const packages = config.layout === 'builtin' || migrated ? root : join(root, '../skill-packs')
-  const packs = [
-    { key: 'oilUiSkill', id: 'oil-ui', root },
-    { key: 'uiUxProMaxSkill', id: 'ui-ux-pro-max', root: join(packages, 'ui-ux-pro-max/skills') },
-    { key: 'tasteSkill', id: 'taste-skill', root: join(packages, 'taste-skill/skills') },
-    { key: 'impeccableSkill', id: 'impeccable', root: join(packages, 'impeccable/skills') },
-    { key: 'openspecSkills', id: 'openspec', root: join(packages, 'openspec/skills') },
-    { key: 'mattpocockSkills', id: 'mattpocock', root: join(packages, 'mattpocock/skills') },
-    { key: 'pstackSkills', id: 'pstack', root: join(packages, 'pstack/dsh/skills') },
-  ] as const
+  const packs = skillCatalog.map(pack => ({ ...pack, key: pack.configKeys[0]!,
+    root: pack.id === 'oil-ui' ? root : join(packages, pack.id, pack.directory) }))
   const language = (): string => {
     const locale = ctx.get('settings')?.get?.('locale')
     if (locale && typeof locale === 'object' && 'preference' in locale && typeof locale.preference === 'string') return locale.preference
     return 'zh'
   }
   for (const pack of packs) {
-    const enabled = (): boolean => configurationOf(ctx)[pack.key] === true
+    const enabled = (): boolean => Reflect.get(configurationOf(ctx), pack.key) === true
     const grillEnabled = (): boolean => pack.id === 'mattpocock' && configurationOf(ctx).grillMeSkill === true
     const available = (name: string): boolean => (!directory || directory.available(pack.id)) && (enabled() || grillEnabled() && grillSkills.has(name))
     ctx.skills.registerProvider(control => {
@@ -94,3 +88,6 @@ export function registerBundledSkills(ctx: Context, config: Config,
     })
   }
 }
+
+// Local resource import is explicit; it never downloads or changes an enable switch.
+export { importSkillResource, readResourceInventories } from '../core/skill-resources.js'

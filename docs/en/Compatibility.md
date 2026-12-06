@@ -2,6 +2,8 @@
 
 [中文](../Compatibility.md) · English
 
+Current support is defined in [the 2026-12-03 matrix](#current-support-and-acceptance-scope-2026-12-03). Dated records below describe their original test scope and do not restore retired versions.
+
 ## Harness 0.2.3-alpha.3 and later 0.2.3 releases (2026-12-01)
 
 `main` supports the Native/PTC tool registries, Balanced and Enhanced modes, file and line navigation, return to Chat, and workflow navigation in `0.2.3-alpha.3`. All 18 optional Harness peers retain the previous 15 versions and accept later alpha, rc, and stable releases through `>=0.2.3-alpha.1 <0.2.4-0`. Cordis and Schemastery retain their older ranges and add `~4.2.0-alpha.1` and `~3.20.0-alpha.1`, respectively. Allowing installation does not mean unreleased versions have been tested.
@@ -96,9 +98,9 @@ These results cover the listed page operations. Two broader performance comparis
 
 Harness enforces permissions. A request for a child Agent to work read-only is an instruction; use the host's corresponding permissions when writes must be prohibited. Model behavior in bundled Skills is recorded separately from plugin compatibility, including failures in historical workflow checks.
 
-## Current support and acceptance scope (2026-11-19)
+## Current support and acceptance scope (2026-12-03)
 
-The matrix below covers fresh installation, upgrades, enable/disable, cold restarts, uninstall recovery, and conversation history using a controlled model. It contains 45 combinations across macOS ARM64, a Linux ARM64 container, and a Windows 11 ARM64 VM. The relationship between the original package matrices and integration checks is described above.
+The current matrix contains 16 Harness versions. Lifecycle acceptance targets macOS ARM64, a Linux ARM64 container, and a Windows 11 ARM64 VM, for 48 combinations. This table defines the required scope; it does not claim every candidate has passed every combination. Results below retain their actual candidate, platform, and date.
 
 | Series | Included versions | Count |
 |---|---|---:|
@@ -106,9 +108,12 @@ The matrix below covers fresh installation, upgrades, enable/disable, cold resta
 | 0.1.7 | `0.1.7-rc.2` | 1 |
 | 0.2.0 | `0.2.0-rc.2` | 1 |
 | 0.2.1 | `0.2.1-rc.1` through `0.2.1-rc.5` | 5 |
-| 0.2.2 | `0.2.2-alpha.2`, `0.2.2-alpha.3`, `0.2.2-rc.1` through `0.2.2-rc.5` | 7 |
+| 0.2.2 | `0.2.2-rc.1` through `0.2.2-rc.5` | 5 |
+| 0.2.3 | `0.2.3-alpha.1`, `0.2.3-alpha.2`, `0.2.3-alpha.3` | 3 |
 
-Historical series retain only the final rc listed above; the latest `0.2.2` series retains all published alphas, currently `alpha.2` and `alpha.3`. All 18 DSH peers supplied by Harness explicitly list these 15 versions in `package.json` and the lockfile. Earlier alphas, `0.1.6`, and other unlisted releases are no longer declared. Peers remain optional to avoid installing host components during offline installation. Cordis and Schemastery retain their own component-version ranges, which differ from Harness version numbers. Historical evidence remains; current platform and feature scope is described above.
+`0.1.7-alpha.1`, `0.2.2-alpha.2`, and `0.2.2-alpha.3` have been removed from support and acceptance. Their historical evidence remains for reference and cannot add them back to the current queue. The browser capability threshold recorded below is historical; the earliest currently supported host with browser tabs is `0.1.7-rc.2`.
+
+All 18 optional DSH peers in `package.json` and the lockfile exclude the retired versions. Later `0.2.3` alpha, rc, and stable releases remain installable through `>=0.2.3-alpha.1 <0.2.4-0`; this is not a claim of testing unreleased versions. Optional peers avoid installing host components during offline installation. Cordis and Schemastery retain their own component-version ranges.
 
 ## Historical acceptance records
 

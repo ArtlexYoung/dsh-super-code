@@ -6,13 +6,8 @@ import yaml from 'js-yaml';
 const root = new URL('../../', import.meta.url);
 export async function workflowCatalog() {
   const packages = [];
-  for (const [id, title, directory] of [
-    ['mattpocock', 'Matt Pocock', 'skills'], ['pstack', 'PStack', 'dsh/skills'],
-    ['openspec', 'OpenSpec', 'skills'], ['oil-ui', 'oil-ui', ''],
-    ['ui-ux-pro-max', 'UI UX PRO MAX', 'skills'],
-    ['taste-skill', 'taste-skill', 'skills'],
-    ['impeccable', 'impeccable', 'skills'],
-  ]) {
+  const catalog = JSON.parse(await readFile(new URL('builtin/skills/catalog.json', root), 'utf8'));
+  for (const { id, title, directory } of catalog) {
     const base = new URL(`builtin/skills/${id}/`, root);
     const distribution = JSON.parse(await readFile(new URL('distribution.json', base), 'utf8'));
     const names = directory ? (await readdir(new URL(directory + '/', base), { withFileTypes: true })).filter(item => item.isDirectory()).map(item => item.name).sort() : ['oil-ui'];

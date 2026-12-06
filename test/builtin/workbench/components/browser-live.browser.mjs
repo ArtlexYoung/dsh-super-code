@@ -24,7 +24,7 @@ ctx.provide('tools', { get: name => name === 'run_code' ? undefined : ({}), exec
   await runInNewContext(`(${request.arguments.code})`)(target);
   return { isError: false, value: null, content: [] };
 } });
-const service = new WorkbenchBrowser(ctx, '0.1.7-alpha.1'), legacy = new WorkbenchBrowser(ctx, '0.1.6-alpha.2');
+const service = new WorkbenchBrowser(ctx, '0.1.7-rc.2'), legacy = new WorkbenchBrowser(ctx, '0.1.6-alpha.2');
 const bridge = `
 import{workspaceApi}from'./builtin/workbench/remote.js';
 const remote={

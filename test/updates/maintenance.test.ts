@@ -140,7 +140,7 @@ test('every bundled Skill is checked and release-pinned distributions report rev
     assert.equal(candidate.version, '9.8.7');
     assert.equal(candidate.changed, true);
     assert.equal(candidate.license, source.license);
-    assert.equal(candidate.blocked, source.pinned);
+    assert.equal(candidate.blocked, source.reason);
     assert.equal((await inspect(`${license}\nChanged terms`)).license, 'unreviewed');
   }
 });

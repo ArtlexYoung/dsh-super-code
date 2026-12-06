@@ -7,6 +7,7 @@ import { join, relative, sep } from 'node:path'
 import { packageCandidate } from './candidate.js'
 import { createHash } from 'node:crypto'
 import { gzipSync } from 'node:zlib'
+import { readResourceInventories, verifySkillResource } from '../../src/core/skill-resources.js'
 
 test('npm ships every runtime resource once and retains public exports and third-party notices', { timeout: 90000 }, async () => {
   const { root, files } = await packageCandidate()
@@ -45,6 +46,8 @@ test('npm ships every runtime resource once and retains public exports and third
     assert.ok(files.has(path), path)
   }
   assert.ok(files.has('builtin/README.md'))
+  const resources = await readResourceInventories(join(root, 'builtin/skills/resources.json'))
+  for (const [id, inventory] of Object.entries(resources)) await verifySkillResource(join(root, 'builtin/skills', id), inventory)
   for (const font of ['JetBrainsMono[wght].woff2', 'JetBrainsMono-Italic[wght].woff2', 'OFL.txt', 'upstream.json']) assert.ok(files.has('builtin/workbench/fonts/' + font), font)
   assert.ok(files.has('builtin/skills/oil-ui/SKILL.md'))
   assert.ok(files.has('builtin/skills/oil-ui/LICENSE'))

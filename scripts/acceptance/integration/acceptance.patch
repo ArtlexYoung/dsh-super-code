@@ -7,8 +7,8 @@ diff --git a/acceptance.test.mjs b/acceptance.test.mjs
 @@ -100,2 +100,2 @@
 -    for(const name of ['run.mjs','run-batch.mjs','linux-storage.mjs','export-volume.py','preflight.mjs','workflow.mjs','scheduler.mjs','reports.mjs','catalog.mjs','worker.mjs','desktop-package.mjs','ConsoleChild.cs','ConsoleChild.ps1','cleanup-success.mjs','windows-queue.mjs','queue.mjs','events.mjs','timing.mjs','lifecycle-fixture.mjs','lifecycle-fixture-windows.mjs','windows'])cpSync(new URL(name,import.meta.url),join(root,name),{recursive:true,filter:path=>!path.includes('/windows/')||/\.(mjs|py)$/.test(path)});
 -    mkdirSync(join(root,'mobile'),{recursive:true});for(const name of ['ports.mjs','leases.mjs','queue.mjs','case-modules.mjs','phases.mjs'])cpSync(new URL('./mobile/'+name,import.meta.url),join(root,'mobile',name));
-+    for(const name of ['host-leases.mjs','linux-pool.mjs','summary.mjs','run.mjs','run-batch.mjs','linux-storage.mjs','export-volume.py','preflight.mjs','workflow.mjs','scheduler.mjs','reports.mjs','catalog.mjs','browser-evidence.mjs','upstream-evidence.mjs','component-evidence.mjs','queue-evidence.mjs','component-inventory.py','component-sources.json','worker.mjs','desktop-package.mjs','desktop-host.mjs','ConsoleChild.cs','ConsoleChild.ps1','cleanup-success.mjs','windows-queue.mjs','windows-inputs.mjs','queue.mjs','events.mjs','timing.mjs','lifecycle-fixture.mjs','lifecycle-fixture-windows.mjs','windows'])cpSync(new URL(name,import.meta.url),join(root,name),{recursive:true,filter:path=>!path.includes('/windows/')||/\.(mjs|py)$/.test(path)});
-+    mkdirSync(join(root,'mobile'),{recursive:true});for(const name of ['ports.mjs','leases.mjs','queue.mjs','case-modules.mjs','phases.mjs','host-identity.mjs'])cpSync(new URL('./mobile/'+name,import.meta.url),join(root,'mobile',name));
++    for(const name of ['host-leases.mjs','linux-pool.mjs','summary.mjs','run.mjs','run-batch.mjs','receipt-reuse.mjs','candidate-content.py','linux-storage.mjs','export-volume.py','preflight.mjs','workflow.mjs','scheduler.mjs','reports.mjs','catalog.mjs','browser-evidence.mjs','upstream-evidence.mjs','component-evidence.mjs','queue-evidence.mjs','component-inventory.py','component-sources.json','worker.mjs','desktop-package.mjs','desktop-host.mjs','ConsoleChild.cs','ConsoleChild.ps1','cleanup-success.mjs','windows-queue.mjs','windows-inputs.mjs','queue.mjs','events.mjs','timing.mjs','lifecycle-fixture.mjs','lifecycle-fixture-windows.mjs','windows'])cpSync(new URL(name,import.meta.url),join(root,name),{recursive:true,filter:path=>!path.includes('/windows/')||/\.(mjs|py)$/.test(path)});
++    mkdirSync(join(root,'mobile'),{recursive:true});for(const name of ['ports.mjs','leases.mjs','queue.mjs','case-modules.mjs','phases.mjs','host-identity.mjs','shared-host.mjs','rpc.mjs'])cpSync(new URL('./mobile/'+name,import.meta.url),join(root,'mobile',name));
 @@ -105 +105 @@
 -      writeFileSync(join(packageRoot,'package.json'),JSON.stringify({name:'@deepseek-ai/'+name,version:'test'}));writeFileSync(join(packageRoot,'lib/bin.js'),'');
 +      writeFileSync(join(packageRoot,'package.json'),JSON.stringify({name:'@deepseek-ai/'+name,version:'0.0.0-test'}));writeFileSync(join(packageRoot,'lib/bin.js'),'');
@@ -64,7 +64,7 @@ diff --git a/acceptance.test.mjs b/acceptance.test.mjs
 -if(args[0]==='cp'){if(fs.existsSync(${JSON.stringify(fault)}))process.exit(23);const target=p.join(${JSON.stringify(directory)},'archive-case');fs.mkdirSync(target,{recursive:true});fs.writeFileSync(p.join(target,'Result.json'),JSON.stringify({passed:!failed,archiveSha256:${JSON.stringify(sha256)}}));require('node:child_process').execFileSync('tar',['-cf','-','-C',${JSON.stringify(directory)},'archive-case'],{stdio:['ignore',1,2],env:{...process.env,COPYFILE_DISABLE:'1'}});}
 +const fs=require('node:fs'),p=require('node:path'),args=process.argv.slice(2);fs.appendFileSync(${JSON.stringify(calls)},JSON.stringify(args)+'\\n');
 +if(args[0]==='cp'){if(fs.existsSync(${JSON.stringify(fault)}))process.exit(23);const target=p.join(${JSON.stringify(directory)},'case');fs.mkdirSync(target,{recursive:true});fs.writeFileSync(p.join(target,'Result.json'),'{}');require('node:child_process').execFileSync('tar',['-cf','-','-C',${JSON.stringify(directory)},'case'],{stdio:['ignore',1,2],env:{...process.env,COPYFILE_DISABLE:'1'}});}
-@@ -172,23 +157,5 @@
+@@ -172,23 +157,18 @@
 -    writeFileSync(join(root,'Resources.json'),JSON.stringify({docker,linuxImage:'test-image',pnpm:docker,product:directory}));
 -    const launch=async output=>{
 -      try{return {code:0,...await promisify(execFile)(process.execPath,[join(root,'run.mjs'),'run','--platform=linux','--output='+output])}}
@@ -93,7 +93,8 @@ diff --git a/acceptance.test.mjs b/acceptance.test.mjs
 +    assert(!readFileSync(calls,'utf8').includes('["rm",'));rmSync(fault);rmSync(join(out,'case.exporting.tar'));
 +    exportVolume(args);assert(existsSync(join(out,'case/Result.json')));assert.equal(JSON.parse(readFileSync(join(out,'Storage.json'))).status,'removed-after-export');
 +    assert.match(readFileSync(calls,'utf8'),/owned-container/);
-@@ -196,0 +164,13 @@
++  } finally {rmSync(directory,{recursive:true})}
++});
 +
 + test('persistent pool export failure preserves evidence and successful recovery keeps the pool', async () => {
 +  const {exportPoolEvidence}=await import('./linux-pool.mjs');
@@ -105,8 +106,6 @@ diff --git a/acceptance.test.mjs b/acceptance.test.mjs
 +    assert.throws(()=>exportPoolEvidence(args),/incomplete/);assert.equal(calls.length,1);
 +    rmSync(join(directory,'case.exporting'),{recursive:true});failing=false;exportPoolEvidence(args);
 +    assert.equal(JSON.parse(readFileSync(join(directory,'Storage.json'))).status,'retained-reusable');assert(calls.every(args=>args[0]==='cp'));
-+  } finally {rmSync(directory,{recursive:true})}
-+});
 diff --git a/build-candidate.mjs b/build-candidate.mjs
 --- a/build-candidate.mjs
 +++ b/build-candidate.mjs
@@ -375,9 +374,9 @@ new file mode 100644
 + const files=['drivers/web-unix.mjs','drivers/web-windows.mjs','drivers/desktop-macos.mjs','drivers/desktop-windows.mjs','windows/offline.sb','windows/electron-web.mjs','windows-inputs.mjs','linux-pool.mjs','worker.mjs','desktop-host.mjs','new-helper.mjs'];
 + const hashes=Object.fromEntries([...files,'candidate-content.py'].map(file=>[file,'hash']));
 + const forHost=(platform,driver)=>executionFiles({platform,driver,execution:'lifecycle'},hashes).map(([name])=>name);
-+ assert.deepEqual(forHost('darwin',files[2]),[files[2],'worker.mjs','desktop-host.mjs','new-helper.mjs']);
-+ assert.deepEqual(forHost('linux',files[0]),[files[0],'linux-pool.mjs','worker.mjs','desktop-host.mjs','new-helper.mjs']);
-+ assert.deepEqual(forHost('win32',files[1]),[files[1],'windows/offline.sb','windows/electron-web.mjs','windows-inputs.mjs','desktop-host.mjs','new-helper.mjs']);
++ assert.deepEqual(forHost('darwin',files[2]),[files[2],'worker.mjs','desktop-host.mjs','new-helper.mjs','candidate-content.py']);
++ assert.deepEqual(forHost('linux',files[0]),[files[0],'linux-pool.mjs','worker.mjs','desktop-host.mjs','new-helper.mjs','candidate-content.py']);
++ assert.deepEqual(forHost('win32',files[1]),[files[1],'windows/offline.sb','windows/electron-web.mjs','windows-inputs.mjs','desktop-host.mjs','new-helper.mjs','candidate-content.py']);
 + assert(forHost('win32','custom.mjs').includes('drivers/desktop-windows.mjs'));
 +});
 +
@@ -719,18 +718,22 @@ diff --git a/run.mjs b/run.mjs
 +import {compactSummary,runOutcome,handoffSummary} from './summary.mjs';
 @@ -2 +10,0 @@
 -import {exportVolume} from './linux-storage.mjs';
-@@ -4 +12 @@
+@@ -4 +12,2 @@
 -import {executionFiles,caseBudget,createWorkflowExecution,dependencyOrder,expandSessionSelection} from './workflow.mjs';
++import {inheritPassed,verifyReuseProof} from './receipt-reuse.mjs';
 +import {unixCaseLanes,executionFiles,caseBudget,createWorkflowExecution,dependencyOrder,expandSessionSelection} from './workflow.mjs';
-@@ -6 +14 @@
+@@ -6 +15 @@
 -import {workflowPlan,readSourceEvidence} from './workflow.mjs';
 +import {workflowPlan,readSourceEvidence,sourceRequirementEvidence} from './workflow.mjs';
-@@ -11,0 +20,2 @@
+@@ -11,0 +21,2 @@
 +import {mobileHostVersion} from './mobile/host-identity.mjs';
 +import {sharedMobileTasks} from './mobile/shared-host.mjs';
-@@ -28 +37,0 @@
+@@ -14 +25 @@
+-import {beginAttempt,finishAttempt,publishJson as save,healthyEvidence,healthyWindowsEvidence,assertPreviousAttemptClosed,measuredCriticalPath} from './reports.mjs';
++import {beginAttempt,finishAttempt,publishJson as save,assertPreviousAttemptClosed,measuredCriticalPath} from './reports.mjs';
+@@ -28 +38,0 @@
 -const suite=read(join(root,'Suite.json')),resources=read(join(root,'Resources.json')),catalog=catalogFor(suite);
-@@ -30,0 +40,15 @@
+@@ -30,0 +41,15 @@
 +if(mode==='compare-candidates'){
 + const required=['previous','candidate','previous-sha','candidate-sha','output'];
 + for(const name of required)assert(option(name),'compare-candidates requires --'+name);
@@ -746,16 +749,16 @@ diff --git a/run.mjs b/run.mjs
 +const windowsDesktopReleases=Object.fromEntries(suite.cases.filter(row=>row.platform==='win32'&&row.channel?.startsWith('desktop-')&&row.executable).map(row=>[row.version,row.executable]));
 +const macDesktopReleases=Object.fromEntries(suite.cases.filter(row=>row.platform==='darwin'&&row.desktopArchiveSha256).map(row=>[row.version,{version:row.version,sha256:row.desktopArchiveSha256}]));
 +if(['run','probe','plan'].includes(mode))assert(option('candidate')||option('build-workspace'),'Specify --candidate=<tgz> or --build-workspace=<registered id> before preparing environments');
-@@ -40,0 +65,5 @@
+@@ -40,0 +66,5 @@
 +const androidGraphics=option('android-graphics');
 +if(androidGraphics!==undefined){
 + assert(['host','swiftshader'].includes(androidGraphics),'Choose --android-graphics=host or --android-graphics=swiftshader');
 + resources.android.graphics=androidGraphics;
 +}
-@@ -55 +84 @@
+@@ -55 +85 @@
 -assert(['shared','isolated','parallel'].includes(windowsMode),'Windows mode must be shared, isolated or parallel');
 +assert(windowsMode==='shared','Unique-host acceptance requires --windows-mode=shared');
-@@ -63 +92,6 @@
+@@ -63 +93,6 @@
 -const requested=catalog.filter(row=>(!platforms.length||platforms.includes(row.platform))&&(!groups.length||groups.includes(row.group))&&(!only.length||only.includes(row.id)));
 +const scope=option('scope','all');
 +assert(['all','current'].includes(scope),'Choose --scope=all or --scope=current');
@@ -763,16 +766,16 @@ diff --git a/run.mjs b/run.mjs
 +const scopedCatalog=scope==='current'?catalog.filter(row=>currentIds.has(row.id)):catalog;
 +const selectionScope=scope==='current'?{name:scope,historicalCasesOutsideScope:catalog.length-scopedCatalog.length}:undefined;
 +const requested=scopedCatalog.filter(row=>(!platforms.length||platforms.includes(row.platform))&&(!groups.length||groups.includes(row.group))&&(!only.length||only.includes(row.id)));
-@@ -65,0 +100,2 @@
+@@ -65,0 +101,2 @@
 +const interruptAfter=option('interrupt-after');
 +if(interruptAfter)assert(selected.some(row=>row.id===interruptAfter&&row.execution==='mobile'&&['settings','allow','decline'].includes(row.action)),'--interrupt-after requires a selected mobile settings/allow/decline case');
-@@ -83 +119 @@
+@@ -83 +120 @@
 -for(const row of cases)assert(existsSync(join(root,row.driver)),`Missing driver: ${row.id}`);
 +for(const row of cases.filter(row=>row.execution!=='checks'))assert(existsSync(join(root,row.driver)),`Missing driver: ${row.id}`);
-@@ -85,0 +122,2 @@
+@@ -85,0 +123,2 @@
 +const hostLeaseDirectory=join(root,'host-leases');
 +const leaseHosts=(platform,versions,operation)=>withHostLeases(hostLeaseDirectory,[...new Set(versions)].map(version=>({system:platform,version})),{run:explicitOutput??'acceptance'},operation,{before:()=>{assertHostsIdle(platform,versions,{resources,maps});if(platform==='darwin')for(const version of versions.filter(version=>macDesktopReleases[version])){const executable=macDesktopExecutable(version);if(existsSync(executable))checkReleased(resolve(executable,'../../..'));}}});
-@@ -154,5 +192,4 @@
+@@ -154,5 +193,4 @@
 -const mobileAndroid=mobileChannelsSelected.length?{boot:resources.android.base?'prepared-snapshot':'cold',base:resources.android.base?.id,uiReader:uiReaderHash?'resident':'stock',uiReaderSha256:uiReaderHash}:undefined;
 -const windowsResumeBase=option('windows-resume-base');
 -const windowsBase=!needsWindows?undefined:windowsResumeBase
@@ -782,77 +785,107 @@ diff --git a/run.mjs b/run.mjs
 +assert(!option('windows-resume-base'),'Unique-host acceptance reuses the canonical Windows disks; resume clones are not a second installation');
 +// The canonical mutable disks are already registered under windows/. Do not clone per candidate.
 +const windowsBase=undefined;
-@@ -195 +232 @@
+@@ -195 +233 @@
 -function sourceFiles(directory){return readdirSync(directory,{withFileTypes:true}).flatMap(entry=>entry.isFile()&&/\.(mjs|py|cs|ps1|java)$/.test(entry.name)?[join(directory,entry.name)]:[])}
 +function sourceFiles(directory){return readdirSync(directory,{withFileTypes:true}).flatMap(entry=>entry.isFile()&&(/\.(mjs|py|cs|ps1|java|sb)$/.test(entry.name)||entry.name==='component-sources.json')?[join(directory,entry.name)]:[])}
-@@ -196,0 +234,4 @@
+@@ -196,0 +235,4 @@
 +const browserEvidence=readBrowserEvidence(option('browser-evidence'),sourceEvidence);
 +const upstreamEvidence=readUpstreamEvidence(option('upstream-evidence'));
 +const componentsEvidence=readComponentEvidence(option('components-evidence'));
 +const queueEvidence=readQueueEvidence(option('queue-evidence'));
-@@ -212,3 +253,3 @@
+@@ -212,3 +254,3 @@
 -if(linuxMobileChannels.length&&resources.mobile?.linuxHosts){
 - const versions=Object.fromEntries(linuxMobileChannels.map(channel=>[channel,channel==='aa'?'0.2.2-rc.3':'0.2.2-rc.5']));
 - const hosts=Object.fromEntries(linuxMobileChannels.map(channel=>[versions[channel],channel==='aa'?mobileChannels.aa.host:maps.linux[versions[channel]]]));
 +if(linuxMobileChannels.length&&resources.linuxHosts){
 + const versions=Object.fromEntries(linuxMobileChannels.map(channel=>[channel,mobileHostVersion(channel,resources)]));
 + const hosts=Object.fromEntries(linuxMobileChannels.map(channel=>[versions[channel],maps.linux[versions[channel]]]));
-@@ -216 +257 @@
+@@ -216 +258 @@
 - const layer=readLinuxHostLayer(resolve(root,resources.mobile.linuxHosts),resources.linuxImage,hosts);
 + const layer=readLinuxHostLayer(resolve(root,resources.linuxHosts),resources.linuxImage,hosts);
-@@ -238 +279,3 @@
+@@ -238 +280,3 @@
 -const mobileIdentity=Object.fromEntries(mobileChannelsSelected.map(channel=>[channel,{resources:mobileResources,channel:mobileChannels?.[channel],
 +const sharedMobile=sharedMobileTasks(mobileChannelsSelected.map(transport=>({transport,chosen:cases.filter(row=>row.execution==='mobile'&&(row.channel??'go-ssh')===transport),runtime:{nativeHostVolume:mobileFixedHosts[transport]?.volume,interruptAfter}})));
 +const sharedMobileIdentity=sharedMobile.length?{channels:sharedMobile.map(task=>({channel:task.transport,cases:task.chosen.map(({history,...row})=>row),inputs:channelInputs[task.transport],resources:mobileChannels?.[task.transport]}))}:undefined;
 +const mobileIdentity=Object.fromEntries(mobileChannelsSelected.map(channel=>[channel,{resources:mobileResources,channel:mobileChannels?.[channel],...(sharedMobile.some(task=>task.transport===channel)?{sharedHost:sharedMobileIdentity}:{}),
-@@ -242,0 +286,4 @@
+@@ -243 +287,5 @@
+-const caseFingerprints=Object.fromEntries(cases.map(row=>{
 +const browserInputs=Object.fromEntries([...new Set(cases.filter(row=>row.group==='settings'||row.browser).map(row=>row.platform))].map(platform=>{
 + const file=resources.browsers?.[platform];assert(file&&existsSync(file),'Missing registered browser for '+platform);
 + return [platform,{path:realpathSync(file),sha256:hash(file)}];
 +}));
-@@ -246 +293 @@
++function caseIdentity(row){
+@@ -246,4 +294,10 @@
 - const inputs={...(row.platform==='win32'||row.channel==='next'?{windowsExecution}:{}),...(row.platform==='linux'&&row.execution==='lifecycle'&&linuxHostLayer?{linuxHostLayer:{image:linuxHostLayer.image,volume:linuxHostLayer.volume,volumeIdentity:linuxHostLayer.volumeIdentity,host:linuxHostLayer.hosts[row.version]}}:{}),budget:caseBudget(row,budget),candidate:identity.sha256,version:candidateVersion,definition,files,environment:row.execution==='mobile'?mobileIdentity[row.channel??'go-ssh']:row.execution==='remote'?{resources,maps,remoteIdentity,node:process.version}:{resources,maps,windowsJobs,linuxJobs,darwinJobs,linuxStorage,node:process.version}};
-+ const inputs={...(row.execution==='checks'?{sourceEvidence,...(row.browserRequirements?{browserEvidence}:{}),...(row.upstreamRequirements?{upstreamEvidence}:{}),...(row.componentsRequirements?{componentsEvidence}:{}),...(row.queueRequirements?{queueEvidence}:{})}:{}),...((row.group==='settings'||row.browser)?{browser:browserInputs[row.platform]}:{}),...(row.platform==='win32'&&windowsDesktopReleases[row.version]?{desktopExecutable:windowsDesktopReleases[row.version]}:{}),...(row.platform==='darwin'&&macDesktopReleases[row.version]?{desktopRelease:macDesktopReleases[row.version]}:{}),...(row.platform==='win32'||row.channel==='next'?{windowsExecution}:{}),...(row.platform==='linux'&&row.execution==='lifecycle'&&linuxHostLayer?{linuxHostLayer:{image:linuxHostLayer.image,volume:linuxHostLayer.volume,volumeIdentity:linuxHostLayer.volumeIdentity,host:linuxHostLayer.hosts[row.version]}}:{}),budget:caseBudget(row,budget),candidate:identity.sha256,version:candidateVersion,definition,files,environment:row.execution==='mobile'?mobileIdentity[row.channel??'go-ssh']:row.execution==='remote'?{resources,maps,remoteIdentity,node:process.version}:{resources,maps,windowsJobs,linuxJobs,darwinJobs,linuxStorage,node:process.version}};
-@@ -249 +296 @@
+- return [row.id,createHash('sha256').update(JSON.stringify(inputs)).digest('hex')];
+-}));
 -const fingerprint=createHash('sha256').update(JSON.stringify({candidate:identity,selected,resources,maps,windowsJobs,linuxJobs,darwinJobs,linuxStorage,linuxHostLayer,sourceHashes,mobileIdentity,remoteIdentity,budget,sourceEvidence,windowsExecution})).digest('hex');
-+const fingerprint=createHash('sha256').update(JSON.stringify({candidate:identity,selected,selectionScope,resources,maps,windowsJobs,linuxJobs,darwinJobs,linuxStorage,linuxHostLayer,sourceHashes,mobileIdentity,remoteIdentity,browserInputs,budget,sourceEvidence,browserEvidence,upstreamEvidence,componentsEvidence,queueEvidence,windowsExecution,interruptAfter})).digest('hex');
-@@ -272 +319,2 @@
++ const inputs={...(row.execution==='checks'?{sourceEvidence,...(row.browserRequirements?{browserEvidence}:{}),...(row.upstreamRequirements?{upstreamEvidence}:{}),...(row.componentsRequirements?{componentsEvidence}:{}),...(row.queueRequirements?{queueEvidence}:{})}:{}),...((row.group==='settings'||row.browser)?{browser:browserInputs[row.platform]}:{}),...(row.platform==='win32'&&windowsDesktopReleases[row.version]?{desktopExecutable:windowsDesktopReleases[row.version]}:{}),...(row.platform==='darwin'&&macDesktopReleases[row.version]?{desktopRelease:macDesktopReleases[row.version]}:{}),...(row.platform==='win32'||row.channel==='next'?{windowsExecution}:{}),...(row.platform==='linux'&&row.execution==='lifecycle'&&linuxHostLayer?{linuxHostLayer:{image:linuxHostLayer.image,volume:linuxHostLayer.volume,volumeIdentity:linuxHostLayer.volumeIdentity,host:linuxHostLayer.hosts[row.version]}}:{}),budget:caseBudget(row,budget),candidate:identity.sha256,version:candidateVersion,definition,files,environment:row.execution==='mobile'?mobileIdentity[row.channel??'go-ssh']:row.execution==='remote'?{resources,maps,remoteIdentity,node:process.version}:{resources,maps,windowsJobs,linuxJobs,darwinJobs,linuxStorage,node:process.version}};
++ const {candidate,...behavior}=inputs;
++ return {fingerprint:createHash('sha256').update(JSON.stringify(inputs)).digest('hex'),behaviorFingerprint:createHash('sha256').update(JSON.stringify(behavior)).digest('hex')};
++}
++const caseIdentities=cases.map(row=>[row.id,caseIdentity(row)]);
++const caseFingerprints=Object.fromEntries(caseIdentities.map(([id,value])=>[id,value.fingerprint]));
++const caseBehaviorFingerprints=Object.fromEntries(caseIdentities.map(([id,value])=>[id,value.behaviorFingerprint]));
++const coldLoadFrom=option('cold-load-from')?resolve(option('cold-load-from')):undefined,shadow=args.includes('--shadow-inherit');
++const coldLoadIdentity=coldLoadFrom?hash(join(coldLoadFrom,'Report.json')):undefined;
++const fingerprint=createHash('sha256').update(JSON.stringify({candidate:identity,selected,selectionScope,resources,maps,windowsJobs,linuxJobs,darwinJobs,linuxStorage,linuxHostLayer,sourceHashes,mobileIdentity,remoteIdentity,browserInputs,budget,sourceEvidence,browserEvidence,upstreamEvidence,componentsEvidence,queueEvidence,windowsExecution,interruptAfter,coldLoadIdentity,shadow})).digest('hex');
+@@ -272 +326,2 @@
 - const directory=claim&&existsSync(claim)?read(claim).output:batch?.directory;
 + const assigned=active?readShared(join(batch.directory,'Lanes.json'))?.[row.id]:undefined;
 + const directory=claim&&existsSync(claim)?read(claim).output:assigned??batch?.directory;
-@@ -285,0 +334,2 @@
-+  assertPreviousAttemptClosed(previous);
-+  assert(!previous.activeAttempt&&previous.finishedAt,'Inherited source has not finished');
-@@ -289,0 +340,3 @@
-+   assert.equal(previous.candidate?.sha256,identity.sha256,'Inherited candidate differs: '+row.id);
-+   assert.equal(receipt.passed,true,'Inherited receipt is not passed: '+row.id);
-+   assert.equal(receipt.caseFingerprint,caseFingerprints[row.id],'Inherited receipt fingerprint differs: '+row.id);
-@@ -305,0 +359,2 @@
+@@ -282,17 +336,0 @@
+-function inheritPassed(){
+- for(const previousOutput of list('inherit-from')){
+-  const path=resolve(previousOutput);assert(path!==output,'Cannot inherit the current output');
+-  const previous=read(join(path,'Report.json'));assert.equal(previous.mode,'run','Only functional runs may supply inherited evidence');
+-  for(const row of cases){
+-   if(existsSync(receiptFor(row)))continue;
+-   if(previous.caseFingerprints?.[row.id]!==caseFingerprints[row.id])continue;
+-   const receipt=previous.cases.find(value=>value.id===row.id&&value.status==='passed');if(!receipt)continue;
+-   const platform=read(join(path,laneFor(row),'Platform-report.json'));
+-   if(!healthyEvidence(platform,row))continue;
+-   if(!healthyWindowsEvidence(previous,row))continue;
+-   assert(receipt.evidenceSha256&&hash(receipt.evidence)===receipt.evidenceSha256,'Inherited evidence changed: '+row.id);
+-   mkdirSync(join(output,laneFor(row)),{recursive:true});
+-   const {history,...evidence}=receipt;save(receiptFor(row),{...evidence,inheritedFrom:path});
+-  }
+- }
+-}
+@@ -305,0 +344,2 @@
 +}else if(mode==='plan'&&args.includes('--compact')){
 + console.log(JSON.stringify({candidate:identity.sha256,selectionScope:selectionScope??{name:'all'},selected:selected.length,runnable:cases.length,blocked:unavailable.length,platforms:summarize(selected.map(row=>({status:row.platform}))),source:sourceEvidence.status}));
-@@ -307 +362 @@
+@@ -307 +347 @@
 - console.log(JSON.stringify({entry:import.meta.filename,candidate:identity,fingerprint,output,budget,workflow,windowsExecution,linuxJobs,darwinJobs,windowsJobs,linuxHostLayer,mobileFixedHosts,mobileDeviceAdmission,mobileAndroid,counts:summarize(selected.map(row=>({...row,status:unavailable.includes(row)?'blocked':'runnable'}))),cases:selected,resources,scope:'Historical evidence retains its original candidate; it is never a current-candidate pass.'},null,2));
 + console.log(JSON.stringify({selectionScope,entry:import.meta.filename,candidate:identity,fingerprint,output,budget,workflow,windowsExecution,linuxJobs,darwinJobs,windowsJobs,linuxHostLayer,mobileFixedHosts,mobileDeviceAdmission,mobileAndroid,counts:summarize(selected.map(row=>({...row,status:unavailable.includes(row)?'blocked':'runnable'}))),cases:selected,resources,scope:'Historical evidence retains its original candidate; it is never a current-candidate pass.'},null,2));
-@@ -310,0 +366,3 @@
+@@ -310,0 +351,3 @@
 +}else if(mode==='run'&&prior?.state==='finished'&&!prior.executionComplete&&!retry.length&&!option('resume-condition')){
 + assert.equal(prior.fingerprint,fingerprint,'Inputs changed; use a new output directory and inherit intact evidence');
 + console.log(JSON.stringify(compactSummary(prior,reportFile)));process.exitCode=prior.outcome==='passed'?0:1;
-@@ -317 +375 @@
+@@ -315,0 +359 @@
++  verifyReuseProof(receipt);
+@@ -317 +361 @@
 - console.log(JSON.stringify(prior,null,2));process.exitCode=prior.complete?0:1;
 + console.log(JSON.stringify(compactSummary(prior,reportFile)));process.exitCode=prior.outcome==='passed'?0:1;
-@@ -323 +381 @@
+@@ -323 +367 @@
 - else save(join(output,'Inputs.json'),{fingerprint,caseFingerprints,cases:selected,candidate:identity});
-+ else save(join(output,'Inputs.json'),{fingerprint,caseFingerprints,cases:selected,candidate:identity,browserInputs});
-@@ -325,0 +384,2 @@
++ else save(join(output,'Inputs.json'),{fingerprint,caseFingerprints,caseBehaviorFingerprints,cases:selected,candidate:identity,browserInputs});
+@@ -325,0 +370,2 @@
 + const condition=option('resume-condition')?hash(resolve(option('resume-condition'))):undefined;
 + if(condition&&prior)assert.notEqual(condition,prior.resumeCondition,'Resume condition has not changed; inspect the previous blocker');
-@@ -327 +387 @@
+@@ -327 +373 @@
 - const report={workflow,executionContext:{budget,linuxJobs,darwinJobs,windowsJobs,linuxStorage,windowsExecution,linuxHostLayer,mobileFixedHosts,mobileDeviceAdmission,mobileAndroid},reportVersion:sourceHashes['reports.mjs'],activeAttempt:{id:attemptRecord.id,evidence:attemptRecord.evidence},attempts:attemptRecord.previous,fingerprint,caseFingerprints,mode,candidate:identity,startedAt:new Date().toISOString(),environment:[],rows:[],cleanup:[],complete:false,executionComplete:false,scope:'Selected requirements; blocked historical scenarios remain visible and are not passes.'};
-+ const report={selectionScope,resumeCondition:condition,workflow,executionContext:{budget,linuxJobs,darwinJobs,windowsJobs,linuxStorage,windowsExecution,linuxHostLayer,browserInputs,mobileFixedHosts,mobileDeviceAdmission,mobileAndroid},reportVersion:sourceHashes['reports.mjs'],activeAttempt:{id:attemptRecord.id,evidence:attemptRecord.evidence},attempts:attemptRecord.previous,fingerprint,caseFingerprints,mode,candidate:identity,startedAt:new Date().toISOString(),environment:[],rows:[],cleanup:[],complete:false,executionComplete:false,scope:'Selected requirements; blocked historical scenarios remain visible and are not passes.'};
-@@ -369 +429 @@
++ const report={selectionScope,resumeCondition:condition,workflow,executionContext:{budget,linuxJobs,darwinJobs,windowsJobs,linuxStorage,windowsExecution,linuxHostLayer,browserInputs,mobileFixedHosts,mobileDeviceAdmission,mobileAndroid},reportVersion:sourceHashes['reports.mjs'],activeAttempt:{id:attemptRecord.id,evidence:attemptRecord.evidence},attempts:attemptRecord.previous,fingerprint,caseFingerprints,caseBehaviorFingerprints,mode,candidate:identity,startedAt:new Date().toISOString(),environment:[],rows:[],cleanup:[],complete:false,executionComplete:false,scope:'Selected requirements; blocked historical scenarios remain visible and are not passes.'};
+@@ -352 +398,4 @@
+-  if(mode==='run')inheritPassed();
++  if(mode==='run')report.reuseDecisions=inheritPassed({output,cases,identity,caseFingerprints,caseBehaviorFingerprints,receiptFor,save,sourceEvidence,coldLoadFrom,shadow,caseIdentity,attemptId:attemptRecord.id,previousOutputs:list('inherit-from'),coldCase:row=>{
++   const found=catalog.find(value=>value.id==='linux-web-'+row.version&&value.driver==='drivers/web-unix.mjs'&&value.group==='lifecycle');
++   return found?{...found,dependsOn:[...(found.dependsOn??[]),...(found.sessionPrerequisites??[])]}:undefined;
++  }});
+@@ -369 +418 @@
 -   const pending=pendingCases(cases.filter(row=>laneFor(row)===lane),{retry,receiptFor,read});
 +   const pending=pendingCases(cases.filter(row=>laneFor(row)===lane),{retry,receiptFor,read,sharedMobileChannels:sharedMobile.map(task=>task.transport)});
-@@ -383,0 +444,7 @@
+@@ -383,0 +433,7 @@
 +  function checkProof(row) {
 +   if(row.queueRequirements)return queueRequirementEvidence(queueEvidence,sourceEvidence,identity);
 +   if(row.componentsRequirements)return componentRequirementEvidence(componentsEvidence,sourceEvidence,identity);
@@ -860,7 +893,7 @@ diff --git a/run.mjs b/run.mjs
 +   if(row.browserRequirements)return browserRequirementEvidence(row.browserRequirements,browserEvidence);
 +   return sourceRequirementEvidence(row,sourceEvidence);
 +  }
-@@ -384,0 +452,9 @@
+@@ -384,0 +441,9 @@
 +   checks:({directory,cases,report})=>{
 +    report.environment.push({platform:'checks',passed:true,scope:'Verified candidate-bound check receipts; no runtime started'});
 +    for(const row of cases){
@@ -870,33 +903,33 @@ diff --git a/run.mjs b/run.mjs
 +    }
 +    report.cleanup.push({platform:'checks',passed:true,scope:'No host or browser resources acquired'});
 +   },
-@@ -386,2 +462,2 @@
+@@ -386,2 +451,2 @@
 -   remote:({directory,cases,report,check})=>mode==='probe'?report.environment.push({platform:'remote',...check}):scheduler.run('remote',{memory:2,cpu:1},()=>remote(directory,cases,report)),
 -   win32:({directory,cases,report,persist},{taskIds,executeTask})=>runWindows({root,resources,suite,candidate,candidateVersion,fingerprint,mode,read,save,hash,stopped:()=>cancelled,persist,windowsJobs,scheduler,session:sessionFor('win32'),prepareWindows:taskIds.includes('windows/prepare')?operation=>executeTask('windows/prepare',operation):operation=>operation()},directory,cases,report),
 +   remote:({directory,cases,report,check})=>mode==='probe'?report.environment.push({platform:'remote',...check}):leaseHosts('darwin',cases.map(row=>row.version).filter(Boolean),()=>scheduler.run('remote',{memory:2,cpu:1},()=>remote(directory,cases,report))),
 +   win32:({directory,cases,report,persist},{taskIds,executeTask})=>leaseHosts('win32',cases.map(row=>row.version),()=>runWindows({root,windowsDesktopReleases,resources,suite,candidate,candidateVersion,fingerprint,mode,read,save,hash,stopped:()=>cancelled,persist,windowsJobs,scheduler,session:sessionFor('win32'),prepareWindows:taskIds.includes('windows/prepare')?operation=>executeTask('windows/prepare',operation):operation=>operation()},directory,cases,report)),
-@@ -391 +467 @@
+@@ -391 +456 @@
 -    return runMobile({root,output,identity,resources,aaWeb,webInputs,nextPayload,apkSha256,mobileFixedHosts,read,save,command,scheduler,session:sessionFor('mobile'),isolatedWindows,parallelWindows,attemptId:attemptRecord.id,executeTask,stopped:()=>cancelled},{out:directory,selected:cases,report,persist});
 +    return runMobile({root,output,identity,resources,aaWeb,webInputs,nextPayload,apkSha256,mobileFixedHosts,read,save,command,scheduler,session:sessionFor('mobile'),isolatedWindows,parallelWindows,attemptId:attemptRecord.id,executeTask,leaseHosts,interruptAfter,bridgeIdentity:createHash('sha256').update(JSON.stringify(channelInputs.aa??null)).digest('hex'),stopped:()=>cancelled},{out:directory,selected:cases,report,persist});
-@@ -396 +472 @@
+@@ -396 +461 @@
 -   return runBatch({lane,chosen,attemptRecord,mode,output,identity,caseFingerprints,retry,receiptFor,read,save,hash,stopped:()=>cancelled},{
-+   return runBatch({lane,chosen,attemptRecord,mode,output,identity,caseFingerprints,sharedMobileChannels:sharedMobile.map(task=>task.transport),retry,receiptFor,read,save,hash,stopped:()=>cancelled},{
-@@ -402 +478 @@
++   return runBatch({lane,chosen,attemptRecord,mode,output,identity,caseFingerprints,caseBehaviorFingerprints,sharedMobileChannels:sharedMobile.map(task=>task.transport),retry,receiptFor,read,save,hash,stopped:()=>cancelled},{
+@@ -402 +467 @@
 -  };let result;try{result=await (lane==='mobile'?perform():executeTask(lane,perform));return result;}catch(error){const blocked={environment:[{platform:lane,passed:false,reason:error.message}],rows:[],cleanup:[{platform:lane,passed:true,notStarted:true}]};const out=join(output,lane);mkdirSync(out,{recursive:true});save(join(out,'Platform-report.json'),blocked);report.environment.push(...blocked.environment);report.cleanup.push(...blocked.cleanup);}finally{
 +  };let result;try{result=await (lane==='mobile'?perform():executeTask(lane,perform));return result;}catch(error){const blocked={environment:[{platform:lane,passed:false,reason:error.message}],rows:[],cleanup:[{platform:lane,passed:false,reason:'Lane failed; inspect the retained host lease and owned resources'}]};const out=join(output,lane);mkdirSync(out,{recursive:true});save(join(out,'Platform-report.json'),blocked);report.environment.push(...blocked.environment);report.cleanup.push(...blocked.cleanup);}finally{
-@@ -422,2 +498,2 @@
+@@ -422,2 +487,2 @@
 -  finishAttempt(report,attemptRecord);delete report.activeAttempt;save(reportFile,report);
 -  console.log(JSON.stringify({output,status:report.status,counts:report.counts,durationMs:report.durationMs,complete:report.complete,executionComplete:report.executionComplete,problems:[...report.environment,...report.cleanup].filter(row=>!row.passed)},null,2));process.exitCode=report.complete?0:1;
 +  finishAttempt(report,attemptRecord);delete report.activeAttempt;Object.assign(report,runOutcome(report));save(reportFile,report);
 +  console.log(JSON.stringify(compactSummary(report,reportFile)));process.exitCode=(mode==='probe'?report.executionComplete:report.outcome==='passed')?0:1;
-@@ -431,0 +508,2 @@
+@@ -431,0 +497,2 @@
 +  const release=macDesktopReleases[row.version];
 +  const desktop=release?prepareDesktopHost(root,release):undefined;
-@@ -433 +511,2 @@
+@@ -433 +500,2 @@
 -  const exit=await command([process.execPath,join(root,row.driver),row.version],root,{SC_ROOT:root,SC_PRODUCT:resources.product,SC_OUTPUT:task,SC_PACKAGE:candidate,SC_PACKAGE_VERSION:candidateVersion},join(out,row.id+'.log'));
 +  const exit=await command([process.execPath,join(root,row.driver),row.version],root,{SC_ROOT:root,SC_PRODUCT:resources.product,SC_OUTPUT:task,SC_PACKAGE:candidate,SC_PACKAGE_VERSION:candidateVersion,...(desktop?{SC_DESKTOP_HOST:JSON.stringify(desktop)}:{})},join(out,row.id+'.log'));
 +  if(desktop)checkReleased(desktop.directory);
-@@ -436,2 +515,15 @@
+@@ -436,2 +504,15 @@
 -  save(join(out,row.id+'.json'),receipt);report.rows.push(receipt);report.cleanup.push({platform:'darwin',group:'remote',passed:result?.containerRemoved===true&&result?.hostExits?.every(value=>value.code===0),evidence});
 -  if(receipt.passed)await command([process.execPath,join(root,'cleanup-success.mjs'),task],root,{});
 +  const server=result?.sshServerCleanup;
@@ -914,7 +947,7 @@ diff --git a/run.mjs b/run.mjs
 +  }
 +  save(join(out,row.id+'.json'),receipt);report.rows.push(receipt);report.cleanup.push(cleanup);
 +  assert(cleanup.passed,receipt.reason);
-@@ -441,10 +533,11 @@
+@@ -441,10 +522,11 @@
 - const jobs=platform==='linux'?linuxJobs:selected.every(row=>row.channel==='web')?darwinJobs:1;
 - if(mode==='run'&&jobs>1&&selected.length>1&&!selected.some(row=>row.dependsOn?.length)){
 -  const queue=join(out,'claims');mkdirSync(queue,{recursive:true});
@@ -936,15 +969,15 @@ diff --git a/run.mjs b/run.mjs
 +  return leaseHosts(platform,rows.map(row=>row.version),()=>unixWorker(platform,directory,rows,report,undefined,ports[index]));
 + }));
 + const failure=settled.find(result=>result.status==='rejected');if(failure)throw failure.reason;
-@@ -460,0 +554 @@
+@@ -460,0 +543 @@
 + assert(!existsSync(join(out,'Storage.json'))||read(join(out,'Storage.json')).status!=='retained-export-failed','Inspect retained Linux storage before replay');
-@@ -465,2 +559,3 @@
+@@ -465,2 +548,3 @@
 - save(join(out,'Jobs.json'),{platform,queue,port,hosts,hostManifests,mode,candidate,candidateVersion,cases:selected,allowForeground,product:resources.product,cancelFile:join(output,'Cancel.request'),webNodeOverrides:resources.webNodeOverrides?.[platform]});
 - const worker=join(root,'worker.mjs');let volume,container;let argv=[process.execPath,worker,root,out];
 + save(join(out,'Jobs.json'),{platform,queue,port,hosts,hostManifests,desktopReleases:platform==='darwin'?macDesktopReleases:undefined,mode,candidate,candidateVersion,cases:selected,allowForeground,product:resources.product,cancelFile:join(output,'Cancel.request'),webNodeOverrides:resources.webNodeOverrides?.[platform]});
 + const worker=join(root,'worker.mjs');let pool,work;
 + let argv=[process.execPath,worker,root,out];
-@@ -468,13 +563,5 @@
+@@ -468,13 +552,5 @@
 -  assert.equal(execFileSync(resources.docker,['image','inspect',image,'--format','{{.Id}}'],{encoding:'utf8'}).trim(),image);
 -  const storage=queue?['--mount',`type=bind,source=${queue},target=${queue}`]:[];
 -  if(fixed?.kind==='volume')storage.push('--mount',`type=volume,source=${fixed.volume},target=/dsh-acceptance-hosts,readonly`);
@@ -963,16 +996,16 @@ diff --git a/run.mjs b/run.mjs
 +  work='/acceptance-work/'+createHash('sha256').update(out).digest('hex').slice(0,24);
 +  argv=[resources.docker,'exec','--env','SC_WORK_ROOT='+work,pool.name,'node',worker,root,out];
 +  save(join(out,'Storage.json'),{...pool,work,output:out,status:'reused-persistent-environment'});
-@@ -482 +568,0 @@
+@@ -482 +557,0 @@
 - if(volume)save(join(out,'Storage.json'),{volume,container,output:out,status:'running'});
-@@ -484 +569,0 @@
+@@ -484 +558,0 @@
 - if(volume)save(join(out,'Storage.json'),{volume,container,output:out,status:'awaiting-export'});
-@@ -486 +571,3 @@
+@@ -486 +560,3 @@
 - if(volume)try{exportVolume({root,resources,save,volume,container,out,selected,rows:r.rows})}catch(error){report.cleanup.push({platform,passed:false,reason:'Inspect retained Linux storage: '+join(out,'Storage.json')});throw error}
 + if(pool){
 +  exportPoolEvidence({pool,work,out,rows:r.rows,save,copy:([,source,staging])=>copyContainerEvidence({root,resources,source,staging})});
 + }
-@@ -490 +577,3 @@
+@@ -490 +566,3 @@
 - report.cleanup.push({platform,passed:(exit.code===0||interrupted||completedWithFailedCase)&&!exit.signal,interrupted,exit});
 + const cleaned=(exit.code===0||interrupted||completedWithFailedCase)&&!exit.signal;
 + report.cleanup.push({platform,passed:cleaned,interrupted,exit});
@@ -1087,7 +1120,7 @@ diff --git a/unified.test.mjs b/unified.test.mjs
 +});
 @@ -12 +37 @@
 - for(const name of ['run.mjs','run-batch.mjs','linux-storage.mjs','build-candidate.mjs','preflight.mjs','workflow.mjs','scheduler.mjs','reports.mjs','catalog.mjs','worker.mjs','desktop-package.mjs','cleanup-success.mjs','windows-queue.mjs','queue.mjs','events.mjs','timing.mjs'])cpSync(new URL(name,import.meta.url),join(root,name));
-+ for(const name of ['host-leases.mjs','linux-pool.mjs','summary.mjs','run.mjs','run-batch.mjs','linux-storage.mjs','build-candidate.mjs','preflight.mjs','workflow.mjs','scheduler.mjs','reports.mjs','catalog.mjs','browser-evidence.mjs','upstream-evidence.mjs','component-evidence.mjs','queue-evidence.mjs','component-inventory.py','component-sources.json','worker.mjs','desktop-package.mjs','desktop-host.mjs','cleanup-success.mjs','windows-queue.mjs','windows-inputs.mjs','queue.mjs','events.mjs','timing.mjs'])cpSync(new URL(name,import.meta.url),join(root,name));
++ for(const name of ['host-leases.mjs','linux-pool.mjs','summary.mjs','run.mjs','run-batch.mjs','receipt-reuse.mjs','candidate-content.py','linux-storage.mjs','build-candidate.mjs','preflight.mjs','workflow.mjs','scheduler.mjs','reports.mjs','catalog.mjs','browser-evidence.mjs','upstream-evidence.mjs','component-evidence.mjs','queue-evidence.mjs','component-inventory.py','component-sources.json','worker.mjs','desktop-package.mjs','desktop-host.mjs','cleanup-success.mjs','windows-queue.mjs','windows-inputs.mjs','queue.mjs','events.mjs','timing.mjs'])cpSync(new URL(name,import.meta.url),join(root,name));
 @@ -14 +39 @@
 - for(const name of ['ports.mjs','leases.mjs','queue.mjs','case-modules.mjs','phases.mjs'])cpSync(new URL('./mobile/'+name,import.meta.url),join(root,'mobile',name));
 + for(const name of ['host-identity.mjs','ports.mjs','leases.mjs','queue.mjs','case-modules.mjs','phases.mjs','shared-host.mjs','rpc.mjs'])cpSync(new URL('./mobile/'+name,import.meta.url),join(root,'mobile',name));
@@ -1284,7 +1317,7 @@ diff --git a/unified.test.mjs b/unified.test.mjs
 -  assert.match(result.stdout,/"complete": true/);assert.equal(f.calls().length,priorCalls+1);
 +  const onlyNext=join(f.directory,'only-next');const result=await execute(process.execPath,[join(f.root,'run.mjs'),'run','--candidate='+f.suite.candidate.path,'--source-evidence='+f.sourceEvidence,'--only=relay-reconnect','--output='+onlyNext,'--inherit-from='+output]);
 +  assert.match(result.stdout,/"complete":\s*true/);assert.equal(f.calls().length,priorCalls+1);
-@@ -595,0 +689,214 @@
+@@ -595,0 +689,272 @@
 +
 +
 +test('successful cases without source evidence return incomplete and do not restart on repeat',async()=>{
@@ -1499,6 +1532,64 @@ diff --git a/unified.test.mjs b/unified.test.mjs
 +  }finally{f.dispose()}
 + }
 +});
++
++function crossCandidateFixture(){
++ const f=fixture(),root=join(f.directory,'source/compatibility_package/dsh-super-code/acceptance');
++ cpSync(f.root,root,{recursive:true});
++ const suite={...f.suite,cases:[
++  {id:'settings',group:'settings',execution:'lifecycle',platform:'linux',channel:'web',version:'0.0.0-test',driver:'drivers/settings-unix.mjs'},
++  {id:'linux-web-0.0.0-test',group:'lifecycle',execution:'lifecycle',platform:'linux',channel:'web',version:'0.0.0-test',driver:'drivers/web-unix.mjs'}
++ ]};
++ writeFileSync(join(root,'Suite.json'),JSON.stringify(suite));
++ for(const driver of ['settings-unix.mjs','web-unix.mjs'])writeFileSync(join(root,'drivers',driver),'// entry fixture; no real host\n');
++ const resources=read(join(root,'Resources.json'));resources.browsers={linux:process.execPath};
++ resources.docker=join(f.directory,'fixture-docker');writeFileSync(join(root,'Resources.json'),JSON.stringify(resources));
++ writeFileSync(resources.docker,`#!${process.execPath}\nimport {spawnSync} from 'node:child_process';if(process.argv[2]==='ps')process.exit(0);const start=process.argv.findIndex(arg=>arg.endsWith('/worker.mjs'));if(start<0)process.exit(1);process.exit(spawnSync(process.execPath,process.argv.slice(start),{stdio:'inherit'}).status);\n`,{mode:0o700});
++ writeFileSync(join(root,'linux-pool.mjs'),"export function ensureLinuxPool(){return {name:'fixture',reused:true}}\nexport function exportPoolEvidence(){}\n");
++ writeFileSync(join(root,'worker.mjs'),`import {readFileSync,writeFileSync,mkdirSync,appendFileSync} from 'node:fs';import {join} from 'node:path';import {createHash} from 'node:crypto';const out=process.argv[3],jobs=JSON.parse(readFileSync(join(out,'Jobs.json')));const rows=jobs.cases.map(row=>{appendFileSync(${JSON.stringify(join(f.directory,'Calls.ndjson'))},JSON.stringify({kind:row.group})+'\\n');const directory=join(out,row.id);mkdirSync(directory);const evidence=join(directory,'Result.json');writeFileSync(evidence,JSON.stringify({passed:true,archiveSha256:createHash('sha256').update(readFileSync(jobs.candidate)).digest('hex'),checks:['Cold restart preserves both manual and Agent memory content, tokens and revisions'],hostExits:[1,2,3,4].map(boot=>({boot,code:0,portReleased:true}))}));return {id:row.id,passed:true,evidence}});writeFileSync(join(out,'Result.json'),JSON.stringify({environment:{passed:true},rows,finished:true}));\n`);
++ function candidate(name,metadata,code='same'){
++  const path=join(f.directory,name+'.tgz');execFileSync('python3',['-c',`import io,sys,tarfile,json
++with tarfile.open(sys.argv[1],'w:gz') as archive:
++ for name,data in [('package/package.json',json.dumps({'name':'dsh-super-code','version':'0.0.0-test'})),('package/index.js',sys.argv[3])]+([('package/.DS_Store','finder')] if sys.argv[2]=='yes' else []):
++  member=tarfile.TarInfo(name);body=data.encode();member.size=len(body);archive.addfile(member,io.BytesIO(body))`,path,metadata?'yes':'no',code]);
++  const source=join(f.directory,name+'-source.json'),report=read(f.sourceEvidence);report.candidateSha256=createHash('sha256').update(readFileSync(path)).digest('hex');writeFileSync(source,JSON.stringify(report));return {path,source,sha256:report.candidateSha256};
++ }
++ async function run(identity,name,ids,...options){
++  const output=join(f.directory,'.development',name);
++  try{return {code:0,output,...await execute(process.execPath,[join(root,'run.mjs'),'run','--candidate='+identity.path,'--source-evidence='+identity.source,'--only='+ids,'--output='+output,'--linux-hosts=bind',...options])}}
++  catch(error){return {code:error.code,output,stdout:error.stdout,stderr:error.stderr}}
++ }
++ return {...f,root,candidate,run};
++}
++
++test('unified entry shadows equivalent packages, inherits settings, verifies proof and repeats without dispatch',async()=>{
++ const f=crossCandidateFixture();try{
++  const old=f.candidate('old',true),current=f.candidate('current',false);
++  const baseline=await f.run(old,'baseline','settings');assert.equal(baseline.code,0,baseline.stderr);
++  const cold=await f.run(current,'cold','linux-web-0.0.0-test');assert.equal(cold.code,0,cold.stderr);
++  const options=['--inherit-from='+baseline.output,'--cold-load-from='+cold.output];
++  const shadow=await f.run(current,'shadow','settings',...options,'--shadow-inherit');assert.equal(shadow.code,0,shadow.stderr);
++  const shadowReport=read(join(shadow.output,'Report.json'));assert.equal(shadowReport.reuseDecisions[0].execution,'shadow');assert(!shadowReport.cases[0].inheritedFrom);
++  assert.equal(f.calls().length,3);
++  const reused=await f.run(current,'reused','settings',...options);assert.equal(reused.code,0,reused.stderr);
++  const path=join(reused.output,'Report.json'),before=readFileSync(path),report=read(path),receipt=report.cases[0];
++  assert.equal(report.reuseDecisions[0].mode,'equivalent-candidate');assert.equal(receipt.currentCandidate,current.sha256);assert.equal(receipt.testedCandidate,old.sha256);
++  assert.equal(receipt.behaviorFingerprint,report.caseBehaviorFingerprints.settings);assert.equal(f.calls().length,3);
++  const repeated=await f.run(current,'reused','settings',...options);assert.equal(repeated.code,0,repeated.stderr);assert(readFileSync(path).equals(before));assert.equal(f.calls().length,3);
++  const next=await f.run(current,'same-candidate','settings','--inherit-from='+reused.output);assert.equal(next.code,0,next.stderr);assert.equal(f.calls().length,3);
++  writeFileSync(join(cold.output,'linux/Platform-report.json'),'changed cleanup');
++  const invalid=await f.run(current,'reused','settings',...options);assert.equal(invalid.code,1);assert.match(invalid.stderr,/reuse proof changed/);assert.equal(f.calls().length,3);
++ }finally{f.dispose()}
++});
++
++test('unified entry executes changed content and never inherits lifecycle across packages',async()=>{
++ const f=crossCandidateFixture();try{
++  const old=f.candidate('old',true),changed=f.candidate('changed',false,'changed-code');
++  const baseline=await f.run(old,'baseline','settings,linux-web-0.0.0-test');assert.equal(baseline.code,0,baseline.stderr);
++  const result=await f.run(changed,'changed','settings,linux-web-0.0.0-test','--inherit-from='+baseline.output);assert.equal(result.code,0,result.stderr);
++  const report=read(join(result.output,'Report.json'));assert.equal(report.reuseDecisions[0].eligible,false);assert.equal(report.reuseDecisions[0].reason,'Candidate content changed');assert(report.cases.every(row=>!row.inheritedFrom));assert.equal(f.calls().length,4);
++ }finally{f.dispose()}
++});
 diff --git a/windows-queue.mjs b/windows-queue.mjs
 --- a/windows-queue.mjs
 +++ b/windows-queue.mjs
@@ -1618,14 +1709,12 @@ diff --git a/workflow.mjs b/workflow.mjs
 +
 @@ -109 +148 @@
 -  const shared = new Set(['run.mjs','run-batch.mjs','catalog.mjs','events.mjs','timing.mjs','scheduler.mjs','workflow.mjs','preflight.mjs']);
-+  const shared = new Set(['run.mjs','run-batch.mjs','host-leases.mjs','summary.mjs','catalog.mjs','events.mjs','timing.mjs','scheduler.mjs','workflow.mjs','preflight.mjs']);
-@@ -113,0 +153 @@
-+    if (name === 'candidate-content.py') return false; // Read-only comparison mode never dispatches a check.
-@@ -114,0 +155,3 @@
++  const shared = new Set(['run.mjs','run-batch.mjs','receipt-reuse.mjs','candidate-content.py','host-leases.mjs','summary.mjs','catalog.mjs','events.mjs','timing.mjs','scheduler.mjs','workflow.mjs','preflight.mjs']);
+@@ -114,0 +154,3 @@
 +    if (name === 'queue-evidence.mjs') return !!row.queueRequirements;
 +    if (name === 'upstream-evidence.mjs') return !!row.upstreamRequirements;
 +    if (['component-evidence.mjs','component-inventory.py','component-sources.json'].includes(name)) return !!row.componentsRequirements;
-@@ -117 +160,12 @@
+@@ -117 +159,12 @@
 -    if (row.execution === 'remote') return name.startsWith('remote/') || name === 'cleanup-success.mjs';
 +    if (row.execution === 'remote') return name.startsWith('remote/') || ['cleanup-success.mjs','desktop-host.mjs','desktop-package.mjs'].includes(name);
 +    if (row.execution === 'lifecycle') {
@@ -1639,7 +1728,7 @@ diff --git a/workflow.mjs b/workflow.mjs
 +      if (name === 'worker.mjs' || name === 'lifecycle-fixture.mjs') return row.platform !== 'win32';
 +      if (name === 'linux-pool.mjs' || name === 'export-volume.py') return row.platform === 'linux';
 +    }
-@@ -130,0 +185,16 @@
+@@ -130,0 +184,16 @@
 +
 +/** Reuse candidate-bound, hash-verified source results without dispatching a host. */
 +export function sourceRequirementEvidence(row, source) {
@@ -5784,24 +5873,25 @@ diff --git a/README.md b/README.md
 @@ -320 +49 @@
 -NEXT 手机验收还需隔离 `%APPDATA%/DSH NEXT/home`：官方应用在这里记录手工选择和上次使用的数据目录，单独设置 `DSH_HOME` 或 Electron `user-data-dir` 不会隔离这些记录。`mobile/next-location.mjs` 在本轮专用来宾中暂存原目录，创建本轮空的真实目录；NEXT 退出后核对目录身份，把本轮内容保存在同一卷的 `DSH NEXT/acceptance/<运行摘要>`，恢复原目录。官方应用拒绝向 junction 保存配置，因此这里不用链接。已有链接、所有权文件或未收尾的备份会阻止再次接管。回归已覆盖原文件原样恢复、原目录不存在及并发拒绝；实机证据见 `acceptance-five-minutes-20261201/REPORT-r17.md`。
 +## 接续与失败处理
-@@ -322 +51,6 @@
+@@ -322 +51,7 @@
 -Windows 静态休眠底盘可用 `--windows-resume-base=/静态缓存目录` 显式选择。`windows/resume.mjs` 核对只读磁盘和父盘身份、固定控制器摘要以及至少两次独立恢复、重复 SSH 和收尾证据；每轮仍创建独立差分盘。恢复使用固定虚拟网卡与 UTC，SSH 把本轮随机控制地址写入差分盘，再启动交互控制器。静态盘没有候选、连接器账号或验收会话。普通冷启动底盘继续作为默认。
 +- 相同输入且已有完整有效证据时，沿原输出目录运行即可返回结果，不启动环境。不要为续接会话重跑已通过的测试。
 +- 改动候选或执行输入时，使用新输出目录；`--inherit-from=/原结果目录` 只继承身份、相关输入、原证据及收尾均匹配的通过项。
++- 跨候选包沿用目前只开放已登记的 Linux Web 设置场景。新目录使用 `--inherit-from=<原运行目录> --cold-load-from=<当前包生命周期运行目录>`：两包实际归档须同版本且除非可执行普通 `.DS_Store` 外全部内容和属性相同；原/新源码检查、用例行为指纹、原证据和清理都须有效。同系统、同 DSH 版本的 `linux-web-<版本>` 生命周期必须用当前包新实跑，包含离线安装、四次正常退出和冷加载记忆断言，不能继承。首次启用或变更判断规则时，先加 `--shadow-inherit`，记录判断后仍实跑设置；确认结果后再启用沿用。其他组、行为变化或包内容不同的项继续实跑，旧报告缺行为指纹时不沿用。收据的 `currentCandidate` 是本轮包，`testedCandidate` 是实际受测包，`reuseProof` 保存内容比较、原报告、源码和当前包冷加载的摘要；后续沿用和空操作仍核对证据，原收据不改写。只有选择范围通过，不能扩写为全部系统或版本通过。
 +- 已知失败先诊断；修复后按范围使用 `--retry=<ID,...>`。前置条件确实变化时提供 `--resume-condition=/条件收据.json`，说明实际变化，不能只改时间戳来触发重复运行。
 +- `handoff` 只读原报告，按页返回原候选、失败、前提和证据路径。下一页同时传入返回的 `--offset=<nextOffset>` 与 `--snapshot=<snapshot>`；报告变化后从第一页重读。
 +- 缺终止收据、`Recovery.json`、`retained-export-failed` 或未确认退出时，先查本轮进程归属、端口和副作用。进程查询失败不等于没有进程，不自动删锁或回收共享资源。
 +- 环境前提未变时，不重复启动相同失败项。自动化连接、签名校验或进程查询失败，只能说明当前检查未成功；没有进一步证据时，不据此断言用户系统损坏或需要重装。
-@@ -324 +58 @@
+@@ -324 +59 @@
 -恢复实例暂占两个启动名额，避免 Windows 恢复与 Android 系统启动争抢资源。就绪后释放启动名额，其他阶段继续按统一调度执行。恢复后的 ACPI 电源按钮曾未触发关机，因此优先通过 SSH 执行 `shutdown.exe /s /t 0`，保留命令及进程退出收据；SSH不可用时仍请求ACPI并如实记录是否退出。两次独立恢复用了36.758秒和36.595秒；组合验收及负载限制以 `acceptance-five-minutes-20261201/PLAN.md` 的实际记录为准，不能由启动探针推定完整23项通过。
 +## 计时和 AI 用量
-@@ -326 +60 @@
+@@ -326 +61 @@
 -## 候选安装模板与功能副本
 +运行器负责调度、等待、保存原日志与收尾。AI 等待原执行句柄，只按需读取 `status`、`handoff` 和失败对应日志的有限范围。不要把全部历史正文、输入清单和资源目录树带入每轮对话。
-@@ -328 +62 @@
+@@ -328 +63 @@
 -四条手机通道共用 `mobile/installed-profile.mjs`：模板按候选 SHA-256、版本、宿主身份、平台、架构和准备实现寻址，保存在 `Resources.json.cache/installed-profiles`。首次缺少模板时使用官方 CLI 离线安装，只归档 `package.json` 与完整 `node_modules`；模板不启动服务，不含账号、会话、端口或工具夹具。发布前生成 SHA-256，后续复用先校验归档。Windows 模板导出到宿主，因此每轮差分盘销毁后仍可复用。
 +总耗时使用报告中的实际运行窗口；并行阶段耗时不能相加。镜像、规范安装、候选缓存、可写工作区分别计量，不能把共享镜像的名义大小相加当作磁盘增量。
-@@ -330 +64 @@
+@@ -330 +65 @@
 -功能用例解开归档得到各自可写的副本，不与模板或其他用例共享可写模块。绝对路径、Observer、模型夹具、OAuth 和会话在复制之后生成。NEXT 启动后仍调用官方插件接口核对候选版本、已安装且启用。`InstallationPreparation.json` / `ProfilePreparation.json` 记录模板身份、是否命中、原始安装耗时及本次复制耗时；首次准备计入整轮时间。Web/桌面/NEXT 安装、升级和卸载生命周期驱动继续执行真实安装。
 +产品仓库 `scripts/checks/usage.mjs` 按响应 ID 统计实际日志，区分输入、缓存、未缓存和输出，缺字段或来源不明保留不完整，价格未知保留未知。短输出字节数与空操作耗时不能代替完整验收 token 或费用。当前完整包仍约 57.52 MB，完整验收速度和成本目标仍未全部满足，具体以对应候选报告为准。
 diff --git a/README-history-20261205.md b/README-history-20261205.md
@@ -6605,6 +6695,12 @@ diff --git a/run-batch.mjs b/run-batch.mjs
 + const required=cases.filter(row=>missing.includes(row)||sharedMobileChannels.includes(row.channel??'go-ssh'));
 + for(const row of required)assert(!existsSync(receiptFor(row))||read(receiptFor(row)).passed||retry.includes(row.id),'Shared case requires explicit retry: '+row.id);
 + return required;
+@@ -25 +29 @@
+- const {out,attemptRecord,caseFingerprints,read,save,hash}=context;
++ const {out,attemptRecord,caseFingerprints,caseBehaviorFingerprints,identity,read,save,hash}=context;
+@@ -30 +34 @@
+-  save(file,{...row,attempt:attemptRecord.id,caseFingerprint:caseFingerprints[row.id],evidenceSha256});
++  save(file,{...row,attempt:attemptRecord.id,caseFingerprint:caseFingerprints[row.id],behaviorFingerprint:caseBehaviorFingerprints?.[row.id],currentCandidate:identity?.sha256,testedCandidate:identity?.sha256,evidenceSha256});
 diff --git a/candidate-content.py b/candidate-content.py
 new file mode 100644
 --- /dev/null
@@ -6800,4 +6896,216 @@ new file mode 100644
 + const output=join(f.directory,'existing.json');writeFileSync(output,'preserve');
 + assert.throws(()=>f.compare(previous,current,['--output',output]),/FileExistsError/);
 + assert.equal(readFileSync(output,'utf8'),'preserve');
++});
+diff --git a/receipt-reuse.mjs b/receipt-reuse.mjs
+new file mode 100644
+--- /dev/null
++++ b/receipt-reuse.mjs
+@@ -0,0 +1,111 @@
++import assert from 'node:assert/strict';
++import {existsSync,readFileSync,mkdirSync} from 'node:fs';
++import {join,resolve} from 'node:path';
++import {createHash} from 'node:crypto';
++import {execFileSync} from 'node:child_process';
++import {assertPreviousAttemptClosed,healthyEvidence,healthyWindowsEvidence} from './reports.mjs';
++import {readSourceEvidence} from './workflow.mjs';
++
++const read=file=>JSON.parse(readFileSync(file));
++const hash=file=>createHash('sha256').update(readFileSync(file)).digest('hex');
++const laneFor=row=>row.execution==='lifecycle'?row.platform:row.execution;
++function closedReport(directory){
++ const report=read(join(directory,'Report.json'));
++ assert.equal(report.mode,'run','Only functional runs may supply inherited evidence');
++ assertPreviousAttemptClosed(report);
++ assert(!report.activeAttempt&&report.finishedAt,'Inherited source has not finished');
++ return report;
++}
++function successfulReceipt(report,row,fingerprint,directory){
++ const receipt=report.cases.find(value=>value.id===row.id&&value.status==='passed');
++ if(!receipt)return;
++ assert.equal(receipt.passed,true,'Inherited receipt is not passed: '+row.id);
++ assert.equal(receipt.caseFingerprint,fingerprint,'Inherited receipt fingerprint differs: '+row.id);
++ if(!healthyEvidence(read(join(directory,laneFor(row),'Platform-report.json')),row)||!healthyWindowsEvidence(report,row))return;
++ assert(receipt.evidenceSha256&&hash(receipt.evidence)===receipt.evidenceSha256,'Inherited evidence changed: '+row.id);
++ verifyReuseProof(receipt);
++ return receipt;
++}
++export function verifyReuseProof(receipt,seen=new Set()){
++ const proof=receipt.reuseProof;if(!proof)return;
++ assert(!seen.has(proof.origin.report),'Circular cross-candidate reuse proof');
++ seen.add(proof.origin.report);
++ for(const [path,sha256] of [[proof.comparison.report,proof.comparison.sha256],[proof.coldLoad.report,proof.coldLoad.reportSha256],[proof.coldLoad.evidence,proof.coldLoad.evidenceSha256],[proof.coldLoad.platform,proof.coldLoad.platformSha256],[proof.origin.report,proof.origin.reportSha256],[proof.origin.platform,proof.origin.platformSha256],[proof.originalSource.path,proof.originalSource.sha256],[proof.currentSource.path,proof.currentSource.sha256]])
++  assert.equal(hash(path),sha256,'Cross-candidate reuse proof changed: '+path);
++ const origin=read(proof.origin.report),comparison=read(proof.comparison.report);
++ const original=origin.cases.find(row=>row.id===receipt.id&&row.status==='passed');
++ assert(original&&original.evidence===receipt.evidence&&original.evidenceSha256===receipt.evidenceSha256,'Cross-candidate origin receipt differs');
++ assert.equal(receipt.testedCandidate,original.testedCandidate??origin.candidate.sha256,'Cross-candidate tested identity differs');
++ assert(comparison.equivalentContent&&comparison.previous.sha256===origin.candidate.sha256&&comparison.current.sha256===receipt.currentCandidate,'Cross-candidate comparison identity differs');
++ assert.equal(read(proof.coldLoad.report).candidate.sha256,receipt.currentCandidate,'Cross-candidate cold-load identity differs');
++ readSourceEvidence(proof.originalSource.path,origin.candidate);
++ readSourceEvidence(proof.currentSource.path,{sha256:receipt.currentCandidate});
++ verifyReuseProof(original,seen);
++}
++function validateColdLoad(directory,row,context){
++ assert(directory,'Cross-candidate settings reuse requires --cold-load-from');
++ const report=closedReport(directory),definition=context.coldCase(row);
++ assert(definition,'No supported lifecycle case for cross-candidate reuse');
++ assert.equal(report.candidate?.sha256,context.identity.sha256,'Cold-load candidate differs');
++ const fingerprint=context.caseIdentity(definition).fingerprint;
++ assert.equal(report.caseFingerprints?.[definition.id],fingerprint,'Cold-load inputs changed');
++ const receipt=successfulReceipt(report,definition,fingerprint,directory);
++ assert(receipt&&!receipt.inheritedFrom,'Provide a fresh current-candidate lifecycle receipt');
++ const evidence=read(receipt.evidence);
++ assert(evidence.passed&&evidence.archiveSha256===context.identity.sha256,'Cold-load archive differs');
++ assert(evidence.hostExits?.length===4&&evidence.hostExits.every((row,index)=>row.boot===index+1&&row.code===0&&!row.signal&&!row.forced&&row.portReleased),'Cold-load exits incomplete');
++ assert(evidence.checks?.includes('Cold restart preserves both manual and Agent memory content, tokens and revisions'),'Cold-load assertion missing');
++ const platform=join(directory,'linux','Platform-report.json');
++ return {platform,platformSha256:hash(platform),report:join(directory,'Report.json'),reportSha256:hash(join(directory,'Report.json')),id:definition.id,evidence:receipt.evidence,evidenceSha256:receipt.evidenceSha256};
++}
++function validateSource(report){
++ const source=report.workflow?.source;
++ assert.equal(source?.status,'passed','Cross-candidate source evidence missing');
++ const verified=readSourceEvidence(source.path,report.candidate);
++ assert.equal(verified.sha256,source.sha256,'Cross-candidate source evidence changed');
++ return {path:verified.path,sha256:verified.sha256};
++}
++
++/** Cross-package reuse is initially enabled only for registered Linux settings scenarios. */
++export function inheritPassed(context){
++ const {output,cases,identity,caseFingerprints,caseBehaviorFingerprints,receiptFor,save,sourceEvidence,coldLoadFrom,shadow}=context;
++ const decisions=[],comparisons=new Map();
++ for(const previousOutput of context.previousOutputs){
++  const directory=resolve(previousOutput);assert(directory!==output,'Cannot inherit the current output');
++  const previous=closedReport(directory);
++  for(const row of cases){
++   if(existsSync(receiptFor(row)))continue;
++   const exact=previous.caseFingerprints?.[row.id]===caseFingerprints[row.id];
++   const cross=!exact&&previous.candidate?.sha256!==identity.sha256;
++   const eligible=cross&&row.execution==='lifecycle'&&row.platform==='linux'&&row.channel==='web'&&row.group==='settings'&&row.driver==='drivers/settings-unix.mjs';
++   if(!exact&&(!eligible||previous.caseBehaviorFingerprints?.[row.id]!==caseBehaviorFingerprints[row.id]))continue;
++   const receipt=successfulReceipt(previous,row,previous.caseFingerprints[row.id],directory);if(!receipt)continue;
++   let proof;
++   if(exact)assert.equal(previous.candidate?.sha256,identity.sha256,'Inherited candidate differs: '+row.id);
++   if(cross){
++    assert.equal(receipt.behaviorFingerprint,caseBehaviorFingerprints[row.id],'Inherited behavior fingerprint differs: '+row.id);
++    assert.equal(sourceEvidence?.status,'passed','Current source evidence missing');
++    const originalSource=validateSource(previous);
++    const currentSource=validateSource({candidate:identity,workflow:{source:sourceEvidence}});
++    assert.equal(hash(previous.candidate.path),previous.candidate.sha256,'Original candidate changed');
++    if(!comparisons.has(previous.candidate.sha256)){
++     const comparisonFile=join(output,context.attemptId+'-Content-'+previous.candidate.sha256+'.json');
++     const summary=JSON.parse(execFileSync('python3',[new URL('./candidate-content.py',import.meta.url).pathname,'--previous',previous.candidate.path,'--previous-sha',previous.candidate.sha256,'--current',identity.path,'--current-sha',identity.sha256,'--output',comparisonFile],{encoding:'utf8'}));
++     comparisons.set(previous.candidate.sha256,{...summary,sha256:hash(comparisonFile)});
++    }
++    const comparison=comparisons.get(previous.candidate.sha256);
++    if(!comparison.equivalentContent){decisions.push({id:row.id,eligible:false,reason:'Candidate content changed',comparison});continue;}
++    const originReport=join(directory,'Report.json'),originPlatform=join(directory,laneFor(row),'Platform-report.json');
++    proof={comparison,coldLoad:validateColdLoad(coldLoadFrom,row,context),originalSource,currentSource,origin:{report:originReport,reportSha256:hash(originReport),platform:originPlatform,platformSha256:hash(originPlatform)}};
++   }
++   const decision={id:row.id,eligible:true,mode:cross?'equivalent-candidate':'same-candidate',source:directory,execution:shadow?'shadow':'inherited',...(proof?{proof}:{})};
++   decisions.push(decision);
++   if(shadow)continue;
++   mkdirSync(join(output,laneFor(row)),{recursive:true});
++   const {history,...evidence}=receipt;
++   save(receiptFor(row),{...evidence,caseFingerprint:caseFingerprints[row.id],behaviorFingerprint:caseBehaviorFingerprints[row.id],
++    currentCandidate:identity.sha256,testedCandidate:receipt.testedCandidate??previous.candidate.sha256,inheritedFrom:directory,...(proof?{reuseProof:proof}:{})});
++  }
++ }
++ return decisions;
++}
+diff --git a/receipt-reuse.test.mjs b/receipt-reuse.test.mjs
+new file mode 100644
+--- /dev/null
++++ b/receipt-reuse.test.mjs
+@@ -0,0 +1,91 @@
++import assert from 'node:assert/strict';
++import test from 'node:test';
++import {mkdtempSync,mkdirSync,readFileSync,writeFileSync,existsSync,rmSync} from 'node:fs';
++import {tmpdir} from 'node:os';
++import {join} from 'node:path';
++import {execFileSync} from 'node:child_process';
++import {createHash} from 'node:crypto';
++import {inheritPassed,verifyReuseProof} from './receipt-reuse.mjs';
++
++const hash=file=>createHash('sha256').update(readFileSync(file)).digest('hex');
++const read=file=>JSON.parse(readFileSync(file));
++const save=(file,value)=>writeFileSync(file,JSON.stringify(value));
++function fixture(t){
++ const root=mkdtempSync(join(tmpdir(),'receipt-equivalence-'));
++ t.after(()=>rmSync(root,{recursive:true,force:true}));
++ const row={id:'settings',platform:'linux',version:'test',channel:'web',group:'settings',execution:'lifecycle',driver:'drivers/settings-unix.mjs'};
++ const lifecycle={id:'linux-web-test',platform:'linux',version:'test',channel:'web',group:'lifecycle',execution:'lifecycle',driver:'drivers/web-unix.mjs'};
++ function candidate(name,metadata,code='export const value=42;'){
++  const path=join(root,name+'.tgz');
++  execFileSync('python3',['-c',`import io,sys,tarfile,json
++with tarfile.open(sys.argv[1],'w:gz') as archive:
++ for name,data in [('package/package.json',json.dumps({'name':'dsh-super-code','version':'0.5.0'})),('package/index.js',sys.argv[3])]+([('package/.DS_Store','finder')] if sys.argv[2]=='yes' else []):
++  member=tarfile.TarInfo(name);body=data.encode();member.size=len(body);member.mode=0o644;archive.addfile(member,io.BytesIO(body))
++`,path,metadata?'yes':'no',code]);return {path,sha256:hash(path),version:'0.5.0'};
++ }
++ const old=candidate('old',true),current=candidate('current',false);
++ function source(identity,label){
++  const log=join(root,label+'.log'),path=join(root,label+'.json');writeFileSync(log,'source checks');
++  save(path,{candidateSha256:identity.sha256,checks:['test','typecheck','build','pack:check'].map(action=>({action,passed:true,evidence:log,sha256:hash(log)}))});
++  return {status:'passed',path,sha256:hash(path)};
++ }
++ const oldSource=source(old,'old-source'),sourceEvidence=source(current,'new-source');
++ function run(name,identity,definition,fingerprint,behaviorFingerprint,sourceRecord){
++  const directory=join(root,name);mkdirSync(join(directory,'linux'),{recursive:true});
++  const evidence=join(directory,'Actual.json');
++  save(evidence,{passed:true,archiveSha256:identity.sha256,checks:['Cold restart preserves both manual and Agent memory content, tokens and revisions'],hostExits:[1,2,3,4].map(boot=>({boot,code:0,signal:null,forced:false,portReleased:true}))});
++  const receipt={...definition,status:'passed',passed:true,caseFingerprint:fingerprint,behaviorFingerprint,evidence,evidenceSha256:hash(evidence)};
++  save(join(directory,'linux/Platform-report.json'),{environment:[{passed:true}],cleanup:[{passed:true}],rows:[receipt]});
++  save(join(directory,'Report.json'),{mode:'run',finishedAt:'2026-12-06T00:00:00Z',candidate:identity,workflow:{source:sourceRecord},cases:[receipt],caseFingerprints:{[definition.id]:fingerprint},caseBehaviorFingerprints:{[definition.id]:behaviorFingerprint}});
++  return directory;
++ }
++ const previous=run('old-run',old,row,'old-fingerprint','same-behavior',oldSource);
++ const cold=run('cold',current,lifecycle,'cold-fingerprint','cold-behavior',sourceEvidence);
++ const output=join(root,'output');mkdirSync(output);
++ const context={output,cases:[row],identity:current,caseFingerprints:{settings:'new-fingerprint'},caseBehaviorFingerprints:{settings:'same-behavior'},receiptFor:item=>join(output,'linux',item.id+'.json'),save,sourceEvidence,coldLoadFrom:cold,shadow:false,previousOutputs:[previous],attemptId:'attempt',coldCase:()=>lifecycle,caseIdentity:()=>({fingerprint:'cold-fingerprint'})};
++ return {root,row,lifecycle,old,current,previous,cold,context,candidate,sourceEvidence};
++}
++test('equivalent candidate inherits settings but retains actual tested identity and original evidence',t=>{
++ const f=fixture(t),before=hash(join(f.previous,'Report.json'));
++ const decisions=inheritPassed(f.context),receipt=read(f.context.receiptFor(f.row));
++ assert.equal(decisions[0].mode,'equivalent-candidate');assert.equal(receipt.currentCandidate,f.current.sha256);assert.equal(receipt.testedCandidate,f.old.sha256);
++ assert.equal(receipt.caseFingerprint,'new-fingerprint');assert.equal(receipt.evidence,read(join(f.previous,'Report.json')).cases[0].evidence);
++ assert.equal(hash(join(f.previous,'Report.json')),before);verifyReuseProof(receipt);
++ writeFileSync(receipt.reuseProof.coldLoad.evidence,'changed');assert.throws(()=>verifyReuseProof(receipt),/reuse proof changed/);
++});
++test('shadow records eligibility but leaves the scenario pending for actual execution',t=>{
++ const f=fixture(t);const result=inheritPassed({...f.context,shadow:true});assert.equal(result[0].execution,'shadow');assert.equal(result[0].eligible,true);assert(!existsSync(f.context.receiptFor(f.row)));
++});
++test('content change falls back to execution and never writes an inherited pass',t=>{
++ const f=fixture(t);const changed=f.candidate('different',false,'export const value=0;');
++ const source=read(f.sourceEvidence.path);source.candidateSha256=changed.sha256;save(f.sourceEvidence.path,source);f.sourceEvidence.sha256=hash(f.sourceEvidence.path);
++ const result=inheritPassed({...f.context,identity:changed});assert.equal(result[0].eligible,false);assert.equal(result[0].reason,'Candidate content changed');assert(!existsSync(f.context.receiptFor(f.row)));
++});
++test('changed case dependencies and unsupported groups cannot inherit across candidates',t=>{
++ const f=fixture(t);assert.deepEqual(inheritPassed({...f.context,caseBehaviorFingerprints:{settings:'changed'}}),[]);
++ for(const change of [{group:'lifecycle'},{platform:'win32'},{channel:'desktop-latest'},{driver:'unknown.mjs'},{execution:'mobile'}])assert.deepEqual(inheritPassed({...f.context,cases:[{...f.row,...change}]}),[]);
++});
++for(const [name,mutate,message] of [
++ ['missing cold load',f=>{f.context.coldLoadFrom=undefined},/requires --cold-load-from/],
++ ['wrong cold package',f=>{const p=join(f.cold,'Report.json'),d=read(p);d.candidate=f.old;save(p,d)},/Cold-load candidate differs/],
++ ['changed cold inputs',f=>{f.context.caseIdentity=()=>({fingerprint:'different'})},/Cold-load inputs changed/],
++ ['inherited cold load',f=>{const p=join(f.cold,'Report.json'),d=read(p);d.cases[0].inheritedFrom='other';save(p,d)},/fresh current-candidate/],
++ ['incomplete exits',f=>{const p=join(f.cold,'Report.json'),d=read(p),file=d.cases[0].evidence,b=read(file);b.hostExits.pop();save(file,b);d.cases[0].evidenceSha256=hash(file);save(p,d)},/Cold-load exits incomplete/],
++ ['failed cleanup',f=>{const p=join(f.cold,'linux/Platform-report.json'),d=read(p);d.cleanup[0].passed=false;save(p,d)},/fresh current-candidate/],
++ ['changed old source',f=>writeFileSync(read(join(f.previous,'Report.json')).workflow.source.path,'{}'),/Source evidence candidate differs/],
++ ['changed behavior receipt',f=>{const p=join(f.previous,'Report.json'),d=read(p);d.cases[0].behaviorFingerprint='different';save(p,d)},/behavior fingerprint differs/],
++ ['changed original archive',f=>writeFileSync(f.old.path,'changed'),/Original candidate changed/],
++])test('cross-candidate reuse rejects '+name,t=>{
++ const f=fixture(t);mutate(f);assert.throws(()=>inheritPassed(f.context),message);assert(!existsSync(f.context.receiptFor(f.row)));
++});
++
++for(const field of ['cold-cleanup','origin-report','origin-cleanup','source-log'])test('completed reuse detects changed '+field,t=>{
++ const f=fixture(t);inheritPassed(f.context);const receipt=read(f.context.receiptFor(f.row));
++ const target={
++  'cold-cleanup':join(f.cold,'linux/Platform-report.json'),
++  'origin-report':join(f.previous,'Report.json'),
++  'origin-cleanup':join(f.previous,'linux/Platform-report.json'),
++  'source-log':read(f.sourceEvidence.path).checks[0].evidence
++ }[field];writeFileSync(target,'changed');
++ assert.throws(()=>verifyReuseProof(receipt),/reuse proof changed|Source check evidence changed/);
 +});

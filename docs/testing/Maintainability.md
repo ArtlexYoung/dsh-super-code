@@ -67,7 +67,7 @@ Windows输入分别保存：候选tgz使用完整包SHA作为名称，脚本使�
 
 在新输出目录追加 `--inherit-from=/原运行目录` 可以沿用已通过的宿主结果。运行器逐项核对候选、用例输入、原始证据摘要及环境清理。源码检查的 `--previous` 接收报告文件，宿主验收的 `--inherit-from` 接收运行目录。
 
-跨包前置调查使用统一入口 `compare-candidates`，核对实际归档内容和属性，不启动环境。输出内容等价不代表允许沿用宿主结果；目前仍要求同候选继承。命令、真实候选比对与剩余条件见[候选内容核对](Maintainability-candidate-content.md)。
+跨包前置调查使用统一入口 `compare-candidates`，核对实际归档内容和属性，不启动环境。输出内容等价本身不授予沿用资格；完成源码绑定、当前包生命周期与影子验证后，已登记 Linux Web 设置场景可受限跨包沿用。其他组继续要求同候选。比较命令见[候选内容核对](Maintainability-candidate-content.md)，门槛、实测和范围见[跨候选设置验收](Maintainability-cross-candidate.md)。
 
 同时选择普通 Go SSH 和 Relay 场景时，两通道共用一个官方 rc.5 进程、profile 和版本锁，独立保存会话与事件；队列负责最后的正常退出和安装副本回收。冷启动、精简及中断专项保留原流程。已完成的功能证据、首轮收尾失败和两项补验分别见[共享手机宿主记录](Maintainability-shared-mobile-host.md)。
 

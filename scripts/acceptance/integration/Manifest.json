@@ -47,16 +47,16 @@
     {
       "path": "mobile/host-pool.mjs",
       "before": null,
-      "after": "646d52b0ec2492aa28c3931555cba53b8f1be6a386f4d53359f8e6375bf9153e",
+      "after": "c3f7df63a9f66ba03e0c5e051b0fb8c4c1df8ce0549d30f8585f7b7b8cd30455",
       "beforeLines": 0,
-      "afterLines": 38
+      "afterLines": 48
     },
     {
       "path": "mobile/host-service-linux.mjs",
       "before": "1588ccf1516578ac8253d50cbed790acc8a4d6e9d20c4445cdd94bfdf42c9f90",
-      "after": "5aca2cab93ee889df3aec2b9108a92f6a8cbf32620c0c1893edfad3aa4282175",
+      "after": "345cd0f3ccaf5e3884d8608e39e701978fc8e9aab50d134252d628548fdd4225",
       "beforeLines": 101,
-      "afterLines": 111
+      "afterLines": 116
     },
     {
       "path": "mobile/host-service.mjs",
@@ -403,15 +403,15 @@
       "path": "mobile/installation-retirement.py",
       "before": null,
       "beforeLines": 0,
-      "after": "22361748651b02358590ca9d739beb1c3b26301c3e0f217657c33d4bf9e639c5",
-      "afterLines": 271
+      "after": "d91500c09987f6cc75347ef6f3dcf5de78e6be80453e292fce0576a8b411f836",
+      "afterLines": 301
     },
     {
       "path": "mobile/installation-retirement.test.py",
       "before": null,
       "beforeLines": 0,
-      "after": "3d0e36d48a21d676a03f2ea72e5624219ce2eec8b3e419d9428be5c160a88bd7",
-      "afterLines": 230
+      "after": "12f8ad50e9742a103c9cc20068442be42b9210805db77fde38db36e147de120a",
+      "afterLines": 255
     },
     {
       "path": "mobile/retirement-runner.test.mjs",
@@ -748,6 +748,27 @@
       "after": "8ececf68212559e15b9aa64bd345269796cab6874a8bed4ff027fc7f721d0cc1",
       "beforeLines": 0,
       "afterLines": 109
+    },
+    {
+      "path": "mobile/active-profile.mjs",
+      "before": null,
+      "after": "21cbeebf8068542a24e6ed948d7d5cfa3084d4e26ee6902e823e68e0c92db9c3",
+      "beforeLines": 0,
+      "afterLines": 169
+    },
+    {
+      "path": "mobile/active-profile.test.mjs",
+      "before": null,
+      "after": "6e167ae315677a7bc1ce9aacc68022d21566a1e3b935da516f7ff4a70db779a1",
+      "beforeLines": 0,
+      "afterLines": 126
+    },
+    {
+      "path": "mobile/host-pool.test.mjs",
+      "before": null,
+      "after": "d4bc59c49d49662e16e08675ecbb1d65fd6391d64f2028a1cacc7b2ed8e746d7",
+      "beforeLines": 0,
+      "afterLines": 23
     }
   ],
   "baseNote": "mobile/queue.mjs base reconstructed from saved snapshot by reversing the documented initial lease hook"

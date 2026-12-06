@@ -478,11 +478,13 @@ diff --git a/mobile/host-pool.mjs b/mobile/host-pool.mjs
 new file mode 100644
 --- /dev/null
 +++ b/mobile/host-pool.mjs
-@@ -0,0 +1,38 @@
+@@ -0,0 +1,48 @@
 +import assert from 'node:assert/strict';
 +import { execFile } from 'node:child_process';
 +import { promisify } from 'node:util';
-+import { readFile, writeFile, mkdir } from 'node:fs/promises';
++import { readFile, writeFile, mkdir, readdir } from 'node:fs/promises';
++import { existsSync } from 'node:fs';
++import { mobileHostVersion } from './host-identity.mjs';
 +import { join } from 'node:path';
 +import { createHash } from 'node:crypto';
 +const execute=promisify(execFile);
@@ -490,6 +492,14 @@ new file mode 100644
 +export async function mobilePool({base,root,resources,runtime}) {
 + const docker=async args=>(await execute(resources.docker??'docker',args,{maxBuffer:4*1024*1024})).stdout.trim();
 + assert(runtime.nativeHostVolume,'Mobile reuse requires the registered canonical host volume');
++ const active=join(resources.cache,'installed-profiles/active');
++ if(existsSync(active)){
++  const version=mobileHostVersion(runtime.transport,resources);
++  for(const architecture of (await readdir(active)).filter(name=>name.startsWith('linux-'))){
++   const lease=join(active,architecture,version,'Lease.json');
++   assert(!existsSync(lease),'Active installation needs verified recovery before starting the pool: '+lease);
++  }
++ }
 + const identity={image:resources.linuxImage,hosts:runtime.nativeHostVolume,base,pnpm:resources.pnpm,sshPort:runtime.sshPort,hostPort:runtime.hostPort};
 + const digest=createHash('sha256').update(JSON.stringify(identity)).digest('hex'),name='dsh-mobile-pool-'+digest.slice(0,16);
 + const found=await docker(['ps','-a','--filter','name=^/'+name+'$','--format','{{.ID}}']);
@@ -528,17 +538,18 @@ diff --git a/mobile/host-service-linux.mjs b/mobile/host-service-linux.mjs
 +import {mkdir,readFile,writeFile,readdir,symlink,open,rename,realpath} from 'node:fs/promises';
 @@ -11 +13 @@
 -import {installedProfileRecipe, prepareInstalledProfile, copyInstalledProfile} from './installed-profile.mjs';
-+import {copyInstalledProfile} from './installed-profile.mjs';
-@@ -15,0 +18,3 @@
++import {acquireActiveProfile} from './active-profile.mjs';
+@@ -15,0 +18,4 @@
 +const serviceIdentity={pid:process.pid,taskRoot:await realpath(root)};
 +await writeFile(join(root,'HostService.json'),JSON.stringify(serviceIdentity));
 +let restarting,stopping=false,compactObserver;
-@@ -26,2 +31,2 @@
++const activeInstallations=[];
+@@ -26,2 +32,2 @@
 - const version=transport==='aa'?'0.2.2-rc.3':'0.2.2-rc.5';
 - const original=transport==='aa'?settings.channels.aa.host:hosts[version];
 + const version=mobileHostVersion(transport,resources);
 + const original=hosts[version];
-@@ -41,12 +46,3 @@
+@@ -41,13 +47,6 @@
 - const template=await measure('candidate-template',async()=>prepareInstalledProfile({cache:'/installed-profiles',
 -  identity:{recipe:installedProfileRecipe,installer:createHash('sha256').update(await readFile(new URL(import.meta.url))).digest('hex'),
 -   candidate:{sha256:candidate.sha256,version:candidate.version},host:version,hostManifest:createHash('sha256').update(await readFile(join(host,'package.json'))).digest('hex'),image:resources.linuxImage,platform:process.platform,arch:process.arch,profile:'web'},
@@ -551,49 +562,55 @@ diff --git a/mobile/host-service-linux.mjs b/mobile/host-service-linux.mjs
 -   await writeFile(join(staging,'Install.log'),installLog);await writeFile(join(task,'Install.log'),installLog);assert.equal(installCode,0,'Official CLI installation failed');
 -   return {method:'official-web-cli',durationMs:performance.now()-started,version:candidate.version};
 -  }}));
+- const preparation=await measure('candidate-copy',()=>copyInstalledProfile(template,profile,candidate.path));
 + const template=await measure('candidate-template',()=>prepareLinuxInstalledProfile({cache:'/installed-profiles',
 +  host,version,candidate,image:resources.linuxImage,logDirectory:task,
 +  ...(transport==='aa'?{bridgeHost:settings.channels.aa.host,bridgeIdentity:runtime.bridgeIdentity}:{})}));
-@@ -60 +56,2 @@
++ const active=await measure('candidate-active',()=>acquireActiveProfile({cache:'/installed-profiles/active',template,host,profile,ownerRoot:root,candidatePath:candidate.path}));
++ activeInstallations.push(active);
++ const preparation=active.preparation;
+@@ -60 +59,2 @@
 - const observer=join(profile,'Observer.mjs');await writeFile(observer,`import{captureEvents}from${JSON.stringify(new URL('../events.mjs',import.meta.url).href)};import{writeFileSync,appendFileSync}from'node:fs';export const inject=['sessions'];export function apply(ctx){captureEvents(ctx,${JSON.stringify(task)});const save=message=>appendFileSync(${JSON.stringify(task+'/RuntimeLog.ndjson')},JSON.stringify(message,(key,value)=>/token|password|secret|cookie|privateKey/i.test(key)?'REDACTED':value instanceof Error?{name:value.name,message:value.message,stack:value.stack}:value)+'\\n');for(const message of ctx.logger.buffer??[])save(message);ctx.logger.exporter({export:save});}`);
 + const eventDirectory=runtime.sharedChannels?`session=>${JSON.stringify(runtime.sharedChannels.map(directory=>join(directory,'phone-a')))}.find(directory=>session.header.cwd===directory+'/workspace')??${JSON.stringify(task)}`:JSON.stringify(task);
 + const observer=join(profile,'Observer.mjs');await writeFile(observer,`import{captureEvents}from${JSON.stringify(new URL('../events.mjs',import.meta.url).href)};import{writeFileSync,appendFileSync}from'node:fs';export const inject=['sessions'];export function apply(ctx){captureEvents(ctx,${eventDirectory});const save=message=>appendFileSync(${JSON.stringify(task+'/RuntimeLog.ndjson')},JSON.stringify(message,(key,value)=>/token|password|secret|cookie|privateKey/i.test(key)?'REDACTED':value instanceof Error?{name:value.name,message:value.message,stack:value.stack}:value)+'\\n');for(const message of ctx.logger.buffer??[])save(message);ctx.logger.exporter({export:save});}`);
-@@ -62 +59 @@
+@@ -62 +62 @@
 - await writeFile(join(profile,'cordis.patch.yml'),JSON.stringify([{insert:[{id:'mobile-observer',name:pathToFileURL(observer).href},{id:'phone-fixture',name:pathToFileURL(fixture).href}]},{id:'agent-default-model',config:model.selected},{id:'session-telemetry-otel',disabled:true},...(transport==='relay'?[{id:'ds-harness-remote',config:{enabled:true,role:'host',serverUrl:'http://'+relayAddress+':'+relayPort,codex:{enabled:false}}}]:[])]));
 + await writeFile(join(profile,'cordis.patch.yml'),JSON.stringify([{insert:[{id:'mobile-observer',name:pathToFileURL(observer).href},{id:'phone-fixture',name:pathToFileURL(fixture).href}]},{id:'agent-default-model',config:model.selected},{id:'session-telemetry-otel',disabled:true},...(transport==='relay'?[{id:'ds-harness-remote',...(runtime.sharedChannels?{disabled:true}:{}),config:{enabled:true,role:'host',serverUrl:'http://'+relayAddress+':'+relayPort,codex:{enabled:false}}}]:[])]));
-@@ -66,2 +63,2 @@
+@@ -66,2 +66,2 @@
 -  const child = spawn('node',[req.resolve('@deepseek-ai/dsh/lib/bin.js'),'--profile','web','--no-open','--host','127.0.0.1','--port',String(port)],{
 -   cwd:join(task,'workspace'),env:{...process.env,DSH_HOME:join(task,'home'),DSH_AGENTS_HOME:join(task,'agents'),NODE_PATH:join(host,'node_modules')},stdio:['ignore',log.fd,log.fd],
 +  const child = spawn('node',[...(runtime.compactHistory?['--inspect=127.0.0.1:0']:[]),req.resolve('@deepseek-ai/dsh/lib/bin.js'),'--profile','web','--no-open','--host','127.0.0.1','--port',String(port)],{
 +   cwd:join(task,'workspace'),env:{...process.env,...(runtime.sharedChannels?{SC_PHONE_SESSION_TASK:'1'}:{}),DSH_HOME:join(task,'home'),DSH_AGENTS_HOME:join(task,'agents'),NODE_PATH:join(host,'node_modules')},stdio:['ignore',log.fd,log.fd],
-@@ -74,0 +72,5 @@
+@@ -74,0 +75,5 @@
 + if(runtime.compactHistory){
 +  assert.equal(transport,'relay');const log=await open(join(root,'Compact-observer.log'),'wx',0o600);
 +  compactObserver=spawn('node',[new URL('./compact-observer.mjs',import.meta.url).pathname],{stdio:['ignore',log.fd,log.fd]});await log.close();
 +  await writeFile(join(root,'Compact-observer-process.json'),JSON.stringify({pid:compactObserver.pid}));
 + }
-@@ -76 +78 @@
+@@ -76 +81 @@
 - if(transport === 'aa' && runtime.allowColdRestart) process.once('SIGUSR2', async()=>{
 + if(transport === 'aa' && runtime.allowColdRestart) process.once('SIGUSR2', ()=>{restarting=(async()=>{
-@@ -77,0 +80,2 @@
+@@ -77,0 +83,2 @@
 +   assert.equal(child.exitCode,null,'DSH host already exited');
 +   assert.equal(child.signalCode,null,'DSH host already exited');
-@@ -82,0 +87 @@
+@@ -82,0 +90 @@
 +   assert(!stopping,'Mobile service is stopping');
-@@ -84 +89 @@
+@@ -84 +92 @@
 -   await writeFile(join(task,'Cold-restart.json'),JSON.stringify({oldPid:child.pid,newPid:restarted.pid,previousExit}));
 +   await writeFile(join(task,'Cold-restart.json'),JSON.stringify({servicePid:serviceIdentity.pid,taskRoot:serviceIdentity.taskRoot,oldPid:child.pid,newPid:restarted.pid,previousExit}));
-@@ -88 +93 @@
+@@ -88 +96 @@
 - });
 + })();});
-@@ -93,0 +99,5 @@
+@@ -93,0 +102,5 @@
 + stopping=true;await restarting;
 + if(compactObserver){
 +  const code=await new Promise(resolve=>{if(compactObserver.exitCode!==null)return resolve(compactObserver.exitCode);compactObserver.once('exit',resolve);compactObserver.kill('SIGTERM')});
 +  await writeFile(join(root,'Compact-observer-stopped.json'),JSON.stringify({pid:compactObserver.pid,code}));
 + }
-@@ -100 +110 @@
+@@ -100 +113,3 @@
 - process.exit(0);
++ const exits=children.map(child=>({pid:child.pid,code:child.exitCode,signal:child.signalCode}));
++ for(const active of activeInstallations)await active.release(exits);
 + process.exit(compactObserver&&compactObserver.exitCode!==0?1:0);
 diff --git a/mobile/host-service.mjs b/mobile/host-service.mjs
 --- a/mobile/host-service.mjs
@@ -4148,7 +4165,7 @@ diff --git a/mobile/installation-retirement.py b/mobile/installation-retirement.
 new file mode 100644
 --- /dev/null
 +++ b/mobile/installation-retirement.py
-@@ -0,0 +1,271 @@
+@@ -0,0 +1,301 @@
 +"""Retire a successful run's unchanged plugin copy; preserve a verified restore source."""
 +import argparse
 +import hashlib
@@ -4319,6 +4336,33 @@ new file mode 100644
 +    return {"applicationProcesses": [], "virtualFilesystemProcesses": [pid for pid in processes if pid not in exited + indexers], "systemReadOnlyIndexers": indexers, "exitedDuringCheck": exited}
 +
 +
++def retain_active_installation(root, jobs, candidate, preparation, apply):
++    assert pathlib.Path(read(root / "Module-run.json")["directory"]).resolve() == root, "Module belongs to another run"
++    release = read(root / "Active-installation-release.json")
++    active = preparation["active"]
++    assert release["passed"] and release["retained"] and release["reusable"], "Active installation was not released"
++    assert release["owner"]["root"] == str(root), "Active installation belongs to another run"
++    assert all(release[key] == active[key] for key in ["slot", "generation", "owner", "tree"]), "Active installation identity changed"
++    assert release["candidateSha256"] == candidate["sha256"] and release["template"] == preparation["template"], "Active candidate changed"
++    assert release["archiveSha256"] == preparation["archiveSha256"], "Active template changed"
++    assert release["exits"] and all(row["code"] == 0 and not row.get("signal") for row in release["exits"]), "Active host exit was not normal"
++    assert release["exits"] == read(root / "MobileHostExits.json"), "Active exit receipts differ"
++    key = preparation["template"]
++    assert len(key) == 64 and all(c in "0123456789abcdef" for c in key), "Invalid active template key"
++    archive = pathlib.Path(jobs["resources"]["cache"]) / "installed-profiles" / key / "profile.tgz"
++    assert digest(archive) == preparation["archiveSha256"], "Active restore archive changed"
++    processes = require_stopped(root, jobs["resources"])
++    receipt = {"passed": True, "removed": False, "retained": True, "root": str(root), "method": "active-installed-profile",
++               "release": str(root / "Active-installation-release.json"), "releaseSha256": digest(root / "Active-installation-release.json"),
++               "candidateSha256": candidate["sha256"], "generation": active["generation"], "processes": processes}
++    receipt_path = root / "Installation-retirement.json"
++    assert not receipt_path.exists(), "Active installation retirement is already recorded"
++    receipt["receipt"] = str(receipt_path)
++    if apply:
++        save(receipt_path, receipt)
++    return receipt
++
++
 +def retire(root, apply=False):
 +    root = pathlib.Path(root).resolve()
 +    jobs, result = read(root / "Jobs.json"), read(root / "Result.json")
@@ -4328,8 +4372,10 @@ new file mode 100644
 +    assert read(root / "Cleanup.json")["passed"], "Environment cleanup did not finish"
 +    candidate = read(root / "Candidate.json")
 +    assert candidate == jobs["candidate"] and digest(candidate["path"]) == candidate["sha256"], "Frozen candidate changed"
-+    installation = owned_installation(root)
 +    preparation = read(root / "phone-a/InstallationPreparation.json")
++    if preparation.get("method") == "active-installed-profile":
++        return retain_active_installation(root, jobs, candidate, preparation, apply)
++    installation = owned_installation(root)
 +    key = preparation["template"]
 +    assert len(key) == 64 and all(c in "0123456789abcdef" for c in key), "Invalid template key"
 +    template = pathlib.Path(jobs["resources"]["cache"]) / "installed-profiles" / key
@@ -4370,6 +4416,7 @@ new file mode 100644
 +
 +def restore(receipt_path):
 +    receipt = read(receipt_path)
++    assert receipt.get("method") != "active-installed-profile", "Active installation was retained; no retired copy to restore"
 +    root, archive = pathlib.Path(receipt["root"]), pathlib.Path(receipt["archive"])
 +    copies = receipt.get("copies", [{"installation": receipt["installation"], "prefix": str(PREFIX)}])
 +    targets = []
@@ -4424,7 +4471,7 @@ diff --git a/mobile/installation-retirement.test.py b/mobile/installation-retire
 new file mode 100644
 --- /dev/null
 +++ b/mobile/installation-retirement.test.py
-@@ -0,0 +1,230 @@
+@@ -0,0 +1,255 @@
 +import importlib.util
 +import io
 +import json
@@ -4489,6 +4536,31 @@ new file mode 100644
 +
 +    def write(self, name, value):
 +        (self.root / name).write_text(json.dumps(value))
++
++    def test_active_installation_is_retained_only_with_matching_release_and_normal_exits(self):
++        preparation = retirement.read(self.root / "phone-a/InstallationPreparation.json")
++        active = {"slot": "/installed-profiles/active/linux-arm64/rc.5", "generation": "b" * 64,
++                  "owner": {"root": str(self.root), "pid": 42}, "tree": {"sha256": "c" * 64, "files": 2, "bytes": 20}}
++        preparation.update(method="active-installed-profile", active=active)
++        self.write("phone-a/InstallationPreparation.json", preparation)
++        release = {"passed": True, "retained": True, "reusable": True, **active,
++                   "template": preparation["template"], "archiveSha256": preparation["archiveSha256"],
++                   "candidateSha256": retirement.digest(self.candidate), "exits": retirement.read(self.root / "MobileHostExits.json")}
++        for field, value in [("reusable", False), ("candidateSha256", "other"), ("generation", "other"),
++                             ("owner", {"root": str(self.root.parent)}), ("exits", [{"pid": 42, "code": 1}])]:
++            with self.subTest(field=field):
++                self.write("Active-installation-release.json", {**release, field: value})
++                with self.assertRaises(AssertionError):
++                    retirement.retire(self.root, apply=True)
++                self.assertTrue(self.installation.exists())
++        self.write("Active-installation-release.json", release)
++        receipt = retirement.retire(self.root, apply=True)
++        self.assertTrue(receipt["passed"] and receipt["retained"])
++        self.assertFalse(receipt["removed"])
++        self.assertTrue(self.installation.exists())
++        self.assertEqual((self.root / "session.json").read_text(), "preserve session")
++        with self.assertRaisesRegex(AssertionError, "no retired copy"):
++            retirement.restore(receipt["receipt"])
 +
 +    def test_round_trip_preserves_content_modes_and_surrounding_data(self):
 +        check = retirement.retire(self.root)
@@ -7519,4 +7591,337 @@ new file mode 100644
 +  await assert.rejects(prepareLinuxInstalledProfile(options), /Official CLI installation failed/);
 +  assert.match(await readFile(join(options.logDirectory, 'Install.log'), 'utf8'), /installer failure/);
 +  assert.deepEqual(await readdir(options.cache), []);
++});
+diff --git a/mobile/active-profile.mjs b/mobile/active-profile.mjs
+new file mode 100644
+--- /dev/null
++++ b/mobile/active-profile.mjs
+@@ -0,0 +1,169 @@
++import assert from 'node:assert/strict';
++import {createHash} from 'node:crypto';
++import {existsSync} from 'node:fs';
++import {mkdir, mkdtemp, readFile, readdir, readlink, lstat, realpath, rename, rm, symlink, writeFile} from 'node:fs/promises';
++import {join, resolve} from 'node:path';
++import {fileURLToPath} from 'node:url';
++import {copyInstalledProfile} from './installed-profile.mjs';
++
++const hash = value => createHash('sha256').update(value).digest('hex');
++const recipe = hash(await readFile(new URL(import.meta.url)));
++const read = async path => JSON.parse(await readFile(path, 'utf8'));
++async function save(path, value) {
++  await writeFile(path + '.partial', JSON.stringify(value, null, 2) + '\n');
++  await rename(path + '.partial', path);
++}
++
++/** Hash contents and permissions without following links into the canonical DSH. */
++export async function activeTreeIdentity(directory) {
++  const digest = createHash('sha256'); let files = 0, bytes = 0;
++  async function visit(relative) {
++    const path = join(directory, relative), stat = await lstat(path);
++    const kind = stat.isDirectory() ? 'directory' : stat.isSymbolicLink() ? 'link' : 'file';
++    assert(stat.isDirectory() || stat.isSymbolicLink() || stat.isFile(), 'Unsupported active installation entry');
++    const content = stat.isSymbolicLink() ? await readlink(path) : stat.isFile() ? hash(await readFile(path)) : null;
++    digest.update(JSON.stringify([relative, kind, stat.mode & 0o777, content]) + '\n');
++    if (stat.isFile()) {files++; bytes += stat.size;}
++    if (stat.isDirectory()) for (const name of (await readdir(path)).sort()) await visit(join(relative, name));
++  }
++  await visit(''); return {sha256: digest.digest('hex'), files, bytes};
++}
++
++async function processIdentity(pid) {
++  if (process.platform !== 'linux') {
++    try {process.kill(pid, 0); return String(pid);} catch (error) {if (error.code === 'ESRCH') return null; throw error;}
++  }
++  try {
++    const stat = await readFile('/proc/' + pid + '/stat', 'utf8');
++    return stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19];
++  } catch (error) {if (error.code === 'ENOENT') return null; throw error;}
++}
++
++export async function assertActiveUnused(paths, procRoot = '/proc') {
++  if (process.platform !== 'linux' && procRoot === '/proc') return;
++  const uses = value => paths.some(path => value === path || value.startsWith(path + '/') || value.includes('=' + path + '/'));
++  for (const pid of (await readdir(procRoot)).filter(name => /^\d+$/.test(name) && Number(name) !== process.pid)) {
++    try {
++      const base = join(procRoot, pid);
++      const args = (await readFile(join(base, 'cmdline'), 'utf8')).split('\0');
++      const env = (await readFile(join(base, 'environ'), 'utf8')).split('\0').filter(value => /^(DSH_HOME|DSH_AGENTS_HOME)=/.test(value));
++      assert(![...args, ...env, await readlink(join(base, 'cwd'))].some(uses), 'Active installation still has a consumer: ' + pid);
++      for (const fd of await readdir(join(base, 'fd'))) {
++        try {assert(!uses(await readlink(join(base, 'fd', fd))), 'Active installation has an open file: ' + pid);}
++        catch (error) {if (!['ENOENT', 'ESRCH'].includes(error.code)) throw error;}
++      }
++    } catch (error) {if (!['ENOENT', 'ESRCH'].includes(error.code)) throw error;}
++  }
++}
++
++function generationPath(slot, state) {
++  assert(/^[a-f0-9]{64}$/.test(state.generation), 'Invalid active generation');
++  return join(slot, state.generation);
++}
++async function verify(slot, state) {
++  const directory = generationPath(slot, state);
++  assert(!(await lstat(directory)).isSymbolicLink(), 'Linked active generation');
++  assert.deepEqual((await readdir(directory)).sort(), ['Generation.json', 'profile'], 'Unknown active generation files; retain them');
++  const published = await read(join(directory, 'Generation.json'));
++  for (const key of ['generation', 'recipe', 'template', 'archiveSha256', 'candidateSha256', 'host', 'tree']) assert.deepEqual(state[key], published[key], 'Active generation receipt changed');
++  const actual = await activeTreeIdentity(join(directory, 'profile'));
++  assert.deepEqual(actual, state.tree, 'Active installation changed; retain it for diagnosis');
++  return directory;
++}
++async function retirePrevious(slot, state) {
++  if (!state.previous) return;
++  const previous = state.previous;
++  assert.notEqual(previous.generation, state.generation);
++  const directory = generationPath(slot, previous);
++  if (existsSync(directory)) {
++    await assertActiveUnused([directory, previous.lastRun, previous.lastProfile, previous.accessProfile].filter(Boolean));
++    await verify(slot, previous);
++    await rm(directory, {recursive: true});
++  }
++  delete state.previous; await save(join(slot, 'State.json'), state);
++}
++
++/** The queue already owns the system/version lease; this lease also survives abrupt service exit. */
++export async function acquireActiveProfile({cache, template, host, profile, ownerRoot, candidatePath}) {
++  const started = performance.now(), version = template.identity.host;
++  assert(/^[a-zA-Z0-9.-]+$/.test(version), 'Invalid active host version');
++  const slot = join(cache, process.platform + '-' + process.arch, version);
++  await mkdir(slot, {recursive: true});
++  const lease = join(slot, 'Lease.json');
++  const owner = {root: await realpath(ownerRoot), profile: await realpath(profile), accessProfile: resolve(profile), pid: process.pid, processIdentity: await processIdentity(process.pid)};
++  await writeFile(lease, JSON.stringify(owner), {flag: 'wx'});
++  const statePath = join(slot, 'State.json');
++  let state = existsSync(statePath) ? await read(statePath) : undefined;
++  if (state) {
++    await assertActiveUnused([generationPath(slot, state), state.lastRun, state.lastProfile, state.accessProfile].filter(Boolean));
++    await verify(slot, state); await retirePrevious(slot, state);
++  }
++  const generation = hash(JSON.stringify({template: template.key, recipe, host}));
++  const reused = state?.generation === generation;
++  let copiedMs = 0;
++  if (!reused) {
++    const directory = join(slot, generation);
++    if (!existsSync(directory)) {
++      const staging = await mkdtemp(join(slot, '.preparing-'));
++      const preparation = await copyInstalledProfile(template, join(staging, 'profile'), candidatePath);
++      copiedMs = preparation.copyMs;
++      const modules = join(staging, 'profile/node_modules');
++      for (const name of await readdir(join(host, 'node_modules'))) {
++        if (name.startsWith('.') || name === 'dsh-super-code' || existsSync(join(modules, name))) continue;
++        await symlink(join(host, 'node_modules', name), join(modules, name));
++      }
++      const next = {generation, recipe, template: template.key, archiveSha256: template.archiveSha256,
++        candidateSha256: template.identity.candidate.sha256, host, tree: await activeTreeIdentity(join(staging, 'profile'))};
++      await save(join(staging, 'Generation.json'), next); await rename(staging, directory);
++    }
++    const next = await read(join(directory, 'Generation.json'));
++    assert.equal(next.generation, generation); assert.equal(next.template, template.key);
++    assert.equal(next.archiveSha256, template.archiveSha256); assert.equal(next.recipe, recipe); assert.equal(next.host, host);
++    await verify(slot, next);
++    state = {...next, ...(state ? {previous: state} : {})};
++  }
++  state.lastRun = owner.root; state.lastProfile = owner.profile; state.accessProfile = owner.accessProfile;
++  await save(statePath, state); await retirePrevious(slot, state);
++  await mkdir(join(profile, 'node_modules'), {recursive: true});
++  assert((await readdir(profile)).every(name => name === 'node_modules'), 'Runtime profile is not empty');
++  assert.equal((await readdir(join(profile, 'node_modules'))).length, 0, 'Runtime modules are not empty');
++  const installed = join(slot, generation, 'profile');
++  const manifest = await read(join(installed, 'package.json'));
++  manifest.dependencies['dsh-super-code'] = 'file:' + candidatePath;
++  await writeFile(join(profile, 'package.json'), JSON.stringify(manifest));
++  for (const name of await readdir(join(installed, 'node_modules'))) await symlink(join(installed, 'node_modules', name), join(profile, 'node_modules', name));
++  const active = {slot, generation, owner, tree: state.tree};
++  const preparation = {method: 'active-installed-profile', template: template.key, archiveSha256: template.archiveSha256,
++    reused: template.reused, preparationMs: template.durationMs, activeReused: reused, copiedThisRun: !reused,
++    copyMs: copiedMs, activeMs: performance.now() - started, installation: template.installation, active};
++  async function release(exits) {
++    assert(exits.length && exits.every(row => row.code === 0 && !row.signal), 'Active installation requires normal host exits');
++    assert.deepEqual(await read(lease), owner, 'Active installation owner changed');
++    const current = await read(statePath); assert.equal(current.generation, generation);
++    await assertActiveUnused([installed, owner.profile, owner.accessProfile, owner.root]); await verify(slot, current);
++    const receipt = {passed: true, retained: true, reusable: true, ...active, template: template.key,
++      archiveSha256: template.archiveSha256, candidateSha256: template.identity.candidate.sha256, exits};
++    await writeFile(join(owner.root, 'Active-installation-release.json'), JSON.stringify(receipt, null, 2) + '\n', {flag: 'wx'});
++    await rm(lease); return receipt;
++  }
++  return {preparation, release};
++}
++
++/** Recover only a dead owner's unchanged generation; never clear an unknown or damaged installation. */
++export async function recoverActiveProfile(slot, ownerRoot) {
++  const lease = join(slot, 'Lease.json'), owner = await read(lease);
++  assert.equal(owner.root, await realpath(ownerRoot), 'Recovery owner differs');
++  const live = await processIdentity(owner.pid);
++  assert(live === null || live !== owner.processIdentity, 'Active installation owner is still running');
++  const state = await read(join(slot, 'State.json'));
++  await assertActiveUnused([generationPath(slot, state), owner.root, owner.profile, owner.accessProfile]); await verify(slot, state);
++  await retirePrevious(slot, state);
++  const receipt = {passed: true, recovered: true, slot, generation: state.generation, owner, tree: state.tree};
++  await writeFile(join(owner.root, 'Active-installation-recovery.json'), JSON.stringify(receipt, null, 2) + '\n', {flag: 'wx'});
++  await rm(lease); return receipt;
++}
++
++if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
++  assert.equal(process.argv[2], 'recover'); assert.equal(process.argv.length, 5);
++  console.log(JSON.stringify(await recoverActiveProfile(process.argv[3], process.argv[4])));
++}
+diff --git a/mobile/active-profile.test.mjs b/mobile/active-profile.test.mjs
+new file mode 100644
+--- /dev/null
++++ b/mobile/active-profile.test.mjs
+@@ -0,0 +1,126 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {mkdtemp, mkdir, writeFile, readFile, readdir, realpath, rm, symlink} from 'node:fs/promises';
++import {tmpdir} from 'node:os';
++import {join} from 'node:path';
++import {createRequire} from 'node:module';
++import {spawn} from 'node:child_process';
++import {once} from 'node:events';
++import {prepareInstalledProfile} from './installed-profile.mjs';
++import {acquireActiveProfile, recoverActiveProfile, assertActiveUnused} from './active-profile.mjs';
++
++const normal = [{pid: 123, code: 0, signal: null}];
++async function fixture(t) {
++  const root = await mkdtemp(join(tmpdir(), 'active-profile-'));
++  t.after(() => rm(root, {recursive: true, force: true}));
++  const host = join(root, 'host'); await mkdir(join(host, 'node_modules/peer-package'), {recursive: true});
++  await writeFile(join(host, 'node_modules/peer-package/index.js'), "module.exports = 'canonical-peer';");
++  async function template(content = 'first') {
++    return prepareInstalledProfile({cache: join(root, 'templates'),
++      identity: {host: '0.2.2-rc.5', profile: 'web', candidate: {version: '0.5.0', sha256: (content === 'first' ? 'a' : 'b').repeat(64)}},
++      install: async ({profile}) => {
++        const module = join(profile, 'node_modules/dsh-super-code'); await mkdir(module, {recursive: true});
++        await writeFile(join(module, 'package.json'), '{"version":"0.5.0","main":"index.js"}');
++        await writeFile(join(module, 'index.js'), "module.exports = require('peer-package') + " + JSON.stringify(':' + content) + ';');
++        await writeFile(join(profile, 'package.json'), JSON.stringify({name: 'test', dependencies: {'dsh-super-code': 'file:/fixture.tgz'}, dsh: {profile: {bundles: ['dsh-super-code']}}}));
++        return {method: 'test-installer'};
++      }});
++  }
++  async function options(name, prepared) {
++    const ownerRoot = join(root, name), profile = join(ownerRoot, 'home/profiles/web');
++    await mkdir(join(profile, 'node_modules'), {recursive: true});
++    return {cache: join(root, 'active'), template: prepared, host, ownerRoot, profile, candidatePath: '/current.tgz'};
++  }
++  return {root, template, options};
++}
++
++test('ordinary runs use the same module tree and canonical peers with independent runtime state', async t => {
++  const f = await fixture(t), template = await f.template();
++  const one = await f.options('one', template), first = await acquireActiveProfile(one);
++  const file = join(one.profile, 'node_modules/dsh-super-code/index.js'), original = await realpath(file);
++  assert.equal(createRequire(join(one.profile, 'package.json'))('dsh-super-code'), 'canonical-peer:first');
++  assert.equal(first.preparation.copiedThisRun, true);
++  await writeFile(join(one.profile, 'credentials.json'), 'first-only');
++  await writeFile(join(one.profile, 'package.json'), '{"changedRuntimeSetting":true}');
++  await first.release(normal);
++  const two = await f.options('two', template), second = await acquireActiveProfile(two);
++  assert.equal(second.preparation.activeReused, true); assert.equal(second.preparation.copyMs, 0);
++  assert.equal(await realpath(join(two.profile, 'node_modules/dsh-super-code/index.js')), original);
++  await assert.rejects(readFile(join(two.profile, 'credentials.json')), {code: 'ENOENT'});
++  assert.equal(JSON.parse(await readFile(join(two.profile, 'package.json'))).dependencies['dsh-super-code'], 'file:/current.tgz');
++  await second.release(normal);
++  assert.equal(await readFile(join(one.profile, 'credentials.json'), 'utf8'), 'first-only');
++});
++
++test('candidate switch retires only the verified previous generation and retains its restore archive', async t => {
++  const f = await fixture(t), old = await f.template();
++  const first = await acquireActiveProfile(await f.options('one', old)); await first.release(normal);
++  const previous = join(first.preparation.active.slot, first.preparation.active.generation);
++  const current = await f.template('second'), options = await f.options('two', current);
++  const next = await acquireActiveProfile(options);
++  assert.equal(next.preparation.activeReused, false);
++  assert.notEqual(next.preparation.active.generation, first.preparation.active.generation);
++  assert.equal(createRequire(join(options.profile, 'package.json'))('dsh-super-code'), 'canonical-peer:second');
++  await assert.rejects(readdir(previous), {code: 'ENOENT'});
++  assert((await readFile(join(old.directory, 'profile.tgz'))).length > 0);
++  assert.equal((await readdir(next.preparation.active.slot)).filter(name => /^[a-f0-9]{64}$/.test(name)).length, 1);
++  await next.release(normal);
++});
++
++test('concurrent claims and abnormal exits retain the lease; changed files are never discarded', async t => {
++  const f = await fixture(t), template = await f.template(), options = await f.options('one', template);
++  const active = await acquireActiveProfile(options), lease = join(active.preparation.active.slot, 'Lease.json');
++  await assert.rejects(acquireActiveProfile(await f.options('two', template)), {code: 'EEXIST'});
++  await assert.rejects(active.release([{pid: 123, code: null, signal: 'SIGKILL'}]), /normal host exits/);
++  assert((await readFile(lease)).length > 0);
++  await writeFile(join(options.profile, 'node_modules/dsh-super-code/local-note'), 'preserve');
++  await assert.rejects(active.release(normal), /installation changed/);
++  assert.equal(await readFile(join(options.profile, 'node_modules/dsh-super-code/local-note'), 'utf8'), 'preserve');
++  assert((await readFile(lease)).length > 0);
++});
++
++test('unknown generation files prevent replacement and remain available', async t => {
++  const f = await fixture(t), template = await f.template();
++  const active = await acquireActiveProfile(await f.options('one', template)); await active.release(normal);
++  const extra = join(active.preparation.active.slot, active.preparation.active.generation, 'user-note');
++  await writeFile(extra, 'preserve');
++  await assert.rejects(acquireActiveProfile(await f.options('two', await f.template('second'))), /Unknown active generation files/);
++  assert.equal(await readFile(extra, 'utf8'), 'preserve');
++});
++
++test('explicit recovery rejects live or wrong owners and recovers an unchanged crashed installation', async t => {
++  const f = await fixture(t), options = await f.options('crashed', await f.template());
++  const source = `import {acquireActiveProfile} from ${JSON.stringify(new URL('./active-profile.mjs', import.meta.url).href)};
++const active = await acquireActiveProfile(JSON.parse(process.argv[1]));
++console.log(JSON.stringify(active.preparation.active)); setInterval(()=>{},10000);`;
++  const child = spawn(process.execPath, ['--input-type=module', '-e', source, JSON.stringify(options)], {stdio: ['ignore', 'pipe', 'pipe']});
++  t.after(() => {if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');});
++  let output = ''; for await (const bytes of child.stdout) {output += bytes; if (output.includes('\n')) break;}
++  const active = JSON.parse(output);
++  await assert.rejects(recoverActiveProfile(active.slot, options.ownerRoot), /still running/);
++  await assert.rejects(recoverActiveProfile(active.slot, f.root), /owner differs/);
++  const ended = once(child, 'exit'); child.kill('SIGKILL'); await ended;
++  const installed = join(options.profile, 'node_modules/dsh-super-code/index.js');
++  const original = await readFile(installed);
++  await writeFile(installed, 'retain changed installation');
++  await assert.rejects(recoverActiveProfile(active.slot, options.ownerRoot), /installation changed/);
++  assert.equal(await readFile(installed, 'utf8'), 'retain changed installation');
++  await writeFile(installed, original);
++  const recovered = await recoverActiveProfile(active.slot, options.ownerRoot);
++  assert.equal(recovered.recovered, true);
++  const next = await acquireActiveProfile(await f.options('next', options.template));
++  assert.equal(next.preparation.activeReused, true); await next.release(normal);
++});
++
++test('process scan checks environment, working directory and open files', async t => {
++  const f = await fixture(t), proc = join(f.root, 'proc'), processRoot = join(proc, '123');
++  await mkdir(join(processRoot, 'fd'), {recursive: true});
++  await writeFile(join(processRoot, 'cmdline'), 'node\0unrelated');
++  await writeFile(join(processRoot, 'environ'), 'DSH_HOME=/owned/profile/home\0');
++  await symlink('/outside', join(processRoot, 'cwd'));
++  await assert.rejects(assertActiveUnused(['/owned/profile'], proc), /consumer/);
++  await writeFile(join(processRoot, 'environ'), 'DSH_HOME=/another/home\0');
++  await assertActiveUnused(['/owned/profile'], proc);
++  await symlink('/owned/profile/module.js', join(processRoot, 'fd/4'));
++  await assert.rejects(assertActiveUnused(['/owned/profile'], proc), /open file/);
++});
+diff --git a/mobile/host-pool.test.mjs b/mobile/host-pool.test.mjs
+new file mode 100644
+--- /dev/null
++++ b/mobile/host-pool.test.mjs
+@@ -0,0 +1,23 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {mkdtemp, mkdir, writeFile, readFile, rm, chmod} from 'node:fs/promises';
++import {tmpdir} from 'node:os';
++import {join} from 'node:path';
++import {mobilePool} from './host-pool.mjs';
++
++test('a retained version lease blocks before any Docker operation; other versions can proceed', async t => {
++  const base=await mkdtemp(join(tmpdir(),'active-pool-preflight-'));t.after(()=>rm(base,{recursive:true,force:true}));
++  const marker=join(base,'docker-called'),docker=join(base,'docker');
++  await writeFile(docker,'#!'+process.execPath+'\n'+`require('fs').writeFileSync(${JSON.stringify(marker)},JSON.stringify(process.argv.slice(2)));process.exit(9);`);
++  await chmod(docker,0o755);
++  const directory=join(base,'cache/installed-profiles/active/linux-arm64/0.2.2-rc.5');
++  await mkdir(directory,{recursive:true});await writeFile(join(directory,'Lease.json'),'retained ownership');
++  const options={base,root:join(base,'run'),resources:{cache:join(base,'cache'),docker},runtime:{nativeHostVolume:'canonical',transport:'go-ssh'}};
++  await assert.rejects(mobilePool(options),/needs verified recovery before starting the pool/);
++  await assert.rejects(readFile(marker),{code:'ENOENT'});
++  await assert.rejects(mobilePool({...options,runtime:{...options.runtime,transport:'aa'}}),error=>error.code===9);
++  assert.equal(JSON.parse(await readFile(marker))[0],'ps');
++  await rm(marker);await rm(join(directory,'Lease.json'));
++  await assert.rejects(mobilePool(options),error=>error.code===9);
++  assert.equal(JSON.parse(await readFile(marker))[0],'ps');
 +});

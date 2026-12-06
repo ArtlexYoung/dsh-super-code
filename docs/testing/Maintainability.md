@@ -97,6 +97,8 @@ Windows输入分别保存：候选tgz使用完整包SHA作为名称，脚本使�
 
 历史组件项 `main-full-20261125--components` 接收 `--components-evidence=<Components.json>`。先用外层 `component-inventory.py --candidate <冻结tgz> --source-evidence <full报告> --baseline <指定旧tgz> --output <新目录>` 生成清单；已有缓存可通过本次命令的 `npm_config_cache` 环境变量复用。采集器直接读取归档，保留全部文件摘要和package.json，区分实际安装组件与benchmark、模块格式等内部元数据，只对安装组件核对锁版本。报告保留基线差异、敏感内容扫描和16个官方元数据查询；GitHub没有稳定发布时读取含预发布版的发布列表，明确记录选择方式。已复核文档示例仅在路径、文件SHA和检查类别均匹配时沿用结论，源码变化会重新要求检查。查询错误、未解释扫描命中或锁版本不一致均失败。统一入口检查候选、源码、采集器、查询清单及文件清单摘要；报告和基线变化会影响此项。清单通过不代替安装、模型或设备行为验收。
 
+Linux手机通道现复用经过内容核对的活动依赖目录，每轮保留独立配置和会话；安装身份、故障恢复与实测见[活动安装复用](Maintainability-active-installation.md)。
+
 Linux手机模板现将实际官方安装配方纳入身份，运行目录和观察器变化可以复用安装结果；适用边界及补验证据见[安装缓存身份修复](Maintainability-install-recipe.md)。
 
 最终完整65d候选的Go SSH、Relay和AA共13项已在同一配置下新实跑并完整收尾通过，耗时581.857秒；相同命令0.742秒返回原报告。共享rc.5进程、取消观察、快照、成本及范围见[最终包手机整组验收](Maintainability-final-mobile.md)。

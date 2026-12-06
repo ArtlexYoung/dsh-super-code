@@ -62,7 +62,7 @@ diff --git a/references/implemented-runner.md b/references/implemented-runner.md
 new file mode 100644
 --- /dev/null
 +++ b/references/implemented-runner.md
-@@ -0,0 +1,88 @@
+@@ -0,0 +1,89 @@
 +# 已实现的统一入口
 +
 +适用：目标工作区含 `scripts/checks/run.mjs`，外层含 `acceptance/run.mjs`、`summary.mjs`、`host-leases.mjs`。先核对文件和当前分支，旧分支仍按已有入口执行。下例 `repo` 是插件仓库，`project` 是包含 `source/compatibility_package` 的外层目录；均使用实际绝对路径。
@@ -102,6 +102,7 @@ new file mode 100644
 +
 +## 复验与恢复
 +
++- 比较两个冻结包时，可用统一入口 `compare-candidates --previous=<原tgz> --candidate=<新tgz> --previous-sha=<原SHA256> --candidate-sha=<新SHA256> --output=<新的JSON文件>`。此模式只读实际归档，不加载环境配置或启动宿主；逐项核对内容与归档属性，只忽略非可执行的普通 `.DS_Store` 文件，链接或不规范路径直接拒绝。`equivalentContent=true` 只证明此内容政策下相同；`hostReuseAuthorized=false` 表示仍须核对源码证据、用例/执行器/环境、包检查、离线安装与冷加载，不能据此改写旧宿主收据或跳过验收。
 +- 源码检查：调度调用 ID 不属于行为输入，跨工具调用可以沿用相同证据。新一轮可传 `--previous /原Report.json`。行为输入和日志 SHA 一致的成功检查才复用，记录实际受测候选和原运行；包检查始终实跑。`--force` 禁用复用。未知输入使用保守依赖，浏览器和真实宿主不因 fast 通过而跳过。
 +- 浏览器检查：优先使用已登记的 `SC_TEST_EXECUTABLE`。入口记录执行文件、外部样式和窗口脚本的内容SHA及权限，原路径内容变化也使收据失效。默认浏览器、外部候选/基线目录及未知 `SC_TEST_*` 条件暂不沿用，查看短摘要的 `browserReuse.reasons`。浏览器依赖或系统环境变化时用 `--force`，执行文件身份不能代替整个安装树的身份。历史浏览器总项拒绝带外部源码或条件覆盖的报告。
 +- 浏览器只改测试时：查看仓库 `scripts/checks/browser-inputs.json`。已核对脚本及共享夹具的SHA匹配时，逐脚本收据可排除其他测试文件；产品、分发、执行器与运行环境仍参与核对。改动脚本或夹具、新增未登记脚本自动使用完整输入。复查实际文件读取后才能更新对应SHA，不能批量刷新清单来消除失效。先用原报告复验，读取本轮 `logs` 的 `inputScope`、`inheritedFrom` 和失败文件，保留原失败；`--force`／`--shadow` 会执行全部选择项。

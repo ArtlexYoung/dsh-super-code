@@ -101,6 +101,8 @@ Linux手机通道现复用经过内容核对的活动依赖目录，每轮保留
 
 Linux手机模板现将实际官方安装配方纳入身份，运行目录和观察器变化可以复用安装结果；适用边界及补验证据见[安装缓存身份修复](Maintainability-install-recipe.md)。
 
+旧候选的 17 项手机用例分两轮完成。各用例的原始结果、运行配置和 NEXT 的范围变更见[手机历史覆盖表](Maintainability-mobile-historical-coverage.md)。
+
 最终完整65d候选的Go SSH、Relay和AA共13项已在同一配置下新实跑并完整收尾通过，耗时581.857秒；相同命令0.742秒返回原报告。共享rc.5进程、取消观察、快照、成本及范围见[最终包手机整组验收](Maintainability-final-mobile.md)。
 
 当前候选65项的实测与限制见[2026-12-04验收记录](Maintainability-acceptance-20261204.md)。首次失败及修复分开保留，52项Desktop/Web沿用后只重跑13项手机场景；成功复验的累计输入目标仍未达到。

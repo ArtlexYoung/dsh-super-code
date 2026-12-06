@@ -96,23 +96,23 @@
     {
       "path": "windows-queue.mjs",
       "before": "6e1c91e5e07393ceb0712ab41efaf3d32f0f9521ab4ecd2e23cce106c69887e1",
-      "after": "1456b158d441a6b94d1acf8ffc9a003a6b9d4728fa32c58529ec4523195f1fdf",
+      "after": "6b6f9732666e31d5bf39cb7cef5b96bcc8519f9f83eda4cd263f87778f06644b",
       "beforeLines": 136,
       "afterLines": 144
     },
     {
       "path": "workflow.mjs",
       "before": "8f3960938f59f8991a8955f17fe494f4c6e94e5fde825f450ed6be0bd64ed50d",
-      "after": "ebf3ebb5a1f1a33a39707c7c16349f0855f24dea59bdeb50eb78066b789a7e00",
+      "after": "484d640585177cacf12e9cb8cd4a01a0acafd49ef4ab8538c50d109424b9a4f6",
       "beforeLines": 130,
-      "afterLines": 201
+      "afterLines": 203
     },
     {
       "path": "catalog.mjs",
       "before": "27dd62264e9130a4d5e623871b004616ad676187cd31d1b93eb125b51bdb6fd5",
-      "after": "89ecf77f14d207d725822a0981e1d0931b3c0f787973ddf96c58ec6f91428ebe",
+      "after": "ebdc803566416b5780405e0b95adf60b539ce364734ca399002a921bd9fb78b7",
       "beforeLines": 24,
-      "afterLines": 104
+      "afterLines": 105
     },
     {
       "path": "mobile/host-identity.mjs",
@@ -236,23 +236,23 @@
     {
       "path": "windows-inputs.mjs",
       "before": null,
-      "after": "f76da2aec13880f59e30ac7942f5643f2e1bb8d7e447cd7eaaca44e88ecc3ade",
+      "after": "e5cf659838fc1765d5a353327ff4b364d8d7b00df3715afd1525a4cee9751ad3",
       "beforeLines": 0,
-      "afterLines": 25
+      "afterLines": 31
     },
     {
       "path": "windows-inputs.test.mjs",
       "before": null,
-      "after": "1ad080100e3514c8935cdf65674aeaa8568a159f963fdb2c54e322d0808ac5df",
+      "after": "eea8758404672f04561899567b650d7719dc44635b2081dd0210a39661df35df",
       "beforeLines": 0,
-      "afterLines": 65
+      "afterLines": 84
     },
     {
       "path": "drivers/ui-unix.mjs",
       "before": null,
-      "after": "6e8ff9ab5e95f003c962da5472b26cbec51afb4a532a06726c6d0e8a11fe46a2",
+      "after": "01f1bb233913c28fc5047001f7274ee89404b87967d4baecaf5ae9be379aa3ce",
       "beforeLines": 0,
-      "afterLines": 254
+      "afterLines": 260
     },
     {
       "path": "drivers/workflows-unix.mjs",
@@ -487,7 +487,7 @@
       "path": "desktop-appearance.test.mjs",
       "before": null,
       "beforeLines": 0,
-      "after": "5d8cf39eef923ea7f04e578b46140a22fc5a15c4c09ade2090bdb572901011fa",
+      "after": "fbd38b263551e5861160abae0b3c717ecd5552714e137996a9c7aa06a71ec2ec",
       "afterLines": 41
     },
     {
@@ -797,6 +797,27 @@
       "after": "6576b78be3ce23c974216a797e5c4c6f71ec4a02f734ee99e2f9881b046b16e1",
       "beforeLines": 0,
       "afterLines": 161
+    },
+    {
+      "path": "desktop-directory-windows.mjs",
+      "before": null,
+      "after": "4e02e3476a53db7c0df0119f46049f368b5e5d19921d183950d91087659f4c41",
+      "beforeLines": 0,
+      "afterLines": 4
+    },
+    {
+      "path": "drivers/windows-directory-scenario.mjs",
+      "before": null,
+      "after": "1e05bcbd56f70b7489d846ef785b3d572a7ac3d9ddaa9176fb8d41e30bbaccb9",
+      "beforeLines": 0,
+      "afterLines": 72
+    },
+    {
+      "path": "drivers/windows-directory.ps1",
+      "before": null,
+      "after": "5f149e83250939315137f01b534159c9ef423e66043935886c0c0528d0ece20f",
+      "beforeLines": 0,
+      "afterLines": 145
     }
   ],
   "baseNote": "mobile/queue.mjs base reconstructed from saved snapshot by reversing the documented initial lease hook"

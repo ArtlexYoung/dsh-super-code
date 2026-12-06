@@ -1745,7 +1745,7 @@ diff --git a/windows-queue.mjs b/windows-queue.mjs
 @@ -120 +125,3 @@
 -    const result = await dispatch({id: row.id, cwd: winRoot, argv: [runtime, winRoot + '/' + row.driver.split('/').at(-1), row.version], env, artifacts: [{name: 'artifact-Result.json', path: task + '/Result.json'}]});
 +    const artifacts=[{name:'artifact-Result.json',path:task+'/Result.json'}];
-+    if(row.driver==='desktop-appearance.mjs')artifacts.push({name:'Host.log',path:task+'/Host.log'});
++    if(['desktop-appearance.mjs','desktop-directory-windows.mjs'].includes(row.driver))artifacts.push({name:'Host.log',path:task+'/Host.log'});
 +    const result = await dispatch({id: row.id, cwd: winRoot, argv: [runtime, winRoot + '/' + row.driver.split('/').at(-1), row.version], env, artifacts});
 @@ -125,0 +133 @@
 +  assert(final.passed,'Stop and inspect the failed Windows case before reusing its host: '+row.id);
@@ -1767,7 +1767,7 @@ diff --git a/workflow.mjs b/workflow.mjs
 +    assert(manifest.build?.inputDigest&&manifest.build?.outputDigest,'Missing build identity');
 +    return {status:'passed',path,sha256:createHash('sha256').update(readFileSync(path)).digest('hex'),checks:manifest.checks};
 +  }
-@@ -106,0 +118,28 @@
+@@ -106,0 +118,29 @@
 +/** Keep a version on one worker. Native macOS cases also share one foreground desktop. */
 +export function unixCaseLanes(platform, cases, jobs) {
 +  if (jobs === 1 || cases.some(row => row.dependsOn?.length)) return [cases];
@@ -1790,23 +1790,25 @@ diff --git a/workflow.mjs b/workflow.mjs
 +const uiDependencies = new Map([
 +  ['desktop-directory.mjs', new Set(['desktop-directory.mjs','drivers/directory-scenario.mjs','drivers/ui-unix.mjs','drivers/settings-scenario.mjs','drivers/settings-observer.mjs','drivers/appearance-scenario.mjs','drivers/ui-process.mjs','drivers/ui-observation.mjs','drivers/desktop-quit.mjs','drivers/desktop-quit.ps1'])],
 +  ['desktop-appearance.mjs', new Set(['desktop-appearance.mjs','drivers/ui-unix.mjs','drivers/settings-scenario.mjs','drivers/settings-observer.mjs','drivers/appearance-scenario.mjs','drivers/ui-process.mjs','drivers/ui-observation.mjs','drivers/desktop-quit.mjs','drivers/desktop-quit.ps1'])],
++  ['desktop-directory-windows.mjs', new Set(['desktop-directory-windows.mjs','drivers/ui-unix.mjs','drivers/settings-scenario.mjs','drivers/settings-observer.mjs','drivers/appearance-scenario.mjs','drivers/ui-process.mjs','drivers/ui-observation.mjs','drivers/desktop-quit.mjs','drivers/desktop-quit.ps1','drivers/windows-directory-scenario.mjs','drivers/windows-directory.ps1'])],
 +  ['drivers/settings-unix.mjs', new Set(['drivers/settings-unix.mjs', 'drivers/ui-unix.mjs', 'drivers/ui-process.mjs','drivers/ui-observation.mjs', 'drivers/settings-scenario.mjs', 'drivers/settings-observer.mjs'])],
 +  ['drivers/workflows-unix.mjs', new Set(['drivers/workflows-unix.mjs', 'drivers/ui-unix.mjs', 'drivers/ui-process.mjs','drivers/ui-observation.mjs', 'drivers/settings-observer.mjs', 'drivers/workflows-scenario.mjs', 'drivers/workflows-model.mjs', 'drivers/workflows-files.mjs', 'drivers/verify-installed-archive.py'])],
 +]);
 +const uiFiles = new Set([...uiDependencies.values()].flatMap(files => [...files]));
 +const windowsLifecycleFiles = new Set(['windows-queue.mjs', 'windows-inputs.mjs', 'ConsoleChild.cs', 'ConsoleChild.ps1', 'continue-next-directory-r2.ps1', 'lifecycle-fixture-windows.mjs']);
 +
-@@ -109 +148 @@
+@@ -109 +149 @@
 -  const shared = new Set(['run.mjs','run-batch.mjs','catalog.mjs','events.mjs','timing.mjs','scheduler.mjs','workflow.mjs','preflight.mjs']);
 +  const shared = new Set(['run.mjs','run-batch.mjs','receipt-reuse.mjs','candidate-content.py','host-leases.mjs','summary.mjs','catalog.mjs','events.mjs','timing.mjs','scheduler.mjs','workflow.mjs','preflight.mjs']);
-@@ -113,0 +153,2 @@
+@@ -113,0 +154,3 @@
++    if (name === 'desktop-directory-windows.mjs' || name.startsWith('drivers/windows-directory')) return row.driver === 'desktop-directory-windows.mjs';
 +    if (name.startsWith('drivers/workbench-performance')) return row.execution === 'performance';
 +    if (name === 'failure-explain.mjs') return false; // Explicit read-only mode; never used for dispatch or receipt selection.
-@@ -114,0 +156,3 @@
+@@ -114,0 +158,3 @@
 +    if (name === 'queue-evidence.mjs') return !!row.queueRequirements;
 +    if (name === 'upstream-evidence.mjs') return !!row.upstreamRequirements;
 +    if (['component-evidence.mjs','component-inventory.py','component-sources.json'].includes(name)) return !!row.componentsRequirements;
-@@ -117 +161,12 @@
+@@ -117 +163,12 @@
 -    if (row.execution === 'remote') return name.startsWith('remote/') || name === 'cleanup-success.mjs';
 +    if (row.execution === 'remote') return name.startsWith('remote/') || ['cleanup-success.mjs','desktop-host.mjs','desktop-package.mjs'].includes(name);
 +    if (row.execution === 'lifecycle') {
@@ -1820,7 +1822,7 @@ diff --git a/workflow.mjs b/workflow.mjs
 +      if (name === 'worker.mjs' || name === 'lifecycle-fixture.mjs') return row.platform !== 'win32';
 +      if (name === 'linux-pool.mjs' || name === 'export-volume.py') return row.platform === 'linux';
 +    }
-@@ -130,0 +186,16 @@
+@@ -130,0 +188,16 @@
 +
 +/** Reuse candidate-bound, hash-verified source results without dispatching a host. */
 +export function sourceRequirementEvidence(row, source) {
@@ -1895,7 +1897,7 @@ diff --git a/catalog.mjs b/catalog.mjs
 + const current=suite.cases.filter(row=>!isRetired(row)).map(row=>({...row,group:row.group??'lifecycle',execution:row.execution??'lifecycle',history:[]}));
 @@ -5,0 +55 @@
 +  if(isRetired(original))continue;
-@@ -12,0 +63,30 @@
+@@ -12,0 +63,31 @@
 +  if(original.group==='settings' && ['darwin','linux'].includes(original.platform) && suite.versions.includes(original.version)){
 +   historical.push({id:original.id,group:'settings',platform:original.platform,version:original.version,channel:'web',execution:'lifecycle',driver:'drivers/settings-unix.mjs',history:[history]});
 +   continue;
@@ -1903,6 +1905,7 @@ diff --git a/catalog.mjs b/catalog.mjs
 +  if(original.id==='main-full-20261125--gap-native-ui-history'){
 +   for(const desktop of current.filter(row=>['darwin','win32'].includes(row.platform)&&row.channel?.startsWith('desktop-'))) historical.push({...desktop,id:desktop.id+'-appearance',group:'native-ui',driver:'desktop-appearance.mjs',history:[],parentRequirement:original.id,completionCriteria:'在官方原生窗口操作中英文明暗主题，关闭重开及冷重启后状态正确，正常退出；仅覆盖该登记平台/版本'});
 +   for(const desktop of current.filter(row=>row.platform==='darwin'&&row.channel?.startsWith('desktop-'))) historical.push({...desktop,id:desktop.id+'-directory',group:'native-ui',driver:'desktop-directory.mjs',history:[],parentRequirement:original.id,completionCriteria:'通过真实macOS目录选择框取消/选择中文空格目录，重复选择不新增条目，冷重启保存、移除恢复与正常退出；要求已有辅助功能权限'});
++   for(const desktop of current.filter(row=>row.platform==='win32'&&row.channel?.startsWith('desktop-'))) historical.push({...desktop,id:desktop.id+'-directory',group:'native-ui',driver:'desktop-directory-windows.mjs',history:[],parentRequirement:original.id,completionCriteria:'通过官方 Windows Desktop 原生文件夹选择框取消/选择中文空格目录，重复选择不新增条目，冷重启保存、移除恢复与正常退出'});
 +  }
 +  if(original.id==='main-full-20261125--workflows' && suite.versions.includes('0.2.2-rc.5')){
 +   historical.push({id:original.id,group:'workflows',platform:'darwin',version:'0.2.2-rc.5',channel:'web',execution:'lifecycle',driver:'drivers/workflows-unix.mjs',browser:true,history:[history]});
@@ -2839,7 +2842,7 @@ diff --git a/windows-inputs.mjs b/windows-inputs.mjs
 new file mode 100644
 --- /dev/null
 +++ b/windows-inputs.mjs
-@@ -0,0 +1,25 @@
+@@ -0,0 +1,31 @@
 +import assert from 'node:assert/strict';
 +import {createHash} from 'node:crypto';
 +import {join} from 'node:path';
@@ -2857,7 +2860,13 @@ new file mode 100644
 +    assert(!sources.has(name) || sources.get(name) === driver, 'Conflicting Windows driver names: ' + name);
 +    sources.set(name, driver);
 +  }
-+  if (selected.some(row=>row.driver==='desktop-appearance.mjs')) for(const name of ['drivers/ui-unix.mjs','drivers/settings-scenario.mjs','drivers/settings-observer.mjs','drivers/appearance-scenario.mjs','drivers/ui-process.mjs','drivers/ui-observation.mjs','drivers/desktop-quit.mjs','drivers/desktop-quit.ps1']) sources.set(name,name);
++  const directory = selected.some(row => row.driver === 'desktop-directory-windows.mjs');
++  if (directory || selected.some(row => row.driver === 'desktop-appearance.mjs')) {
++    for (const name of ['drivers/ui-unix.mjs', 'drivers/settings-scenario.mjs', 'drivers/settings-observer.mjs',
++      'drivers/appearance-scenario.mjs', 'drivers/ui-process.mjs', 'drivers/ui-observation.mjs',
++      'drivers/desktop-quit.mjs', 'drivers/desktop-quit.ps1']) sources.set(name, name);
++  }
++  if (directory) for (const name of ['drivers/windows-directory-scenario.mjs', 'drivers/windows-directory.ps1']) sources.set(name, name);
 +  const scripts = [...sources].sort(([a], [b]) => a.localeCompare(b)).map(([name, source]) => ({name, source: join(root, source), sha256: hash(join(root, source))}));
 +  const digest = createHash('sha256').update(JSON.stringify(scripts.map(({name, sha256}) => ({name, sha256})))).digest('hex');
 +  const scriptRoot = guestRoot + '/inputs/scripts/' + digest;
@@ -2869,7 +2878,7 @@ diff --git a/windows-inputs.test.mjs b/windows-inputs.test.mjs
 new file mode 100644
 --- /dev/null
 +++ b/windows-inputs.test.mjs
-@@ -0,0 +1,65 @@
+@@ -0,0 +1,84 @@
 +import test from 'node:test';
 +import assert from 'node:assert/strict';
 +import {createHash} from 'node:crypto';
@@ -2898,6 +2907,25 @@ new file mode 100644
 + assert.equal(windowsInputPlan(options).scriptRoot,windowsInputPlan({...options,root:'/another/runner'}).scriptRoot);
 + assert.throws(()=>windowsInputPlan({...base,selected:[...base.selected,{driver:'other/web-windows.mjs'}]}),/Conflicting Windows driver/);
 + assert.throws(()=>windowsInputPlan({...base,candidateSha256:'../invalid'}));
++});
++
++test('an official Windows directory run ships both native automation and its JavaScript driver', async()=>{
++ const {catalogFor}=await import('./catalog.mjs');
++ const {executionFiles}=await import('./workflow.mjs');
++ const {readFileSync}=await import('node:fs');
++ const suite=JSON.parse(readFileSync(new URL('./Suite.json',import.meta.url)));
++ const cases=catalogFor(suite);
++ const directory=cases.find(row=>row.id==='win32-desktop-latest-directory');
++ assert.equal(directory.parentRequirement,'main-full-20261125--gap-native-ui-history');
++ const nativeFiles=['drivers/windows-directory.ps1','drivers/windows-directory-scenario.mjs'];
++ const inputs=windowsInputPlan({...base,selected:[directory],desktops:{[directory.version]:{path:'desktop'}}});
++ for(const name of nativeFiles){
++  assert(inputs.files.some(row=>row.name===name&&row.target===inputs.scriptRoot+'/'+name));
++  assert(!windowsInputPlan(base).files.some(row=>row.name===name));
++ }
++ const hashes=Object.fromEntries(nativeFiles.map(name=>[name,digest(name)]));
++ assert.equal(executionFiles(directory,hashes).length,nativeFiles.length);
++ assert.deepEqual(executionFiles(cases.find(row=>row.id==='darwin-desktop-latest-directory'),hashes),[]);
 +});
 +
 +test('Windows queue sends content-addressed inputs and shares its package store across selections',async t=>{
@@ -2939,7 +2967,7 @@ diff --git a/drivers/ui-unix.mjs b/drivers/ui-unix.mjs
 new file mode 100644
 --- /dev/null
 +++ b/drivers/ui-unix.mjs
-@@ -0,0 +1,254 @@
+@@ -0,0 +1,260 @@
 +import assert from 'node:assert/strict';
 +import { createRequire } from 'node:module';
 +import { pathToFileURL } from 'node:url';
@@ -3026,6 +3054,12 @@ new file mode 100644
 +  await portFree();
 +  const env = { ...process.env, DSH_HOME: home, DSH_DESKTOP_NEXT_HOME: home, DSH_AGENTS_HOME: join(task, 'agents'), NODE_PATH: join(host, 'node_modules'), SSH_CONNECTION: '127.0.0.1 1 127.0.0.1 2' };
 +  delete env.ELECTRON_RUN_AS_NODE;
++  if (scenario.localDisplay) {
++    assert(desktop, 'A local display requires an official Desktop scenario');
++    delete env.SSH_CONNECTION;
++    delete env.SSH_CLIENT;
++    delete env.SSH_TTY;
++  }
 +  if (desktop) {
 +    await mkdir(join(task, 'foundation-home'), {recursive:true});
 +    env.CFFIXED_USER_HOME = join(task, 'foundation-home'); env.LOCALAPPDATA = join(task, 'local-appdata');
@@ -5135,9 +5169,9 @@ new file mode 100644
 + const cases=[{id:'mac',version:'0.2.2-rc.5',platform:'darwin',channel:'desktop-latest',desktopArchiveSha256:'official'}, {id:'windows',version:'0.2.2-rc.5',platform:'win32',channel:'desktop-latest',executable:'official.exe'}, {id:'next',version:'0.2.2-rc.5',platform:'win32',channel:'next'}, {id:'removed',version:'0.2.2-alpha.2',platform:'darwin',channel:'desktop-old'}];
 + const suite={versions:['0.2.2-rc.5'],retiredVersions:['0.2.2-alpha.2'],excludedChannels:['next'],cases,historicalCases:[{id:'main-full-20261125--gap-native-ui-history'}],historicalManifest:{path:'old'}};
 + const catalog=catalogFor(suite),children=catalog.filter(row=>row.parentRequirement);
-+ assert.deepEqual(children.map(row=>row.id),['mac-appearance','windows-appearance','mac-directory']);assert.equal(children[0].desktopArchiveSha256,'official');assert.equal(children[1].executable,'official.exe');
++ assert.deepEqual(children.map(row=>row.id),['mac-appearance','windows-appearance','mac-directory','windows-directory']);assert.equal(children[0].desktopArchiveSha256,'official');assert.equal(children[1].executable,'official.exe');assert.equal(children[3].executable,'official.exe');
 + assert(children.every(row=>row.execution==='lifecycle'&&!row.history.length));
-+ assert.deepEqual(children.map(row=>row.driver),['desktop-appearance.mjs','desktop-appearance.mjs','desktop-directory.mjs']);
++ assert.deepEqual(children.map(row=>row.driver),['desktop-appearance.mjs','desktop-appearance.mjs','desktop-directory.mjs','desktop-directory-windows.mjs']);
 + assert.equal(catalog.find(row=>row.id===suite.historicalCases[0].id).execution,'unavailable');
 +});
 +test('Windows appearance uploads resolve the actual static module import tree in the guest',()=>{
@@ -8422,3 +8456,239 @@ new file mode 100644
 +  publishJson(join(output,'Result.json'),result);
 +}
 +process.exitCode = result.passed ? 0 : 1;
+diff --git a/desktop-directory-windows.mjs b/desktop-directory-windows.mjs
+new file mode 100644
+--- /dev/null
++++ b/desktop-directory-windows.mjs
+@@ -0,0 +1,4 @@
++import {runUiScenario} from './drivers/ui-unix.mjs';
++import {verifyWindowsDirectoryPicker} from './drivers/windows-directory-scenario.mjs';
++
++await runUiScenario({name:'native-directory-windows',surface:'desktop',localDisplay:true,verify:verifyWindowsDirectoryPicker});
+diff --git a/drivers/windows-directory-scenario.mjs b/drivers/windows-directory-scenario.mjs
+new file mode 100644
+--- /dev/null
++++ b/drivers/windows-directory-scenario.mjs
+@@ -0,0 +1,72 @@
++import assert from 'node:assert/strict';
++import {mkdir,realpath,writeFile} from 'node:fs/promises';
++import {join} from 'node:path';
++import {execFile} from 'node:child_process';
++import {promisify} from 'node:util';
++import {openSettings,handleAccountSetup} from './settings-scenario.mjs';
++import {settingsNavigation} from './appearance-scenario.mjs';
++
++const run=promisify(execFile);
++
++async function openConnection(page,result) {
++  await handleAccountSetup(page,result);
++  result.settingsNavigation??=[];
++  result.settingsNavigation.push(...await settingsNavigation(page,async()=>{
++    await openSettings(page);
++    await page.getByRole('button',{name:/^(Super Code|Super Code 模式)$/,exact:true}).click();
++    await page.getByRole('button',{name:/^(Connection|连接)$/,exact:true}).click();
++    await page.getByRole('button',{name:/^(Add directory|添加目录)$/}).waitFor();
++  }));
++}
++
++export async function verifyWindowsDirectoryPicker({page,task,result,rpc,hostPid,restart}) {
++  assert.equal(process.platform,'win32');
++  assert(page.url().startsWith('dsh-app:'),'Use the actual official Windows Desktop window');
++  await openConnection(page,result);
++  const before=(await rpc('superCodeConnection/readConfig')).configuration;
++  const catalog=await rpc('superCodeConnection/directories');
++  assert.equal(catalog.picker,'native','Official Windows Desktop did not register a native directory picker');
++  const defaults=before.directoriesConfigured||before.allowedDirectories.length
++    ? before.allowedDirectories
++    : catalog.items.filter(row=>row.workspace&&row.available).slice(0,32).map(row=>row.path);
++  await mkdir(join(task,'选择 中文目录'));
++  const directory=await realpath(join(task,'选择 中文目录'));
++  const script=join(process.env.SC_ROOT,'drivers/windows-directory.ps1');
++  const powershell='C:/SuperCodeTools/PowerShell7/pwsh.exe';
++  result.directoryPicker=[];
++  const choose=async action=>{
++    await page.getByRole('button',{name:/^(Add directory|添加目录)$/,exact:true}).click();
++    const observation=await run(powershell,['-NoProfile','-NonInteractive','-File',script,
++      '-TargetProcess',String(hostPid()),'-Executable',process.env.SC_EXECUTABLE,
++      '-Action',action,'-Path',directory],{timeout:65000,windowsHide:true});
++    const receipt=JSON.parse(observation.stdout);
++    assert.deepEqual([receipt.pid,receipt.action,receipt.foreground,receipt.closed],[hostPid(),action,true,true]);
++    result.directoryPicker.push(receipt);
++    await page.waitForFunction(()=>!document.querySelector('.dsh-super-code-connection .sc-action-wait'));
++    if(action==='select')await page.locator('[data-connection-save=saved]').waitFor();
++  };
++  await choose('cancel');
++  assert.deepEqual((await rpc('superCodeConnection/readConfig')).configuration,before);
++  result.checks.push('取消真实 Windows 文件夹选择框后配置保持不变');
++  await choose('select');
++  const selected=(await rpc('superCodeConnection/readConfig')).configuration;
++  assert.deepEqual(selected,{...before,directoriesConfigured:true,allowedDirectories:[...defaults,directory],knownDirectories:[...before.knownDirectories,directory]});
++  await page.locator('.dsh-super-code-directory-list code').filter({hasText:directory}).waitFor();
++  result.checks.push('真实 Windows 文件夹选择框返回中文及空格目录，UI与保存配置均记录准确路径');
++  await choose('select');
++  assert.deepEqual((await rpc('superCodeConnection/readConfig')).configuration,selected);
++  result.checks.push('重复选择相同目录不新增授权或目录条目');
++  page=await restart();
++  await openConnection(page,result);
++  assert.deepEqual((await rpc('superCodeConnection/readConfig')).configuration,selected);
++  await page.locator('.dsh-super-code-directory-list code').filter({hasText:directory}).waitFor();
++  result.checks.push('正常退出后冷启动，目录选择和授权仍保留');
++  await page.locator('.dsh-super-code-directory-row').filter({hasText:directory}).getByRole('button',{name:/^(Remove directory|移除目录): /}).click();
++  await page.locator('[data-connection-save=saved]').waitFor();
++  assert.deepEqual((await rpc('superCodeConnection/readConfig')).configuration,{...before,directoriesConfigured:true,allowedDirectories:defaults});
++  result.checks.push('移除本轮目录后仅保留初始默认目录，连接开关及其他配置不变');
++  const settings=page.getByRole('dialog',{name:/^(Settings|设置)$/,exact:true});
++  await settings.getByRole('button',{name:/^(Close|关闭)$/,exact:true}).click();
++  await settings.waitFor({state:'hidden'});
++  await writeFile(join(task,'Native-directory.json'),JSON.stringify({events:result.directoryPicker,checks:result.checks,settingsDismissed:true},null,2));
++}
+diff --git a/drivers/windows-directory.ps1 b/drivers/windows-directory.ps1
+new file mode 100644
+--- /dev/null
++++ b/drivers/windows-directory.ps1
+@@ -0,0 +1,145 @@
++param(
++  [Parameter(Mandatory=$true)][int]$TargetProcess,
++  [Parameter(Mandatory=$true)][string]$Executable,
++  [Parameter(Mandatory=$true)][ValidateSet('cancel','select')][string]$Action,
++  [Parameter(Mandatory=$true)][string]$Path
++)
++$ErrorActionPreference = 'Stop'
++Add-Type -AssemblyName UIAutomationClient
++Add-Type -AssemblyName UIAutomationTypes
++Add-Type -TypeDefinition @'
++using System;
++using System.Runtime.InteropServices;
++public static class DirectoryDialogWindow {
++    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
++    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
++    [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr dialog, int id);
++    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
++    public static extern int GetClassName(IntPtr window, System.Text.StringBuilder name, int capacity);
++    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
++    public static extern IntPtr SendMessageTimeout(IntPtr window, uint message, UIntPtr wParam, IntPtr lParam,
++        uint flags, uint timeout, out UIntPtr result);
++    [DllImport("user32.dll")] public static extern int GetDlgCtrlID(IntPtr window);
++    [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr window);
++    [DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr window, EnumWindow callback, IntPtr argument);
++    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
++    private static extern IntPtr SendMessageTimeout(IntPtr window, uint message, UIntPtr wParam, string lParam,
++        uint flags, uint timeout, out UIntPtr result);
++    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
++    private static extern IntPtr SendMessageTimeout(IntPtr window, uint message, UIntPtr wParam, System.Text.StringBuilder lParam,
++        uint flags, uint timeout, out UIntPtr result);
++
++    private delegate bool EnumWindow(IntPtr window, IntPtr argument);
++
++    public static IntPtr[] Children(IntPtr dialog) {
++        var children = new System.Collections.Generic.List<IntPtr>();
++        EnumChildWindows(dialog, (window, argument) => { children.Add(window); return true; }, IntPtr.Zero);
++        return children.ToArray();
++    }
++
++    public static string ClassName(IntPtr window) {
++        var name = new System.Text.StringBuilder(256);
++        GetClassName(window, name, name.Capacity);
++        return name.ToString();
++    }
++
++    public static bool SetFolderText(IntPtr window, string path) {
++        if (SendMessageTimeout(window, 0x000C, UIntPtr.Zero, path, 2, 5000, out _) == IntPtr.Zero) return false;
++        var result = new System.Text.StringBuilder(path.Length + 1);
++        return SendMessageTimeout(window, 0x000D, (UIntPtr)result.Capacity, result, 2, 5000, out _) != IntPtr.Zero
++            && result.ToString() == path;
++    }
++}
++'@
++
++$process = Get-Process -Id $TargetProcess
++if (![string]::Equals([IO.Path]::GetFullPath($process.Path), [IO.Path]::GetFullPath($Executable), [StringComparison]::OrdinalIgnoreCase)) {
++  throw 'The owned Desktop executable differs'
++}
++$buttonType = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)
++$descendants = [System.Windows.Automation.TreeScope]::Descendants
++$deadline = [DateTime]::UtcNow.AddSeconds(25)
++$dialog = $null
++while ([DateTime]::UtcNow -lt $deadline) {
++  $foreground = [DirectoryDialogWindow]::GetForegroundWindow()
++  if ($foreground -ne [IntPtr]::Zero) {
++    $window = [System.Windows.Automation.AutomationElement]::FromHandle($foreground)
++    if ($null -ne $window -and $window.Current.ClassName -eq '#32770') {
++      $windowProcess = $window.Current.ProcessId
++      $ancestor = $windowProcess
++      $seen = [Collections.Generic.HashSet[int]]::new()
++      while ($ancestor -gt 0 -and $ancestor -ne $TargetProcess -and $seen.Add($ancestor)) {
++        $entry = Get-CimInstance Win32_Process -Filter "ProcessId=$ancestor"
++        if ($null -eq $entry) { break }
++        $ancestor = [int]$entry.ParentProcessId
++      }
++      if ($ancestor -eq $TargetProcess -and [DirectoryDialogWindow]::GetForegroundWindow() -eq $foreground) {
++        $dialog = $window
++        break
++      }
++    }
++  }
++  Start-Sleep -Milliseconds 200
++}
++if ($null -eq $dialog) { throw 'The owned Windows native directory dialog did not receive foreground focus' }
++$handle = [IntPtr]$dialog.Current.NativeWindowHandle
++$name = $dialog.Current.Name
++$buttons = @($dialog.FindAll($descendants, $buttonType) | Where-Object { $_.Current.IsEnabled })
++$buttonNames = @($buttons | ForEach-Object { $_.Current.Name })
++$buttonId = if ($Action -eq 'select') { 1 } else { 2 }
++$buttonHandle = [DirectoryDialogWindow]::GetDlgItem($handle, $buttonId)
++if ($buttonHandle -ne [IntPtr]::Zero) {
++  $button = [System.Windows.Automation.AutomationElement]::FromHandle($buttonHandle)
++} else {
++  $buttonName = if ($Action -eq 'select') { '^(Select Folder|Select this folder|选择文件夹|选择此文件夹|Open|打开)$' } else { '^(Cancel|取消)$' }
++  $button = $buttons | Where-Object { $_.Current.AutomationId -eq "$buttonId" -or $_.Current.Name -match $buttonName } | Select-Object -First 1
++}
++if ($null -eq $button -or $button.Current.ProcessId -ne $windowProcess -or !$button.Current.IsEnabled) {
++  throw ('The owned dialog has no enabled ' + $Action + ' button. Observed: ' + ($buttonNames -join ', '))
++}
++$controlName = $button.Current.Name
++if ($Action -eq 'select') {
++  $children = [DirectoryDialogWindow]::Children($handle)
++  # The native dialog exposes Folder as edt1, including when its parent has no combo-box ID.
++  $folderEditId = 0x0480
++  $edits = @($children | Where-Object {
++    [DirectoryDialogWindow]::GetDlgCtrlID($_) -eq $folderEditId -and
++    [DirectoryDialogWindow]::ClassName($_) -eq 'Edit' -and
++    [DirectoryDialogWindow]::IsWindowVisible($_) -and [DirectoryDialogWindow]::IsWindowEnabled($_)
++  })
++  if ($edits.Count -ne 1) {
++    $controls = @($children | ForEach-Object {
++      $class = [DirectoryDialogWindow]::ClassName($_)
++      $id = [DirectoryDialogWindow]::GetDlgCtrlID($_)
++      if ($class -match 'Edit|ComboBox|Toolbar|Address|Breadcrumb') { "$class/$id" }
++    })
++    throw ('Expected one native Folder field. Observed controls: ' + ($controls -join ', '))
++  }
++  if ([DirectoryDialogWindow]::GetForegroundWindow() -ne $handle -or ![DirectoryDialogWindow]::SetFolderText($edits[0], $Path)) {
++    throw 'The owned native Folder field did not retain the requested path and focus'
++  }
++}
++if ([DirectoryDialogWindow]::GetForegroundWindow() -ne $handle) { throw 'The Windows native directory dialog lost foreground focus' }
++$invoke = $null
++$method = 'UIAutomation'
++if ($button.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$invoke)) {
++  $invoke.Invoke()
++} elseif ($buttonHandle -ne [IntPtr]::Zero) {
++  $className = [Text.StringBuilder]::new(256)
++  if ([DirectoryDialogWindow]::GetClassName($buttonHandle, $className, $className.Capacity) -le 0 -or $className.ToString() -ne 'Button') {
++    throw ('The owned dialog control does not support Invoke and is not a native Button: ' + $className)
++  }
++  $method = 'BM_CLICK'
++  $clickResult = [UIntPtr]::Zero
++  if ([DirectoryDialogWindow]::SendMessageTimeout($buttonHandle, 0x00F5, [UIntPtr]::Zero, [IntPtr]::Zero, 2, 5000, [ref]$clickResult) -eq [IntPtr]::Zero) {
++    throw 'The owned dialog button did not process the click'
++  }
++} else {
++  throw 'The owned dialog action has no InvokePattern or native button handle'
++}
++$deadline = [DateTime]::UtcNow.AddSeconds(20)
++while ([DirectoryDialogWindow]::IsWindowVisible($handle) -and [DateTime]::UtcNow -lt $deadline) {
++  Start-Sleep -Milliseconds 200
++}
++if ([DirectoryDialogWindow]::IsWindowVisible($handle)) { throw 'The Windows native directory dialog remained visible after the action' }
++@{pid=$TargetProcess; windowPid=$windowProcess; action=$Action; dialog=$name; control=$controlName; method=$method; buttons=$buttonNames; foreground=$true; closed=$true} | ConvertTo-Json -Compress

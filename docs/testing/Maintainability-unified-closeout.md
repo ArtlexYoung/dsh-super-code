@@ -30,11 +30,15 @@ Windows ARM64 首轮预检发现原 QEMU 挂载为空，17 项受阻。已核对
 
 只读检查确认来宾 C 盘剩余 2,410,557,440 字节，可以同时容纳一份 1 GiB 测试文件和一份同目录的原子写入临时文件。原目录的第二次执行沿用 15 项，只重试大文件保存和执行待办 Desktop，用时 408.806 秒，两项均通过，虚拟机再次正常关机。报告保留首次失败、第二次结果及各自的收尾证据。
 
-当前用例报告 `Current-Report-complete.json`、统一机器报告 `Unified-Report-latest.json`、历史适用性登记 `Historical-applicability-package-native-reviewed.json` 及命令位于设计目录 `evidence/Unified-closeout/`。用原运行的 `handoff` 查看失败和恢复条件，用 `run` 续跑。统一报告覆盖 105 项历史定义，其中 48 项通过、32 项受阻、13 项待验、7 项保留历史记录、5 项排除，当前失败 0 项。完整通过还差 45 项适用历史定义。
+当前用例报告 `Current-Report-complete.json`、统一报告 `Unified-Report-latest.json`、历史适用性登记 `Historical-applicability-windows-native-reviewed-r8.json` 位于设计目录 `evidence/Unified-closeout/`。65 项当前用例全部通过。105 项历史定义加一项 Windows ARM64 派生场景共 106 项，其中 49 项通过、33 项受阻、12 项待验、7 项保留历史记录、5 项排除。距离完整通过还差 45 项。用原运行的 `handoff` 查看失败和恢复条件，用 `run` 续跑。
 
-32 项受阻涉及 Windows x64、Intel Mac、实体手机和 iOS、真实模型、SSH 文件挂载、独立客户端或升级候选，以及工作台性能的 CPU 条件。Windows ARM64 已通过 26 条 Desktop 断言，其中 22 条与历史 AMD64 证据逐字相同。历史 AMD64 项仍需相同架构的实测。13 项待验包含原生界面总项、移动客户端专项和剩余清理核对。117 条原回归要求中，91 条已关联本轮验证过的原测试入口。先核对了 6 条分发要求，3 条通过、3 条部分通过。待补的是 Windows 来宾实际首次解包及并发恢复、运行产物脱敏收据和移出功能清单对应。逐项证据见 `Historical-117-package-review.json`。
+33 项受阻涉及 Windows x64、Intel Mac、实体手机和 iOS、真实模型、SSH 文件挂载、独立客户端或升级候选，以及工作台性能的 CPU 条件。Windows ARM64 已通过 26 条 Desktop 基础断言，其中 22 条与历史 AMD64 证据逐字相同。历史 AMD64 项仍需相同架构的实测。12 项待验包含移动客户端专项、原回归总项和剩余清理核对。117 条原回归要求中，91 条已关联本轮验证过的原测试入口。先核对了 6 条分发要求，3 条通过、3 条部分通过。待补的是 Windows 来宾实际首次解包及并发恢复、运行产物脱敏收据和移出功能清单对应。逐项证据见 `Historical-117-package-review.json`。
 
-原生界面总项已核对两版 macOS ARM64 及新版 Windows ARM64 的真实官方 Desktop 外观，并核对了两版 macOS 的系统目录选择。5 项共 28 条界面断言、15 次正常退出。接下来只补 Windows ARM64 的系统目录框与焦点，以及 Windows x64 可见桌面的外观和目录框。记录见 `Historical-native-ui-crosswalk.json`。
+此前已核对两版 macOS ARM64 及新版 Windows ARM64 的官方 Desktop 外观和两版 macOS 的系统目录选择，5 项共 28 条界面断言、15 次正常退出。原生界面总项还缺 Windows x64 可见官方 Desktop 的语言、主题和目录框测试。既有证据见 `Historical-native-ui-crosswalk.json`。
+
+Windows ARM64 目录补验使用 `--only=win32-desktop-latest-directory`。第七轮取消成功，选择时因驱动未识别窗口里的 `Edit/1152` 控件而停止。复验前核对了 DSH 退出、虚拟机关机、端口和磁盘句柄释放，并归档该轮版本占用。修正控件识别后，第八轮用时 140.122 秒。用同一冻结包和 rc.5 官方 Desktop，通过了取消、中文带空格路径、重复选择、冷重启保留、移除恢复五条断言。三次对话均确认来自本轮 Desktop、取得焦点并正常关闭。三次 DSH 正常退出，来宾测试缓存清理及虚拟机关机均通过。同一命令再次执行后，报告摘要和运行记录数量保持一致。
+
+八轮原始报告和退出收据见 `Historical-windows-arm64-directory-r8.json`。45 项相关框架检查通过。更新后的补丁用 117 个外层文件和 6 个 Skill 文件的基线重放，逐文件核对了摘要。
 
 工作台五项历史性能已接入统一入口。复验用 `run.mjs run --only=main-full-20261125--performance`，传入本轮候选、同候选的源码报告及新输出目录。该项共用 macOS ARM64 rc.5 官方内置 Web 宿主与版本锁。原场景分别比较工作台关闭起步和已启用启动。每组在四次 CPU 空闲率均达到 60% 后，采集 20 个基线样本和 10 对交替样本。基线前后中位数波动和候选退化分别以 10% 为门限。
 

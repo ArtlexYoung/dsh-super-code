@@ -30,11 +30,13 @@ Windows ARM64 首轮预检发现原 QEMU 挂载为空，17 项受阻。已核对
 
 只读检查确认来宾 C 盘剩余 2,410,557,440 字节，可以同时容纳一份 1 GiB 测试文件和一份同目录的原子写入临时文件。原目录的第二次执行沿用 15 项，只重试大文件保存和执行待办 Desktop，用时 408.806 秒，两项均通过，虚拟机再次正常关机。报告保留首次失败、第二次结果及各自的收尾证据。
 
-当前用例报告 `Current-Report-complete.json`、统一机器报告 `Unified-Report-latest.json`、历史适用性登记 `Historical-applicability-mobile-cleanup-reviewed.json` 及命令位于设计目录 `evidence/Unified-closeout/`。用原运行的 `handoff` 查看失败和恢复条件，用 `run` 续跑。统一报告覆盖 105 项历史定义，其中 48 项通过、30 项受阻、15 项待验、7 项保留历史记录、5 项排除，当前失败 0 项。
+当前用例报告 `Current-Report-complete.json`、统一机器报告 `Unified-Report-latest.json`、历史适用性登记 `Historical-applicability-mobile-crosswalk-reviewed.json` 及命令位于设计目录 `evidence/Unified-closeout/`。用原运行的 `handoff` 查看失败和恢复条件，用 `run` 续跑。统一报告覆盖 105 项历史定义，其中 48 项通过、30 项受阻、15 项待验、7 项保留历史记录、5 项排除，当前失败 0 项。
 
 30 项受阻主要涉及 Windows x64、Intel Mac、实体手机和 iOS、真实模型、SSH 文件挂载及独立客户端或升级候选。Windows ARM64 已通过 26 条 Desktop 断言，其中 22 条与历史 AMD64 证据逐字相同。历史 AMD64 项仍需相同架构的实测。15 项待验包含原生界面总项、工作台五项性能测量、移动客户端专项和其余清理核对。117 条原回归要求已逐项登记，其中 91 条关联到本轮已验证的原测试入口，仍需核对各项额外的宿主、实际副作用和模型条件。
 
 工作台原五项性能数据已用原样本重新计算。两组正式试验各使用 20 个基线样本和 10 对交替样本，分别按中位数波动和退化不超过 10% 判定。旧基线包、Node 24.18.1、浏览器和 Playwright 的输入仍可复用，两份包的共有预算服务入口已核对。正式复验须先将旧驱动接入现在的 macOS rc.5 官方安装和版本锁。当前候选尚无这五项正式计时。核对记录见 `Historical-workbench-baseline-preflight.json`。
+
+9 项手机历史要求已逐项对应现有收据。AA 冷记忆、Relay 精简历史和精简审批已有统一队列通过记录。旧版 Go 的同 ID 隔离、后台自动恢复和 Web 快捷入口的成功记录对应补丁 APK，本轮登记的 Go APK 摘要不同。这些场景仍需实测本轮客户端。三个模拟设备总项还要求真实模型及各自的会话与文件行为。核对记录见 `Historical-mobile-behavior-crosswalk.json`。
 
 ## 恢复、宿主和用量
 

@@ -589,7 +589,7 @@ diff --git a/mobile/host-service-linux.mjs b/mobile/host-service-linux.mjs
 + }
 @@ -76 +81 @@
 - if(transport === 'aa' && runtime.allowColdRestart) process.once('SIGUSR2', async()=>{
-+ if(transport === 'aa' && runtime.allowColdRestart) process.once('SIGUSR2', ()=>{restarting=(async()=>{
++ if(['aa','go-ssh'].includes(transport) && runtime.allowColdRestart) process.once('SIGUSR2', ()=>{restarting=(async()=>{
 @@ -77,0 +83,2 @@
 +   assert.equal(child.exitCode,null,'DSH host already exited');
 +   assert.equal(child.signalCode,null,'DSH host already exited');
@@ -673,35 +673,37 @@ diff --git a/mobile/queue.mjs b/mobile/queue.mjs
 +    const ports = await selectMobilePorts({transport,...sharedPorts}, reserved);
 +    if(transport!=='next'){if(sharedPorts)Object.assign(ports,sharedPorts);else sharedPorts={sshPort:ports.sshPort,hostPort:ports.hostPort};}
 +    reserved.push(...Object.values(ports), ports.emulatorPort + 1);
-@@ -29 +36 @@
+@@ -29 +36,3 @@
 -    tasks.push({transport, chosen, attempt, runtime: {transport, nativeHostVolume:mobileFixedHosts?.[transport]?.volume, nextGate, nextOfflineGate, independentDevice, nextEarlyLogin, androidBase:resources.android?.base?.id, androidApks:resources.android?.base?.apks, apkSha256:apkSha256?.[transport], stagedApk:resources.android?.base?.apks?.[['aa','next'].includes(transport)?'aa':'go'], deviceAfterHost: deferred.has(transport), ...ports, phoneGate: join(attempt, 'Phone.request')}});
-+    tasks.push({transport, chosen, attempt, runtime: {transport, compactHistory:transport==='relay'&&chosen.some(row=>['compactHistory','compactLive'].includes(row.action)), allowColdRestart:transport==='aa'&&chosen.some(row=>row.action==='globalMemory'), interruptAfter:context.interruptAfter, bridgeIdentity:context.bridgeIdentity, nativeHostVolume:mobileFixedHosts?.[transport]?.volume, nextGate, nextOfflineGate, independentDevice, nextEarlyLogin, androidBase:resources.android?.base?.id, androidApks:resources.android?.base?.apks, apkSha256:apkSha256?.[transport], stagedApk:resources.android?.base?.apks?.[['aa','next'].includes(transport)?'aa':'go'], deviceAfterHost: deferred.has(transport), ...ports, phoneGate: join(attempt, 'Phone.request')}});
-@@ -57 +64 @@
++    const coldAction = {'aa':'globalMemory','go-ssh':'goAutomaticReconnect'}[transport];
++    const allowColdRestart = Boolean(coldAction && chosen.some(row=>row.action===coldAction));
++    tasks.push({transport, chosen, attempt, runtime: {transport, compactHistory:transport==='relay'&&chosen.some(row=>['compactHistory','compactLive'].includes(row.action)), allowColdRestart, interruptAfter:context.interruptAfter, bridgeIdentity:context.bridgeIdentity, nativeHostVolume:mobileFixedHosts?.[transport]?.volume, nextGate, nextOfflineGate, independentDevice, nextEarlyLogin, androidBase:resources.android?.base?.id, androidApks:resources.android?.base?.apks, apkSha256:apkSha256?.[transport], stagedApk:resources.android?.base?.apks?.[['aa','next'].includes(transport)?'aa':'go'], deviceAfterHost: deferred.has(transport), ...ports, phoneGate: join(attempt, 'Phone.request')}});
+@@ -57 +66 @@
 -      return scheduler.run('mobile/'+transport,{memory:mobileMemory.host,mobileHosts:1},async()=>{
 +      const execute=async()=>{
-@@ -69,0 +77 @@
+@@ -69,0 +79 @@
 +        if(!result.cleanup?.length||result.cleanup.some(row=>!row.passed))throw Error('Mobile host cleanup failed; keep the host lease for inspection');
-@@ -72 +80,3 @@
+@@ -72 +82,3 @@
 -      });
 +      };
 +      if(runtime.sharedHost)return execute();
 +      return scheduler.run('mobile/'+transport,{memory:mobileMemory.host,mobileHosts:1},execute);
-@@ -75 +85,4 @@
+@@ -75 +87,4 @@
 -      if (!runtime.nextGate) { await executeTask('mobile/'+transport, run); return; }
 +      if (!runtime.nextGate) {
 +        const version=mobileHostVersion(transport,resources);
 +        return await executeTask('mobile/'+transport,()=>runtime.sharedHost?run():leaseHosts(transport==='next'?'win32':'linux',[version],run));
 +      }
-@@ -79,2 +92,4 @@
+@@ -79,2 +94,4 @@
 -        save(runtime.nextGate, {windowsSession:task.windowsSession, input:task.input});
 -        return runner;
 +        return leaseHosts('win32',[mobileHostVersion('next',resources)],async()=>{
 +          save(runtime.nextGate, {windowsSession:task.windowsSession, input:task.input});
 +          return runner;
 +        });
-@@ -93,0 +109 @@
+@@ -93,0 +111 @@
 +      return {passed:false};
-@@ -96 +112,29 @@
+@@ -96 +114,29 @@
 -  await Promise.all([...tasks.map(runChannel), offline, web]);
 +  const shared=sharedMobileTasks(tasks);
 +  async function runShared(){
@@ -1897,7 +1899,7 @@ diff --git a/catalog.mjs b/catalog.mjs
 + const current=suite.cases.filter(row=>!isRetired(row)).map(row=>({...row,group:row.group??'lifecycle',execution:row.execution??'lifecycle',history:[]}));
 @@ -5,0 +55 @@
 +  if(isRetired(original))continue;
-@@ -12,0 +63,31 @@
+@@ -12,0 +63,35 @@
 +  if(original.group==='settings' && ['darwin','linux'].includes(original.platform) && suite.versions.includes(original.version)){
 +   historical.push({id:original.id,group:'settings',platform:original.platform,version:original.version,channel:'web',execution:'lifecycle',driver:'drivers/settings-unix.mjs',history:[history]});
 +   continue;
@@ -1917,6 +1919,10 @@ diff --git a/catalog.mjs b/catalog.mjs
 +  }
 +  if(original.id==='mobile-followup-20261126--aa-global-memory' && !excludedChannels.has('aa') && suite.versions.includes('0.2.2-rc.3')){
 +   historical.push({id:original.id,group:'mobile',platform:'android',version:'0.2.2-rc.3',channel:'aa',execution:'mobile',driver:'mobile/runner.mjs',action:'globalMemory',stage:'recovery',level:'完整官方Web宿主、真实Android UI、受控模型与真实记忆工具；真实模型证据另列',completionCriteria:'同轮写入回读，原宿主正常退出后才启动新宿主，同会话冷读偏好，清理完成',history:[history]});
++   continue;
++  }
++  if(original.id==='mobile-followup-20261126--go-reconnect' && !excludedChannels.has('go-ssh') && suite.versions.includes('0.2.2-rc.5')){
++   historical.push({id:original.id,group:'mobile',platform:'android',version:'0.2.2-rc.5',channel:'go-ssh',execution:'mobile',driver:'mobile/runner.mjs',action:'goAutomaticReconnect',stage:'recovery',level:'官方 Web 宿主、登记的 Go APK、真实 Android 界面和受控模型',completionCriteria:'后台 40 秒返回及 DSH 冷重启后，Go 原进程自动回到同一会话，显示新回复，测试文件只追加一次，宿主与模拟器正常收尾',history:[history]});
 +   continue;
 +  }
 +  const compactAction={'mobile-followup-20261126--compact-history':'compactHistory','remaining-acceptance-20261126--compact-live-approval':'compactLive'}[original.id];
@@ -4170,17 +4176,18 @@ new file mode 100644
 diff --git a/mobile/case-modules.mjs b/mobile/case-modules.mjs
 --- a/mobile/case-modules.mjs
 +++ b/mobile/case-modules.mjs
-@@ -3 +3 @@
+@@ -3 +3,2 @@
 -  settings: 'case-settings.mjs', memory: 'case-memory.mjs', reconnect: 'case-reconnect.mjs', globalMemory: 'case-aa-global-memory.mjs'
-+  settings: 'case-settings.mjs', memory: 'case-memory.mjs', reconnect: 'case-reconnect.mjs', globalMemory: 'case-aa-global-memory.mjs', compactHistory: 'case-compact-history.mjs', compactLive: 'case-compact-history.mjs'
-@@ -8,0 +9,2 @@
-+  if (row.action === 'globalMemory') modules.add('case-cold-restart.mjs');
++  settings: 'case-settings.mjs', memory: 'case-memory.mjs', reconnect: 'case-reconnect.mjs', globalMemory: 'case-aa-global-memory.mjs',
++  goAutomaticReconnect: 'case-go-automatic-reconnect.mjs', compactHistory: 'case-compact-history.mjs', compactLive: 'case-compact-history.mjs'
+@@ -8,0 +10,2 @@
++  if (['globalMemory','goAutomaticReconnect'].includes(row.action)) modules.add('case-cold-restart.mjs');
 +  if (['compactHistory','compactLive'].includes(row.action))for(const name of ['compact-evidence.mjs','case-approval.mjs','case-cancel.mjs'])modules.add(name);
 diff --git a/mobile/cold-restart.test.mjs b/mobile/cold-restart.test.mjs
 new file mode 100644
 --- /dev/null
 +++ b/mobile/cold-restart.test.mjs
-@@ -0,0 +1,64 @@
+@@ -0,0 +1,75 @@
 +import test from 'node:test';
 +import assert from 'node:assert/strict';
 +import {mkdtemp, rm, writeFile, readFile} from 'node:fs/promises';
@@ -4232,9 +4239,20 @@ new file mode 100644
 +  assert.equal(executionFiles({...row,action:'allow'},hashes).length,0);
 +});
 +
-+test('the mobile queue enables restart only for AA memory while holding its version lease',async t=>{
++test('the historical Go automatic reconnect is separate from relaunch and uses the supported Go host',()=>{
++ const id='mobile-followup-20261126--go-reconnect',suite={cases:[],versions:['0.2.2-rc.5'],historicalCases:[{id}],historicalManifest:{path:'history'}};
++ const [row]=catalogFor(suite);
++ assert.deepEqual([row.id,row.execution,row.channel,row.action,row.stage],[id,'mobile','go-ssh','goAutomaticReconnect','recovery']);
++ assert.equal(catalogFor({...suite,versions:[]})[0].execution,'unavailable');
++ assert.equal(catalogFor({...suite,excludedChannels:['go-ssh']})[0].execution,'unavailable');
++ const hashes={'mobile/case-cold-restart.mjs':'restart','mobile/case-go-automatic-reconnect.mjs':'auto','mobile/case-reconnect.mjs':'relaunch'};
++ assert.deepEqual(executionFiles(row,hashes).map(([name])=>name),['mobile/case-cold-restart.mjs','mobile/case-go-automatic-reconnect.mjs']);
++ assert.deepEqual(executionFiles({...row,action:'reconnect'},hashes).map(([name])=>name),['mobile/case-reconnect.mjs']);
++});
++
++test('the mobile queue enables only registered cold restart cases while holding the correct version lease',async t=>{
 +  const root=await mkdtemp(join(tmpdir(),'mobile-cold-queue-'));t.after(()=>rm(root,{recursive:true,force:true}));
-+  for(const [channel,action,enabled] of [['aa','globalMemory',true],['aa','allow',false],['go-ssh','memory',false]]){
++  for(const [channel,action,enabled] of [['aa','globalMemory',true],['aa','allow',false],['go-ssh','memory',false],['go-ssh','reconnect',false],['go-ssh','goAutomaticReconnect',true]]){
 +    const out=join(root,channel+'-'+action),selected=[{id:action,channel,action,execution:'mobile'}],report={environment:[],rows:[],cleanup:[]};let held=false,executed=0;
 +    const context={root,output:out,identity:{},resources:{mobile:{},android:{sdk:root}},scheduler:createScheduler({devices:1,memory:16,mobileHosts:1}),
 +      read:file=>JSON.parse(readFileSync(file)),save:(file,value)=>writeFileSync(file,JSON.stringify(value)),executeTask:(_id,operation)=>operation(),stopped:()=>false,
@@ -4866,11 +4884,29 @@ diff --git a/mobile/PhoneFixture.mjs b/mobile/PhoneFixture.mjs
 +import {dirname} from 'node:path';
 @@ -11,0 +13 @@
 +   const task=process.env.SC_PHONE_SESSION_TASK&&session?dirname(session.header.cwd):process.env.SC_PHONE_TASK??'/task/phone-a';
-@@ -33 +35,3 @@
+@@ -33 +35,8 @@
 -   if(command)command=command.replaceAll('/task/phone-a',process.env.SC_PHONE_TASK??'/task/phone-a');
 +   if(prompt.includes('COMPACT_HISTORY_SEED'))command="python3 -c \"print('COMPACT_SEED_VALUE_' * 80)\"";
++   const reconnectCheck = runtimeReconnectReply(prompt);
++   if(reconnectCheck==='GO_COLD_READY'){
++    command="printf 'GO_COLD_READY\\n' >> go-reconnect-marker.txt";
++    escalated=true;
++   }
 +   if(command&&prompt.includes('compact-'))command=command.replace(/\b(allowed|denied|start|late)\.txt/g,'compact-$1.txt');
 +   if(command)command=command.replaceAll('/task/phone-a',task);
+@@ -36 +45,2 @@
+-    const args={description:'Phone acceptance actual shell operation',command,timeoutMs:90000,...(escalated?{sandbox_permissions:'danger-full-access',justification:prompt.includes('AUTO_STARTED')?'Windows Bash requires MSYS named pipes; approve this one command before testing cancellation.':'The phone acceptance writes one marker outside the workspace; wait for the user decision.'}:{})};
++    const justification=reconnectCheck==='GO_COLD_READY'?'Append one marker inside the isolated acceptance workspace after recovery.':prompt.includes('AUTO_STARTED')?'Windows Bash requires MSYS named pipes; approve this one command before testing cancellation.':'The phone acceptance writes one marker outside the workspace; wait for the user decision.';
++    const args={description:'Phone acceptance actual shell operation',command,timeoutMs:90000,...(escalated?{sandbox_permissions:'danger-full-access',justification}:{})};
+@@ -41 +51 @@
+-   const block={type:'text',text:!session?'Mobile acceptance session':command?'Operation finished; inspect tool result.':'READY'};
++   const block={type:'text',text:!session?'Mobile acceptance session':reconnectCheck??(command?'Operation finished; inspect tool result.':'READY')};
+@@ -46,0 +57,5 @@
++
++function runtimeReconnectReply(prompt) {
++ if(prompt==='GO_BACKGROUND_PROBE')return 'GO_BACKGROUND_READY';
++ if(prompt==='GO_COLD_PROBE')return 'GO_COLD_READY';
++}
 diff --git a/mobile/case-approval.mjs b/mobile/case-approval.mjs
 --- a/mobile/case-approval.mjs
 +++ b/mobile/case-approval.mjs
@@ -5141,7 +5177,8 @@ new file mode 100644
 diff --git a/mobile/mobile-cases.mjs b/mobile/mobile-cases.mjs
 --- a/mobile/mobile-cases.mjs
 +++ b/mobile/mobile-cases.mjs
-@@ -10,0 +11 @@
+@@ -10,0 +11,2 @@
++export const goAutomaticReconnect=options=>perform('goAutomaticReconnect',options);
 +export const compactHistory=options=>perform('compactHistory',options),compactLive=options=>perform('compactLive',options);
 diff --git a/desktop-appearance.mjs b/desktop-appearance.mjs
 new file mode 100644
@@ -8692,3 +8729,139 @@ new file mode 100644
 +}
 +if ([DirectoryDialogWindow]::IsWindowVisible($handle)) { throw 'The Windows native directory dialog remained visible after the action' }
 +@{pid=$TargetProcess; windowPid=$windowProcess; action=$Action; dialog=$name; control=$controlName; method=$method; buttons=$buttonNames; foreground=$true; closed=$true} | ConvertTo-Json -Compress
+diff --git a/mobile/case-go-automatic-reconnect.mjs b/mobile/case-go-automatic-reconnect.mjs
+new file mode 100644
+--- /dev/null
++++ b/mobile/case-go-automatic-reconnect.mjs
+@@ -0,0 +1,131 @@
++import assert from 'node:assert/strict';
++import {appendFile, readFile} from 'node:fs/promises';
++import {join} from 'node:path';
++import {adbPort, resources, root, runtime, serial, transport} from './config.mjs';
++import {approval, choose, edits, end, events, label, matches, newTurn, nodes, pause, run, send, session, title, turnRows, ui, waitFor} from './case-session.mjs';
++import {requestColdRestart} from './case-cold-restart.mjs';
++import {rpcFor} from './rpc.mjs';
++
++const app = 'io.github.ccch1mneyyy.dsh_app';
++const backgroundMs = 40000;
++
++export async function goAutomaticReconnect() {
++  assert.equal(transport, 'go-ssh');
++  assert(runtime.allowColdRestart && !runtime.sharedHost, 'Go automatic reconnect requires the isolated restart case');
++  const adb = join(process.env.SC_ANDROID_SDK, 'platform-tools/adb');
++  const device = (...args) => run(adb, ['-P', String(adbPort), '-s', serial, 'shell', ...args], {timeout: 15000});
++  async function appPid() {
++    const {stdout} = await device('pidof', app);
++    assert.match(stdout.trim(), /^\d+$/, 'Expected one Go app process');
++    return Number(stdout.trim());
++  }
++  async function hasForeground() {
++    const {stdout} = await device('dumpsys', 'activity', 'activities');
++    const activity = stdout.split('\n').find(line => /topResumedActivity=|mResumedActivity:/.test(line));
++    assert(activity, 'Android did not report the resumed activity');
++    return activity.includes(app + '/');
++  }
++  const progress = join(root, 'Go-automatic-reconnect.ndjson');
++  const record = (stage, details = {}) => appendFile(progress, JSON.stringify({stage, at: new Date().toISOString(), ...details}) + '\n', {mode: 0o600});
++  const sessionId = await session();
++  const sessionTitle = await title();
++  const originalAppPid = await appPid();
++  const apkSha256 = runtime.apkSha256;
++  assert.match(apkSha256, /^[a-f0-9]{64}$/);
++  assert(await hasForeground(), 'Go was not visible before the background test');
++
++  async function automaticallyReady() {
++    await ui('snapshot');
++    return edits().length === 1 && matches('Chats').length > 0
++      && !['Disconnected', 'Reconnecting', 'Syncing chat'].some(text => matches(text).length)
++      && nodes.some(node => label(node).startsWith(sessionTitle) && label(node).includes('View chat details'));
++  }
++  async function verifyReply(prompt, reply, {writesMarker = false} = {}) {
++    await waitFor(automaticallyReady, 90);
++    assert.equal(await appPid(), originalAppPid, 'Go restarted while recovering');
++    const prior = await events();
++    const turn = await newTurn();
++    const previousSequence = prior.at(-1)?.seq;
++    await send(prompt);
++    if (writesMarker) {
++      await approval(turn);
++      await choose('Allow once');
++    }
++    assert.equal((await end(turn, false)).data.reason.kind, 'completed');
++    const rows = await turnRows(turn);
++    const expectedToolCalls = Number(writesMarker);
++    assert.equal(rows.filter(row => row.type === 'tool/call').length, expectedToolCalls);
++    const toolResults = rows.filter(row => row.type === 'tool/result');
++    assert.equal(toolResults.length, expectedToolCalls);
++    if (writesMarker) {
++      assert.equal(rows.filter(row => row.type === 'approval/decided' && row.data.outcome === 'allowed-once').length, 1);
++      const {message} = toolResults[0].data;
++      assert(!message.isError && message.content.some(block => block.type === 'text' && /\bexitCode:\s*0\b/.test(block.text)), 'The marker command did not exit successfully');
++    }
++    const after = await events();
++    const messages = after.filter(row => row.seq > previousSequence && row.type === 'user/message' && row.data.source?.kind === 'user');
++    assert.equal(messages.length, 1, 'Go submitted more than one turn during recovery');
++    assert(messages[0].data.content.some(block => block.type === 'text' && block.text === prompt));
++    await waitFor(async () => {
++      await ui('snapshot');
++      return nodes.some(node => label(node).includes(reply));
++    }, 45);
++    assert.equal(await appPid(), originalAppPid, 'Go restarted before showing the reply');
++    assert.equal(await session(), sessionId);
++    return {turn, reply, toolCalls: expectedToolCalls, phonePid: originalAppPid, ...(writesMarker && {approval: 'allowed-once'})};
++  }
++
++  await ui('key', 'KEYCODE_HOME');
++  assert(!await hasForeground(), 'Go remained in the foreground');
++  const backgroundStarted = performance.now();
++  await record('background');
++  await pause(backgroundMs);
++  assert(!await hasForeground(), 'Go returned to the foreground early');
++  const backgroundElapsedMs = performance.now() - backgroundStarted;
++  await ui('launch', app);
++  const background = await verifyReply('GO_BACKGROUND_PROBE', 'GO_BACKGROUND_READY');
++  await record('background-recovered', {backgroundElapsedMs, ...background});
++
++  const hostLog = join(root, 'phone-a/Host.log');
++  const readLaunchToken = async () => {
++    const token = /token=([^\s\x1b]+)/.exec(await readFile(hostLog, 'utf8'))?.[1];
++    assert(token, 'The owned DSH host has not published its launch credential');
++    return token;
++  };
++  const originalToken = await readLaunchToken();
++  const service = await requestColdRestart({root, resources, run});
++  await record('restart-requested');
++  const restart = await waitFor(async () => {
++    const raw = await readFile(join(root, 'phone-a/Cold-restart.json'), 'utf8').catch(error => {
++      if (error.code === 'ENOENT') return undefined;
++      throw error;
++    });
++    if (raw === undefined) return false;
++    const receipt = JSON.parse(raw);
++    assert(!receipt.error, receipt.error);
++    return receipt;
++  }, 120);
++  assert.equal(restart.servicePid, service.pid);
++  assert.equal(restart.taskRoot, service.taskRoot);
++  assert.deepEqual(restart.previousExit, {code: 0, signal: null});
++  assert.notEqual(restart.oldPid, restart.newPid);
++  await record('host-restarted', {oldPid: restart.oldPid, newPid: restart.newPid});
++
++  await waitFor(async () => {
++    try {
++      const rpc = await rpcFor('phone-a', {timeoutMs: 5000});
++      await rpc('pluginManager/listBundles');
++      return true;
++    } catch {
++      await pause(1000);
++      return false;
++    }
++  }, 120);
++  const startupCredentialUnchanged = await readLaunchToken() === originalToken;
++  await record('host-ready', {startupCredentialUnchanged});
++  assert(await hasForeground(), 'Go left the foreground during the host restart');
++  const cold = await verifyReply('GO_COLD_PROBE', 'GO_COLD_READY', {writesMarker: true});
++  const lines = (await readFile(join(root, 'phone-a/workspace/go-reconnect-marker.txt'), 'utf8')).split('\n');
++  assert.deepEqual(lines, ['GO_COLD_READY', ''], 'The recovered turn must append exactly one line');
++  return {sessionId, apkSha256, backgroundElapsedMs, background, restart, startupCredentialUnchanged, cold, markerWrites: 1};
++}

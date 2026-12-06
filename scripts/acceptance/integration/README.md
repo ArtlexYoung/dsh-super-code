@@ -54,3 +54,5 @@ Linux手机活动安装复用与收尾分支已纳入补丁，当前110个外层
 工作台历史性能已接入统一入口。补丁回放核对了 114 个外层文件和 6 个 Skill 文件，逐文件 SHA 一致。`mobile/environment.mjs` 的他人既存差异仍排除在更新之外。性能输入由清单按 SHA 校验，运行时复用现有基线、历史协议和浏览器资产。真实演练结果及恢复条件见[统一验收进度](../../../docs/testing/Maintainability-unified-closeout.md)。
 
 Windows ARM64 官方 Desktop 目录选择通过 `--only=win32-desktop-latest-directory` 单独执行。驱动用该版本的规范虚拟机和官方安装，在来宾图形会话中检查原生对话框的进程归属、焦点和关闭，再核对插件配置。117 个外层文件与 6 个 Skill 文件的补丁已按摘要重放。实跑结论见[统一验收进度](../../../docs/testing/Maintainability-unified-closeout.md)。
+
+Go SSH 自动恢复通过 `--only=mobile-followup-20261126--go-reconnect` 执行。用本轮登记的 Go APK 和规范 Linux rc.5 Web 宿主，验证后台返回和宿主冷重启后原会话自动恢复。更新后的补丁已重放核对 118 个外层文件和 6 个 Skill 文件。[统一验收进度](../../../docs/testing/Maintainability-unified-closeout.md)

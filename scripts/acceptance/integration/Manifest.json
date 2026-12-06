@@ -54,7 +54,7 @@
     {
       "path": "mobile/host-service-linux.mjs",
       "before": "1588ccf1516578ac8253d50cbed790acc8a4d6e9d20c4445cdd94bfdf42c9f90",
-      "after": "345cd0f3ccaf5e3884d8608e39e701978fc8e9aab50d134252d628548fdd4225",
+      "after": "54ee8b5e8164daac5d5610af9009a481304ce1b2c856d6db09c64dea797e0efb",
       "beforeLines": 101,
       "afterLines": 116
     },
@@ -68,9 +68,9 @@
     {
       "path": "mobile/queue.mjs",
       "before": "d54e3d5b488b9e6528165cb9d8fb20bd52cf706e58c5539a9e9edd78146ace83",
-      "after": "d5b53685ac46a88217fe60f23f2c4aefd6529c5db1ef80f020f01c1dadadfd49",
+      "after": "89db9a84dc4556e935c33f06dc627e9bc93248bc26ba7fe014b842ff63b0420a",
       "beforeLines": 97,
-      "afterLines": 141
+      "afterLines": 143
     },
     {
       "path": "run.mjs",
@@ -110,9 +110,9 @@
     {
       "path": "catalog.mjs",
       "before": "27dd62264e9130a4d5e623871b004616ad676187cd31d1b93eb125b51bdb6fd5",
-      "after": "ebdc803566416b5780405e0b95adf60b539ce364734ca399002a921bd9fb78b7",
+      "after": "676331f5f9059ae371d782f02eb9f631896e94f0bd7ef3801e2e858fe3746596",
       "beforeLines": 24,
-      "afterLines": 105
+      "afterLines": 109
     },
     {
       "path": "mobile/host-identity.mjs",
@@ -382,15 +382,15 @@
       "path": "mobile/case-modules.mjs",
       "before": "c735dd95ce18a66faed7469723e37266ed0db58227c78258bf4d3af9f2643672",
       "beforeLines": 11,
-      "after": "16d60c0a3adfbf021fa16c461e518dc208a394ac95d71754aba0ea8489bc6217",
-      "afterLines": 13
+      "after": "bf31e2b23fdb8d4b2749b00243156bfdeac29bf607cef766ba67372725509c95",
+      "afterLines": 14
     },
     {
       "path": "mobile/cold-restart.test.mjs",
       "before": null,
       "beforeLines": 0,
-      "after": "6cbc34df77b858f7973948354faea646e06501aeb4f6a68709c21218420fb7a8",
-      "afterLines": 64
+      "after": "630970d8630920e33d4fd9bcbb6431420fecc80efba2b1929cf0666c1ec83778",
+      "afterLines": 75
     },
     {
       "path": "mobile/resources.test.mjs",
@@ -424,8 +424,8 @@
       "path": "mobile/PhoneFixture.mjs",
       "before": "cf76ae596553a78ac7959857ef0cfc032acb84934b92b710a7ec73aa49bd926a",
       "beforeLines": 46,
-      "after": "2fef1c33c42f61d6db410e26d39e3700eeff5355c38e630241d0c798658dec74",
-      "afterLines": 50
+      "after": "41b4c8082cb6cd8b4b494df32935f591b88dba51d6c5b56eb35c4d44d6b101d7",
+      "afterLines": 61
     },
     {
       "path": "mobile/case-approval.mjs",
@@ -473,8 +473,8 @@
       "path": "mobile/mobile-cases.mjs",
       "before": "f357c934f5af7051bcbee9ae85b8882800633686ba534c349767b2ab3e3132a5",
       "beforeLines": 10,
-      "after": "3472376a34e98dfe372d8bfd5152098c79da5aa62935483cbcc014d8e008ae3c",
-      "afterLines": 11
+      "after": "1135fb590cd654df5f7520ff1e769f91feb6cc886e28650190de8b1e387093b4",
+      "afterLines": 12
     },
     {
       "path": "desktop-appearance.mjs",
@@ -818,6 +818,13 @@
       "after": "5f149e83250939315137f01b534159c9ef423e66043935886c0c0528d0ece20f",
       "beforeLines": 0,
       "afterLines": 145
+    },
+    {
+      "path": "mobile/case-go-automatic-reconnect.mjs",
+      "before": null,
+      "after": "80ae765c30ad8eec5b1ba092febc7394d81875a30c9a8da88366cac4f63fa16e",
+      "beforeLines": 0,
+      "afterLines": 131
     }
   ],
   "baseNote": "mobile/queue.mjs base reconstructed from saved snapshot by reversing the documented initial lease hook"

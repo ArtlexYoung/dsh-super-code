@@ -131,9 +131,9 @@
     {
       "path": "desktop-host.mjs",
       "before": null,
-      "after": "a32f307e39563319658e62f20518a4ea7fe3bcb633b7d496969b42bfec5dcb4b",
+      "after": "8b2b0068b022c7b4c85172f63bcfec8fbd7fa5925e7e465842063a4f867cca2e",
       "beforeLines": 0,
-      "afterLines": 62
+      "afterLines": 64
     },
     {
       "path": "desktop-package.mjs",
@@ -501,15 +501,15 @@
       "path": "drivers/desktop-quit.mjs",
       "before": null,
       "beforeLines": 0,
-      "after": "0b037589c0df14cd687ce20a18b946754286565b1bd5b034f3952b517a916796",
-      "afterLines": 78
+      "after": "8394cc50602a60520f786b14decc1d49939755f7dc435d1349dff3048445c8d9",
+      "afterLines": 94
     },
     {
       "path": "drivers/desktop-quit.ps1",
       "before": null,
       "beforeLines": 0,
-      "after": "a004dbf660857a1d3797157d6fb0a6961158b570073074c81a2621e0fc0c07eb",
-      "afterLines": 28
+      "after": "3f135869787659bdc903580e73640b4c5cf68baa8e3a4a44f9cfed63fa72ef7f",
+      "afterLines": 29
     },
     {
       "path": "drivers/ui-process.mjs",
@@ -557,8 +557,8 @@
       "path": "desktop-directory.test.mjs",
       "before": null,
       "beforeLines": 0,
-      "after": "fc8c12e17d87bd0a3c934334e4f0f4229d04e27c50d1781aa09a544623e67107",
-      "afterLines": 67
+      "after": "31bf0f2ac096b0a9654b22450a0d3934754aa8492e0a8c4648a8cc0ea0fcfc34",
+      "afterLines": 102
     },
     {
       "path": "drivers/directory-scenario.mjs",
@@ -648,15 +648,15 @@
       "path": "mobile/connect-go.mjs",
       "before": "42663b15c4fdc1176d37d298a3416331a12e5fa6e39d4dd4f089fe7ee96ca7f2",
       "beforeLines": 82,
-      "after": "c2c7bb40e0688296f744f33707611744425dc6a1ed8329bef75b38106f2ea7dd",
-      "afterLines": 104
+      "after": "fec359a4c7a4c48e09afe9825e6cecf59b7e673c526c728cdbfec5e198ddf535",
+      "afterLines": 131
     },
     {
       "path": "mobile/connect-relay.mjs",
       "before": "ed9e613bdbdce047e42d2215e80815b9818ec0fb30feb8df9cd12531c8eacd8d",
       "beforeLines": 48,
-      "after": "9ea5493b5140f91fcece837f32e60912a4596b87c44773b59f0d497f29fdf16f",
-      "afterLines": 51
+      "after": "aba9822310583bf1bea74ccdc3f0314ed8bab861ee1eeed8e82de57cabba4dd0",
+      "afterLines": 56
     },
     {
       "path": "mobile/mobile-control.mjs",
@@ -857,9 +857,9 @@
     {
       "path": "mobile/android-ui.mjs",
       "before": null,
-      "after": "984c3d2c98113a733696174803f78436ac21ff95bb12c17266a4fe33aecc204b",
+      "after": "1f4e8d91bb1a65dfbdcebdce91db3e6344c09da5beab6a691dccd3340c3ccd4c",
       "beforeLines": 0,
-      "afterLines": 177
+      "afterLines": 183
     },
     {
       "path": "mobile/case-go-same-id.mjs",

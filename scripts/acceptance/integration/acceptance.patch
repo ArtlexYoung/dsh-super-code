@@ -2512,7 +2512,7 @@ diff --git a/desktop-host.mjs b/desktop-host.mjs
 new file mode 100644
 --- /dev/null
 +++ b/desktop-host.mjs
-@@ -0,0 +1,62 @@
+@@ -0,0 +1,64 @@
 +import assert from 'node:assert/strict';
 +import {execFileSync} from 'node:child_process';
 +import {createRequire} from 'node:module';
@@ -2539,7 +2539,9 @@ new file mode 100644
 +export function inspectDesktopHost(executable, archive, version) {
 +  const host = join(archive, 'dsh');
 +  const {versions, entries} = JSON.parse(execFileSync(executable, ['--experimental-import-meta-resolve', '--input-type=module', '-e', readBundle, host], {
-+    env: {...process.env, ELECTRON_RUN_AS_NODE: '1'}, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 30000, windowsHide: true,
++    env: {...process.env, ELECTRON_RUN_AS_NODE: '1'}, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
++    // Launching the x64 desktop runtime in a freshly registered ARM64 guest can take over 30 seconds.
++    timeout: process.platform === 'win32' ? 90000 : 30000, windowsHide: true,
 +  }));
 +  assert.deepEqual(versions, [version, version, version], 'Official Desktop contains a different Harness version');
 +  for (const file of Object.values(entries)) {
@@ -6250,7 +6252,7 @@ diff --git a/drivers/desktop-quit.mjs b/drivers/desktop-quit.mjs
 new file mode 100644
 --- /dev/null
 +++ b/drivers/desktop-quit.mjs
-@@ -0,0 +1,78 @@
+@@ -0,0 +1,94 @@
 +import assert from 'node:assert/strict';
 +import {join} from 'node:path';
 +const welcomeWatchers=new WeakMap();
@@ -6308,32 +6310,48 @@ new file mode 100644
 +    for(const page of pages)page.setDefaultTimeout(10000);
 +    const welcome=pages.find(page=>page.url().endsWith('/welcome.html'));
 +    if(welcome){
-+      const add=welcome.getByRole('button',{name:/^(Add API Key|添加 API Key)$/,exact:true});
-+      if(await add.isVisible())await add.click();
-+      const later=welcome.getByRole('button',{name:/^(Set up later|稍后设置|稍后配置)$/,exact:true});
-+      if(await later.isVisible())await later.click();
++      try{
++        const add=welcome.getByRole('button',{name:/^(Add API Key|添加 API Key|添加 API 密钥)$/,exact:true});
++        if(await add.isVisible())await add.click();
++        const later=welcome.getByRole('button',{name:/^(Set up later|稍后设置|稍后配置)$/,exact:true});
++        if(await later.isVisible())await later.click();
++      }catch(error){
++        // A successful skip can dismiss the welcome window before the click returns.
++        if(!welcome.isClosed()||!connection.isConnected())throw error;
++      }
 +    }
-+    const page=pages.find(page=>page.url().startsWith('dsh-app:'));assert(page,'Official Desktop page is unavailable');
++    const page=connection.contexts().flatMap(context=>context.pages()).find(page=>page.url().startsWith('dsh-app:'));assert(page,'Official Desktop page is unavailable');
 +    await page.bringToFront();
 +    const menu=page.getByRole('menuitem',{name:/^(Application|应用|应用程序)$/,exact:true});
 +    const args=['-NoProfile','-NonInteractive','-File',join(root,'drivers/desktop-quit.ps1'),'-TargetProcess',String(pid),'-Executable',runtime.desktop];
++    const requestExit=async(extraArgs=[])=>{
++      const result=await run('C:/SuperCodeTools/PowerShell7/pwsh.exe',[...args,...extraArgs],{timeout:20000,windowsHide:true});
++      return JSON.parse(result.stdout);
++    };
 +    try{await menu.waitFor({state:'visible'});}
 +    catch(error){
 +      if(error.name!=='TimeoutError')throw error;
 +      // The official Windows shell can expose the menu outside the renderer.
 +      // Closing its main window takes the regular application shutdown path.
-+      args.push('-CloseWindow');
++      return await requestExit(['-CloseWindow']);
 +    }
-+    if(!args.includes('-CloseWindow'))await menu.click();
-+    const result=await run('C:/SuperCodeTools/PowerShell7/pwsh.exe',args,{timeout:20000,windowsHide:true});
-+    return JSON.parse(result.stdout);
++    await menu.click();
++    try{return await requestExit();}
++    catch(error){
++      // The lookup timed out before invoking an exit action. The menu can close on blur.
++      if(error.code!==42)throw error;
++      await page.bringToFront();
++      await page.keyboard.press('Escape');
++      await menu.click();
++      return {...await requestExit(),menuAttempts:2};
++    }
 +  }finally{await connection.close();}
 +}
 diff --git a/drivers/desktop-quit.ps1 b/drivers/desktop-quit.ps1
 new file mode 100644
 --- /dev/null
 +++ b/drivers/desktop-quit.ps1
-@@ -0,0 +1,28 @@
+@@ -0,0 +1,29 @@
 +param([Parameter(Mandatory=$true)][int]$TargetProcess, [Parameter(Mandatory=$true)][string]$Executable, [switch]$CloseWindow)
 +$ErrorActionPreference = 'Stop'
 +$process = Get-Process -Id $TargetProcess
@@ -6361,7 +6379,8 @@ new file mode 100644
 +  }
 +  Start-Sleep -Milliseconds 100
 +}
-+throw 'The owned Desktop exit menu item did not appear'
++[Console]::Error.WriteLine('The owned Desktop exit menu item did not appear')
++exit 42
 diff --git a/drivers/ui-process.mjs b/drivers/ui-process.mjs
 new file mode 100644
 --- /dev/null
@@ -6614,7 +6633,7 @@ diff --git a/desktop-directory.test.mjs b/desktop-directory.test.mjs
 new file mode 100644
 --- /dev/null
 +++ b/desktop-directory.test.mjs
-@@ -0,0 +1,67 @@
+@@ -0,0 +1,102 @@
 +import test from 'node:test';
 +import assert from 'node:assert/strict';
 +import {join} from 'node:path';
@@ -6675,6 +6694,41 @@ new file mode 100644
 +  }});
 +  assert.deepEqual(receipt,{pid:123,action});assert.equal(clicks,Number(rendererMenu));assert.equal(closed,1);
 + }
++});
++test('Windows Desktop reopens its Application menu only if no exit action was found',async()=>{
++ const executable='T:/official/DeepSeek Harness.exe';
++ for(const errorCode of [42,1]){
++  const actions=[];
++  const page={url:()=> 'dsh-app://shell/index.html',setDefaultTimeout(){},bringToFront(){actions.push('focus');},
++   keyboard:{async press(key){actions.push(key);}},getByRole(){return {async waitFor(){},async click(){actions.push('click');}};}};
++  const chromium={async connectOverCDP(){return {contexts:()=>[{pages:()=>[page]}],async close(){actions.push('close connection');}};}};
++  const action='native-exit-menu';
++  const operation=quitWindowsDesktop({runtime:{desktop:executable},port:27485,pid:123,root:'/runner',chromium,run:async(_file,args)=>{
++   assert.deepEqual(args.slice(4),['-TargetProcess','123','-Executable',executable]);
++   actions.push('native exit');
++   if(actions.filter(step=>step==='native exit').length===1)throw Object.assign(new Error('Native exit failed'),{code:errorCode});
++   return {stdout:JSON.stringify({pid:123,action})};
++  }});
++  if(errorCode===42){
++   assert.deepEqual(await operation,{pid:123,action,menuAttempts:2});
++   assert.deepEqual(actions,['focus','click','native exit','focus','Escape','click','native exit','close connection']);
++   continue;
++  }
++  await assert.rejects(operation,{code:1});
++  assert.deepEqual(actions,['focus','click','native exit','close connection']);
++ }
++});
++test('Windows Desktop still quits when skipping onboarding closes its own window during the click',async()=>{
++ let welcomeClosed=false, menuClicks=0;
++ const welcome={url:()=> 'file:///welcome.html',setDefaultTimeout(){},isClosed:()=>welcomeClosed,getByRole(_role,{name}){
++  return {async isVisible(){return name.test('Set up later');},async click(){welcomeClosed=true;throw Error('Target page has been closed');}};
++ }};
++ const main={url:()=> 'dsh-app://shell/index.html',setDefaultTimeout(){},bringToFront(){},getByRole(){return {async waitFor(){},async click(){menuClicks++;}};}};
++ const chromium={async connectOverCDP(){return {contexts:()=>[{pages:()=>welcomeClosed?[main]:[welcome]}],isConnected:()=>true,async close(){}};}};
++ const receipt={pid:123,action:'native-exit-menu'};
++ const result=await quitWindowsDesktop({runtime:{desktop:'T:/official/DeepSeek Harness.exe'},port:27485,pid:123,root:'/runner',chromium,
++  run:async()=>({stdout:JSON.stringify(receipt)})});
++ assert.deepEqual(result,receipt);assert.equal(menuClicks,1);
 +});
 +test('directory receipts include shared native dependencies and do not invalidate unrelated settings for directory-only changes',()=>{
 + const files=['desktop-directory.mjs','desktop-appearance.mjs','drivers/directory-scenario.mjs','drivers/appearance-scenario.mjs','drivers/ui-unix.mjs','drivers/settings-unix.mjs','drivers/settings-scenario.mjs','drivers/settings-observer.mjs','drivers/ui-process.mjs','drivers/desktop-quit.mjs'];
@@ -7757,10 +7811,44 @@ diff --git a/mobile/connect-go.mjs b/mobile/connect-go.mjs
 @@ -1 +1 @@
 -import {root,sshPort,hostPort,deviceHost} from './config.mjs';
 +import {root,remoteTask,sshPort,hostPort,deviceHost} from './config.mjs';
-@@ -33,2 +33,24 @@
+@@ -4 +4 @@
+-import {nodes,ui,waitFor,title,label,matches,choose,fill,scrollTo,edits,openDrawer,approval,see,run,openGoRemoteSetup} from './case-session.mjs';
++import {nodes,ui,waitFor,title,label,matches,choose,fill,edits,openDrawer,approval,see,run,openGoRemoteSetup} from './case-session.mjs';
+@@ -31,4 +31,53 @@
+- await scrollTo('Attach only');await choose('Attach only');await ui('swipe','550','1970','550','880','550');
+- // Attach-only form ends with DSH port, launch token and workspace, in that order.
 - assert(edits().length>=3);await fill(edits().length-3,String(hostPort));await ui('secret',String(edits().length-2),'token','phone-a');await fill(edits().length-1,'/task/phone-a/workspace');await choose('Save');
 - await waitFor(async()=>{await ui('snapshot');if(nodes.some(n=>label(n).includes('fingerprint'))){const c=JSON.parse(await readFile(root+'/MobileContainer.json','utf8'));const p=await run('docker',['exec',c.container,'ssh-keygen','-lf','/etc/ssh/ssh_host_ed25519_key.pub']);const fp=/SHA256:\S+/.exec(p.stdout)?.[0];assert(fp&&nodes.some(n=>label(n).includes(fp)),'Phone host fingerprint differs');await writeFile(root+'/SSHFingerprint.json',JSON.stringify({verified:true,fingerprint:fp}));const trust=nodes.find(n=>n.clickable==='true'&&/^(Trust|Connect|Accept)/.test(label(n)));assert(trust,'No trust control');await ui('choose',label(trust));return false}if(matches('New chat').length||matches('All features').length||nodes.some(n=>n.edit))return true;if(matches('Automatic SSH').some(n=>n.clickable==='true')){await ui('choose','Automatic SSH');return false}return false},80);
-+ assert(edits().length>=3);await fill(edits().length-3,String(hostPort));await ui('secret',String(edits().length-2),'token','phone-a');await fill(edits().length-1,remoteTask+'/workspace');await choose('Save');
++ const appNotResponding=()=>nodes.some(node=>/^DSH Go isn['’]t responding$/.test(label(node)));
++ if(appNotResponding()){
++  await choose('Wait');
++  await waitFor(async()=>{await ui('snapshot');return !appNotResponding()&&matches('Save').length>0;},20);
++ }
++ const bottomOf=node=>Number(node.bounds.match(/\d+/g)?.[3]);
++ const footerTop=()=>matches('Save').find(node=>node.clickable==='true')?.bounds.match(/\d+/g)?.map(Number)[1];
++ const showFormFields=async(select,message)=>{
++  for(let attempt=0;attempt<5;attempt++){
++   const top=footerTop();
++   const value=Number.isFinite(top)?select(top):undefined;
++   if(value!==undefined)return value;
++   await ui('swipe','70','1970','70','880','550');
++  }
++  throw Error(message);
++ };
++ await showFormFields(top=>matches('Attach only').find(node=>node.clickable==='true'&&bottomOf(node)<=top),'Attach only is not visible above Save');
++ await choose('Attach only');
++ // Android can expose clipped fields under the fixed footer. Locate the port by
++ // its default value before trusting the order of the token and workspace fields.
++ const attachmentPortIndex=expectedPort=>showFormFields(top=>{
++  const fields=edits();
++  const index=fields.length-3;
++  if(index>=0&&fields[index].text===expectedPort&&fields.slice(index).every(field=>bottomOf(field)<=top))return index;
++  return undefined;
++ },'Attach-only DSH fields are not visible above Save');
++ await fill(await attachmentPortIndex('3080'),String(hostPort));
++ await ui('secret',String((await attachmentPortIndex(String(hostPort)))+1),'token','phone-a');
++ await fill((await attachmentPortIndex(String(hostPort)))+2,remoteTask+'/workspace');
++ await choose('Save');
 + let expectedFingerprint;
 + await waitFor(async()=>{
 +  await ui('snapshot');
@@ -7790,17 +7878,23 @@ diff --git a/mobile/connect-relay.mjs b/mobile/connect-relay.mjs
 @@ -1 +1 @@
 -import {root,relayPort,deviceHost} from './config.mjs';
 +import {root,hostRoot,relayPort,deviceHost} from './config.mjs';
-@@ -6,0 +7,3 @@
+@@ -6,0 +7,3 @@ export async function setup(){
 + await connectRelay({directory:hostRoot,port:relayPort,sessionTitle:await title()});
 +}
 +export async function connectRelay({directory,port,sessionTitle}){
-@@ -14 +17 @@
+@@ -14 +17,5 @@ export async function setup(){
 - await fill(0,'http://'+deviceHost+':'+relayPort);await ui('secret','1','email');await ui('secret','2','loginPassword');await choose('Sign in');
-+ await fill(0,'http://'+deviceHost+':'+port);await ui('secret','1','email');await ui('secret','2','loginPassword');await choose('Sign in');
-@@ -22 +25 @@
++ await fill(0,'http://'+deviceHost+':'+port);
++ // Flutter can drop events when a full field arrives in one burst.
++ await ui('secret','1','email',{slow:true});
++ await ui('secret','2','loginPassword',{slow:true});
++ await choose('Sign in');
+@@ -16,0 +24 @@ export async function setup(){
++  assert(!matches('Incorrect email or password').length,'Relay rejected the test account in the phone sign-in form');
+@@ -22 +30 @@ export async function setup(){
 -   const logs=(await readFile(root+'/phone-a/RuntimeLog.ndjson','utf8')).trim().split('\n').flatMap(line=>JSON.parse(line).args??[]);
 +   const logs=(await readFile(directory+'/phone-a/RuntimeLog.ndjson','utf8')).trim().split('\n').flatMap(line=>JSON.parse(line).args??[]);
-@@ -28 +31 @@
+@@ -28 +36 @@ export async function setup(){
 - },60);await openDrawer();await choose(await title());await waitFor(async()=>{await ui('snapshot');return edits().length===1});
 + },60);await openDrawer();await choose(sessionTitle);await waitFor(async()=>{await ui('snapshot');return edits().length===1&&nodes.some(node=>label(node).startsWith(sessionTitle)&&label(node).includes('View chat details'))});
 diff --git a/mobile/mobile-control.mjs b/mobile/mobile-control.mjs
@@ -10326,7 +10420,7 @@ diff --git a/mobile/android-ui.mjs b/mobile/android-ui.mjs
 new file mode 100644
 --- /dev/null
 +++ b/mobile/android-ui.mjs
-@@ -0,0 +1,177 @@
+@@ -0,0 +1,183 @@
 +import {execFile, spawn} from 'node:child_process';
 +import {promisify} from 'node:util';
 +import {writeFile,appendFile} from 'node:fs/promises';
@@ -10472,12 +10566,18 @@ new file mode 100644
 +     await tap(field);
 +     await pause(350);
 +    }
-+    // Numeric Flutter fields do not accept Ctrl+A. Long text must select all even
-+    // when a stale tree exposes only its short, partially typed prefix.
 +    const length=(field.text||'').length;
-+    let commands=length<=32&&value.length<=32?'input keyevent KEYCODE_MOVE_END\ninput keyevent '+Array(length+2).fill('KEYCODE_DEL').join(' ')+'\n':'input keycombination 113 29\ninput keyevent KEYCODE_DEL\n';
++    let commands='input keycombination 113 29\ninput keyevent KEYCODE_DEL\n';
++    if((mode==='fill-slow'&&transport==='go-ssh')||(length<=32&&value.length<=32)){
++     // Some Flutter editors ignore Ctrl+A. On retry, erase the observed draft from its end.
++     commands='input keyevent KEYCODE_MOVE_END\n';
++     for(let remaining=length+2;remaining>0;remaining-=40){
++      commands+='input keyevent'+' KEYCODE_DEL'.repeat(Math.min(remaining,40))+'\n';
++     }
++    }
 +    // A long key-event burst left a truncated Flutter field; short bursts give it time to process input.
-+    const chunkSize=mode==='fill-slow'?12:24,settleSeconds=mode==='fill-slow'?0.16:0.08;
++    const slowInput=mode==='fill-slow'||(privateInput&&args[2]?.slow===true);
++    const chunkSize=slowInput?12:24,settleSeconds=slowInput?0.16:0.08;
 +    for(let offset=0;offset<value.length;offset+=chunkSize)commands+="input text '"+value.slice(offset,offset+chunkSize).replaceAll(' ','%s').replaceAll("'","'\\''")+"'\nsleep "+settleSeconds+"\n";
 +    // With a hardware keyboard or a delayed IME, Back would navigate away from the app.
 +    const child=spawn(adb,[...base,'shell'],{stdio:['pipe','ignore','ignore']});child.stdin.end(commands);

@@ -39,9 +39,13 @@ node scripts/acceptance/integration/support-scope.mjs --root /外层/source/comp
 
 登记 `0.2.3-alpha.4` 时，在 `support-scope.mjs` 命令同时传入 `--alpha4-macos`、`--alpha4-linux`、`--alpha4-windows`，值为三个规范安装路径。命令添加三条 Web 生命周期用例和相应 Node 运行时登记。有相应的官方桌面包时，传入 `--alpha4-macos-desktop-sha256` 或 `--alpha4-windows-desktop-exe` 登记桌面用例，Web 同时使用该应用内置的 Harness。先停止现有队列，再加 `--apply`。安装程序和 Linux 只读卷收据仍按外层验收入口的准备流程处理。
 
-Windows 来宾控制程序需要更久才能注册时，可在验收命令上设置 `DSH_ACCEPTANCE_WINDOWS_REGISTRATION_SECONDS`。默认等待 420 秒。`Boot-timing.json` 分别记录等待上限与实际耗时。
+Windows 来宾控制程序需要更久才能注册时，可在验收命令上设置 `DSH_ACCEPTANCE_WINDOWS_REGISTRATION_SECONDS`。默认等待 420 秒。`Boot-timing.json` 分别记录等待上限与实际耗时。Windows 来宾核对官方桌面应用内置的 Harness 时，每个应用的启动探测最多等待 90 秒，以容纳 ARM64 虚拟机运行 x64 桌面应用的冷启动。
 
-Windows 官方桌面在页面显示“应用”菜单时，从原生菜单执行“退出”。页面没有该菜单时，验收器核对本轮应用的 PID 和可执行文件路径，再请求 Windows 关闭主窗口。验收仍要求应用进程以状态码 0 正常退出并释放端口。
+Windows 官方桌面在页面显示“应用”菜单时，从原生菜单执行“退出”。如果点击“稍后设置”时欢迎窗口关闭，验收器确认原应用连接仍有效，再查找主窗口。菜单打开后找不到“退出”项时，验收器重新聚焦窗口并再打开一次菜单。页面没有“应用”菜单时，验收器核对本轮应用的 PID 和可执行文件路径，再请求 Windows 关闭主窗口。验收仍要求应用进程以状态码 0 正常退出并释放端口。
+
+Go SSH 手机验收先确认“Attach only”和完整的 DSH 填写项都露出在底部“Save”按钮上方，再输入连接信息。遇到 Android 的“DSH Go 未响应”提示，选择一次“Wait”，确认原表单恢复后才继续。重填内容前从字段末尾清除已有文字，并核对重填后的完整文本。
+
+Relay 手机验收在官方登录表单里分段输入本轮测试账户的信息。应用明确拒绝登录时，立即记录该结果并执行清理。
 
 历史设置页面驱动通过 `--group=settings --platform=darwin,linux` 运行。执行前在外层 `Resources.json` 的 `browsers` 中登记 `darwin`、`linux` 已有浏览器可执行路径。路径属于本机配置，不写入补丁；Linux 可从项目只读挂载使用缓存浏览器，不需要重建镜像。Windows x64 历史项保留原设备条件。
 

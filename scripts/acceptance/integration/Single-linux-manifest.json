@@ -1,0 +1,115 @@
+{
+  "target": "source/compatibility_package/dsh-super-code/acceptance",
+  "files": [
+    {
+      "path": "README.md",
+      "before": "1b5e2ca462de05366e2d7e74880f4cfd94eee1a7c19c7ab111fb88485b761fd9",
+      "after": "09c36aadc790b57fe8aaaa8143e26805bc3fdebed81276c6a8f778ffbd70b19b"
+    },
+    {
+      "path": "linux-pool.mjs",
+      "before": "db21c5372905bed980614847b56ad21c704675b84398315b784e19b114079e52",
+      "after": "327340d2fc2e1ec39a0c4588ef1785e07b94856c413548bf22b9169aa3d8b686"
+    },
+    {
+      "path": "mobile/aa-connector.py",
+      "before": "aaf8c42eb7db53eb42cb787ff5e43f2ddb424e7152d864f73df6f5c757f681f1",
+      "after": "3b77f5a7d132e04d174f3ebc34cb4d4422c47a93a4aa8ba638f973d4a391774a"
+    },
+    {
+      "path": "mobile/approval-navigation.test.mjs",
+      "before": "a4cd02e0259a7b1177d6d8f9a1f8da8a9c83df3f09bcb489a19de14554c93772",
+      "after": "43e6f3c1a54f1345817168191e486b742a9a19b1f4cb7f3642ff226d1bcfd3d5"
+    },
+    {
+      "path": "mobile/case-cold-restart.mjs",
+      "before": "606e1cd8f62481c63655263edd146450f5ee412a9390b993faa129b4fff5e82b",
+      "after": "a33aaf62c51821e72b1356b15ec43c7e6511150e3fe225b49a23f64f99cc4899"
+    },
+    {
+      "path": "mobile/case-session.mjs",
+      "before": "4bd96263e6fa020cd20096243056099eaa6be2999b3f0532d98b864f3c8b36ca",
+      "after": "cdf2a7949604b4f30db37514b561bf1e50586642246022aa570e40f6e865b8ac"
+    },
+    {
+      "path": "mobile/config.mjs",
+      "before": "da8fe6bbefda2e6064bed10b49959fd796f9be53c6ddb7692c404efe58444f82",
+      "after": "d5a570188af2577bdd566e723c765cbb6b7687a4580433037e669329972158d4"
+    },
+    {
+      "path": "mobile/environment.mjs",
+      "before": "c9c7a06ebf332e04f28e61ef120e32595aef35bd0a4a8a2192cdfcc62a1bc102",
+      "after": "94d816a1d6fab81acfae275b11ea8835aa532e90d561d02be0333880f193a8d5"
+    },
+    {
+      "path": "mobile/host-pool.mjs",
+      "before": "b73b62175690d7190c169ee49f650094901e644454223553ad180f5fa0e854a8",
+      "after": "16f8699a7647c959f1c600483798dd98324e55b47d731e27cc1a546355486740"
+    },
+    {
+      "path": "mobile/host-pool.test.mjs",
+      "before": "0ec3ee950b6811074df5d389dd0cff8275f362bb99005f997c3e6d98c24d4f59",
+      "after": "63639bc5a52a7c43946d635e37182e681bdc988db5225fdf9d83f0e70b784f6a"
+    },
+    {
+      "path": "mobile/host-service-linux.mjs",
+      "before": "7e6b4ac0e990a6cbf8775e1b033df43e3b06c6baa007ae2ebd4289d9bc803b7f",
+      "after": "590140e590ba7f99bf9c50b342b047284b847555de04c754274e3c1af3137c63"
+    },
+    {
+      "path": "mobile/host-service.mjs",
+      "before": "9275a5c9b8fde7a469bebbf517182cbc0650b28185f138f7ecd76d5173e13745",
+      "after": "3251b25613e5f4c1c0e73f08eb69189f239c12b761b05e63e76fb5b83d60652c"
+    },
+    {
+      "path": "mobile/installation-retirement.py",
+      "before": "d91500c09987f6cc75347ef6f3dcf5de78e6be80453e292fce0576a8b411f836",
+      "after": "9023929bf61e52646eb6a1553b8ab71a3584d5bf32ddb4b06c9ca35f240c4b1d"
+    },
+    {
+      "path": "mobile/queue.mjs",
+      "before": "1d4dcc753b40785179efe0abcab0c992678dcf7bbbf37f8721a7c924cf4464a7",
+      "after": "903faefd4c2c2647c75516766edc3d50fbc1a8e9e458f81ecec9485e9204f9c2"
+    },
+    {
+      "path": "mobile/services.mjs",
+      "before": "50f9c871eb1388098183583abaa90325846e2daa52dca94d0f055e5bbbb34fa5",
+      "after": "28302574d1724bd7da7269051de3ce6ec9645041340212f5cf43dc4b5bccf609"
+    },
+    {
+      "path": "remote/server-entry.mjs",
+      "before": "5e7d18380b37af6f896f7a524cc5f8eb9dbf65f9e10897220410c0b83810eb16",
+      "after": "e0b1358f93eaa619b53cdf08a98d15133defcfcd5a53008a862d66fafb453ac1"
+    },
+    {
+      "path": "remote/server-pool.mjs",
+      "before": "7b89296e06c6c19092ea64e2c25f5a70f84ba32ceb203b0a4cda7cbb09df124a",
+      "after": "5601aa5d93f0b00a74255e881402a1f20277b72b1c94e262324e533896594c72"
+    },
+    {
+      "path": "remote/server-pool.test.mjs",
+      "before": "a3d251e53f40f63ffd88d032fe5ec5e4f8f7f87835fe290359f183a14c99dde4",
+      "after": "88c57de4b23f2e6b2c718c0669894bcf9afd730b958d6aecbb06d277f301e681"
+    },
+    {
+      "path": "remote/ssh.mjs",
+      "before": "28075cc312239538f4229de622ea664d1ca4a69d0cc8f37c440da44c1fe60be3",
+      "after": "6dc80f22b5071b0890826f622ffa87882ce44be1dd0e0273c465b506be71674d"
+    },
+    {
+      "path": "run.mjs",
+      "before": "4dbc6dd2fb8367b16616306082ffba8f2e8908dcd56f2dd171e096cab8e11425",
+      "after": "6d5810eb150f41a71c9ddd0014163d73bd2afc7e5a2d3b918384fc644c5455f2"
+    },
+    {
+      "path": "workflow.mjs",
+      "before": "7956fc5e83cc3c0e3b328a0e68adc93de733aa7348828cd16d60126a76cea5a1",
+      "after": "d730f5e53d9963de677fda150b8995c1251cadc96dac3ad0a60fffe30d765df3"
+    },
+    {
+      "path": "linux-loopback.mjs",
+      "before": null,
+      "after": "3f6a6029eddaef5444b4ea2c12e83da2c44293792e2603a6c312a43de032719f"
+    }
+  ]
+}

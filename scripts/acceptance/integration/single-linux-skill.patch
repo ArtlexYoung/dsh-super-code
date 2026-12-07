@@ -1,0 +1,10 @@
+diff --git a/references/implemented-runner.md b/references/implemented-runner.md
+index 72b613a..d0bb8f8 100644
+--- a/references/implemented-runner.md
++++ b/references/implemented-runner.md
+@@ -62 +62 @@ node "$project/source/compatibility_package/dsh-super-code/acceptance/run.mjs" s
+-- `prepare-linux-hosts --output=<目录>` 核对完整版本清单和规范只读卷，复用已有离线、手机宿主和 SSH 服务池，缺失时集中创建。
++- `prepare-linux-hosts --output=<目录>` 核对完整版本清单和规范只读卷，准备或复用唯一的 Linux 宿主容器，挂载同一规范只读卷。
+@@ -69 +69 @@ node "$project/source/compatibility_package/dsh-super-code/acceptance/run.mjs" s
+-按系统和 DSH 版本独占，同版本不同通道串行；不同版本按需并行。Windows 使用 shared 模式，直接使用已登记的规范可写磁盘；不为每轮创建 overlay，也不为同版本建立 isolated/parallel 虚拟机副本。Linux 生命周期、Go SSH、AA 和 Relay 的官方宿主共用同一规范只读卷；AA 桥接插件单独进入测试 profile，不能保留另一套宿主作为手机专用安装。候选、脚本和证据外置，插件迭代不重建镜像。离线池与手机池的网络能力不同，各自持久复用，同一个版本仍共用独占锁。
++按系统和 DSH 版本独占，同版本不同通道串行；不同版本按需并行。Windows 使用 shared 模式，直接使用已登记的规范可写磁盘；不为每轮创建 overlay，也不为同版本建立 isolated/parallel 虚拟机副本。Linux 生命周期、Go SSH、AA 和 Relay 的官方宿主共用同一规范只读卷；AA 桥接插件单独进入测试 profile，不能保留另一套宿主作为手机专用安装。候选、脚本和证据外置，插件迭代不重建镜像。离线、手机 DSH 宿主和 SSH 工作区服务共用这个容器。容器保持断网，手机和 SSH 用例通过本机回环端口访问临时测试服务。AA 与 Relay 的服务容器及 SSHFS/FUSE 夹具按用例启动和回收。

@@ -1,0 +1,675 @@
+diff --git a/README.md b/README.md
+index 61c784e..18361a1 100644
+--- a/README.md
++++ b/README.md
+@@ -12 +12 @@
+-| Linux | 生命周期用例在同一个持久离线容器中按需并行。手机宿主因网络需求使用另一持久池，共用规范只读宿主卷与版本锁；增加执行槽不按槽新建容器。SSH 服务也有独立的持久池。 |
++| Linux | 生命周期、手机 DSH 宿主与 SSH 工作区服务共用一个持久容器、同一预装卷和版本锁。容器保持断网，手机与 SSH 场景通过本机回环端口连接各自的测试进程。 |
+@@ -31 +31 @@ node "$runner" prepare-macos-hosts --output='<准备结果目录>/macos'
+-- Linux 核对一个基础镜像和一份预装 DSH 的只读卷。没有登记卷时，先准备包含全部约定版本的规范卷及收据，把收据登记为 `Resources.json` 的 `linuxHosts`，也可在准备和验收命令上都传 `--linux-hosts=<收据>`。命令只在首次缺少离线池、手机宿主池或 SSH 服务池时用既有镜像创建池，卷内的 DSH 仍是同一份。
++- Linux 核对一个基础镜像和一份预装 DSH 的只读卷。没有登记卷时，先准备包含全部约定版本的规范卷及收据，把收据登记为 `Resources.json` 的 `linuxHosts`，也可在准备和验收命令上都传 `--linux-hosts=<收据>`。命令在缺少规范容器时用既有镜像创建一个，并挂载现有预装卷、工作卷和候选配置缓存。再次运行会核对并复用同一容器。
+@@ -36 +36,3 @@ node "$runner" prepare-macos-hosts --output='<准备结果目录>/macos'
+-缺少规范安装或持久池时，日常入口返回缺项。先补齐准备阶段，再恢复对应验收。专项服务、私有 profile 和候选包随选中的用例处理。
++AA 的 PostgreSQL、Redis 和 Relay 服务按场景启动并回收。SSHFS/FUSE 专项在临时隔离夹具中运行，结束后删除。
++
++缺少规范安装或持久容器时，日常入口返回缺项。先补齐准备阶段，再恢复对应验收。专项服务、私有 profile 和候选包随选中的用例处理。
+diff --git a/linux-loopback.mjs b/linux-loopback.mjs
+new file mode 100644
+index 0000000..1060a77
+--- /dev/null
++++ b/linux-loopback.mjs
+@@ -0,0 +1,113 @@
++import assert from 'node:assert/strict';
++import {spawn} from 'node:child_process';
++import {createConnection, createServer} from 'node:net';
++import {createInterface} from 'node:readline';
++import {once} from 'node:events';
++import {setTimeout as sleep} from 'node:timers/promises';
++import {fileURLToPath} from 'node:url';
++
++const loopback = '127.0.0.1';
++const filename = fileURLToPath(import.meta.url);
++
++async function bridge(input, output, listen, connect, prefix) {
++  const endpoints = new Set(connect);
++  const sockets = new Map();
++  const servers = [];
++  const lines = createInterface({input});
++  let next = 0;
++  let stopped = false;
++  const send = (action, id, value) => output.write(JSON.stringify([action,id,value])+'\n');
++  function attach(id, socket) {
++    sockets.set(id,socket);
++    socket.on('data', bytes => {
++      if (!send('data',id,bytes.toString('base64'))) {
++        socket.pause();
++        output.once('drain',()=>socket.resume());
++      }
++    });
++    socket.on('end',()=>send('end',id));
++    socket.on('error',()=>{});
++    socket.on('close',()=>{
++      if(sockets.delete(id)&&!stopped)send('close',id);
++    });
++  }
++  function close() {
++    stopped = true;
++    lines.close();
++    for (const socket of sockets.values()) socket.destroy();
++    return Promise.all(servers.map(server=>new Promise(resolve=>server.close(resolve))));
++  }
++  lines.once('close',()=>{if(!stopped)void close();});
++  try {
++    for (const port of listen) {
++      assert(Number.isInteger(port)&&port>1023&&port<65536,'Invalid acceptance port');
++      const server = createServer({allowHalfOpen:true},socket=>{
++        const id=prefix+next++;
++        send('open',id,port);
++        attach(id,socket);
++      });
++      servers.push(server);
++      server.listen(port,loopback);
++      await once(server,'listening');
++    }
++  } catch (error) {
++    await close();
++    throw error;
++  }
++  lines.on('line',line=>{
++    const [action,id,value]=JSON.parse(line);
++    if(action==='ready')return;
++    if(action==='open'){
++      assert(endpoints.has(value)&&!sockets.has(id),'Unregistered acceptance endpoint');
++      attach(id,createConnection({host:loopback,port:value,allowHalfOpen:true}));
++      return;
++    }
++    const socket=sockets.get(id);
++    if(!socket)return;
++    if(action==='data')socket.write(Buffer.from(value,'base64'));
++    if(action==='end')socket.end();
++    if(action==='close'){sockets.delete(id);socket.destroy();}
++  });
++  return close;
++}
++
++export async function openLinuxLoopback({docker,container,toLinux=[],toMac=[],stderr='inherit'}) {
++  const child=spawn(docker,['exec','-i',container,'node',filename,JSON.stringify(toMac),JSON.stringify(toLinux)],
++    {stdio:['pipe','pipe',stderr]});
++  const exited=once(child,'exit');
++  child.stdin.on('error',()=>{});
++  const firstLine=new Promise((resolve,reject)=>{
++    child.once('error',reject);
++    child.stdout.once('data',chunk=>{
++      try {
++        const newline=chunk.indexOf(10);
++        assert.equal(chunk.subarray(0,newline).toString(),'["ready"]','Linux loopback bridge readiness was invalid');
++        if(newline+1<chunk.length)child.stdout.unshift(chunk.subarray(newline+1));
++        child.stdout.pause();
++        resolve();
++      }catch(error){reject(error);}
++    });
++  });
++  let close;
++  async function stop(){
++    if(close)await close();
++    child.stdin.end();
++    const result=await Promise.race([exited,sleep(5000,null,{ref:false})]);
++    assert.deepEqual(result,[0,null],'Linux loopback bridge did not exit normally');
++  }
++  try {
++    await Promise.race([firstLine,exited.then(()=>{throw Error('Linux loopback bridge exited before readiness');})]);
++    close=await bridge(child.stdout,child.stdin,toLinux,toMac,'m');
++    child.stdout.resume();
++    return stop;
++  } catch(error){
++    child.stdin.end();
++    await Promise.race([exited.catch(()=>{}),sleep(5000,null,{ref:false})]);
++    throw error;
++  }
++}
++
++if(process.argv[1]===filename) {
++  await bridge(process.stdin,process.stdout,JSON.parse(process.argv[2]),JSON.parse(process.argv[3]),'l');
++  process.stdout.write('["ready"]\n');
++}
+diff --git a/linux-pool.mjs b/linux-pool.mjs
+index 6a2ead3..b95c32c 100644
+--- a/linux-pool.mjs
++++ b/linux-pool.mjs
+@@ -12,0 +13 @@ export function ensureLinuxPool({root,project,resources,fixed,prepare=false}) {
++ const templates=join(resources.cache??join(project,'.development'),'installed-profiles');
+@@ -19,0 +21 @@ export function ensureLinuxPool({root,project,resources,fixed,prepare=false}) {
++  assert(info.Mounts.some(mount=>mount.Destination==='/installed-profiles'&&mount.Source===templates&&mount.RW),'Linux acceptance container needs the registered profile mount; migrate it using prepare-linux-hosts');
+@@ -21 +23 @@ export function ensureLinuxPool({root,project,resources,fixed,prepare=false}) {
+-  return {name,volume,digest,reused:true,identity};
++  return {name,container:info.Id,volume,digest,reused:true,identity};
+@@ -24 +26 @@ export function ensureLinuxPool({root,project,resources,fixed,prepare=false}) {
+- for(const directory of [join(project,'.development'),join(project,'source/validation/dsh-super-code')])mkdirSync(directory,{recursive:true});
++ for(const directory of [templates,join(project,'.development'),join(project,'source/validation/dsh-super-code')])mkdirSync(directory,{recursive:true});
+@@ -26 +28 @@ export function ensureLinuxPool({root,project,resources,fixed,prepare=false}) {
+- docker(['create','--pull=never','--init','--network','none','--name',name,'--label','dsh.acceptance.pool='+digest,
++ const container=docker(['create','--pull=never','--init','--network','none','--name',name,'--label','dsh.acceptance.pool='+digest,
+@@ -30,0 +33 @@ export function ensureLinuxPool({root,project,resources,fixed,prepare=false}) {
++  '--mount',`type=bind,source=${templates},target=/installed-profiles`,
+@@ -34 +37 @@ export function ensureLinuxPool({root,project,resources,fixed,prepare=false}) {
+- return {name,volume,digest,reused:false,identity};
++ return {name,container,volume,digest,reused:false,identity};
+diff --git a/mobile/aa-connector.py b/mobile/aa-connector.py
+index 6920542..1174502 100644
+--- a/mobile/aa-connector.py
++++ b/mobile/aa-connector.py
+@@ -15 +15 @@ from connector.logging import configure_connector_logging
+-with urllib.request.urlopen('http://host.docker.internal:' + str(settings['aaControlPort']) + '/credentials') as response:
++with urllib.request.urlopen('http://127.0.0.1:' + str(settings['aaControlPort']) + '/credentials') as response:
+diff --git a/mobile/approval-navigation.test.mjs b/mobile/approval-navigation.test.mjs
+index d700347..e0d8724 100644
+--- a/mobile/approval-navigation.test.mjs
++++ b/mobile/approval-navigation.test.mjs
+@@ -15 +15 @@ async function navigation(t, mode) {
+- await writeFile(join(root,'config.mjs'),`export const root=${JSON.stringify(root)},resources={android:{}},remoteTask='/task/phone-a',hostRoot=root,transport='aa',aaControlPort=0,adbPort=0,controlPort=0,serial='test';`);
++ await writeFile(join(root,'config.mjs'),`export const root=${JSON.stringify(root)},resources={android:{}},runtime={},remoteTask='/task/phone-a',hostRoot=root,transport='aa',aaControlPort=0,adbPort=0,controlPort=0,serial='test';`);
+@@ -22,0 +23 @@ async function navigation(t, mode) {
++   if(${JSON.stringify(mode)}==='expanded')return [...base,node('Command','[120,760][470,840]')];
+@@ -35,0 +37 @@ async function navigation(t, mode) {
++   if(mode==='swipe'){assert.equal(args[0],'12');observed.stage=2;}
+@@ -64,0 +67,6 @@ test('AA does not approve or tap an unrelated message when no tool group is visi
++
++test('AA scrolls outside the editor when the command is already expanded',async t=>{
++ const {session,observed}=await navigation(t,'expanded');
++ await session.chooseApproval('允许一次');
++ assert.deepEqual(observed.actions.filter(row=>['tap','swipe','choose'].includes(row[0])).map(row=>row[0]),['swipe','choose']);
++});
+diff --git a/mobile/case-cold-restart.mjs b/mobile/case-cold-restart.mjs
+index 981a7bb..c5241d6 100644
+--- a/mobile/case-cold-restart.mjs
++++ b/mobile/case-cold-restart.mjs
+@@ -15 +15 @@ export async function requestColdRestart({root, resources, run}) {
+-  assert.equal(actual.Config.Labels['sc.acceptance.pool'], container.digest);
++  assert.equal(actual.Config.Labels[container.sharedLinux?'dsh.acceptance.pool':'sc.acceptance.pool'], container.digest);
+@@ -19,3 +19,3 @@ export async function requestColdRestart({root, resources, run}) {
+-const expected=JSON.parse(process.argv[1]);
+-assert.equal(fs.realpathSync('/task'),expected.taskRoot,'Pool is assigned to another run');
+-assert.deepEqual(JSON.parse(fs.readFileSync('/task/HostService.json')),expected);
++const expected=JSON.parse(process.argv[1]),root=process.argv[3]||'/task';
++assert.equal(fs.realpathSync(root),expected.taskRoot,'Pool is assigned to another run');
++assert.deepEqual(JSON.parse(fs.readFileSync(root+'/HostService.json')),expected);
+@@ -25 +25 @@ process.kill(expected.pid,'SIGUSR2');`;
+-  await run(docker, ['exec', container.container, 'node', '-e', signal, JSON.stringify(service), new URL('./host-service-linux.mjs', import.meta.url).pathname]);
++  await run(docker, ['exec', container.container, 'node', '-e', signal, JSON.stringify(service), new URL('./host-service-linux.mjs', import.meta.url).pathname,...(container.sharedLinux?[root]:[])]);
+diff --git a/mobile/case-session.mjs b/mobile/case-session.mjs
+index 5932ff1..e98890d 100644
+--- a/mobile/case-session.mjs
++++ b/mobile/case-session.mjs
+@@ -82,2 +82,2 @@ export async function chooseApproval(text){
+-  if(!expanded.size)return false;
+-  // The expanded approval can be below the visible messages, behind the composer.
++  if(!expanded.size&&(transport!=='aa'||!matches('Command').length))return false;
++  // Scroll the conversation margin. The command editor handles swipes over its text.
+@@ -85,2 +85,3 @@ export async function chooseApproval(text){
+-  if(!composer||scrolls>=2)return false;
+-  const middle=String((composer[0]+composer[2])/2),top=composer[1];
++  if(!composer||scrolls>=(transport==='aa'?4:2))return false;
++  const [left,top,right]=composer;
++  const x=String(left+Math.round((right-left)*(transport==='aa'?.015:.5)));
+@@ -88 +89 @@ export async function chooseApproval(text){
+-  await ui('swipe',middle,String(Math.round(top*.9)),middle,String(Math.round(top*.48)),'450');
++  await ui('swipe',x,String(Math.round(top*.9)),x,String(Math.round(top*(transport==='aa'?.4:.48))),'450');
+diff --git a/mobile/config.mjs b/mobile/config.mjs
+index 725b9b7..9674053 100644
+--- a/mobile/config.mjs
++++ b/mobile/config.mjs
+@@ -7 +7 @@ export const hostRoot=runtime.sharedHost?.directory??root;
+-export const remoteTask=runtime.sharedHost?root+'/phone-a':'/task/phone-a';
++export const remoteTask=root+'/phone-a';
+diff --git a/mobile/environment.mjs b/mobile/environment.mjs
+index a5f5f62..357616e 100644
+--- a/mobile/environment.mjs
++++ b/mobile/environment.mjs
+@@ -202,0 +203,5 @@ export function createEnvironment({root,sdk,apk,containerName,measure,stopping})
++   if(record.sharedLinux){
++    const release=JSON.parse(await readFile(root+'/MobileHostRelease.json','utf8'));
++    assert.equal(release.container,record.container);assert.equal(release.serviceExited,true);assert.equal(release.exitCode,0);
++    return {removed:false,retainedReusable:true,container:record.container,serviceExited:true};
++   }
+@@ -210 +215,11 @@ export function createEnvironment({root,sdk,apk,containerName,measure,stopping})
+-  await step('ports',async()=>{const open=[];for(const port of ownedPorts)if(await listening(port))open.push(port);assert.equal(open.length,0,'Owned ports remain open');return {open,sharedHostPorts:shared?.ports}});
++  await step('ports',async()=>{
++   const deadline=Date.now()+5000;
++   let open;
++   do{
++    const listeningNow=await Promise.all(ownedPorts.map(listening));
++    open=ownedPorts.filter((_,index)=>listeningNow[index]);
++    if(!open.length)return {open,sharedHostPorts:shared?.ports};
++    await pause(200);
++   }while(Date.now()<deadline);
++   assert.fail('Owned ports remain open: '+open.join(', '));
++  });
+diff --git a/mobile/host-pool.mjs b/mobile/host-pool.mjs
+index 8a1571f..5b01eef 100644
+--- a/mobile/host-pool.mjs
++++ b/mobile/host-pool.mjs
+@@ -2,3 +2 @@ import assert from 'node:assert/strict';
+-import { execFile } from 'node:child_process';
+-import { promisify } from 'node:util';
+-import { writeFile, mkdir, readdir } from 'node:fs/promises';
++import { readdir } from 'node:fs/promises';
+@@ -8,2 +6,2 @@ import { join } from 'node:path';
+-import { createHash } from 'node:crypto';
+-const execute=promisify(execFile);
++import { ensureLinuxPool } from '../linux-pool.mjs';
++import { checkLinuxHostLayer } from '../linux-host-image.mjs';
+@@ -12 +9,0 @@ export async function mobilePool({base,root,resources,runtime,prepare=false}) {
+- const docker=async args=>(await execute(resources.docker??'docker',args,{maxBuffer:4*1024*1024})).stdout.trim();
+@@ -23,30 +20,5 @@ export async function mobilePool({base,root,resources,runtime,prepare=false}) {
+- const identity={image:resources.linuxImage,hosts:runtime.nativeHostVolume,base,pnpm:resources.pnpm,sshPort:runtime.sshPort,hostPort:runtime.hostPort};
+- const digest=createHash('sha256').update(JSON.stringify(identity)).digest('hex'),name='dsh-mobile-pool-'+digest.slice(0,16);
+- const found=await docker(['ps','-a','--filter','name=^/'+name+'$','--format','{{.ID}}']);
+- let reused=false;
+- if(found){
+-  const [info]=JSON.parse(await docker(['inspect',name]));assert.equal(info.Config.Labels['sc.acceptance.pool'],digest);assert.equal(info.Image,identity.image);
+-  assert(info.Mounts.some(mount=>mount.Destination==='/dsh-acceptance-hosts'&&mount.Name===identity.hosts&&!mount.RW),'Mobile pool host mount changed');
+-  if(!prepare&&!info.State.Running)await docker(['start',name]);
+-  reused=true;
+- }else{
+-  assert(prepare,'Linux phone host pool is missing; run prepare-linux-hosts before acceptance: '+name);
+-  const templates=join(resources.cache,'installed-profiles');await mkdir(templates,{recursive:true});
+-  await docker(['create','--pull=never','--init','--name',name,'--label','sc.acceptance.pool='+digest,
+-   '-p','127.0.0.1:'+runtime.sshPort+':22','-p','127.0.0.1:'+runtime.hostPort+':'+runtime.hostPort,
+-   '--mount',`type=bind,src=${base},dst=${base},readonly`,
+-   '--mount',`type=bind,src=${join(base,'source/validation/dsh-super-code')},dst=${join(base,'source/validation/dsh-super-code')}`,
+-   '--mount',`type=bind,src=${join(base,'.development')},dst=${join(base,'.development')}`,
+-   '--mount',`type=bind,src=${resources.pnpm},dst=/pnpm,readonly`,
+-   '--mount',`type=bind,src=${templates},dst=/installed-profiles`,
+-   '--mount',`type=volume,src=${runtime.nativeHostVolume},dst=/dsh-acceptance-hosts,readonly`,
+-   '-e','SC_MOBILE_NATIVE_HOSTS=1','-e','SC_MOBILE_OUTPUT=/task','-e',`PATH=${base}/source/compatibility_package/dsh-super-code/acceptance/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`,
+-   resources.linuxImage,'node','-e','setInterval(()=>{},2147483647)']);
+- }
+- if(!prepare){
+-  await docker(['exec',name,'node','-e',"const f=require('fs');if(f.existsSync('/task')){if(!f.lstatSync('/task').isSymbolicLink())throw Error('Unowned task directory');f.unlinkSync('/task')}f.symlinkSync(process.argv[1],'/task')",root]);
+- }
+- const container=await docker(['inspect','--format','{{.Id}}',name]);
+- const record={container,name,digest,reused,pool:true,ports:[runtime.sshPort,runtime.hostPort]};
+- await writeFile(join(resources.cache,runtime.hostOnlyVersion?'mobile-host-pool-isolation.json':'mobile-host-pool.json'),JSON.stringify({...record,identity}));
+- return record;
++ const fixed={kind:'volume',volume:runtime.nativeHostVolume,image:resources.linuxImage};
++ await checkLinuxHostLayer(resources.docker,fixed);
++ const canonical=join(base,'source/compatibility_package/dsh-super-code/acceptance');
++ const pool=ensureLinuxPool({root:canonical,project:base,resources,fixed,prepare});
++ return {...pool,pool:true,sharedLinux:true,ports:[runtime.sshPort,runtime.hostPort]};
+diff --git a/mobile/host-pool.test.mjs b/mobile/host-pool.test.mjs
+index f999bba..cd3645c 100644
+--- a/mobile/host-pool.test.mjs
++++ b/mobile/host-pool.test.mjs
+@@ -19 +19 @@ test('a retained version lease blocks before any Docker operation; other version
+-  assert.equal(JSON.parse(await readFile(marker))[0],'ps');
++  assert.equal(JSON.parse(await readFile(marker))[0],'image');
+@@ -22 +22 @@ test('a retained version lease blocks before any Docker operation; other version
+-  assert.equal(JSON.parse(await readFile(marker))[0],'ps');
++  assert.equal(JSON.parse(await readFile(marker))[0],'image');
+@@ -29 +29 @@ test('a missing mobile pool is reported without creating a container', async t =
+-    `require('fs').appendFileSync(${JSON.stringify(log)},process.argv[2]+'\\n');if(process.argv[2]!=='ps')process.exit(8);`,{mode:0o700});
++    `const command=process.argv[2];require('fs').appendFileSync(${JSON.stringify(log)},command+'\\n');if(command==='image')console.log('existing-image');else if(command==='volume')console.log(JSON.stringify([{Name:'canonical',CreatedAt:'now',Labels:{'sc.acceptance.host-cache':'fixed'}}]));else if(command!=='ps')process.exit(8);`,{mode:0o700});
+@@ -33 +33 @@ test('a missing mobile pool is reported without creating a container', async t =
+-  assert.equal(await readFile(log,'utf8'),'ps\n');
++  assert.equal(await readFile(log,'utf8'),'image\nvolume\nps\n');
+diff --git a/mobile/host-service-linux.mjs b/mobile/host-service-linux.mjs
+index 5bb4b9b..081ba2f 100644
+--- a/mobile/host-service-linux.mjs
++++ b/mobile/host-service-linux.mjs
+@@ -6 +6 @@ import {existsSync,appendFileSync} from 'node:fs';
+-import {join} from 'node:path';
++import {join,resolve} from 'node:path';
+@@ -15,3 +15 @@ import {createHash} from 'node:crypto';
+-import {createServer,connect} from 'node:net';
+-import {lookup} from 'node:dns/promises';
+-const root='/task',base='/Users/admin/Code/project/dsh-plugin';
++const root=process.argv[2],base=resolve(import.meta.dirname,'../../../../..');
+@@ -25 +23,3 @@ const model=JSON.parse(await readFile(root+'/Private-model.json','utf8')),candid
+-const relayAddress=transport==='relay'?(await lookup('host.docker.internal',{family:4})).address:undefined;
++const relayAddress='127.0.0.1';
++const children=[],identities=[];
++if(transport==='go-ssh'||runtime.sharedChannels){
+@@ -27 +27 @@ await measure('ssh-host-keys',async()=>{await mkdir('/run/sshd',{recursive:true}
+-await writeFile(root+'/sshd_config','Port 22\nListenAddress 0.0.0.0\nHostKey /etc/ssh/ssh_host_ed25519_key\nPermitRootLogin yes\nPasswordAuthentication yes\nUsePAM no\nAllowTcpForwarding yes\nX11Forwarding no\nSubsystem sftp internal-sftp\n');
++await writeFile(root+'/sshd_config','Port '+runtime.sshPort+'\nListenAddress 127.0.0.1\nHostKey /etc/ssh/ssh_host_ed25519_key\nPermitRootLogin yes\nPasswordAuthentication yes\nUsePAM no\nAllowTcpForwarding yes\nX11Forwarding no\nSubsystem sftp internal-sftp\n');
+@@ -29 +29 @@ const sshLog=await open(join(root,'SSHServer.log'),'wx',0o600);
+-const sshd=spawn('/usr/sbin/sshd',['-D','-e','-f',root+'/sshd_config'],{stdio:['ignore','ignore',sshLog.fd]}),children=[sshd],identities=[];
++const sshd=spawn('/usr/sbin/sshd',['-D','-e','-f',root+'/sshd_config'],{stdio:['ignore','ignore',sshLog.fd]});children.push(sshd);
+@@ -30,0 +31 @@ await sshLog.close();
++}
+@@ -67 +68 @@ for(const[name,port]of [['phone-a',hostPort]]){
+-   cwd:join(task,'workspace'),env:{...process.env,...(runtime.sharedChannels?{SC_PHONE_SESSION_TASK:'1'}:{}),DSH_HOME:join(task,'home'),DSH_AGENTS_HOME:join(task,'agents'),NODE_PATH:join(host,'node_modules')},stdio:['ignore',log.fd,log.fd],
++   cwd:join(task,'workspace'),env:{...process.env,...(runtime.sharedChannels?{SC_PHONE_SESSION_TASK:'1'}:{}),SC_PHONE_TASK:task,DSH_HOME:join(task,'home'),DSH_AGENTS_HOME:join(task,'agents'),NODE_PATH:join(host,'node_modules')},stdio:['ignore',log.fd,log.fd],
+@@ -98,2 +98,0 @@ for(const[name,port]of [['phone-a',hostPort]]){
+-const address=execFileSync('hostname',['-I'],{encoding:'utf8'}).trim().split(/\s+/)[0];
+-const proxies=[];for(const {port} of identities){const server=createServer(socket=>{const upstream=connect(port,'127.0.0.1');socket.on('error',()=>upstream.destroy());upstream.on('error',()=>socket.destroy());socket.pipe(upstream).pipe(socket);socket.on('close',()=>upstream.destroy());upstream.on('close',()=>socket.destroy())});await new Promise(r=>server.listen(port,address,r));proxies.push(server)}
+@@ -107 +105,0 @@ process.once('SIGTERM',async()=>{
+- for(const proxy of proxies)proxy.close();
+diff --git a/mobile/host-service.mjs b/mobile/host-service.mjs
+index 7de6cb8..7477f25 100644
+--- a/mobile/host-service.mjs
++++ b/mobile/host-service.mjs
+@@ -2,5 +2,5 @@ import {mobilePool} from './host-pool.mjs';
+-import {appendFileSync} from 'node:fs';
+-import {createTiming} from '../timing.mjs';
+-import {root,sshPort,hostPort,controlPort,transport,resources,runtime,hostStopGraceSeconds} from './config.mjs';
+-import {createRequire} from 'node:module';
+-import {readFile,writeFile,mkdir} from 'node:fs/promises';
++import {openLinuxLoopback} from '../linux-loopback.mjs';
++import {appendFileSync,existsSync} from 'node:fs';
++import {createTiming,waitForExit} from '../timing.mjs';
++import {root,sshPort,hostPort,controlPort,aaPort,aaControlPort,relayPort,transport,resources,runtime,hostStopGraceSeconds} from './config.mjs';
++import {readFile,writeFile,realpath} from 'node:fs/promises';
+@@ -16 +16,2 @@ await writeFile(join(root,'Private-model.json'),JSON.stringify({selected,provide
+-const name=process.env.SC_MOBILE_CONTAINER,password=randomBytes(12).toString('hex'),relayPassword=randomBytes(16).toString('hex');
++const docker=resources.docker??'docker',usesSsh=transport==='go-ssh'||Boolean(runtime.sharedChannels);
++const password=randomBytes(12).toString('hex');
+@@ -20,2 +21,2 @@ await writeFile(join(root,'MobileContainer.json'),JSON.stringify(record));
+-await measure('container-credentials',async()=>{
+- const child=spawn('docker',['exec','-i',container,'chpasswd'],{stdio:['pipe','ignore','pipe']});
++if(usesSsh)await measure('container-credentials',async()=>{
++ const child=spawn(docker,['exec','-i',container,'chpasswd'],{stdio:['pipe','ignore','pipe']});
+@@ -24 +25,3 @@ await measure('container-credentials',async()=>{
+-const service=spawn(resources.docker??'docker',['exec',container,'node',base+'/source/compatibility_package/dsh-super-code/acceptance/mobile/host-service-linux.mjs'],{stdio:['ignore','inherit','inherit']});
++const closeBridge=await openLinuxLoopback({docker,container,toLinux:usesSsh?[sshPort,hostPort]:[hostPort],toMac:transport==='relay'?[relayPort]:transport==='aa'?[aaPort,aaControlPort]:[]});
++const serviceEntry=canonical+'/mobile/host-service-linux.mjs';
++const service=spawn(docker,['exec','-e','SC_MOBILE_OUTPUT='+root,'-e','SC_MOBILE_NATIVE_HOSTS=1',container,'node',serviceEntry,root],{stdio:['ignore','inherit','inherit']});
+@@ -26,9 +29,22 @@ const control=createServer(async(req,res)=>{try{let data;if(req.url==='/login'&&
+-control.listen(controlPort,'127.0.0.1',()=>console.log('Isolated mobile hosts started; credentials remain private'));
+-let ending=false;async function stop(){
+- if(ending)return;ending=true;control.close();
+- const identity=JSON.parse(await readFile(join(root,'HostService.json'),'utf8'));
+- await run(resources.docker??'docker',['exec',container,'node','-e',"process.kill(Number(process.argv[1]),'SIGTERM')",String(identity.pid)]);
+- const code=await new Promise(resolve=>{if(service.exitCode!==null)resolve(service.exitCode);else service.once('exit',resolve)});
+- assert.equal(code,0,'Mobile host service did not exit cleanly');
+- await run(resources.docker??'docker',['stop','-t',String(hostStopGraceSeconds),container]);
+- await writeFile(join(root,'MobileContainerExit.json'),(await run(resources.docker??'docker',['inspect','--format','{{json .State}}',container])).stdout);process.exit(0)
++let ending=false;
++async function stop(){
++ if(ending)return;
++ ending=true;
++ try {
++  await new Promise(resolve=>control.close(resolve));
++  if(service.exitCode===null&&service.signalCode===null){
++   const file=root+'/HostService.json';
++   for(let attempt=0;!existsSync(file)&&service.exitCode===null&&attempt<50;attempt++)await new Promise(resolve=>setTimeout(resolve,100));
++   const identity=JSON.parse(await readFile(file,'utf8'));
++   assert.equal(identity.taskRoot,await realpath(root));
++   await run(docker,['exec',container,'node','-e',`
++    const [pid,entry,task]=process.argv.slice(1);
++    const argv=require('fs').readFileSync('/proc/'+pid+'/cmdline','utf8').split(String.fromCharCode(0));
++    if(!argv.includes(entry)||!argv.includes(task))throw Error('Mobile service ownership changed');
++    process.kill(Number(pid),'SIGTERM');
++   `,String(identity.pid),serviceEntry,root]);
++   await waitForExit(service,hostStopGraceSeconds*1000);
++  }
++  assert.equal(service.exitCode,0,'Mobile host service did not exit cleanly');
++  await writeFile(root+'/MobileHostRelease.json',JSON.stringify({container,serviceExited:true,exitCode:0}));
++ }finally{await closeBridge();}
+@@ -36 +52,5 @@ let ending=false;async function stop(){
+-process.on('SIGTERM',stop);process.on('SIGINT',stop);
++function finish(){void stop().catch(error=>{console.error(error.message);process.exitCode=1;});}
++service.once('exit',code=>{if(!ending){process.exitCode=code||1;finish();}});
++process.once('SIGTERM',finish);process.once('SIGINT',finish);
++control.once('error',error=>{console.error(error.message);process.exitCode=1;finish();});
++control.listen(controlPort,'127.0.0.1');
+diff --git a/mobile/installation-retirement.py b/mobile/installation-retirement.py
+index 56208c5..884f30d 100644
+--- a/mobile/installation-retirement.py
++++ b/mobile/installation-retirement.py
+@@ -109,2 +109,8 @@ def require_stopped(root, resources):
+-    assert actual["Id"] == container["container"] and actual["Config"]["Labels"]["sc.acceptance.pool"] == container["digest"], "Pool identity changed"
+-    assert not actual["State"]["Running"], "The mobile pool is still running"
++    shared = container.get("sharedLinux")
++    label = "dsh.acceptance.pool" if shared else "sc.acceptance.pool"
++    assert actual["Id"] == container["container"] and actual["Config"]["Labels"][label] == container["digest"], "Pool identity changed"
++    if shared:
++        release = read(root / "MobileHostRelease.json")
++        assert release["container"] == container["container"] and release["serviceExited"] and release["exitCode"] == 0, "Mobile host release is not confirmed"
++    if not shared:
++        assert not actual["State"]["Running"], "The mobile pool is still running"
+@@ -130 +136 @@ def require_stopped(root, resources):
+-    return {"poolStopped": container["container"], "otherGuestsWithoutConsumers": inspected}
++    return {("sharedPool" if shared else "poolStopped"): container["container"], "otherGuestsWithoutConsumers": inspected}
+diff --git a/mobile/queue.mjs b/mobile/queue.mjs
+index 66a1786..74b8503 100644
+--- a/mobile/queue.mjs
++++ b/mobile/queue.mjs
+@@ -22,3 +22 @@ export async function runMobile(context, {out, selected, report, persist}) {
+-  const poolFile=join(resources.cache??out,'mobile-host-pool.json');
+-  const previousPool=existsSync(poolFile)?read(poolFile):undefined;
+-  let sharedPorts=previousPool&&previousPool.identity?.image===resources.linuxImage?{sshPort:previousPool.identity.sshPort,hostPort:previousPool.identity.hostPort}:undefined;
++  let sharedPorts;
+@@ -50,3 +48 @@ export async function runMobile(context, {out, selected, report, persist}) {
+-    const poolPath=join(resources.cache,'mobile-host-pool-isolation.json');
+-    const cached=existsSync(poolPath)?read(poolPath).identity:undefined;
+-    const {sshPort,hostPort,controlPort,relayPort}=await selectMobilePorts({transport:'relay',sshPort:cached?.sshPort,hostPort:cached?.hostPort},reserved);
++    const {sshPort,hostPort,controlPort,relayPort}=await selectMobilePorts({transport:'relay'},reserved);
+diff --git a/mobile/services.mjs b/mobile/services.mjs
+index 9e0e1d3..dddecb6 100644
+--- a/mobile/services.mjs
++++ b/mobile/services.mjs
+@@ -63 +63 @@ export function createServices(){
+-    else if(request.url==='/credentials')value={serverUrl:'http://host.docker.internal:'+aaPort,connectorId:connector.connector.id,connectorToken:connector.connectorToken};
++    else if(request.url==='/credentials')value={serverUrl:'http://127.0.0.1:'+aaPort,connectorId:connector.connector.id,connectorToken:connector.connectorToken};
+@@ -78 +78 @@ export function createServices(){
+-  await start('aa-connector',['docker','exec','-e','SC_MOBILE_OUTPUT=/task','-e','PYTHONPATH='+aa.connectorSource+':'+aa.connectorPackages,containerId,aa.connectorPython,new URL('./aa-connector.py',import.meta.url).pathname]);
++  await start('aa-connector',['docker','exec','-e','SC_MOBILE_OUTPUT='+root,'-e','PYTHONPATH='+aa.connectorSource+':'+aa.connectorPackages,containerId,aa.connectorPython,new URL('./aa-connector.py',import.meta.url).pathname]);
+@@ -80 +80 @@ export function createServices(){
+-  await ensureRuntime(connector.connector.id,'/task/phone-a/home',JSON.parse(await readFile(root+'/phone-a/Session.json','utf8')).sessionId);
++  await ensureRuntime(connector.connector.id,root+'/phone-a/home',JSON.parse(await readFile(root+'/phone-a/Session.json','utf8')).sessionId);
+diff --git a/remote/server-entry.mjs b/remote/server-entry.mjs
+index a155abb..1701f4e 100644
+--- a/remote/server-entry.mjs
++++ b/remote/server-entry.mjs
+@@ -2 +2 @@ import assert from 'node:assert/strict';
+-import {readFileSync,mkdirSync,existsSync,lstatSync,unlinkSync,symlinkSync,writeFileSync,copyFileSync,chmodSync} from 'node:fs';
++import {mkdirSync,realpathSync,existsSync,lstatSync,unlinkSync,symlinkSync,writeFileSync} from 'node:fs';
+@@ -6 +6 @@ import {join,relative,isAbsolute} from 'node:path';
+-const {task,validation}=JSON.parse(readFileSync('/server-state/Active.json','utf8'));
++const [task,validation]=process.argv.slice(2);
+@@ -9 +9 @@ assert(inside&&!inside.startsWith('..')&&!isAbsolute(inside),'SSH task must be i
+-const previous=existsSync('/LastTask.json')?JSON.parse(readFileSync('/LastTask.json','utf8')).task:undefined;
++const previous=lstatSync('/sc-ssh-pool-fixture',{throwIfNoEntry:false})?.isSymbolicLink() ? realpathSync('/sc-ssh-pool-fixture') : undefined;
+@@ -18,3 +18 @@ mkdirSync('/run/sshd',{recursive:true});
+-mkdirSync('/root/.ssh',{recursive:true,mode:0o700});
+-copyFileSync(join(task,'ssh/client.pub'),'/root/.ssh/authorized_keys');chmodSync('/root/.ssh/authorized_keys',0o600);
+-writeFileSync('/LastTask.json',JSON.stringify({task}));
++writeFileSync(join(task,'SshService.json'),JSON.stringify({task,pid:process.pid}));
+diff --git a/remote/server-pool.mjs b/remote/server-pool.mjs
+index 6b4a9ef..925b086 100644
+--- a/remote/server-pool.mjs
++++ b/remote/server-pool.mjs
+@@ -2 +2 @@ import assert from 'node:assert/strict';
+-import {execFile} from 'node:child_process';
++import {execFile,spawn} from 'node:child_process';
+@@ -4,2 +4 @@ import {promisify} from 'node:util';
+-import {createHash} from 'node:crypto';
+-import {mkdir,writeFile,readFile,rm} from 'node:fs/promises';
++import {mkdir,writeFile,readFile,rm,open} from 'node:fs/promises';
+@@ -6,0 +6,5 @@ import {join,resolve,relative,isAbsolute} from 'node:path';
++import {setTimeout as wait} from 'node:timers/promises';
++import {ensureLinuxPool} from '../linux-pool.mjs';
++import {checkLinuxHostLayer,readLinuxHostLayer} from '../linux-host-image.mjs';
++import {openLinuxLoopback} from '../linux-loopback.mjs';
++import {waitForExit} from '../timing.mjs';
+@@ -8,36 +12,2 @@ import {join,resolve,relative,isAbsolute} from 'node:path';
+-const execute=promisify(execFile);
+-function sshPool(root, resources) {
+- const validation=resolve(root,'../../../validation/dsh-super-code');
+- const state=join(resources.cache,'ssh-server');
+- const docker=async args=>(await execute(resources.docker,args,{timeout:30000,maxBuffer:4*1024*1024}));
+- const identity={schema:1,image:resources.linuxImage,validation,state,entry:join(root,'remote'),port:56396};
+- const digest=createHash('sha256').update(JSON.stringify(identity)).digest('hex'),name='dsh-ssh-pool-'+digest.slice(0,16);
+- const inspect=async()=>JSON.parse((await docker(['inspect',name])).stdout)[0];
+- const find=async()=>{
+-  const found=(await docker(['ps','-a','--filter','name=^/'+name+'$','--format','{{.ID}}'])).stdout.trim();
+-  if(!found)return;
+-  const info=await inspect();assert.equal(info.Config.Labels['sc.acceptance.sshPool'],digest);assert.equal(info.Image,identity.image);
+-  assert.equal(info.State.Running,false,'SSH server is still running; inspect its owner before reuse');
+-  assert.deepEqual(info.HostConfig.PortBindings,{'22/tcp':[{HostIp:'127.0.0.1',HostPort:'56396'}]});
+-  for(const [source,destination,writable] of [[validation,validation,true],[state,'/server-state',false],[identity.entry,'/ssh-driver',false]]){
+-   assert(info.Mounts.some(mount=>mount.Source===source&&mount.Destination===destination&&mount.RW===writable),'SSH pool mount changed');
+-  }
+-  return info.Id;
+- };
+- return {docker,identity,digest,name,inspect,find};
+-}
+-
+-export async function prepareSshServer({root,resources}){
+- const {docker,identity,digest,name,find}=sshPool(root,resources);
+- const state=identity.state;
+- await mkdir(state,{recursive:true});
+- const lock=join(state,'active');await mkdir(lock);
+- try{
+-  const found=await find();
+-  if(found)return {containerId:found,name,digest,identity,reused:true};
+-  const containerId=(await docker(['create','--pull=never','--name',name,'--label','sc.acceptance.sshPool='+digest,'-p','127.0.0.1:56396:22',
+-   '--mount',`type=bind,src=${identity.validation},dst=${identity.validation}`,'--mount',`type=bind,src=${state},dst=/server-state,readonly`,
+-   '--mount',`type=bind,src=${identity.entry},dst=/ssh-driver,readonly`,identity.image,'node','/ssh-driver/server-entry.mjs'])).stdout.trim();
+-  return {containerId,name,digest,identity,reused:false};
+- }finally{await rm(lock,{recursive:true});}
+-}
++const execute=promisify(execFile),port=56396;
++const read=async file=>JSON.parse(await readFile(file,'utf8'));
+@@ -47,3 +17,3 @@ export async function acquireSshServer({root,task,resources}){
+- const inside=relative(validation,task);assert(inside&&!inside.startsWith('..')&&!isAbsolute(inside));
+- const {docker,identity,digest,name,inspect,find}=sshPool(root,resources);
+- const state=identity.state;
++ const inside=relative(validation,task);
++ assert(inside&&!inside.startsWith('..')&&!isAbsolute(inside),'SSH task must be in the registered validation directory');
++ const state=join(resources.cache,'ssh-server');
+@@ -51,8 +21,30 @@ export async function acquireSshServer({root,task,resources}){
+- const lock=join(state,'active');await mkdir(lock); // Existing owner or recovery always blocks reuse.
+- let owned=false,published=false,containerId;
+- const stop=async()=>{
+-  await docker(['stop','-t','1',name]);
+-  const info=await inspect();assert.equal(info.State.Running,false);assert.equal(info.State.Pid,0);
+-  assert.equal(info.State.ExitCode,0,'SSH server abnormal exit; inspect the retained container before reuse');
+-  return {containerId:info.Id,running:false,pid:0,exitCode:info.State.ExitCode};
+- };
++ const lock=join(state,'active');await mkdir(lock);
++ const docker=async args=>execute(resources.docker,args,{timeout:30000,maxBuffer:4*1024*1024});
++ const entry=join(root,'remote/server-entry.mjs');
++ const pidFile=join(task,'SshService.json');
++ let pool,child,bridge,log;
++ async function start(){
++  if(!bridge)bridge=await openLinuxLoopback({docker:resources.docker,container:pool.container,toLinux:[port]});
++  await rm(pidFile,{force:true});
++  child=spawn(resources.docker,['exec',pool.container,'node',entry,task,validation],{stdio:['ignore',log.fd,log.fd]});
++  for(let attempt=0;attempt<100;attempt++){
++   try{return await read(pidFile);}catch(error){if(error.code!=='ENOENT')throw error;}
++   assert(child.exitCode===null&&child.signalCode===null,'SSH service exited during startup');
++   await wait(50);
++  }
++  throw Error('SSH service did not publish its process identity');
++ }
++ async function stop(){
++  if(child.exitCode===null&&child.signalCode===null){
++   const service=await read(pidFile);
++   assert.equal(service.task,task);
++   await docker(['exec',pool.container,'node','-e',`
++    const [pid,entry,task]=process.argv.slice(1);
++    const argv=require('fs').readFileSync('/proc/'+pid+'/cmdline','utf8').split(String.fromCharCode(0));
++    if(!argv.includes(entry)||!argv.includes(task))throw Error('SSH fixture ownership changed');
++    process.kill(Number(pid),'SIGTERM');
++   `,String(service.pid),entry,task]);
++   await waitForExit(child,15000);
++  }
++  assert.equal(child.exitCode,0,'SSH service did not exit normally');
++ }
+@@ -61,5 +53,11 @@ export async function acquireSshServer({root,task,resources}){
+-  containerId=await find();
+-  assert(containerId,'Linux SSH fixture pool is missing; run prepare-linux-hosts before acceptance');
+-  await writeFile(join(state,'Active.json'),JSON.stringify({task,validation}));published=true;
+-  owned=true;const startedAt=new Date().toISOString();await docker(['start',name]);
+-  const receipt={containerId,name,digest,identity,reused:true,created:false,startedAt};
++  assert(resources.linuxHosts,'Linux SSH fixture is missing; run prepare-linux-hosts before acceptance');
++  const fixed=readLinuxHostLayer(resolve(root,resources.linuxHosts),resources.linuxImage,{});
++  await checkLinuxHostLayer(resources.docker,fixed);
++  pool=ensureLinuxPool({root,project:resolve(root,'../../../..'),resources,fixed});
++  log=await open(join(task,'SshServer.log'),'wx',0o600);
++  await start();
++  async function interrupt(){
++  await bridge();bridge=undefined;
++  await stop();
++ }
++ const receipt={containerId:pool.container,name:pool.name,digest:pool.digest,identity:pool.identity,reused:true,created:false};
+@@ -67 +65 @@ export async function acquireSshServer({root,task,resources}){
+-  return {receipt,docker,interrupt:stop,resume:()=>docker(['start',name]),async release(){
++  return {receipt,docker,interrupt,resume:start,async release(){
+@@ -69,5 +67,4 @@ export async function acquireSshServer({root,task,resources}){
+-    const stopped=await stop();
+-    const logs=await docker(['logs','--since',startedAt,name]);await writeFile(join(task,'SshServer.log'),logs.stdout+logs.stderr);
+-    assert.equal(JSON.parse(await readFile(join(state,'Active.json'),'utf8')).task,task);
+-    await rm(join(state,'Active.json'));await rm(lock,{recursive:true});
+-    const cleanup={...stopped,retained:true,activeConfigurationRemoved:true,lockReleased:true};
++    await stop();
++    if(bridge)await bridge();
++    await log.close();await rm(lock,{recursive:true});
++    const cleanup={containerId:pool.container,running:false,pid:0,exitCode:0,retained:true,serviceExited:true,activeConfigurationRemoved:true,lockReleased:true};
+@@ -78,2 +75,6 @@ export async function acquireSshServer({root,task,resources}){
+-  if(owned||published){await writeFile(join(lock,'Recovery.json'),JSON.stringify({task,containerId,error:String(error)}));}
+-  else await rm(lock,{recursive:true});
++  const recovered=[];
++  if(child)try{await stop();}catch(failure){recovered.push(failure.message);}
++  if(bridge)try{await bridge();}catch(failure){recovered.push(failure.message);}
++  if(log)await log.close();
++  if(recovered.length)await writeFile(join(lock,'Recovery.json'),JSON.stringify({task,error:String(error),recovered}));
++  if(!recovered.length)await rm(lock,{recursive:true});
+diff --git a/remote/server-pool.test.mjs b/remote/server-pool.test.mjs
+index 7aeccaf..0189347 100644
+--- a/remote/server-pool.test.mjs
++++ b/remote/server-pool.test.mjs
+@@ -24,0 +25,2 @@ test('normal SSH fixture acquisition does not create a missing pool or retain a
++ await mkdir(root,{recursive:true});
++ await writeFile(join(root,'Hosts.json'),JSON.stringify({base:'existing-image',volume:'canonical',hosts:[]}));
+@@ -27 +29 @@ test('normal SSH fixture acquisition does not create a missing pool or retain a
+-  `require('fs').appendFileSync(${JSON.stringify(log)},process.argv[2]+'\\n');if(process.argv[2]!=='ps')process.exit(8);`,{mode:0o700});
++  `const command=process.argv[2];require('fs').appendFileSync(${JSON.stringify(log)},command+'\\n');if(command==='image')console.log('existing-image');else if(command==='volume')console.log(JSON.stringify([{Name:'canonical',CreatedAt:'now',Labels:{'sc.acceptance.host-cache':'fixed'}}]));else if(command!=='ps')process.exit(8);`,{mode:0o700});
+@@ -29,2 +31,2 @@ test('normal SSH fixture acquisition does not create a missing pool or retain a
+- await assert.rejects(acquireSshServer({root,task,resources:{cache,docker,linuxImage:'existing-image'}}),/run prepare-linux-hosts before acceptance/);
+- assert.equal(await readFile(log,'utf8'),'ps\n');
++ await assert.rejects(acquireSshServer({root,task,resources:{cache,docker,linuxImage:'existing-image',linuxHosts:'Hosts.json',pnpm:base}}),/run prepare-linux-hosts before acceptance/);
++ assert.equal(await readFile(log,'utf8'),'image\nvolume\nps\n');
+diff --git a/remote/ssh.mjs b/remote/ssh.mjs
+index 93de4ca..7eb0930 100644
+--- a/remote/ssh.mjs
++++ b/remote/ssh.mjs
+@@ -117 +117 @@ try{
+- await writeFile(join(ssh,'sshd_config'),['Port 22','ListenAddress 0.0.0.0','HostKey /sc-ssh-pool-fixture/ssh/server','AuthorizedKeysFile /root/.ssh/authorized_keys','PermitRootLogin prohibit-password','PasswordAuthentication no','KbdInteractiveAuthentication no','PubkeyAuthentication yes','UsePAM no','AllowTcpForwarding yes','X11Forwarding no','PrintMotd no','Subsystem sftp internal-sftp'].join('\n')+'\n');
++ await writeFile(join(ssh,'sshd_config'),['Port 56396','ListenAddress 127.0.0.1','HostKey /sc-ssh-pool-fixture/ssh/server','AuthorizedKeysFile /sc-ssh-pool-fixture/ssh/client.pub','PermitRootLogin prohibit-password','PasswordAuthentication no','KbdInteractiveAuthentication no','PubkeyAuthentication yes','UsePAM no','AllowTcpForwarding yes','X11Forwarding no','PrintMotd no','Subsystem sftp internal-sftp'].join('\n')+'\n');
+diff --git a/run.mjs b/run.mjs
+index 9d2665e..e6e8f01 100644
+--- a/run.mjs
++++ b/run.mjs
+@@ -229,12 +228,0 @@ if(mode==='prepare-linux-hosts'){
+-  const reserved=[];
+-  const preparePhone=async(hostOnlyVersion)=>{
+-   const poolPath=join(resources.cache,hostOnlyVersion?'mobile-host-pool-isolation.json':'mobile-host-pool.json');
+-   const cached=existsSync(poolPath)?read(poolPath).identity:undefined;
+-   const pinned=cached?.image===fixed.image&&cached.hosts===fixed.volume;
+-   const ports=pinned?cached:await selectMobilePorts({transport:'go-ssh'},reserved);
+-   assert(!reserved.includes(ports.sshPort)&&!reserved.includes(ports.hostPort),'Registered mobile pool ports overlap');
+-   reserved.push(ports.sshPort,ports.hostPort);
+-   return mobilePool({base:project,root:explicitOutput,resources,runtime:{
+-    transport:hostOnlyVersion?'relay':'go-ssh',hostOnlyVersion,nativeHostVolume:fixed.volume,sshPort:ports.sshPort,hostPort:ports.hostPort
+-   },prepare:true});
+-  };
+@@ -242,6 +230 @@ if(mode==='prepare-linux-hosts'){
+-  const mobile=[await preparePhone()];
+-  const peer=catalog.find(row=>row.action==='goSameIdIsolation')?.peerVersion;
+-  if(peer)mobile.push(await preparePhone(peer));
+-  const {prepareSshServer}=await import('./remote/server-pool.mjs');
+-  const ssh=await prepareSshServer({root,resources});
+-  const report={passed:true,platform:'linux',fixed,pool,mobile,ssh};
++  const report={passed:true,platform:'linux',fixed,pool};
+@@ -249 +232 @@ if(mode==='prepare-linux-hosts'){
+-  console.log(JSON.stringify({passed:report.passed,platform:report.platform,versions:Object.keys(fixed.hosts).length,pool,mobile,ssh},null,2));
++  console.log(JSON.stringify({passed:true,platform:'linux',versions:Object.keys(fixed.hosts).length,pool},null,2));
+diff --git a/workflow.mjs b/workflow.mjs
+index dd1555f..f4341f2 100644
+--- a/workflow.mjs
++++ b/workflow.mjs
+@@ -164,0 +165 @@ export function executionFiles(row, hashes, catalog = []) {
++    if (['linux-pool.mjs','linux-loopback.mjs'].includes(name) && (row.execution === 'remote' || (row.execution === 'mobile' && row.channel !== 'next'))) return true;

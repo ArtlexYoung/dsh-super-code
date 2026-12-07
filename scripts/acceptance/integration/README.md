@@ -11,6 +11,15 @@ node scripts/acceptance/integration/apply.mjs --bundle skill --root /技能目�
 
 `acceptance.patch` 保存统一候选、复验终态、版本独占、Linux/手机持久池、官方 Desktop 内置 Harness 共用及回归测试。`skill.patch` 保存入口说明与按需读取规则。只有默认完整包用于正常分发，外层与 Skill 改动不进入 npm 包。
 
+原统一验收补丁应用后，可按下列顺序核对并应用单容器增量。每次省略 `--apply` 可以先核对文件摘要。Linux 离线用例、手机 DSH 宿主和 SSH 工作区服务共用一个断网容器，复用原镜像、预装卷和工作卷。手机与 SSH 用例只在运行期间打开本机测试端口。
+
+```sh
+node scripts/acceptance/integration/apply.mjs --bundle single-linux --root /外层/source/compatibility_package/dsh-super-code/acceptance --apply
+node scripts/acceptance/integration/apply.mjs --bundle single-linux-skill --root /技能目录/dsh-super-code-test --apply
+```
+
+从旧版迁移时，先结束验收队列，核对旧离线容器只有保活进程，并保留工作卷及所需证据。移除经核对的空闲旧离线容器时省略 `-v`。运行 `prepare-linux-hosts`，用已有镜像和卷登记新容器，随后核对并移除已停用的手机和 SSH 池。原安装与历史收据继续使用。
+
 日常验收从统一入口复用预装环境。维护环境时，用 `prepare-linux-hosts` 核对规范卷并准备已有镜像的运行容器，用 `prepare-windows-hosts` 核对规范虚拟机或补装缺失的官方 CLI，用 `prepare-macos-hosts` 核对本机预装版本。Android 快照及 AA 网页资源通过 `prepare-android` 准备。候选更新时直接运行统一验收。具体用法随外层 README 一并交付。
 Windows 用例的可写目录使用登记的来宾工作盘。系统磁盘上的固定脚本与候选包缓存继续按内容摘要复用。两套候选的实际运行、环境复用及收尾结果见[统一验收进度](../../../docs/testing/Maintainability-unified-closeout.md)。
 

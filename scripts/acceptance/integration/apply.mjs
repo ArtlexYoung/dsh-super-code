@@ -6,9 +6,17 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 const { values } = parseArgs({ options: { root: { type: 'string' }, bundle: { type: 'string', default: 'acceptance' }, apply: { type: 'boolean' } } });
-if (!values.root || !['acceptance', 'skill'].includes(values.bundle)) throw new Error('Specify --root and --bundle acceptance|skill; --apply is optional');
+const manifests = {
+  acceptance: 'Manifest.json',
+  skill: 'Skill-manifest.json',
+  'single-linux': 'Single-linux-manifest.json',
+  'single-linux-skill': 'Single-linux-skill-manifest.json',
+};
+if (!values.root || !Object.hasOwn(manifests, values.bundle)) {
+  throw new Error('Specify --root and --bundle acceptance|skill|single-linux|single-linux-skill; --apply is optional');
+}
 const directory = fileURLToPath(new URL('.', import.meta.url)), root = resolve(values.root);
-const manifest = JSON.parse(await readFile(join(directory, values.bundle === 'acceptance' ? 'Manifest.json' : 'Skill-manifest.json'), 'utf8'));
+const manifest = JSON.parse(await readFile(join(directory, manifests[values.bundle]), 'utf8'));
 const rows = [];
 for (const row of manifest.files) {
   if (!row.path || row.path.startsWith('/') || row.path.split('/').includes('..')) throw new Error('Invalid integration path');

@@ -726,7 +726,7 @@ diff --git a/mobile/queue.mjs b/mobile/queue.mjs
 +    const ports = await selectMobilePorts({transport,...sharedPorts}, reserved);
 +    if(transport!=='next'){if(sharedPorts)Object.assign(ports,sharedPorts);else sharedPorts={sshPort:ports.sshPort,hostPort:ports.hostPort};}
 +    reserved.push(...Object.values(ports), ports.emulatorPort + 1);
-@@ -29 +41,18 @@
+@@ -29 +41,20 @@
 -    tasks.push({transport, chosen, attempt, runtime: {transport, nativeHostVolume:mobileFixedHosts?.[transport]?.volume, nextGate, nextOfflineGate, independentDevice, nextEarlyLogin, androidBase:resources.android?.base?.id, androidApks:resources.android?.base?.apks, apkSha256:apkSha256?.[transport], stagedApk:resources.android?.base?.apks?.[['aa','next'].includes(transport)?'aa':'go'], deviceAfterHost: deferred.has(transport), ...ports, phoneGate: join(attempt, 'Phone.request')}});
 +    const coldAction = {'aa':'globalMemory','go-ssh':'goAutomaticReconnect'}[transport];
 +    const allowColdRestart = Boolean(coldAction && chosen.some(row=>row.action===coldAction));
@@ -734,8 +734,10 @@ diff --git a/mobile/queue.mjs b/mobile/queue.mjs
 +  }
 +  const isolationTask=tasks.find(task=>task.chosen.some(row=>row.action==='goSameIdIsolation'));
 +  if(isolationTask){
-+    const row=isolationTask.chosen.find(row=>row.action==='goSameIdIsolation');
-+    isolationTask.chosen=isolationTask.chosen.filter(item=>item!==row).concat(row);
++    const chosen = isolationTask.chosen;
++    const [row] = chosen.splice(chosen.findIndex(item => item.action === 'goSameIdIsolation'), 1);
++    const restart = chosen.findIndex(item => item.action === 'goAutomaticReconnect');
++    chosen.splice(restart === -1 ? chosen.length : restart, 0, row);
 +
 +    const poolPath=join(resources.cache,'mobile-host-pool-isolation.json');
 +    const cached=existsSync(poolPath)?read(poolPath).identity:undefined;
@@ -746,10 +748,10 @@ diff --git a/mobile/queue.mjs b/mobile/queue.mjs
 +    isolationTask.runtime.isolationSession={sessionId,side:'A'};
 +    isolationTask.runtime.isolationPeer={directory,isolationSession:{sessionId,side:'B'},transport:'relay',hostOnlyVersion:row.peerVersion,nativeHostVolume:isolationPeerInput?.volume,sshPort,hostPort,controlPort,relayPort};
 +    reserved.push(sshPort,hostPort,controlPort,relayPort);
-@@ -57 +86 @@
+@@ -57 +88 @@
 -      return scheduler.run('mobile/'+transport,{memory:mobileMemory.host,mobileHosts:1},async()=>{
 +      const execute=async()=>{
-@@ -63,2 +92,8 @@
+@@ -63,2 +94,8 @@
 -        try {exit = await command([process.execPath, join(root, 'mobile/runner.mjs')], root, {SC_MOBILE_OUTPUT: attempt, SC_ANDROID_SDK: resolve(root, resources.android.sdk)}, join(attempt, 'mobile.log'), transport);}
 -        finally {clearInterval(interval);mirror();}
 +        try {
@@ -760,9 +762,9 @@ diff --git a/mobile/queue.mjs b/mobile/queue.mjs
 +              runtime.isolationPeer,async cleanup=>{report.cleanup.push({...cleanup,platform:'android',transport});persist();},launch);
 +          }else exit=await launch();
 +        } finally {clearInterval(interval);mirror();}
-@@ -69,0 +105 @@
+@@ -69,0 +107 @@
 +        if(!result.cleanup?.length||result.cleanup.some(row=>!row.passed))throw Error('Mobile host cleanup failed; keep the host lease for inspection');
-@@ -71,2 +107,5 @@
+@@ -71,2 +109,5 @@
 -        return {passed:exit.code===0&&result.environment.every(row=>row.passed)&&result.cleanup.every(row=>row.passed)&&result.rows.length===chosen.length&&result.rows.every(row=>row.passed)};
 -      });
 +        return {passed:exit.code===0&&result.environment.every(row=>row.passed)&&report.cleanup.filter(row=>row.transport===transport).every(row=>row.passed)&&result.rows.length===chosen.length&&result.rows.every(row=>row.passed)};
@@ -770,22 +772,22 @@ diff --git a/mobile/queue.mjs b/mobile/queue.mjs
 +      if(runtime.sharedHost)return execute();
 +      const hosts=runtime.isolationPeer?2:1;
 +      return scheduler.run('mobile/'+transport,{memory:mobileMemory.host*hosts,mobileHosts:hosts},execute);
-@@ -75 +114,4 @@
+@@ -75 +116,4 @@
 -      if (!runtime.nextGate) { await executeTask('mobile/'+transport, run); return; }
 +      if (!runtime.nextGate) {
 +        const version=mobileHostVersion(transport,resources);
 +        return await executeTask('mobile/'+transport,()=>runtime.sharedHost?run():leaseHosts(transport==='next'?'win32':'linux',[version,...(runtime.isolationPeer?[runtime.isolationPeer.hostOnlyVersion]:[])],run));
 +      }
-@@ -79,2 +121,4 @@
+@@ -79,2 +123,4 @@
 -        save(runtime.nextGate, {windowsSession:task.windowsSession, input:task.input});
 -        return runner;
 +        return leaseHosts('win32',[mobileHostVersion('next',resources)],async()=>{
 +          save(runtime.nextGate, {windowsSession:task.windowsSession, input:task.input});
 +          return runner;
 +        });
-@@ -93,0 +138 @@
+@@ -93,0 +140 @@
 +      return {passed:false};
-@@ -96 +141,29 @@
+@@ -96 +143,29 @@
 -  await Promise.all([...tasks.map(runChannel), offline, web]);
 +  const shared=sharedMobileTasks(tasks);
 +  async function runShared(){
@@ -5647,10 +5649,11 @@ diff --git a/drivers/appearance-scenario.mjs b/drivers/appearance-scenario.mjs
 new file mode 100644
 --- /dev/null
 +++ b/drivers/appearance-scenario.mjs
-@@ -0,0 +1,100 @@
+@@ -0,0 +1,146 @@
 +import assert from 'node:assert/strict';
-+import {writeFile} from 'node:fs/promises';
++import {readFile, writeFile} from 'node:fs/promises';
 +import {join} from 'node:path';
++import {setTimeout as delay} from 'node:timers/promises';
 +import {openSettings,openTools,handleAccountSetup} from './settings-scenario.mjs';
 +
 +// Reopen a closed Settings dialog or recover a renderer reload; never repeat a settings write.
@@ -5697,6 +5700,48 @@ new file mode 100644
 +    await page.getByText(english?'General':'通用设置',{exact:true}).waitFor();
 +  });
 +}
++async function selectTheme(page, english, dark) {
++  const preference = dark ? 'dark' : 'light';
++  const button = page.getByRole('button', {
++    name: english ? (dark ? 'Dark' : 'Light') : (dark ? '深色' : '浅色'),
++    exact: true,
++  });
++  const writesTheme = request => {
++    if (!['POST', 'PUT', 'PATCH'].includes(request.method()) ||
++      !new URL(request.url()).pathname.startsWith('/api/')) return false;
++    const args = request.postDataJSON()?.payload?.args;
++    return args?.ns === 'ui-theme' && args.ops?.some(op =>
++      op.op === 'set' && op.path?.length === 1 && op.path[0] === 'preference' && op.value === preference);
++  };
++  let requested = false;
++  const observe = request => { if (writesTheme(request)) requested = true; };
++  page.on('request', observe);
++  try {
++    await settingsNavigation(page, async () => {
++      if (requested) return;
++      await general(page);
++      if (await button.getAttribute('aria-pressed') === 'true') return;
++      try { await button.click({timeout: 8000}); }
++      catch (error) { if (!requested) throw error; }
++      requested = true;
++    });
++    if (!requested) return { preference, alreadySelected: true };
++    return { preference };
++  } finally {
++    page.off('request', observe);
++  }
++}
++async function waitForTheme(task, preference) {
++  const patch = join(task, 'home', 'profiles', 'desktop', 'cordis.patch.yml');
++  const deadline = Date.now() + 10000;
++  for (;;) {
++    const content = await readFile(patch, 'utf8');
++    const theme = /^- id: ui-theme\r?\n((?:[ \t][^\r\n]*\r?\n)*)/m.exec(content)?.[1];
++    if (/^    preference: (light|dark)\s*$/m.exec(theme ?? '')?.[1] === preference) return;
++    assert(Date.now() < deadline, 'Official host did not persist the selected ' + preference + ' theme');
++    await delay(100);
++  }
++}
 +async function captureState(page,task,name,english,dark) {
 +  const navigationRecoveries=await settingsNavigation(page,async()=>{
 +    await openTools(page,english);await page.getByText(english?'5 / 30 profiles':'5 / 30 套',{exact:true}).waitFor();
@@ -5727,10 +5772,13 @@ new file mode 100644
 +  await handleAccountSetup(page,result);
 +  result.appearance=[];
 +  result.languageTransitions=[];
++  result.themeSelections=[];
 +  for(const english of [false,true]){
 +    await language(page,english,result.languageTransitions);
 +    for(const dark of [false,true]){
-+      await general(page);await page.getByText(english?(dark?'Dark':'Light'):(dark?'深色':'浅色'),{exact:true}).click();
++      const selection = await selectTheme(page,english,dark);
++      await waitForTheme(task,selection.preference);
++      result.themeSelections.push({ ...selection, persisted: true });
 +      const name='Appearance-'+(english?'en':'zh')+'-'+(dark?'dark':'light');
 +      result.appearance.push(await captureState(page,task,name,english,dark));
 +      result.checks.push((english?'英文':'中文')+(dark?'深色':'浅色')+'在官方Desktop真实设置中切换，插件工具页和文字背景对比正确');
@@ -9879,7 +9927,7 @@ diff --git a/mobile/case-go-same-id.mjs b/mobile/case-go-same-id.mjs
 new file mode 100644
 --- /dev/null
 +++ b/mobile/case-go-same-id.mjs
-@@ -0,0 +1,162 @@
+@@ -0,0 +1,163 @@
 +import assert from 'node:assert/strict';
 +import {createHash} from 'node:crypto';
 +import {existsSync} from 'node:fs';
@@ -10037,6 +10085,7 @@ new file mode 100644
 +  assert.deepEqual(serverAfter,serverBefore,'Host B records changed after A ended');
 +  assert.deepEqual(after,before,'Host B phone view changed after A ended');
 +  assert.deepEqual(settled,before,'Host B phone view changed while settling');
++  if (runtime.allowColdRestart) await openHostChat('Automatic SSH', 'Same ID - A');
 +  return receipt;
 + }finally{
 +  if(!existsSync(releaseFile))publishJson(releaseFile,{at:new Date().toISOString(),duringCleanup:true});

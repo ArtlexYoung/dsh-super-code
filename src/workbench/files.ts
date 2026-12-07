@@ -2,7 +2,7 @@ import { pathSchema, MAX_FILE_BYTES } from './file-rules.js'
 export { pathSchema, MAX_FILE_BYTES } from './file-rules.js'
 /** 工作台只操作会话工作目录，通过宿主文件系统保留沙箱和版本检查。 */
 import { z } from 'zod'
-import type { FileSystem, FsTarget } from '@deepseek-ai/dsh-fs'
+import type { FileSystem, FsInfo, FsTarget } from '@deepseek-ai/dsh-fs'
 import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
 import { INDEX_DIRECTORY, ProjectIndex, indexEntries } from './project-index.js'
 import { describeLargeFile, FILE_BLOCK_BYTES, largeBlockSchema, largeChangesSchema, readLargeBlock, rewriteLargeFile, saveLargeBlocks } from './large-file.js'
@@ -97,7 +97,7 @@ export class WorkbenchFiles {
     const { root, target, policy } = await this.locate(sessionId, pathSchema.min(1).parse(path), signal)
     const info = await this.fs.stat(target, signal)
     if (!info || info.type !== 'file') throw new Error('WORKBENCH_NOT_FILE')
-    if ((info.size ?? 0) <= MAX_FILE_BYTES) return this.read(sessionId, path, signal)
+    if ((info.size ?? 0) <= MAX_FILE_BYTES) return this.readSmallFile(path, target, info, signal)
     return { path, version: info.version, large: await describeLargeFile(this.fs, root, target, policy, info.version, signal) }
   }
 
@@ -151,6 +151,10 @@ export class WorkbenchFiles {
     const target = projectRoot ? await this.resolveTarget(projectRoot, path, signal) : (await this.locate(sessionId, path, signal)).target
     const info = await this.fs.stat(target, signal)
     if (!info || info.type !== 'file') throw new Error('WORKBENCH_NOT_FILE')
+    return this.readSmallFile(path, target, info, signal)
+  }
+
+  private async readSmallFile(path: string, target: FsTarget, info: FsInfo, signal?: AbortSignal): Promise<WorkbenchFile> {
     if (info.size !== undefined && info.size > MAX_FILE_BYTES) throw new Error('WORKBENCH_FILE_SIZE')
     let bytes: Uint8Array
     try { bytes = await this.fs.readBytes(target, signal, MAX_FILE_BYTES) }

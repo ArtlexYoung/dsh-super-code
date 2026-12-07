@@ -192,7 +192,7 @@ diff --git a/references/implemented-scenarios.md b/references/implemented-scenar
 new file mode 100644
 --- /dev/null
 +++ b/references/implemented-scenarios.md
-@@ -0,0 +1,97 @@
+@@ -0,0 +1,101 @@
 +# 已实现专项：按所选场景读取
 +
 +通用候选、运行、恢复与资源规则见[统一入口](implemented-runner.md)。下文只在选择对应专项或诊断该类失败时读取。
@@ -250,6 +250,10 @@ new file mode 100644
 +`--only=remaining-acceptance-20261126--ssh-phone-native-and-web` 使用登记的 Go APK 与同一规范 Linux rc.5 Web 宿主。分别从原生会话两次点按 “Switch to Web”，核对目标会话名称和宿主已记录的请求，并检查任务和记忆面板。首次打开出现 “Preview Notice” 时，在界面点按 “Continue” 后继续核对同一目标。两次动作之间可经原生抽屉选回原会话。最后从原生 Super Code 设置点按 “Set up on the web”，检查 Web 插件页的名称及安装版本。
 +
 +每个快捷入口写入 `Go-web-shortcuts.ndjson`，并保存界面快照和动作记录。到达首页、留在另一会话或缺少目标特征时，该步骤失败。Web 端的手动导航不能证明快捷入口有效。仅当界面实际出现并确认预览时，才计入预览确认覆盖。清理通过与功能结果分别记录。
++
++需要复验一份独立 Go 客户端时，先核对 APK 来源、签名和 SHA-256。在统一入口为只选 Go SSH 的命令同时指定 `--go-apk=<文件>` 和 `--go-apk-sha=<摘要>`，并另设 `--output`。执行器使用从冷启动的独立模拟器正常安装 APK，仍使用规范宿主和版本锁。报告记录实际 APK 摘要，供核对各客户端的结果。
++
++若首次启动显示本机运行时安装未完成，可以使用应用提供的 “Use a remote host instead” 进入远程主机列表。常规首次启动仍经 “Remote host” 和 “Continue”。使用远程入口时，本机运行时安装状态按实际观察记录。
 +
 +## AA 审批未显示
 +

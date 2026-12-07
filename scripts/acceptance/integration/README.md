@@ -62,3 +62,5 @@ Go SSH 原生切 Web 通过 `--only=remaining-acceptance-20261126--ssh-phone-nat
 Linux 真挂载专项由统一入口 `--only=linux-sshfs-rc5` 派发，复用规范 Linux rc.5 宿主卷和已登记的 SSHFS 夹具。在隔离容器中运行真实 SSHFS/FUSE，保存恢复、卸载、重挂及清理收据。[统一验收进度](../../../docs/testing/Maintainability-unified-closeout.md)
 
 Windows ARM64 离线运行使用 `--only=win32-package-runtime-offline`，复用规范来宾与版本锁，从冻结包检查并发初始化、资源哈希、NTFS 命令链接、真实 Bash、损坏拒绝和恢复。外层执行器 122 个文件与 Skill 6 个文件已按摘要重放。[统一验收进度](../../../docs/testing/Maintainability-unified-closeout.md)
+
+Go SSH 接受单次命令指定的 `--go-apk=<文件>` 和 `--go-apk-sha=<摘要>`。仅选择 Go SSH 场景，使用冷启动模拟器和现有规范宿主。执行器在计划和收据中记录 APK 摘要，并依据实际客户端输入检查结果能否沿用。[统一验收进度](../../../docs/testing/Maintainability-unified-closeout.md)

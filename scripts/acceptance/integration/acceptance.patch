@@ -809,16 +809,34 @@ diff --git a/run.mjs b/run.mjs
 @@ -68 +111 @@
 -const unavailable=selected.filter(row=>row.execution==='unavailable'||(!allowForeground&&row.platform==='darwin'&&row.execution==='lifecycle'&&row.channel!=='web'));
 +const unavailable=selected.filter(row=>row.execution==='unavailable'||(row.execution==='performance'&&(process.platform!=='darwin'||process.arch!=='arm64'))||(!allowForeground&&row.platform==='darwin'&&row.execution==='lifecycle'&&row.channel!=='web'));
-@@ -83 +126 @@
+@@ -70,0 +114,14 @@
++const goApk=option('go-apk'),expectedGoApkSha=option('go-apk-sha');
++let explicitGoApk;
++if(goApk!==undefined||expectedGoApkSha!==undefined){
++ assert(['plan','probe','run'].includes(mode),'--go-apk is supported by plan, probe and run');
++ assert(cases.length&&cases.every(row=>row.execution==='mobile'&&(row.channel??'go-ssh')==='go-ssh'),
++  'Select only Go SSH cases when supplying --go-apk');
++ assert(goApk&&/^[a-f0-9]{64}$/.test(expectedGoApkSha??''),'Specify --go-apk and its SHA-256 with --go-apk-sha');
++ assert(!androidBaseRequired,'--go-apk requires a cold device, without --android-base');
++ const path=realpathSync(resolve(goApk));
++ const sha256=hash(path);
++ assert.equal(sha256,expectedGoApkSha,'Go APK SHA-256 mismatch');
++ resources.mobile.apk=path;
++ explicitGoApk={path,sha256};
++}
+@@ -83 +140 @@
 -for(const row of cases)assert(existsSync(join(root,row.driver)),`Missing driver: ${row.id}`);
 +for(const row of cases.filter(row=>row.execution!=='checks'))assert(existsSync(join(root,row.driver)),`Missing driver: ${row.id}`);
-@@ -85,0 +129,2 @@
+@@ -85,0 +143,2 @@
 +const hostLeaseDirectory=join(root,'host-leases');
 +const leaseHosts=(platform,versions,operation)=>withHostLeases(hostLeaseDirectory,[...new Set(versions)].map(version=>({system:platform,version})),{run:explicitOutput??'acceptance'},operation,{before:()=>{assertHostsIdle(platform,versions,{resources,maps});if(platform==='darwin')for(const version of versions.filter(version=>macDesktopReleases[version])){const executable=macDesktopExecutable(version);if(existsSync(executable))checkReleased(resolve(executable,'../../..'));}}});
-@@ -94 +139 @@
+@@ -94 +153 @@
 -const selectedLinuxHosts=Object.fromEntries([...new Set(cases.filter(row=>row.execution==='lifecycle'&&row.platform==='linux').map(row=>row.version))].map(version=>[version,maps.linux[version]]));
 +const selectedLinuxHosts=Object.fromEntries([...new Set(cases.filter(row=>row.platform==='linux'&&['lifecycle','sshfs'].includes(row.execution)).map(row=>row.version))].map(version=>[version,maps.linux[version]]));
-@@ -154,5 +199,4 @@
+@@ -133 +192 @@
+-if(mobileChannelsSelected.length&&!androidCold&&(androidBaseRequired||resources.android.usePreparedBase&&deviceJobs===1&&existsSync(join(resources.cache,'android')))){
++if(mobileChannelsSelected.length&&!androidCold&&!explicitGoApk&&(androidBaseRequired||resources.android.usePreparedBase&&deviceJobs===1&&existsSync(join(resources.cache,'android')))){
+@@ -154,5 +213,4 @@
 -const mobileAndroid=mobileChannelsSelected.length?{boot:resources.android.base?'prepared-snapshot':'cold',base:resources.android.base?.id,uiReader:uiReaderHash?'resident':'stock',uiReaderSha256:uiReaderHash}:undefined;
 -const windowsResumeBase=option('windows-resume-base');
 -const windowsBase=!needsWindows?undefined:windowsResumeBase
@@ -828,30 +846,32 @@ diff --git a/run.mjs b/run.mjs
 +assert(!option('windows-resume-base'),'Unique-host acceptance reuses the canonical Windows disks; resume clones are not a second installation');
 +// The canonical mutable disks are already registered under windows/. Do not clone per candidate.
 +const windowsBase=undefined;
-@@ -195 +239 @@
+@@ -195 +253 @@
 -function sourceFiles(directory){return readdirSync(directory,{withFileTypes:true}).flatMap(entry=>entry.isFile()&&/\.(mjs|py|cs|ps1|java)$/.test(entry.name)?[join(directory,entry.name)]:[])}
 +function sourceFiles(directory){return readdirSync(directory,{withFileTypes:true}).flatMap(entry=>entry.isFile()&&(/\.(mjs|py|cs|ps1|java|sb)$/.test(entry.name)||['component-sources.json','workbench-performance-inputs.json'].includes(entry.name))?[join(directory,entry.name)]:[])}
-@@ -196,0 +241,4 @@
+@@ -196,0 +255,4 @@
 +const browserEvidence=readBrowserEvidence(option('browser-evidence'),sourceEvidence);
 +const upstreamEvidence=readUpstreamEvidence(option('upstream-evidence'));
 +const componentsEvidence=readComponentEvidence(option('components-evidence'));
 +const queueEvidence=readQueueEvidence(option('queue-evidence'));
-@@ -212,3 +260,3 @@
+@@ -212,3 +274,3 @@
 -if(linuxMobileChannels.length&&resources.mobile?.linuxHosts){
 - const versions=Object.fromEntries(linuxMobileChannels.map(channel=>[channel,channel==='aa'?'0.2.2-rc.3':'0.2.2-rc.5']));
 - const hosts=Object.fromEntries(linuxMobileChannels.map(channel=>[versions[channel],channel==='aa'?mobileChannels.aa.host:maps.linux[versions[channel]]]));
 +if(linuxMobileChannels.length&&resources.linuxHosts){
 + const versions=Object.fromEntries(linuxMobileChannels.map(channel=>[channel,mobileHostVersion(channel,resources)]));
 + const hosts=Object.fromEntries(linuxMobileChannels.map(channel=>[versions[channel],maps.linux[versions[channel]]]));
-@@ -216 +264 @@
+@@ -216 +278 @@
 - const layer=readLinuxHostLayer(resolve(root,resources.mobile.linuxHosts),resources.linuxImage,hosts);
 + const layer=readLinuxHostLayer(resolve(root,resources.linuxHosts),resources.linuxImage,hosts);
-@@ -238 +286,3 @@
+@@ -225,0 +288 @@
++if(explicitGoApk)assert.equal(goAppSha256,explicitGoApk.sha256,'Go APK changed during preparation');
+@@ -238 +301,3 @@
 -const mobileIdentity=Object.fromEntries(mobileChannelsSelected.map(channel=>[channel,{resources:mobileResources,channel:mobileChannels?.[channel],
 +const sharedMobile=sharedMobileTasks(mobileChannelsSelected.map(transport=>({transport,chosen:cases.filter(row=>row.execution==='mobile'&&(row.channel??'go-ssh')===transport),runtime:{nativeHostVolume:mobileFixedHosts[transport]?.volume,interruptAfter}})));
 +const sharedMobileIdentity=sharedMobile.length?{channels:sharedMobile.map(task=>({channel:task.transport,cases:task.chosen.map(({history,...row})=>row),inputs:channelInputs[task.transport],resources:mobileChannels?.[task.transport]}))}:undefined;
 +const mobileIdentity=Object.fromEntries(mobileChannelsSelected.map(channel=>[channel,{resources:mobileResources,channel:mobileChannels?.[channel],...(sharedMobile.some(task=>task.transport===channel)?{sharedHost:sharedMobileIdentity}:{}),
-@@ -239,0 +290,9 @@
+@@ -239,0 +305,9 @@
 +let sshfsExecution,runSshfs;
 +if(cases.some(row=>row.execution==='sshfs')){
 + try{
@@ -861,7 +881,7 @@ diff --git a/run.mjs b/run.mjs
 +  sshfsExecution={inputs:dispatcher.sshfsInputs(project,hash)};
 + }catch(error){sshfsExecution={unavailable:error.message};}
 +}
-@@ -243 +302,7 @@
+@@ -243 +317,7 @@
 -const caseFingerprints=Object.fromEntries(cases.map(row=>{
 +const performanceInputs=cases.some(row=>row.execution==='performance')?
 + (await import('./drivers/workbench-performance-inputs.mjs')).workbenchPerformanceInputs():undefined;
@@ -870,7 +890,7 @@ diff --git a/run.mjs b/run.mjs
 + return [platform,{path:realpathSync(file),sha256:hash(file)}];
 +}));
 +function caseIdentity(row){
-@@ -246,4 +311,11 @@
+@@ -246,4 +326,11 @@
 - const inputs={...(row.platform==='win32'||row.channel==='next'?{windowsExecution}:{}),...(row.platform==='linux'&&row.execution==='lifecycle'&&linuxHostLayer?{linuxHostLayer:{image:linuxHostLayer.image,volume:linuxHostLayer.volume,volumeIdentity:linuxHostLayer.volumeIdentity,host:linuxHostLayer.hosts[row.version]}}:{}),budget:caseBudget(row,budget),candidate:identity.sha256,version:candidateVersion,definition,files,environment:row.execution==='mobile'?mobileIdentity[row.channel??'go-ssh']:row.execution==='remote'?{resources,maps,remoteIdentity,node:process.version}:{resources,maps,windowsJobs,linuxJobs,darwinJobs,linuxStorage,node:process.version}};
 - return [row.id,createHash('sha256').update(JSON.stringify(inputs)).digest('hex')];
 -}));
@@ -886,17 +906,17 @@ diff --git a/run.mjs b/run.mjs
 +const coldLoadFrom=option('cold-load-from')?resolve(option('cold-load-from')):undefined,shadow=args.includes('--shadow-inherit');
 +const coldLoadIdentity=coldLoadFrom?hash(join(coldLoadFrom,'Report.json')):undefined;
 +const fingerprint=createHash('sha256').update(JSON.stringify({candidate:identity,selected,selectionScope,resources,maps,windowsJobs,linuxJobs,darwinJobs,linuxStorage,linuxHostLayer,sourceHashes,mobileIdentity,remoteIdentity,sshfsExecution,performanceInputs,browserInputs,budget,sourceEvidence,browserEvidence,upstreamEvidence,componentsEvidence,queueEvidence,windowsExecution,interruptAfter,coldLoadIdentity,shadow})).digest('hex');
-@@ -268 +340 @@
+@@ -268 +355 @@
 - if(unavailable.includes(row))return {...row,status:'blocked',reason:row.reason??'Requires a separate graphical desktop'};
 + if(unavailable.includes(row))return {...row,status:'blocked',reason:row.reason??(row.execution==='performance'?'Requires the canonical macOS ARM64 Web host':'Requires a separate graphical desktop')};
-@@ -272 +344,2 @@
+@@ -272 +359,2 @@
 - const directory=claim&&existsSync(claim)?read(claim).output:batch?.directory;
 + const assigned=active?readShared(join(batch.directory,'Lanes.json'))?.[row.id]:undefined;
 + const directory=claim&&existsSync(claim)?read(claim).output:assigned??batch?.directory;
-@@ -276 +349 @@
+@@ -276 +364 @@
 - if(existsSync(file)){const receipt=read(file);return {...row,...receipt,status:receipt.passed?'passed':'failed'}}
 + if(existsSync(file)){const receipt=read(file);return {...row,...receipt,status:receipt.passed?'passed':receipt.blocked?'blocked':'failed'}}
-@@ -282,17 +354,0 @@
+@@ -282,17 +369,0 @@
 -function inheritPassed(){
 - for(const previousOutput of list('inherit-from')){
 -  const path=resolve(previousOutput);assert(path!==output,'Cannot inherit the current output');
@@ -914,40 +934,40 @@ diff --git a/run.mjs b/run.mjs
 -  }
 - }
 -}
-@@ -305,0 +362,2 @@
+@@ -305,0 +377,2 @@
 +}else if(mode==='plan'&&args.includes('--compact')){
 + console.log(JSON.stringify({candidate:identity.sha256,selectionScope:selectionScope??{name:'all'},selected:selected.length,runnable:cases.length,blocked:unavailable.length,platforms:summarize(selected.map(row=>({status:row.platform}))),source:workflow.source.status}));
-@@ -307 +365 @@
+@@ -307 +380 @@
 - console.log(JSON.stringify({entry:import.meta.filename,candidate:identity,fingerprint,output,budget,workflow,windowsExecution,linuxJobs,darwinJobs,windowsJobs,linuxHostLayer,mobileFixedHosts,mobileDeviceAdmission,mobileAndroid,counts:summarize(selected.map(row=>({...row,status:unavailable.includes(row)?'blocked':'runnable'}))),cases:selected,resources,scope:'Historical evidence retains its original candidate; it is never a current-candidate pass.'},null,2));
-+ console.log(JSON.stringify({selectionScope,entry:import.meta.filename,candidate:identity,fingerprint,output,budget,workflow,windowsExecution,linuxJobs,darwinJobs,windowsJobs,linuxHostLayer,mobileFixedHosts,mobileDeviceAdmission,mobileAndroid,counts:summarize(selected.map(row=>({...row,status:unavailable.includes(row)?'blocked':'runnable'}))),cases:selected,resources,scope:'Historical evidence retains its original candidate; it is never a current-candidate pass.'},null,2));
-@@ -310,0 +369,3 @@
++ console.log(JSON.stringify({selectionScope,entry:import.meta.filename,candidate:identity,fingerprint,output,budget,workflow,windowsExecution,linuxJobs,darwinJobs,windowsJobs,linuxHostLayer,mobileFixedHosts,mobileDeviceAdmission,mobileAndroid,explicitGoApk,counts:summarize(selected.map(row=>({...row,status:unavailable.includes(row)?'blocked':'runnable'}))),cases:selected,resources,scope:'Historical evidence retains its original candidate; it is never a current-candidate pass.'},null,2));
+@@ -310,0 +384,3 @@
 +}else if(mode==='run'&&prior?.state==='finished'&&!prior.executionComplete&&!retry.length&&!option('resume-condition')){
 + assert.equal(prior.fingerprint,fingerprint,'Inputs changed; use a new output directory and inherit intact evidence');
 + console.log(JSON.stringify(compactSummary(prior,reportFile)));process.exitCode=prior.outcome==='passed'?0:1;
-@@ -315,0 +377 @@
+@@ -315,0 +392 @@
 +  verifyReuseProof(receipt);
-@@ -317 +379 @@
+@@ -317 +394 @@
 - console.log(JSON.stringify(prior,null,2));process.exitCode=prior.complete?0:1;
 + console.log(JSON.stringify(compactSummary(prior,reportFile)));process.exitCode=prior.outcome==='passed'?0:1;
-@@ -323 +385 @@
+@@ -323 +400 @@
 - else save(join(output,'Inputs.json'),{fingerprint,caseFingerprints,cases:selected,candidate:identity});
-+ else save(join(output,'Inputs.json'),{fingerprint,caseFingerprints,caseBehaviorFingerprints,cases:selected,candidate:identity,browserInputs,sshfsExecution});
-@@ -325,0 +388,2 @@
++ else save(join(output,'Inputs.json'),{fingerprint,caseFingerprints,caseBehaviorFingerprints,cases:selected,candidate:identity,browserInputs,sshfsExecution,explicitGoApk});
+@@ -325,0 +403,2 @@
 + const condition=option('resume-condition')?hash(resolve(option('resume-condition'))):undefined;
 + if(condition&&prior)assert.notEqual(condition,prior.resumeCondition,'Resume condition has not changed; inspect the previous blocker');
-@@ -327 +391 @@
+@@ -327 +406 @@
 - const report={workflow,executionContext:{budget,linuxJobs,darwinJobs,windowsJobs,linuxStorage,windowsExecution,linuxHostLayer,mobileFixedHosts,mobileDeviceAdmission,mobileAndroid},reportVersion:sourceHashes['reports.mjs'],activeAttempt:{id:attemptRecord.id,evidence:attemptRecord.evidence},attempts:attemptRecord.previous,fingerprint,caseFingerprints,mode,candidate:identity,startedAt:new Date().toISOString(),environment:[],rows:[],cleanup:[],complete:false,executionComplete:false,scope:'Selected requirements; blocked historical scenarios remain visible and are not passes.'};
-+ const report={selectionScope,resumeCondition:condition,workflow,executionContext:{budget,linuxJobs,darwinJobs,windowsJobs,linuxStorage,windowsExecution,linuxHostLayer,browserInputs,mobileFixedHosts,mobileDeviceAdmission,mobileAndroid},reportVersion:sourceHashes['reports.mjs'],activeAttempt:{id:attemptRecord.id,evidence:attemptRecord.evidence},attempts:attemptRecord.previous,fingerprint,caseFingerprints,caseBehaviorFingerprints,mode,candidate:identity,startedAt:new Date().toISOString(),environment:[],rows:[],cleanup:[],complete:false,executionComplete:false,scope:'Selected requirements; blocked historical scenarios remain visible and are not passes.'};
-@@ -352 +416,4 @@
++ const report={selectionScope,resumeCondition:condition,workflow,executionContext:{budget,linuxJobs,darwinJobs,windowsJobs,linuxStorage,windowsExecution,linuxHostLayer,browserInputs,mobileFixedHosts,mobileDeviceAdmission,mobileAndroid,explicitGoApk},reportVersion:sourceHashes['reports.mjs'],activeAttempt:{id:attemptRecord.id,evidence:attemptRecord.evidence},attempts:attemptRecord.previous,fingerprint,caseFingerprints,caseBehaviorFingerprints,mode,candidate:identity,startedAt:new Date().toISOString(),environment:[],rows:[],cleanup:[],complete:false,executionComplete:false,scope:'Selected requirements; blocked historical scenarios remain visible and are not passes.'};
+@@ -352 +431,4 @@
 -  if(mode==='run')inheritPassed();
 +  if(mode==='run')report.reuseDecisions=inheritPassed({output,cases,identity,caseFingerprints,caseBehaviorFingerprints,receiptFor,save,sourceEvidence,coldLoadFrom,shadow,caseIdentity,attemptId:attemptRecord.id,previousOutputs:list('inherit-from'),coldCase:row=>{
 +   const found=catalog.find(value=>value.id==='linux-web-'+row.version&&value.driver==='drivers/web-unix.mjs'&&value.group==='lifecycle');
 +   return found?{...found,dependsOn:[...(found.dependsOn??[]),...(found.sessionPrerequisites??[])]}:undefined;
 +  }});
-@@ -369 +436 @@
+@@ -369 +451 @@
 -   const pending=pendingCases(cases.filter(row=>laneFor(row)===lane),{retry,receiptFor,read});
 +   const pending=pendingCases(cases.filter(row=>laneFor(row)===lane),{retry,receiptFor,read,sharedMobileChannels:sharedMobile.map(task=>task.transport)});
-@@ -383,0 +451,7 @@
+@@ -383,0 +466,7 @@
 +  function checkProof(row) {
 +   if(row.queueRequirements)return queueRequirementEvidence(queueEvidence,sourceEvidence,identity);
 +   if(row.componentsRequirements)return componentRequirementEvidence(componentsEvidence,sourceEvidence,identity);
@@ -955,7 +975,7 @@ diff --git a/run.mjs b/run.mjs
 +   if(row.browserRequirements)return browserRequirementEvidence(row.browserRequirements,browserEvidence);
 +   return sourceRequirementEvidence(row,sourceEvidence);
 +  }
-@@ -384,0 +459,9 @@
+@@ -384,0 +474,9 @@
 +   checks:({directory,cases,report})=>{
 +    report.environment.push({platform:'checks',passed:true,scope:'Verified candidate-bound check receipts; no runtime started'});
 +    for(const row of cases){
@@ -965,7 +985,7 @@ diff --git a/run.mjs b/run.mjs
 +    }
 +    report.cleanup.push({platform:'checks',passed:true,scope:'No host or browser resources acquired'});
 +   },
-@@ -386,2 +469,12 @@
+@@ -386,2 +484,12 @@
 -   remote:({directory,cases,report,check})=>mode==='probe'?report.environment.push({platform:'remote',...check}):scheduler.run('remote',{memory:2,cpu:1},()=>remote(directory,cases,report)),
 -   win32:({directory,cases,report,persist},{taskIds,executeTask})=>runWindows({root,resources,suite,candidate,candidateVersion,fingerprint,mode,read,save,hash,stopped:()=>cancelled,persist,windowsJobs,scheduler,session:sessionFor('win32'),prepareWindows:taskIds.includes('windows/prepare')?operation=>executeTask('windows/prepare',operation):operation=>operation()},directory,cases,report),
 +   performance:({directory,cases,report})=>leaseHosts('darwin',cases.map(row=>row.version),()=>unixWorker('darwin',directory,cases,report)),
@@ -980,28 +1000,28 @@ diff --git a/run.mjs b/run.mjs
 +   },
 +   remote:({directory,cases,report,check})=>mode==='probe'?report.environment.push({platform:'remote',...check}):leaseHosts('darwin',cases.map(row=>row.version).filter(Boolean),()=>scheduler.run('remote',{memory:2,cpu:1},()=>remote(directory,cases,report))),
 +   win32:({directory,cases,report,persist},{taskIds,executeTask})=>leaseHosts('win32',cases.map(row=>row.version),()=>runWindows({root,windowsDesktopReleases,resources,suite,candidate,candidateVersion,fingerprint,mode,read,save,hash,stopped:()=>cancelled,persist,windowsJobs,scheduler,session:sessionFor('win32'),prepareWindows:taskIds.includes('windows/prepare')?operation=>executeTask('windows/prepare',operation):operation=>operation()},directory,cases,report)),
-@@ -391 +484 @@
+@@ -391 +499 @@
 -    return runMobile({root,output,identity,resources,aaWeb,webInputs,nextPayload,apkSha256,mobileFixedHosts,read,save,command,scheduler,session:sessionFor('mobile'),isolatedWindows,parallelWindows,attemptId:attemptRecord.id,executeTask,stopped:()=>cancelled},{out:directory,selected:cases,report,persist});
 +    return runMobile({root,output,identity,resources,aaWeb,webInputs,nextPayload,apkSha256,mobileFixedHosts,read,save,command,scheduler,session:sessionFor('mobile'),isolatedWindows,parallelWindows,attemptId:attemptRecord.id,executeTask,leaseHosts,interruptAfter,bridgeIdentity:createHash('sha256').update(JSON.stringify(channelInputs.aa??null)).digest('hex'),stopped:()=>cancelled},{out:directory,selected:cases,report,persist});
-@@ -396 +489 @@
+@@ -396 +504 @@
 -   return runBatch({lane,chosen,attemptRecord,mode,output,identity,caseFingerprints,retry,receiptFor,read,save,hash,stopped:()=>cancelled},{
 +   return runBatch({lane,chosen,attemptRecord,mode,output,identity,caseFingerprints,caseBehaviorFingerprints,sharedMobileChannels:sharedMobile.map(task=>task.transport),retry,receiptFor,read,save,hash,stopped:()=>cancelled},{
-@@ -402 +495 @@
+@@ -402 +510 @@
 -  };let result;try{result=await (lane==='mobile'?perform():executeTask(lane,perform));return result;}catch(error){const blocked={environment:[{platform:lane,passed:false,reason:error.message}],rows:[],cleanup:[{platform:lane,passed:true,notStarted:true}]};const out=join(output,lane);mkdirSync(out,{recursive:true});save(join(out,'Platform-report.json'),blocked);report.environment.push(...blocked.environment);report.cleanup.push(...blocked.cleanup);}finally{
 +  };let result;try{result=await (lane==='mobile'?perform():executeTask(lane,perform));return result;}catch(error){const blocked={environment:[{platform:lane,passed:false,reason:error.message}],rows:[],cleanup:[{platform:lane,passed:false,reason:'Lane failed; inspect the retained host lease and owned resources'}]};const out=join(output,lane);mkdirSync(out,{recursive:true});save(join(out,'Platform-report.json'),blocked);report.environment.push(...blocked.environment);report.cleanup.push(...blocked.cleanup);}finally{
-@@ -422,2 +515,2 @@
+@@ -422,2 +530,2 @@
 -  finishAttempt(report,attemptRecord);delete report.activeAttempt;save(reportFile,report);
 -  console.log(JSON.stringify({output,status:report.status,counts:report.counts,durationMs:report.durationMs,complete:report.complete,executionComplete:report.executionComplete,problems:[...report.environment,...report.cleanup].filter(row=>!row.passed)},null,2));process.exitCode=report.complete?0:1;
 +  finishAttempt(report,attemptRecord);delete report.activeAttempt;Object.assign(report,runOutcome(report));save(reportFile,report);
 +  console.log(JSON.stringify(compactSummary(report,reportFile)));process.exitCode=(mode==='probe'?report.executionComplete:report.outcome==='passed')?0:1;
-@@ -431,0 +525,2 @@
+@@ -431,0 +540,2 @@
 +  const release=macDesktopReleases[row.version];
 +  const desktop=release?prepareDesktopHost(root,release):undefined;
-@@ -433 +528,2 @@
+@@ -433 +543,2 @@
 -  const exit=await command([process.execPath,join(root,row.driver),row.version],root,{SC_ROOT:root,SC_PRODUCT:resources.product,SC_OUTPUT:task,SC_PACKAGE:candidate,SC_PACKAGE_VERSION:candidateVersion},join(out,row.id+'.log'));
 +  const exit=await command([process.execPath,join(root,row.driver),row.version],root,{SC_ROOT:root,SC_PRODUCT:resources.product,SC_OUTPUT:task,SC_PACKAGE:candidate,SC_PACKAGE_VERSION:candidateVersion,...(desktop?{SC_DESKTOP_HOST:JSON.stringify(desktop)}:{})},join(out,row.id+'.log'));
 +  if(desktop)checkReleased(desktop.directory);
-@@ -436,2 +532,15 @@
+@@ -436,2 +547,15 @@
 -  save(join(out,row.id+'.json'),receipt);report.rows.push(receipt);report.cleanup.push({platform:'darwin',group:'remote',passed:result?.containerRemoved===true&&result?.hostExits?.every(value=>value.code===0),evidence});
 -  if(receipt.passed)await command([process.execPath,join(root,'cleanup-success.mjs'),task],root,{});
 +  const server=result?.sshServerCleanup;
@@ -1019,7 +1039,7 @@ diff --git a/run.mjs b/run.mjs
 +  }
 +  save(join(out,row.id+'.json'),receipt);report.rows.push(receipt);report.cleanup.push(cleanup);
 +  assert(cleanup.passed,receipt.reason);
-@@ -441,10 +550,11 @@
+@@ -441,10 +565,11 @@
 - const jobs=platform==='linux'?linuxJobs:selected.every(row=>row.channel==='web')?darwinJobs:1;
 - if(mode==='run'&&jobs>1&&selected.length>1&&!selected.some(row=>row.dependsOn?.length)){
 -  const queue=join(out,'claims');mkdirSync(queue,{recursive:true});
@@ -1041,15 +1061,15 @@ diff --git a/run.mjs b/run.mjs
 +  return leaseHosts(platform,rows.map(row=>row.version),()=>unixWorker(platform,directory,rows,report,undefined,ports[index]));
 + }));
 + const failure=settled.find(result=>result.status==='rejected');if(failure)throw failure.reason;
-@@ -460,0 +571 @@
+@@ -460,0 +586 @@
 + assert(!existsSync(join(out,'Storage.json'))||read(join(out,'Storage.json')).status!=='retained-export-failed','Inspect retained Linux storage before replay');
-@@ -465,2 +576,3 @@
+@@ -465,2 +591,3 @@
 - save(join(out,'Jobs.json'),{platform,queue,port,hosts,hostManifests,mode,candidate,candidateVersion,cases:selected,allowForeground,product:resources.product,cancelFile:join(output,'Cancel.request'),webNodeOverrides:resources.webNodeOverrides?.[platform]});
 - const worker=join(root,'worker.mjs');let volume,container;let argv=[process.execPath,worker,root,out];
 + save(join(out,'Jobs.json'),{platform,queue,port,hosts,hostManifests,desktopReleases:platform==='darwin'?macDesktopReleases:undefined,mode,candidate,candidateVersion,cases:selected,allowForeground,product:resources.product,cancelFile:join(output,'Cancel.request'),webNodeOverrides:resources.webNodeOverrides?.[platform]});
 + const worker=join(root,'worker.mjs');let pool,work;
 + let argv=[process.execPath,worker,root,out];
-@@ -468,13 +580,5 @@
+@@ -468,13 +595,5 @@
 -  assert.equal(execFileSync(resources.docker,['image','inspect',image,'--format','{{.Id}}'],{encoding:'utf8'}).trim(),image);
 -  const storage=queue?['--mount',`type=bind,source=${queue},target=${queue}`]:[];
 -  if(fixed?.kind==='volume')storage.push('--mount',`type=volume,source=${fixed.volume},target=/dsh-acceptance-hosts,readonly`);
@@ -1068,16 +1088,16 @@ diff --git a/run.mjs b/run.mjs
 +  work='/acceptance-work/'+createHash('sha256').update(out).digest('hex').slice(0,24);
 +  argv=[resources.docker,'exec','--env','SC_WORK_ROOT='+work,pool.name,'node',worker,root,out];
 +  save(join(out,'Storage.json'),{...pool,work,output:out,status:'reused-persistent-environment'});
-@@ -482 +585,0 @@
+@@ -482 +600,0 @@
 - if(volume)save(join(out,'Storage.json'),{volume,container,output:out,status:'running'});
-@@ -484 +586,0 @@
+@@ -484 +601,0 @@
 - if(volume)save(join(out,'Storage.json'),{volume,container,output:out,status:'awaiting-export'});
-@@ -486 +588,3 @@
+@@ -486 +603,3 @@
 - if(volume)try{exportVolume({root,resources,save,volume,container,out,selected,rows:r.rows})}catch(error){report.cleanup.push({platform,passed:false,reason:'Inspect retained Linux storage: '+join(out,'Storage.json')});throw error}
 + if(pool){
 +  exportPoolEvidence({pool,work,out,rows:r.rows,save,copy:([,source,staging])=>copyContainerEvidence({root,resources,source,staging})});
 + }
-@@ -490 +594,3 @@
+@@ -490 +609,3 @@
 - report.cleanup.push({platform,passed:(exit.code===0||interrupted||completedWithFailedCase)&&!exit.signal,interrupted,exit});
 + const cleaned=(exit.code===0||interrupted||completedWithFailedCase)&&!exit.signal&&!r.rows.some(row=>row.cleanupError);
 + report.cleanup.push({platform,passed:cleaned,interrupted,exit});
@@ -1241,7 +1261,7 @@ diff --git a/unified.test.mjs b/unified.test.mjs
 + writeFileSync(join(root,'Suite.json'),JSON.stringify(suite));writeFileSync(join(root,'Resources.json'),JSON.stringify({docker,product:directory,mobile:{apk:candidate,channels:{next:{harness:'0.0.0-test',archive:candidate,python:candidate,wheels:join(directory,'wheels.json'),sha256}}},android:{sdk:'.'}}));
 + async function launch(...args){try{return {code:0,...await execute(process.execPath,[join(root,'run.mjs'),...args,...(args.some(arg=>arg.startsWith('--candidate=')||arg.startsWith('--build-workspace='))?[]:['--candidate='+candidate]),...(args.some(arg=>arg.startsWith('--build-workspace=')||arg.startsWith('--source-evidence='))?[]:['--source-evidence='+sourceEvidence]),'--output='+output])}}catch(error){return {code:error.code,stdout:error.stdout,stderr:error.stderr}}}
 + return {directory,root,output,suite,sourceEvidence,launch,calls:()=>existsSync(join(directory,'Calls.ndjson'))?readFileSync(join(directory,'Calls.ndjson'),'utf8').trim().split('\n').map(JSON.parse):[],dispose:()=>rmSync(directory,{recursive:true})};
-@@ -29,0 +58,27 @@
+@@ -29,0 +58,72 @@
 +test('Android graphics override reaches the child and receipt without rewriting shared resources or reusing another mode',async()=>{
 + const f=fixture();try{
 +  const path=join(f.root,'Resources.json'),resources=read(path);resources.android.graphics='host';writeFileSync(path,JSON.stringify(resources));
@@ -1269,21 +1289,66 @@ diff --git a/unified.test.mjs b/unified.test.mjs
 + }finally{f.dispose()}
 +});
 +
-@@ -34 +89 @@
++test('a pinned Go APK only applies to isolated Go SSH runs and cannot reuse receipts for a different APK',async()=>{
++ const f=fixture();try{
++  const resourcePath=join(f.root,'Resources.json'),original=readFileSync(resourcePath,'utf8');
++  const apk=join(f.directory,'Go candidate.apk'),contents='Go acceptance fixture';
++  const sha256=createHash('sha256').update(contents).digest('hex');
++  const pathOption='--go-apk='+apk,shaOption='--go-apk-sha='+sha256;
++  writeFileSync(apk,contents);
++  const baseline=await f.launch('plan','--only=phone');
++  assert.equal(baseline.code,0,baseline.stderr);
++  for(const [args,error] of [
++   [['--only=phone',pathOption],/Specify --go-apk and its SHA-256/],
++   [['--only=phone',pathOption,'--go-apk-sha='+'0'.repeat(64)],/Go APK SHA-256 mismatch/],
++   [['--only=phone,life',pathOption,shaOption],/Select only Go SSH cases/],
++   [['--only=phone','--android-base',pathOption,shaOption],/requires a cold device/],
++  ]){
++   const result=await f.launch('run',...args);
++   assert.equal(result.code,1);assert.match(result.stderr,error);
++  }
++  assert.equal(f.calls().length,0);
++  assert(!existsSync(f.output));
++  const planned=await f.launch('plan','--only=phone',pathOption,shaOption);
++  assert.equal(planned.code,0,planned.stderr);
++  const plan=JSON.parse(planned.stdout);
++  assert.notEqual(plan.fingerprint,JSON.parse(baseline.stdout).fingerprint);
++  assert.deepEqual(plan.explicitGoApk,{path:apk,sha256});
++  assert.equal(plan.mobileAndroid.boot,'cold');
++  writeFileSync(join(f.directory,'Ready'),'ready');
++  const run=await f.launch('run','--only=phone',pathOption,shaOption);
++  assert.equal(run.code,0,run.stderr);
++  const inputs=read(join(f.output,'Inputs.json'));
++  const report=read(join(f.output,'Report.json'));
++  const jobs=read(join(f.output,'mobile/go-ssh/Jobs.json'));
++  assert.equal(inputs.fingerprint,plan.fingerprint);
++  assert.deepEqual(inputs.explicitGoApk,plan.explicitGoApk);
++  assert.deepEqual(report.executionContext.explicitGoApk,plan.explicitGoApk);
++  assert.equal(jobs.resources.mobile.apk,apk);
++  assert.equal(jobs.runtime.apkSha256,sha256);
++  assert.equal(jobs.runtime.androidBase,undefined);
++  const different=await f.launch('run','--only=phone');
++  assert.equal(different.code,1);assert.match(different.stderr,/Inputs changed/);
++  assert.equal(f.calls().length,1);
++  assert.equal(readFileSync(resourcePath,'utf8'),original);
++ }finally{f.dispose()}
++});
++
+@@ -34 +134 @@
 -  writeFileSync(join(f.directory,'Ready'),'ready');assert.equal((await f.launch('run')).code,0);
 +  writeFileSync(join(f.directory,'Ready'),'ready');assert.equal((await f.launch('run','--resume-condition='+join(f.directory,'Ready'))).code,0);
-@@ -50 +105 @@
+@@ -50 +150 @@
 -  const report=read(join(f.output,'Report.json'));assert.equal(report.candidate.version,'test');
 +  const report=read(join(f.output,'Report.json'));assert.equal(report.candidate.version,'0.0.0-test');
-@@ -130 +185 @@
+@@ -130 +230 @@
 -  writeFileSync(join(f.directory,'Ready'),'ready');assert.equal((await f.launch('run')).code,0);
 +  writeFileSync(join(f.directory,'Ready'),'ready');assert.equal((await f.launch('run','--resume-condition='+join(f.directory,'Ready'))).code,0);
-@@ -134,2 +189,2 @@
+@@ -134,2 +234,2 @@
 -  const result=await execute(process.execPath,[join(f.root,'run.mjs'),'run','--output='+next,'--inherit-from='+f.output]);
 -  assert.match(result.stdout,/"complete": true/);assert.equal(f.calls().length,firstCalls+1);assert.equal(f.calls().at(-1).kind,'mobile');
 +  const result=await execute(process.execPath,[join(f.root,'run.mjs'),'run','--candidate='+f.suite.candidate.path,'--source-evidence='+f.sourceEvidence,'--output='+next,'--inherit-from='+f.output]);
 +  assert.match(result.stdout,/"complete":\s*true/);assert.equal(f.calls().length,firstCalls+1);assert.equal(f.calls().at(-1).kind,'mobile');
-@@ -137 +192,39 @@
+@@ -137 +237,39 @@
 -  const third=join(f.directory,'third');await execute(process.execPath,[join(f.root,'run.mjs'),'run','--output='+third,'--inherit-from='+next]);assert.equal(f.calls().length,firstCalls+1);
 +  const third=join(f.directory,'third');await execute(process.execPath,[join(f.root,'run.mjs'),'run','--candidate='+f.suite.candidate.path,'--source-evidence='+f.sourceEvidence,'--output='+third,'--inherit-from='+next]);assert.equal(f.calls().length,firstCalls+1);
 + }finally{f.dispose()}
@@ -1324,97 +1389,97 @@ diff --git a/unified.test.mjs b/unified.test.mjs
 +  assert.equal(f.calls().length,count+1);assert.equal(f.calls().at(-1).kind,'mobile');
 +  assert.equal(read(join(next,'Report.json')).cases.filter(row=>row.inheritedFrom===f.output).length,2);
 +  assert.equal(readFileSync(join(f.output,'Report.json'),'utf8'),original);
-@@ -151 +244 @@
+@@ -151 +289 @@
 -  const resources=read(join(f.root,'Resources.json'));resources.mobile.channels={relay:{plugin:f.root+'/drivers',version:'test'}};
 +  const resources=read(join(f.root,'Resources.json'));resources.mobile.channels={relay:{plugin:f.root+'/drivers',version:'0.0.0-test'}};
-@@ -154 +247 @@
+@@ -154 +292 @@
 -  await execute(process.execPath,[join(f.root,'run.mjs'),'run','--only=phone','--output='+next,'--inherit-from='+f.output]);
 +  await execute(process.execPath,[join(f.root,'run.mjs'),'run','--candidate='+f.suite.candidate.path,'--source-evidence='+f.sourceEvidence,'--only=phone','--output='+next,'--inherit-from='+f.output]);
-@@ -196 +289 @@
+@@ -196 +334 @@
 -  assert.equal((await f.launch('run')).code,0);assert.equal(f.calls().length,4);assert.equal(readFileSync(join(f.output,'mobile/phone-aa.json'),'utf8'),aa);
 +  assert.equal((await f.launch('run','--resume-condition='+join(f.directory,'Ready'))).code,0);assert.equal(f.calls().length,4);assert.equal(readFileSync(join(f.output,'mobile/phone-aa.json'),'utf8'),aa);
-@@ -210 +303 @@
+@@ -210 +348 @@
 -  f.suite.cases=[{id:'windows',group:'lifecycle',execution:'lifecycle',platform:'win32',channel:'web',version:'test',driver:'drivers/probe.mjs'},{id:'next',group:'mobile',execution:'mobile',platform:'android',channel:'next',driver:'mobile/runner.mjs'}];
 +  f.suite.cases=[{id:'windows',group:'lifecycle',execution:'lifecycle',platform:'win32',channel:'web',version:'0.0.0-test',driver:'drivers/probe.mjs'},{id:'next',group:'mobile',execution:'mobile',platform:'android',channel:'next',driver:'mobile/runner.mjs'}];
-@@ -225 +318 @@
+@@ -225 +363 @@
 -  f.suite.cases=[{id:'windows',group:'lifecycle',execution:'lifecycle',platform:'win32',channel:'web',version:'test',driver:'drivers/probe.mjs'},{id:'next',group:'mobile',execution:'mobile',platform:'android',channel:'next',driver:'mobile/runner.mjs'}];
 +  f.suite.cases=[{id:'windows',group:'lifecycle',execution:'lifecycle',platform:'win32',channel:'web',version:'0.0.0-test',driver:'drivers/probe.mjs'},{id:'next',group:'mobile',execution:'mobile',platform:'android',channel:'next',driver:'mobile/runner.mjs'}];
-@@ -235 +328 @@
+@@ -235 +373 @@
 -  f.suite.cases=[{id:'windows',group:'lifecycle',execution:'lifecycle',platform:'win32',channel:'web',version:'test',driver:'drivers/probe.mjs'},{id:'next',group:'mobile',execution:'mobile',platform:'android',channel:'next',driver:'mobile/runner.mjs'}];
 +  f.suite.cases=[{id:'windows',group:'lifecycle',execution:'lifecycle',platform:'win32',channel:'web',version:'0.0.0-test',driver:'drivers/probe.mjs'},{id:'next',group:'mobile',execution:'mobile',platform:'android',channel:'next',driver:'mobile/runner.mjs'}];
-@@ -249 +342 @@
+@@ -249 +387 @@
 -  const second=await f.launch('run');assert.equal(second.code,0,second.stdout+second.stderr);
 +  const second=await f.launch('run','--resume-condition='+join(f.directory,'Ready'));assert.equal(second.code,0,second.stdout+second.stderr);
-@@ -258 +351 @@
+@@ -258 +396 @@
 - const rows=catalogFor({cases,historicalManifest:{path:'old',candidate:{sha256:'old'}},historicalCases:[{id:'mobile-followup-20261126--aa-approval',status:'passed'},{id:'mobile-followup-20261126--aa-global-memory',status:'passed'},{id:'next-desktop-remote-native-x64',status:'passed'}]});
 + const rows=catalogFor({versions:[],cases,historicalManifest:{path:'old',candidate:{sha256:'old'}},historicalCases:[{id:'mobile-followup-20261126--aa-approval',status:'passed'},{id:'mobile-followup-20261126--aa-global-memory',status:'passed'},{id:'next-desktop-remote-native-x64',status:'passed'}]});
-@@ -267 +360 @@
+@@ -267 +405 @@
 -  await execute(process.execPath,[join(f.root,'run.mjs'),'run','--output='+next,'--inherit-from='+f.output]);
 +  await execute(process.execPath,[join(f.root,'run.mjs'),'run','--candidate='+f.suite.candidate.path,'--source-evidence='+f.sourceEvidence,'--output='+next,'--inherit-from='+f.output]);
-@@ -272 +365 @@
+@@ -272 +410 @@
 -  await execute(process.execPath,[join(f.root,'run.mjs'),'run','--output='+final,'--inherit-from='+next]);
 +  await execute(process.execPath,[join(f.root,'run.mjs'),'run','--candidate='+f.suite.candidate.path,'--source-evidence='+f.sourceEvidence,'--output='+final,'--inherit-from='+next]);
-@@ -305 +398 @@
+@@ -305 +443 @@
 - writeFileSync(join(directory,'mobile/config.mjs'),`export const resources={android:{}};export const root=${JSON.stringify(directory)},transport=${JSON.stringify(transport)},aaControlPort=1,aaWebPort=1,relayPort=1,sshPort=1,hostPort=1,adbPort=1,controlPort=1,serial='isolated',deviceHost=transport==='aa'?'127.0.0.1':'10.0.2.2';`);
 + writeFileSync(join(directory,'mobile/config.mjs'),`export const resources={android:{}};export const root=${JSON.stringify(directory)},remoteTask='/task/phone-a',hostRoot=root,transport=${JSON.stringify(transport)},aaControlPort=1,aaWebPort=1,relayPort=1,sshPort=1,hostPort=1,adbPort=1,controlPort=1,serial='isolated',deviceHost=transport==='aa'?'127.0.0.1':'10.0.2.2';`);
-@@ -358 +451 @@
+@@ -358 +496 @@
 -  const child=spawn(process.execPath,[join(f.root,'run.mjs'),'run','--output='+f.output],{stdio:'ignore'}),done=new Promise(resolve=>child.once('exit',resolve));
 +  const child=spawn(process.execPath,[join(f.root,'run.mjs'),'run','--candidate='+f.suite.candidate.path,'--source-evidence='+f.sourceEvidence,'--output='+f.output],{stdio:'ignore'}),done=new Promise(resolve=>child.once('exit',resolve));
-@@ -369 +462 @@
+@@ -369 +507 @@
 -  writeFileSync(join(directory,'mobile/config.mjs'),`export const resources={android:{}};export const root=${JSON.stringify(directory)},transport='go-ssh',aaControlPort=1,aaWebPort=1,relayPort=1,sshPort=1,hostPort=1,adbPort=1,controlPort=1,serial='isolated';`);
 +  writeFileSync(join(directory,'mobile/config.mjs'),`export const resources={android:{}};export const root=${JSON.stringify(directory)},remoteTask='/task/phone-a',hostRoot=root,transport='go-ssh',aaControlPort=1,aaWebPort=1,relayPort=1,sshPort=1,hostPort=1,adbPort=1,controlPort=1,serial='isolated';`);
-@@ -385 +478 @@
+@@ -385 +523 @@
 -  writeFileSync(join(directory,'mobile/config.mjs'),`export const resources={android:{}};export const root=${JSON.stringify(directory)},transport='go-ssh',aaControlPort=1,adbPort=1,controlPort=1,serial='isolated'`);
 +  writeFileSync(join(directory,'mobile/config.mjs'),`export const resources={android:{}};export const root=${JSON.stringify(directory)},remoteTask='/task/phone-a',hostRoot=root,transport='go-ssh',aaControlPort=1,adbPort=1,controlPort=1,serial='isolated'`);
-@@ -456 +549 @@
+@@ -456 +594 @@
 -  writeFileSync(join(directory,'mobile/config.mjs'),`export const resources={android:{}};export const root=${JSON.stringify(directory)},transport='next',aaControlPort=1,adbPort=1,controlPort=1,serial='isolated'`);
 +  writeFileSync(join(directory,'mobile/config.mjs'),`export const resources={android:{}};export const root=${JSON.stringify(directory)},remoteTask='/task/phone-a',hostRoot=root,transport='next',aaControlPort=1,adbPort=1,controlPort=1,serial='isolated'`);
-@@ -471 +564 @@
+@@ -471 +609 @@
 -    return [composer,{text:'Ran 1 commands',bounds:'[0,180][100,200]'},{text:'Ran 1 commands',bounds:'[0,80][100,100]'},{text:'Waiting for your response below…'},...(state.scrolled?[{text:'Deny',clickable:'true',enabled:'true',bounds:state.approvalReads++===0?'[60,180][98,199]':'[60,175][98,194]'}]:[])];
 +    return [composer,{text:'Ran 1 commands',enabled:'true',bounds:'[0,180][100,200]'},{text:'Ran 1 commands',enabled:'true',bounds:'[0,80][100,100]'},{text:'Waiting for your response below…'},...(state.scrolled?[{text:'Deny',clickable:'true',enabled:'true',bounds:state.approvalReads++===0?'[60,180][98,199]':'[60,175][98,194]'}]:[])];
-@@ -491 +584 @@
+@@ -491 +629 @@
 -  writeFileSync(join(f.directory,'Ready'),'ready');assert.equal((await f.launch('run')).code,0);const count=f.calls().length;
 +  writeFileSync(join(f.directory,'Ready'),'ready');assert.equal((await f.launch('run','--resume-condition='+join(f.directory,'Ready'))).code,0);const count=f.calls().length;
-@@ -493,2 +586,2 @@
+@@ -493,2 +631,2 @@
 -  const second=join(f.directory,'second');await execute(process.execPath,[join(f.root,'run.mjs'),'run','--output='+second,'--inherit-from='+f.output]);assert.equal(f.calls().length,count);
 -  const third=join(f.directory,'third');await execute(process.execPath,[join(f.root,'run.mjs'),'run','--phone-jobs=2','--output='+third,'--inherit-from='+second]);assert.equal(f.calls().length,count+1);assert.equal(f.calls().at(-1).kind,'mobile');
 +  const second=join(f.directory,'second');await execute(process.execPath,[join(f.root,'run.mjs'),'run','--candidate='+f.suite.candidate.path,'--source-evidence='+f.sourceEvidence,'--output='+second,'--inherit-from='+f.output]);assert.equal(f.calls().length,count);
 +  const third=join(f.directory,'third');await execute(process.execPath,[join(f.root,'run.mjs'),'run','--candidate='+f.suite.candidate.path,'--source-evidence='+f.sourceEvidence,'--phone-jobs=2','--output='+third,'--inherit-from='+second]);assert.equal(f.calls().length,count+1);assert.equal(f.calls().at(-1).kind,'mobile');
-@@ -496 +589 @@
+@@ -496 +634 @@
 -  const fourth=join(f.directory,'fourth');await execute(process.execPath,[join(f.root,'run.mjs'),'run','--phone-jobs=2','--device-jobs=3','--output='+fourth,'--inherit-from='+third]);assert.equal(f.calls().length,count+2);assert.equal(f.calls().at(-1).kind,'mobile');
 +  const fourth=join(f.directory,'fourth');await execute(process.execPath,[join(f.root,'run.mjs'),'run','--candidate='+f.suite.candidate.path,'--source-evidence='+f.sourceEvidence,'--phone-jobs=2','--device-jobs=3','--output='+fourth,'--inherit-from='+third]);assert.equal(f.calls().length,count+2);assert.equal(f.calls().at(-1).kind,'mobile');
-@@ -509 +602 @@
+@@ -509 +647 @@
 -  await execute(process.execPath,[join(f.root,'run.mjs'),'run','--startup-jobs=4','--output='+expanded]);
 +  await execute(process.execPath,[join(f.root,'run.mjs'),'run','--candidate='+f.suite.candidate.path,'--source-evidence='+f.sourceEvidence,'--startup-jobs=4','--output='+expanded]);
-@@ -523 +616 @@
+@@ -523 +661 @@
 -  f.suite.cases[0].dependsOn=['ssh'];writeFileSync(join(f.root,'Suite.json'),JSON.stringify(f.suite));writeFileSync(join(f.directory,'Ready'),'ready');assert.equal((await f.launch('run')).code,0);
 +  f.suite.cases[0].dependsOn=['ssh'];writeFileSync(join(f.root,'Suite.json'),JSON.stringify(f.suite));writeFileSync(join(f.directory,'Ready'),'ready');assert.equal((await f.launch('run','--resume-condition='+join(f.directory,'Ready'))).code,0);
-@@ -526 +619 @@
+@@ -526 +664 @@
 -  const next=join(f.directory,'blocked');await assert.rejects(execute(process.execPath,[join(f.root,'run.mjs'),'run','--output='+next],{timeout:5000}),error=>error.code===1&&!error.killed);
 +  const next=join(f.directory,'blocked');await assert.rejects(execute(process.execPath,[join(f.root,'run.mjs'),'run','--candidate='+f.suite.candidate.path,'--source-evidence='+f.sourceEvidence,'--output='+next],{timeout:5000}),error=>error.code===1&&!error.killed);
-@@ -536 +629 @@
+@@ -536 +674 @@
 -  writeFileSync(join(workspace,'package.json'),JSON.stringify({version:'test',scripts}));const calls=join(f.directory,'BuildCalls'),fail=join(f.directory,'BuildFail');writeFileSync(fail,'');
 +  writeFileSync(join(workspace,'package.json'),JSON.stringify({version:'0.0.0-test',scripts}));const calls=join(f.directory,'BuildCalls'),fail=join(f.directory,'BuildFail');writeFileSync(fail,'');
-@@ -540 +633 @@
+@@ -540 +678 @@
 -  const args=[join(f.root,'run.mjs'),'run','--build-workspace=fixture','--only=phone','--output='+f.output],options={env:{...process.env,PATH:bin+':'+process.env.PATH},timeout:10000};
 +  const args=[join(f.root,'run.mjs'),'run','--candidate='+f.suite.candidate.path,'--source-evidence='+f.sourceEvidence,'--build-workspace=fixture','--only=phone','--output='+f.output],options={env:{...process.env,PATH:bin+':'+process.env.PATH},timeout:10000};
-@@ -544 +637 @@
+@@ -544 +682 @@
 -  const before=readFileSync(calls,'utf8');await assert.rejects(execute(process.execPath,[join(f.root,'run.mjs'),'run','--only=unknown','--build-workspace=fixture','--output='+f.output],options));assert.equal(readFileSync(calls,'utf8'),before);
 +  const before=readFileSync(calls,'utf8');await assert.rejects(execute(process.execPath,[join(f.root,'run.mjs'),'run','--candidate='+f.suite.candidate.path,'--source-evidence='+f.sourceEvidence,'--only=unknown','--build-workspace=fixture','--output='+f.output],options));assert.equal(readFileSync(calls,'utf8'),before);
-@@ -557 +650 @@
+@@ -557 +695 @@
 -  writeFileSync(join(directory,'mobile/config.mjs'),`export const resources={android:{}};export const root=${JSON.stringify(directory)},transport='go-ssh',aaControlPort=1,aaWebPort=1,relayPort=1,sshPort=1,hostPort=1,adbPort=1,controlPort=1,serial='fixture',deviceHost='10.0.2.2';`);
 +  writeFileSync(join(directory,'mobile/config.mjs'),`export const resources={android:{}};export const root=${JSON.stringify(directory)},remoteTask='/task/phone-a',hostRoot=root,transport='go-ssh',aaControlPort=1,aaWebPort=1,relayPort=1,sshPort=1,hostPort=1,adbPort=1,controlPort=1,serial='fixture',deviceHost='10.0.2.2';`);
-@@ -578,2 +671,2 @@
+@@ -578,2 +716,2 @@
 -  const output=join(f.directory,'changed'),res=await execute(process.execPath,[join(f.root,'run.mjs'),'run','--output='+output,'--inherit-from='+f.output]);
 -  assert.match(res.stdout,/"complete": true/);assert.equal(f.calls().length,priorCalls+1);
 +  const output=join(f.directory,'changed'),res=await execute(process.execPath,[join(f.root,'run.mjs'),'run','--candidate='+f.suite.candidate.path,'--source-evidence='+f.sourceEvidence,'--output='+output,'--inherit-from='+f.output]);
 +  assert.match(res.stdout,/"complete":\s*true/);assert.equal(f.calls().length,priorCalls+1);
-@@ -582,2 +675,2 @@
+@@ -582,2 +720,2 @@
 -  const onlyNext=join(f.directory,'only-next');const result=await execute(process.execPath,[join(f.root,'run.mjs'),'run','--only=relay-reconnect','--output='+onlyNext,'--inherit-from='+output]);
 -  assert.match(result.stdout,/"complete": true/);assert.equal(f.calls().length,priorCalls+1);
 +  const onlyNext=join(f.directory,'only-next');const result=await execute(process.execPath,[join(f.root,'run.mjs'),'run','--candidate='+f.suite.candidate.path,'--source-evidence='+f.sourceEvidence,'--only=relay-reconnect','--output='+onlyNext,'--inherit-from='+output]);
 +  assert.match(result.stdout,/"complete":\s*true/);assert.equal(f.calls().length,priorCalls+1);
-@@ -595,0 +689,289 @@
+@@ -595,0 +734,289 @@
 +
 +
 +test('successful cases without source evidence return incomplete and do not restart on repeat',async()=>{
@@ -4171,10 +4236,22 @@ diff --git a/mobile/case-session.mjs b/mobile/case-session.mjs
 @@ -1 +1 @@
 -import {root,resources,transport,aaControlPort,adbPort,controlPort,serial} from './config.mjs';
 +import {root,remoteTask,resources,transport,aaControlPort,adbPort,controlPort,serial} from './config.mjs';
-@@ -58 +58 @@
+@@ -32 +32 @@
+- await waitFor(async()=>{
++ const remoteEntry=await waitFor(async()=>{
+@@ -34 +34,2 @@
+-  if(matches('Remote host,').length)return true;
++  if(matches('Remote host,').length)return 'Remote host,';
++  if(matches('Use a remote host instead').some(node=>node.enabled==='true'&&node.clickable==='true'))return 'Use a remote host instead';
+@@ -40,2 +41,2 @@
+- await choose('Remote host,');
+- await choose('Continue');
++ await choose(remoteEntry);
++ if(remoteEntry==='Remote host,')await choose('Continue');
+@@ -58 +59 @@
 - let expanded=false,scrolls=0,previousBounds;
 + const expanded=new Set();let scrolls=0,previousBounds;
-@@ -70,8 +70,10 @@
+@@ -70,8 +71,10 @@
 -  if(!expanded){
 -   const expand=nodes.filter(node=>label(node)==='Expand'&&node.enabled==='true');
 -   const groups=nodes.filter(node=>/^Ran \d+ commands?$/.test(label(node)));
@@ -4193,9 +4270,9 @@ diff --git a/mobile/case-session.mjs b/mobile/case-session.mjs
 +    await ui('tap',String((bounds[0]+bounds[2])/2),String((bounds[1]+bounds[3])/2));
 +    return false;
 +   }
-@@ -78,0 +81 @@
+@@ -78,0 +82 @@
 +  if(!expanded.size)return false;
-@@ -138,0 +142 @@
+@@ -138,0 +143 @@
 + text=text.replaceAll('/task/phone-a',remoteTask);
 diff --git a/mobile/approval-navigation.test.mjs b/mobile/approval-navigation.test.mjs
 new file mode 100644

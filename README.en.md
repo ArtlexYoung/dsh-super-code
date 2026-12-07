@@ -107,10 +107,13 @@ Enable the corresponding workflow under **Settings → Super Code → Preset Ski
 
 **0.5.2**
 
-- Code Workbench embeds the host conversation, streams answers to quick questions, supports drag-and-drop file import, restores reading positions automatically, and adds conversation font size, line spacing, and text margin controls.
-- Large-project indexing, file opening, global search, streaming rendering, and sidebar resizing use fewer repeated reads, writes, and layout updates.
-- Taste Skill ships a smaller set of design guidance and text references. Skill resource management, host tool adapters, and conversation record readers have been refactored.
-- Supports Harness `0.2.3-alpha.4` and fixes Code Workbench on older desktop hosts. Unified acceptance reuses preinstalled DSH versions on each operating system. The pre-release candidate passed all 70 cross-platform acceptance cases. [Compatibility record](docs/en/Compatibility.md)
+- **Code Workbench**
+    1. The right-hand conversation panel uses DSH’s native conversation styling and can adjust font size and line spacing automatically based on the sidebar width.
+    2. Drag files into Code Workbench to open them, including files outside the working directory.
+    3. When you switch conversations and reopen Code Workbench, it restores the tabs and reading positions for that conversation.
+    4. Improvements to large-project indexing, file opening, global search, streaming rendering, and sidebar resizing reduce repeated reads and writes and make the interface more responsive.
+- **Bundled Skills** now ship a leaner Taste Skill bundle that keeps the design guidance and text references. This release also refactors Skill resource management, host tool adapters, and conversation record readers.
+- **Compatibility** adds support for Harness `0.2.3-alpha.4` and fixes Code Workbench display issues on older desktop hosts. Unified acceptance reuses preinstalled DSH versions on each operating system. The pre-release candidate passed all 70 cross-platform acceptance cases. [Compatibility record](docs/en/Compatibility.md)
 
 **0.5.1** adds GBK read and write support and plain-text search in large files. It fixes tab and draft recovery, save conflicts, and folder authorization after reconnecting, and checks for busy runtime files before launching bundled Bash on Windows.
 
@@ -132,8 +135,6 @@ Compatibility checks cover 17 DeepSeek Harness versions.
 - `0.2.3-alpha.1` through `0.2.3-alpha.4`
 
 [Compatibility record](docs/en/Compatibility.md)
-
-Later alpha, rc, and stable releases in the `0.2.3` series can install; unreleased versions still require runtime validation. The range excludes `0.2.4` and later series.
 
 > The official `0.2.3-alpha.1` build has a Cordis startup issue. Compatibility was checked with the affected components rebuilt from the matching source tag.
 

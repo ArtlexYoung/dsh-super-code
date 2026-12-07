@@ -30,7 +30,7 @@ Windows ARM64 首轮预检发现原 QEMU 挂载为空，17 项受阻。已核对
 
 只读检查确认来宾 C 盘剩余 2,410,557,440 字节，可以同时容纳一份 1 GiB 测试文件和一份同目录的原子写入临时文件。原目录的第二次执行沿用 15 项，只重试大文件保存和执行待办 Desktop，用时 408.806 秒，两项均通过，虚拟机再次正常关机。报告保留首次失败、第二次结果及各自的收尾证据。
 
-当前用例报告 `Current-Report-complete.json`、统一报告 `Unified-Report-latest.json`、历史适用性登记 `Historical-applicability-remote-receipts.json` 位于设计目录 `evidence/Unified-closeout/`。65 项当前用例全部通过。105 项历史定义加 Windows ARM64 目录、Linux SSHFS 和 Windows 离线运行三项补验共 108 项，其中 54 项通过、34 项受阻、7 项待验、1 项失败、7 项保留历史记录、5 项排除。距离完整通过还差 42 项。用原运行的 `handoff` 查看失败和恢复条件，用 `run` 续跑。
+当前用例报告 `Current-Report-complete.json`、统一报告 `Unified-Report-latest.json`、历史适用性登记 `Historical-applicability-tool-profiles.json` 位于设计目录 `evidence/Unified-closeout/`。65 项当前用例全部通过。105 项历史定义加 Windows ARM64 目录、Linux SSHFS、Windows 离线运行和 macOS、Linux 两项工具方案补验共 110 项，其中 56 项通过、34 项受阻、7 项待验、1 项失败、7 项保留历史记录、5 项排除。距离完整通过还差 42 项。用原运行的 `handoff` 查看失败和恢复条件，用 `run` 续跑。
 
 34 项受阻涉及 Windows x64、Intel Mac、实体手机和 iOS、真实模型、SSH 文件挂载、独立客户端或升级候选，以及工作台性能的 CPU 条件。Windows ARM64 已通过 26 条 Desktop 基础断言，其中 22 条与历史 AMD64 证据逐字相同。历史 AMD64 项仍需相同架构的实测。7 项待验包含移动客户端专项和原回归总项。117 条原回归要求中，91 条已关联本轮验证过的原测试入口。6 条分发要求已有 5 条通过。分支核对确认工作台已正式合回主干，冻结包里的编译产物和入口与构建树一致。PKG-05 已核对包内成员和 source map，并扫描统一报告索引的 530 份文字证据。其中 455 份命中用户目录规则，常见凭据格式未命中。相邻的 508 张截图去重后有 245 张，文字识别发现 6 张含用户目录形式的路径。PKG-05 保持部分通过，仍需人工核对路径和截图脱敏。扫描只记录类别和数量，原始证据保留。逐项证据见 `Historical-117-package-review-privacy.json`。
 
@@ -98,6 +98,8 @@ PKG-05 已按系统统计 455 份文字路径命中，其中 429 份含 macOS �
 
 117 条回归明细又核对了 9 条远程要求。REM-11 在当前支持范围内通过，Go SSH 与 Relay 都有远端安装、手机审批和宿主文件结果。其余 8 条取得部分覆盖，分别保留真实模型、物理断网、独立远程机器、平台及通道组合等原条件。macOS 和 Linux 两份真实 SSH 收据均核对到断连无本机回退、恢复后无重复写入，以及取消后无迟到文件。Go SSH、Relay、AA 三通道的批准、拒绝和取消共 9 份原始收据也已核对。117 条回归总项仍待验，证据见 `Historical-117-remote-receipts.json`。
 
-SKL-09、TOOL-02 和 TOOL-08 保留部分通过。源码断言覆盖 PStack 只读角色的权限说明与旧版 SDK 输出投影。macOS Web、Linux Web、Windows ARM64 Web 和 Desktop 的四份官方 rc.5 收据均记录了用受控模型经 `run_code` 执行任务和记忆工具、恢复后继续原会话及重复请求去重。原同参数允许与禁用对照可追溯到另一候选的六份宿主收据，本轮仍缺对应行为验证和只读角色的实际操作。见 `Historical-117-tool-receipts.json`。
+SKL-09 保留部分通过。源码断言覆盖 PStack 只读角色的权限说明，实际宿主里的读取、审批、并行、捕获与产物路径仍待验证。macOS Web、Linux Web、Windows ARM64 Web 和 Desktop 的四份官方 rc.5 收据均记录了用受控模型经 `run_code` 执行任务和记忆工具、恢复后继续原会话及重复请求去重。见 `Historical-117-tool-receipts.json`。
+
+TOOL-02 和 TOOL-08 在官方 macOS 与 Linux ARM64 Web rc.5 上实跑通过。两台宿主都用相同参数先允许、再禁用。Native 以官方 Tools 服务实际解析准入集、执行并释放，验证了内置 `write` 和外部测试工具。PTC 通过实际会话运行 `run_code`，验证外部工具允许时写入一次，禁用时返回工具方案拒绝且没有新增写入。两个宿主均以退出码 0 结束并释放端口，外部模型调用为 0。首轮收据保留了脚本对 PTC 拒绝文本的误判。第二轮两项共耗时 19.054 秒，重跑同一命令沿用原收据。45 项框架测试通过。验收补丁在 127 个外层文件上逐个核对，本机 Skill 的 6 个文件摘要一致。见 `Historical-117-tool-profile-closeout.json`。
 
 TOOL-10 已通过。Windows ARM64 Web 和 Desktop 的原运行目录共保留 9 份追加式事件日志。原结果摘要与统一报告一致。两端各有 9 个完整回合及 16 个完整步骤，各有一次取消。18 个请求 ID 均有效且互不重复，事件序号连续。第一次错误探针用目录代替日志，读取没有抛出预期异常。第二次用损坏日志验证解析时抛出 `SyntaxError`，向目录追加时抛出 `EISDIR`。两次使用了同一版采集器，取证和两轮探针后虚拟机均正常关机。三项现有框架测试通过。见 `Historical-117-windows-lifecycle-journals.json`。

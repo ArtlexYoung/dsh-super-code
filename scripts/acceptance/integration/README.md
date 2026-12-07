@@ -64,3 +64,5 @@ Linux 真挂载专项由统一入口 `--only=linux-sshfs-rc5` 派发，复用规
 Windows ARM64 离线运行使用 `--only=win32-package-runtime-offline`，复用规范来宾与版本锁，从冻结包检查并发初始化、资源哈希、NTFS 命令链接、真实 Bash、损坏拒绝和恢复。外层执行器 122 个文件与 Skill 6 个文件已按摘要重放。[统一验收进度](../../../docs/testing/Maintainability-unified-closeout.md)
 
 Go SSH 接受单次命令指定的 `--go-apk=<文件>` 和 `--go-apk-sha=<摘要>`。仅选择 Go SSH 场景，使用冷启动模拟器和现有规范宿主。执行器在计划和收据中记录 APK 摘要，并依据实际客户端输入检查结果能否沿用。[统一验收进度](../../../docs/testing/Maintainability-unified-closeout.md)
+
+工具方案通过 `--only=darwin-tool-profiles-rc5,linux-tool-profiles-rc5` 补验，复用规范的官方 Web 宿主及版本占用登记。两端验证 Native 官方 Tools 服务与 PTC `run_code` 在同参数下分别允许写入、禁用后明确拒绝且不再写入。交付补丁 127 个外层文件已按摘要重放。用于本机核对的外层 `mobile/environment.mjs` 保留其他会话的已有差异。本机 Skill 6 个文件核对通过。[统一验收进度](../../../docs/testing/Maintainability-unified-closeout.md)

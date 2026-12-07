@@ -33,9 +33,9 @@
     {
       "path": "maintainability.test.mjs",
       "before": null,
-      "after": "28383ff50b6b9a2ac46cef7670b3f2371a4f022a190262fe88a47eeb42c5a4be",
+      "after": "98715be9210007c642c9fe2e1423f67ca74e73dc3300df4139d631abb3c01fbd",
       "beforeLines": 0,
-      "afterLines": 197
+      "afterLines": 219
     },
     {
       "path": "mobile/environment.mjs",
@@ -103,16 +103,16 @@
     {
       "path": "workflow.mjs",
       "before": "8f3960938f59f8991a8955f17fe494f4c6e94e5fde825f450ed6be0bd64ed50d",
-      "after": "05d08c2fe677453c3a51f215f9bb9eff512f25818136acf5fe25d3277fd638d2",
+      "after": "29b620ff9028e2354cdcaa3bf481a3f79976eda094c5fa0ff10d587204f5c790",
       "beforeLines": 130,
-      "afterLines": 204
+      "afterLines": 205
     },
     {
       "path": "catalog.mjs",
       "before": "27dd62264e9130a4d5e623871b004616ad676187cd31d1b93eb125b51bdb6fd5",
-      "after": "4022c27e60acb5a36020b872d9fd64fadb4da95e1ed6c5e2390b01c646a097f1",
+      "after": "0357cd6dd52bca9669262c9f19863b6edf224c2519a774786f661ed400f52578",
       "beforeLines": 24,
-      "afterLines": 123
+      "afterLines": 124
     },
     {
       "path": "mobile/host-identity.mjs",
@@ -874,6 +874,20 @@
       "after": "f441efefe10f9d3d6232a954eeac1bd7dff8cb5ae888945e4415c0e0af93a4e3",
       "beforeLines": 0,
       "afterLines": 54
+    },
+    {
+      "path": "drivers/tool-profile-fixture.mjs",
+      "before": null,
+      "after": "1335dc18ba8f3a4e0770447885ef83e754170cd90c87fea40da3f1d7065388c7",
+      "beforeLines": 0,
+      "afterLines": 86
+    },
+    {
+      "path": "drivers/tool-profiles-unix.mjs",
+      "before": null,
+      "after": "5ad763c8e480a29dd83cf2f8d4c0c157c8cfe02636f5e1e4e4aa17f91be2d05c",
+      "beforeLines": 0,
+      "afterLines": 136
     }
   ],
   "baseNote": "mobile/queue.mjs base reconstructed from saved snapshot by reversing the documented initial lease hook"

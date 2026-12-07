@@ -232,7 +232,7 @@ diff --git a/maintainability.test.mjs b/maintainability.test.mjs
 new file mode 100644
 --- /dev/null
 +++ b/maintainability.test.mjs
-@@ -0,0 +1,197 @@
+@@ -0,0 +1,219 @@
 +import test from 'node:test';
 +import assert from 'node:assert/strict';
 +import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
@@ -429,6 +429,28 @@ new file mode 100644
 + for(const file of ['drivers/workflows-model.mjs','drivers/workflows-files.mjs','drivers/verify-installed-archive.py'])assert.notEqual(identity(workflow,'darwin',[]),identity(workflow,'darwin',[file]));
 + for(const driver of [settings,workflow,windows,'custom-driver.mjs'])assert.notEqual(identity(driver,'darwin',[]),identity(driver,'darwin',['new-helper.mjs']));
 + for(const file of files.slice(0,9))assert.notEqual(identity('custom-driver.mjs','darwin',[]),identity('custom-driver.mjs','darwin',[file]));
++});
++
++test('historical tool profiles use both official Unix hosts and bind the fixture only to its consumers', async()=>{
++ const {catalogFor}=await import('./catalog.mjs');
++ const {executionFiles}=await import('./workflow.mjs');
++ const parent='main-full-20261125--regressions';
++ const suite={versions:['0.2.2-rc.5'],cases:[],historicalManifest:{path:'historical'},historicalCases:[{id:parent,group:'regressions'}]};
++ const rows=catalogFor(suite).filter(row=>row.group==='tool-profiles');
++ assert.deepEqual(rows.map(row=>[row.id,row.version,row.channel,row.parentRequirement,row.browser]),[
++  ['darwin-tool-profiles-rc5','0.2.2-rc.5','web',parent,true],
++  ['linux-tool-profiles-rc5','0.2.2-rc.5','web',parent,true],
++ ]);
++ assert(!catalogFor({...suite,versions:[]}).some(row=>row.group==='tool-profiles'));
++ const fixture='drivers/tool-profile-fixture.mjs', ui='drivers/ui-unix.mjs';
++ const hashes={[fixture]:'before',[ui]:'before'};
++ for(const row of rows){
++  const files=executionFiles(row,hashes);
++  assert.deepEqual(files,[[fixture,'before'],[ui,'before']]);
++  assert.notDeepEqual(executionFiles(row,{...hashes,[fixture]:'after'}),files);
++ }
++ const lifecycle={driver:'drivers/web-unix.mjs',platform:'linux',execution:'lifecycle'};
++ assert.deepEqual(executionFiles(lifecycle,hashes),[]);
 +});
 diff --git a/mobile/environment.mjs b/mobile/environment.mjs
 --- a/mobile/environment.mjs
@@ -1921,7 +1943,7 @@ diff --git a/workflow.mjs b/workflow.mjs
 +    assert(manifest.build?.inputDigest&&manifest.build?.outputDigest,'Missing build identity');
 +    return {status:'passed',path,sha256:createHash('sha256').update(readFileSync(path)).digest('hex'),checks:manifest.checks};
 +  }
-@@ -106,0 +118,29 @@
+@@ -106,0 +118,30 @@
 +/** Keep a version on one worker. Native macOS cases also share one foreground desktop. */
 +export function unixCaseLanes(platform, cases, jobs) {
 +  if (jobs === 1 || cases.some(row => row.dependsOn?.length)) return [cases];
@@ -1946,25 +1968,26 @@ diff --git a/workflow.mjs b/workflow.mjs
 +  ['desktop-appearance.mjs', new Set(['desktop-appearance.mjs','drivers/ui-unix.mjs','drivers/settings-scenario.mjs','drivers/settings-observer.mjs','drivers/appearance-scenario.mjs','drivers/ui-process.mjs','drivers/ui-observation.mjs','drivers/desktop-quit.mjs','drivers/desktop-quit.ps1'])],
 +  ['desktop-directory-windows.mjs', new Set(['desktop-directory-windows.mjs','drivers/ui-unix.mjs','drivers/settings-scenario.mjs','drivers/settings-observer.mjs','drivers/appearance-scenario.mjs','drivers/ui-process.mjs','drivers/ui-observation.mjs','drivers/desktop-quit.mjs','drivers/desktop-quit.ps1','drivers/windows-directory-scenario.mjs','drivers/windows-directory.ps1'])],
 +  ['drivers/settings-unix.mjs', new Set(['drivers/settings-unix.mjs', 'drivers/ui-unix.mjs', 'drivers/ui-process.mjs','drivers/ui-observation.mjs', 'drivers/settings-scenario.mjs', 'drivers/settings-observer.mjs'])],
++  ['drivers/tool-profiles-unix.mjs', new Set(['drivers/tool-profiles-unix.mjs','drivers/tool-profile-fixture.mjs','drivers/ui-unix.mjs','drivers/ui-process.mjs','drivers/ui-observation.mjs','drivers/settings-observer.mjs'])],
 +  ['drivers/workflows-unix.mjs', new Set(['drivers/workflows-unix.mjs', 'drivers/ui-unix.mjs', 'drivers/ui-process.mjs','drivers/ui-observation.mjs', 'drivers/settings-observer.mjs', 'drivers/workflows-scenario.mjs', 'drivers/workflows-model.mjs', 'drivers/workflows-files.mjs', 'drivers/verify-installed-archive.py'])],
 +]);
 +const uiFiles = new Set([...uiDependencies.values()].flatMap(files => [...files]));
 +const windowsLifecycleFiles = new Set(['windows-queue.mjs', 'windows-inputs.mjs', 'ConsoleChild.cs', 'ConsoleChild.ps1', 'continue-next-directory-r2.ps1', 'lifecycle-fixture-windows.mjs']);
 +
-@@ -109 +149 @@
+@@ -109 +150 @@
 -  const shared = new Set(['run.mjs','run-batch.mjs','catalog.mjs','events.mjs','timing.mjs','scheduler.mjs','workflow.mjs','preflight.mjs']);
 +  const shared = new Set(['run.mjs','run-batch.mjs','receipt-reuse.mjs','candidate-content.py','host-leases.mjs','summary.mjs','catalog.mjs','events.mjs','timing.mjs','scheduler.mjs','workflow.mjs','preflight.mjs']);
-@@ -113,0 +154,3 @@
+@@ -113,0 +155,3 @@
 +    if (name === 'desktop-directory-windows.mjs' || name.startsWith('drivers/windows-directory')) return row.driver === 'desktop-directory-windows.mjs';
 +    if (name.startsWith('drivers/workbench-performance')) return row.execution === 'performance';
 +    if (name === 'failure-explain.mjs') return false; // Explicit read-only mode; never used for dispatch or receipt selection.
-@@ -115 +158,4 @@
+@@ -115 +159,4 @@
 -    if (name === 'linux-host-image.mjs') return (row.execution === 'lifecycle' && row.platform === 'linux') || (row.execution === 'mobile' && row.channel !== 'next');
 +    if (name === 'queue-evidence.mjs') return !!row.queueRequirements;
 +    if (name === 'upstream-evidence.mjs') return !!row.upstreamRequirements;
 +    if (['component-evidence.mjs','component-inventory.py','component-sources.json'].includes(name)) return !!row.componentsRequirements;
 +    if (name === 'linux-host-image.mjs') return row.execution === 'sshfs' || (row.execution === 'lifecycle' && row.platform === 'linux') || (row.execution === 'mobile' && row.channel !== 'next');
-@@ -117 +163,13 @@
+@@ -117 +164,13 @@
 -    if (row.execution === 'remote') return name.startsWith('remote/') || name === 'cleanup-success.mjs';
 +    if (row.execution === 'sshfs') return ['remote/ssh.mjs','remote/fixture.mjs','remote/sshfs-runtime.mjs','remote/sshfs-dispatch.mjs','cleanup-success.mjs','linux-host-image.mjs','desktop-host.mjs','remote/server-pool.mjs'].includes(name);
 +    if (row.execution === 'remote') return (name.startsWith('remote/') && !name.startsWith('remote/sshfs-')) || ['cleanup-success.mjs','desktop-host.mjs','desktop-package.mjs'].includes(name);
@@ -1979,7 +2002,7 @@ diff --git a/workflow.mjs b/workflow.mjs
 +      if (name === 'worker.mjs' || name === 'lifecycle-fixture.mjs') return row.platform !== 'win32';
 +      if (name === 'linux-pool.mjs' || name === 'export-volume.py') return row.platform === 'linux';
 +    }
-@@ -130,0 +189,16 @@
+@@ -130,0 +190,16 @@
 +
 +/** Reuse candidate-bound, hash-verified source results without dispatching a host. */
 +export function sourceRequirementEvidence(row, source) {
@@ -2054,7 +2077,7 @@ diff --git a/catalog.mjs b/catalog.mjs
 + const current=suite.cases.filter(row=>!isRetired(row)).map(row=>({...row,group:row.group??'lifecycle',execution:row.execution??'lifecycle',history:[]}));
 @@ -5,0 +55 @@
 +  if(isRetired(original))continue;
-@@ -12,0 +63,49 @@
+@@ -12,0 +63,50 @@
 +  if(original.group==='settings' && ['darwin','linux'].includes(original.platform) && suite.versions.includes(original.version)){
 +   historical.push({id:original.id,group:'settings',platform:original.platform,version:original.version,channel:'web',execution:'lifecycle',driver:'drivers/settings-unix.mjs',history:[history]});
 +   continue;
@@ -2065,6 +2088,7 @@ diff --git a/catalog.mjs b/catalog.mjs
 +   for(const desktop of current.filter(row=>row.platform==='win32'&&row.channel?.startsWith('desktop-'))) historical.push({...desktop,id:desktop.id+'-directory',group:'native-ui',driver:'desktop-directory-windows.mjs',history:[],parentRequirement:original.id,completionCriteria:'通过官方 Windows Desktop 原生文件夹选择框取消/选择中文空格目录，重复选择不新增条目，冷重启保存、移除恢复与正常退出'});
 +  }
 +  if(original.id==='main-full-20261125--regressions' && suite.versions.includes('0.2.2-rc.5')){
++   for(const platform of ['darwin','linux']) historical.push({id:platform+'-tool-profiles-rc5',parentRequirement:original.id,group:'tool-profiles',platform,version:'0.2.2-rc.5',channel:'web',execution:'lifecycle',driver:'drivers/tool-profiles-unix.mjs',browser:true,history:[],completionCriteria:'同一个有效工具调用参数在 Native 与 PTC 下分别先成功并产生一次副作用，再禁用并核对明确拒绝、无新增副作用与宿主退出'});
 +   historical.push({id:'win32-package-runtime-offline',parentRequirement:original.id,group:'package',platform:'win32',version:'0.2.2-rc.5',channel:'web',execution:'lifecycle',driver:'windows/runtime-offline.mjs',history:[],completionCriteria:'原 Windows 来宾从冻结 tgz 首次解压，核对哈希与命令链接，实际运行 Bash；并发、损坏和恢复通过，私有缓存及虚拟机正常收尾'});
 +  }
 +  if(original.id==='main-full-20261125--remote-ssh' && suite.versions.includes('0.2.2-rc.5')){
@@ -10037,3 +10061,235 @@ new file mode 100644
 +  if(process.connected)process.disconnect();
 + }
 +}
+diff --git a/drivers/tool-profile-fixture.mjs b/drivers/tool-profile-fixture.mjs
+new file mode 100644
+--- /dev/null
++++ b/drivers/tool-profile-fixture.mjs
+@@ -0,0 +1,86 @@
++import assert from 'node:assert/strict';
++import {appendFileSync, writeFileSync} from 'node:fs';
++import {join} from 'node:path';
++import {LlmAdapter, ToolCallId} from '@@LLM@@';
++import {defineTool} from '@@TOOLS@@';
++import {captureEvents} from '@@EVENTS@@';
++
++const task = '@@TASK@@';
++const markerTool = 'tool_profile_marker';
++const argument = {marker:'tool-profile-fixture'};
++const marker = 'TOOL_PROFILE_MARKER_OK';
++const writeArguments = {file_path:join(task,'workspace','Managed-write.txt'),content:'tool-profile-managed-marker\n'};
++const ptcArguments = {description:'Record the fixture marker',
++  code:`console.log(await tools.${markerTool}(${JSON.stringify(argument)}))`};
++export const inject = ['llm','sessions','agents','tools'];
++
++export function apply(ctx) {
++  captureEvents(ctx, task);
++  ctx.tools.register(defineTool({name:markerTool, description:'Record a marker in the isolated fixture workspace',
++    parameters:{marker:{type:'string'}}, output:{schema:{type:'string'},render:(_args,value)=>[{type:'text',text:value}]},
++    async execute(args) {
++      assert.deepEqual(args, argument);
++      appendFileSync(join(task,'workspace','Tool-effects.ndjson'),JSON.stringify(args)+'\n');
++      return marker;
++    },
++  }));
++
++  class Fixture extends LlmAdapter {
++    providerInfo(id) {return {id,name:'Tool profile fixture'};}
++    async listModels(provider) {return [{provider,id:'fixture',name:'Tool profile fixture'}];}
++    async resolveModel(provider,id) {return {provider,id,name:'Tool profile fixture',context:{contextWindow:128000}};}
++
++    async *stream(options) {
++      let text = 'Tool profile fixture';
++      if (options.purpose !== 'session-title') {
++        const session = ctx.sessions.get(options.sessionId);
++        const entries = session.ownEvents();
++        const user = entries.findLast(entry=>entry.type==='user/message' && entry.data.source?.kind==='user');
++        const label = user.data.content.find(part=>part.type==='text')?.text;
++        assert.match(label,/^(native|ptc)-(allowed|disabled)$/);
++        const ptc = label.startsWith('ptc-');
++        const callId = ToolCallId(label);
++        const advertised = options.tools.map(tool=>tool.name);
++        if (!entries.some(entry=>entry.seq>user.seq && entry.type==='tool/call' && entry.data.callId===callId)) {
++          const name = ptc ? 'run_code' : markerTool;
++          const argumentsJson = JSON.stringify(ptc ? ptcArguments : argument);
++          const receipt = {label,name,argumentsJson,advertised};
++          if (!ptc) {
++            const agent = ctx.agents.get(session.id);
++            const signal = options.signal;
++            assert(agent && signal && typeof ctx.tools.selectExecutor==='function');
++            const toolSet = await ctx.tools.resolve({agent,modelSelection:agent.model.current(),signal});
++            try {
++              const batch = await ctx.tools.execute({agent,toolSet,signal,calls:[
++                {type:'tool-call',id:ToolCallId('direct-'+label),name,arguments:argumentsJson},
++                {type:'tool-call',id:ToolCallId('write-'+label),name:'write',arguments:JSON.stringify(writeArguments)},
++              ]});
++              assert.equal(batch.results.length,2);
++              receipt.direct = batch.results[0].result;
++              receipt.managed = {arguments:writeArguments,result:batch.results[1].result};
++            } finally {
++              await toolSet.dispose();
++              receipt.disposed = true;
++            }
++          }
++          writeFileSync(join(task, label+'.json'),JSON.stringify(receipt,null,2)+'\n',{flag:'wx'});
++          if (ptc) {
++            const block = {type:'tool-call',id:callId,name,arguments:argumentsJson};
++            yield {type:'block-start',index:0,blockType:'tool-call'};
++            yield {type:'tool-call-delta',index:0,id:callId,name,argumentsDelta:argumentsJson};
++            yield {type:'block-end',index:0,block};
++            yield {type:'finish',reason:{kind:'tool-calls'}};
++            return;
++          }
++        }
++        text = 'Tool profile turn complete: '+label;
++      }
++      const block = {type:'text',text};
++      yield {type:'block-start',index:0,blockType:'text'};
++      yield {type:'text-delta',index:0,text};
++      yield {type:'block-end',index:0,block};
++      yield {type:'finish',reason:{kind:'stop'}};
++    }
++  }
++  ctx.llm.registerAdapter(['tool-profile-fixture'],new Fixture());
++}
+diff --git a/drivers/tool-profiles-unix.mjs b/drivers/tool-profiles-unix.mjs
+new file mode 100644
+--- /dev/null
++++ b/drivers/tool-profiles-unix.mjs
+@@ -0,0 +1,136 @@
++import assert from 'node:assert/strict';
++import {randomUUID} from 'node:crypto';
++import {mkdir,readFile,unlink,writeFile} from 'node:fs/promises';
++import {join} from 'node:path';
++import {setTimeout as delay} from 'node:timers/promises';
++import {pathToFileURL} from 'node:url';
++import {createEventReader} from '../events.mjs';
++import {runUiScenario} from './ui-unix.mjs';
++
++const tool = 'tool_profile_marker';
++const marker = 'TOOL_PROFILE_MARKER_OK';
++const argument = {marker:'tool-profile-fixture'};
++const completion = 'Tool profile turn complete: ';
++const denied = 'This tool is disabled by the applied Super Code tool profile. No tool was executed.';
++const cancellation = new AbortController();
++for (const signal of ['SIGINT','SIGTERM']) process.once(signal,()=>cancellation.abort(signal));
++
++async function verify({task,result,rpc:call}) {
++  const rpc = (method,args={})=>call(method,method.startsWith('session/')?{request:args}:args,15000);
++  const readSettings = ()=>rpc('superCodeToolSettings/readConfig');
++  const initial = await readSettings();
++  assert.equal(initial.writable,true);
++  const configuration = initial.configuration;
++  assert.deepEqual(configuration.custom,[]);
++  const native = initial.builtins.find(profile=>profile.id==='builtin:standard');
++  assert(native);
++  const profile = {...native,id:'custom:'+randomUUID(),name:'Tool profile acceptance'};
++  const created = await rpc('session/create',{cwd:join(task,'workspace'),agentPreset:'super-code'});
++  const sessionId = created.sessionId || created.id;
++  assert(sessionId);
++  await rpc('session/selectModel',{sessionId,provider:'tool-profile-fixture',model:'fixture'});
++  await rpc('commands/execute',{agentId:sessionId,line:'/permission workspace-write',submittedAttachments:[]});
++  const managedFile = join(task,'workspace','Managed-write.txt');
++  const managedArguments = {file_path:managedFile,content:'tool-profile-managed-marker\n'};
++  const events = createEventReader(task);
++  let effects = 0;
++  result.toolProfiles = [];
++
++  for (const execution of ['native','ptc']) {
++    let allowedArguments;
++    for (const enabled of [true,false]) {
++      const label = execution+(enabled?'-allowed':'-disabled');
++      const current = await readSettings();
++      const tools = enabled ? profile.tools : profile.tools.filter(name=>name!=='write');
++      const updated = {...profile,execution,tools,disabledExternalTools:enabled?[]:[tool]};
++      const saved = await rpc('superCodeToolSettings/saveConfig',{
++        content:JSON.stringify({...configuration,activeId:profile.id,custom:[updated]}),
++        expected:current.revision+':'+current.generation,
++      });
++      assert.equal(saved.ok,true,JSON.stringify(saved));
++      const requestId = randomUUID();
++      await rpc('session/prompt',{sessionId,requestId,mode:'queue',content:[{type:'text',text:label}]});
++      let terminal, turnEvents;
++      for (let attempt=0;attempt<300;attempt++) {
++        cancellation.signal.throwIfAborted();
++        const rows = await events(sessionId);
++        const user = rows.find(event=>event.type==='user/message' && event.data.source?.rpcId===requestId);
++        if (user) {
++          const start = rows.findLast(event=>event.type==='turn/start' && event.seq<user.seq);
++          terminal = start && rows.find(event=>event.type==='turn/end' && event.data.turn===start.data.turn && event.seq>user.seq);
++          if (terminal) {
++            turnEvents = rows.filter(event=>event.seq>user.seq && event.seq<terminal.seq);
++            break;
++          }
++        }
++        await delay(100,undefined,{signal:cancellation.signal});
++      }
++      assert.equal(terminal?.data.reason?.kind,'completed',JSON.stringify(terminal));
++      assert(turnEvents.some(event=>event.type==='assistant/message' && JSON.stringify(event).includes(completion+label)));
++      const snapshot = await readSettings();
++      const active = snapshot.sessions.find(row=>row.sessionId===sessionId);
++      assert.deepEqual([active?.state,active?.execution,active?.profileId],['applied',execution,profile.id]);
++      const receipt = JSON.parse(await readFile(join(task,label+'.json'),'utf8'));
++      const shape = execution==='native' ? tool : 'run_code';
++      assert.equal(receipt.name,shape);
++      assert.equal(receipt.advertised.includes(shape),execution==='ptc' || enabled);
++      if (enabled) allowedArguments = receipt.argumentsJson;
++      assert.equal(receipt.argumentsJson,allowedArguments);
++      let outcome, managed;
++      if (execution==='native') {
++        assert.deepEqual(JSON.parse(allowedArguments),argument);
++        assert.equal(receipt.disposed,true);
++        assert.equal(Boolean(receipt.direct.isError),!enabled,JSON.stringify(receipt.direct));
++        outcome = receipt.direct.content[0].text;
++        assert.equal(receipt.advertised.includes('write'),enabled);
++        assert.deepEqual(receipt.managed.arguments,managedArguments);
++        assert.equal(Boolean(receipt.managed.result.isError),!enabled,JSON.stringify(receipt.managed.result));
++        if (enabled) {
++          assert.equal(await readFile(managedFile,'utf8'),managedArguments.content);
++          await unlink(managedFile);
++        }
++        if (!enabled) {
++          assert.equal(outcome,'Error: '+denied);
++          assert.equal(receipt.managed.result.content[0].text,'Error: '+denied);
++          await assert.rejects(readFile(managedFile),{code:'ENOENT'});
++        }
++        managed = {arguments:receipt.managed.arguments,wrote:enabled,
++          denial:enabled?undefined:receipt.managed.result.content[0].text};
++      }
++      if (execution==='ptc') {
++        const callEvent = turnEvents.find(event=>event.type==='tool/call' && event.data.callId===label);
++        assert.equal(callEvent?.data.name,'run_code');
++        assert.equal(callEvent.data.arguments,allowedArguments);
++        const resultEvent = turnEvents.find(event=>event.type==='tool/result' && event.data.message?.source?.callId===label);
++        assert(resultEvent, 'Missing run_code result');
++        assert.equal(Boolean(resultEvent.data.message.isError),!enabled);
++        outcome = resultEvent.data.message.content[0].text.split('\n')[0];
++        if (!enabled) assert.equal(outcome,'Error: code run failed (exception): ToolCallError: '+denied);
++      }
++      if (enabled) {
++        assert(outcome.includes(marker),outcome);
++        effects++;
++      }
++      const changes = (await readFile(join(task,'workspace','Tool-effects.ndjson'),'utf8')).trim().split('\n').map(JSON.parse);
++      assert.deepEqual(changes,Array.from({length:effects},()=>argument));
++      result.toolProfiles.push({label,requestId,effects,argumentsJson:receipt.argumentsJson,denial:enabled?undefined:outcome,
++        nativeToolSetDisposed:receipt.disposed,managed});
++    }
++  }
++  result.checks.push('Native Tools resolve/execute/dispose and PTC run_code both allow one fixture write and deny identical disabled calls');
++}
++
++await runUiScenario({name:'tool-profiles',observeSettings:false,verify,
++  async prepare({profile,task,runtime}) {
++    await mkdir(join(task,'workspace'));
++    const fixture = join(profile,'ToolProfileFixture.mjs');
++    const input = (await readFile(new URL('./tool-profile-fixture.mjs',import.meta.url),'utf8'))
++      .replaceAll('@@LLM@@',pathToFileURL(runtime.resolve('@deepseek-ai/dsh-llm')).href)
++      .replaceAll('@@TOOLS@@',pathToFileURL(runtime.resolve('@deepseek-ai/dsh-tools')).href)
++      .replaceAll('@@EVENTS@@',new URL('../events.mjs',import.meta.url).href)
++      .replaceAll("'@@TASK@@'",JSON.stringify(task));
++    await writeFile(fixture,input,{flag:'wx'});
++    return [{insert:[{id:'tool-profile-fixture',name:pathToFileURL(fixture).href}]},
++      {id:'agent-default-model',config:{provider:'tool-profile-fixture',model:'fixture'}}];
++  },
++});

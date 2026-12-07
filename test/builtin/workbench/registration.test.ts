@@ -11,7 +11,10 @@ test('工作台页面随开关实时登记，官方和第三方预设共用同�
   const module = { exports: {} as any }, require = createRequire(import.meta.url)
   const data = new Map(), storage = { getItem: (key: string) => data.get(key) || null, setItem: (key: string, value: string) => data.set(key, value) }
   runInNewContext(`(function(require,module,exports){${result.outputFiles[0].text}\n})`, { localStorage: storage, setTimeout, clearTimeout, AbortController, TextEncoder, TextDecoder, document: { createElement: () => ({ dataset: {}, remove() {} }), head: { append() {} } }, window: { addEventListener() {}, removeEventListener() {} } })(require, module, module.exports)
-  for (const agentPreset of [undefined, 'minimal', 'standard', 'super-code', 'third-party/custom-preset']) {
+  for (const { agentPreset, factory, frame } of [
+    { agentPreset: undefined }, { agentPreset: 'minimal' }, { agentPreset: 'standard', factory: true },
+    { agentPreset: 'super-code', factory: true, frame: true }, { agentPreset: 'third-party/custom-preset' },
+  ]) {
     const active = new Map<string, any>(), disposers: (() => void)[] = [], preference = module.exports.createWorkbenchPreference(storage)
     preference.save({ enabled: false })
     const ctx: any = {
@@ -21,7 +24,10 @@ test('工作台页面随开关实时登记，官方和第三方预设共用同�
       sessions: { list: { getSnapshot: () => ({ byId: { demo: { cwd: '/demo', agentPreset } } }) } },
       sidebarRightTabs: { register: () => () => {} },
       slots: {
-        entries: () => [], inject(_name: string, run: () => () => void) { disposers.push(run()) },
+        entries: (name: string) => factory && name === 'conversation.session' ? [{ store: {}, inject: () => ({}) }] : [],
+        registerFactory: factory ? () => {} : undefined,
+        snapshot: (name: string) => (name === 'factory:conversation.content' && factory || name === 'conversation.hero.frame' && frame) ? [{}] : [],
+        inject(_name: string, run: () => () => void) { disposers.push(run()) },
         register(contribution: any, component: unknown) { active.set(contribution.id, { contribution, component }); return () => active.delete(contribution.id) },
       },
     }
@@ -30,7 +36,8 @@ test('工作台页面随开关实时登记，官方和第三方预设共用同�
     preference.save({ enabled: true })
     assert.equal(active.get('super-code-workbench').contribution.name, 'conversation.view')
     const view = active.get('super-code-workbench').component({ t: (key: string) => key })
-    assert.equal(view.type.name, 'FeatureBoundary')
+    assert.equal(active.has('super-code-workbench-frame'), Boolean(frame))
+    assert.equal(view?.type.name, frame ? undefined : 'FeatureBoundary')
     preference.save({ enabled: false }); assert.equal(active.has('super-code-workbench'), false)
     for (const dispose of disposers.reverse()) dispose()
   }

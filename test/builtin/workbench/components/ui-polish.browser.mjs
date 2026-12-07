@@ -94,23 +94,20 @@ try {
         assert.equal(await goal.evaluate(node => node === document.activeElement), true);
         await page.evaluate(saved => window.test.controller.layout.change(saved), saved);
       });
-      await t.test('切换代码文件只淡入内容，输入不重播也不重建编辑器', async () => {
+      await t.test('切换代码文件立即显示内容，输入时复用编辑器', async () => {
         const result = await page.evaluate(async () => {
           const controller = window.test.controller;
           const area = document.querySelector('.sc-wb-editor-area');
           const before = controller.view();
           await controller.visit({ file: 'b.ts' });
           await new Promise(requestAnimationFrame);
-          const animation = area.getAnimations()[0];
-          const frames = animation?.effect.getKeyframes();
+          const opacity = getComputedStyle(area).opacity;
           controller.view().dispatch({ selection: { anchor: 3 } });
-          const sameAnimation = !animation || area.getAnimations().every(item => item === animation);
           return { sameArea: area === document.querySelector('.sc-wb-editor-area'), sameView: before === controller.view(),
-            duration: animation?.effect.getTiming().duration, frames, sameAnimation, cursor: controller.view().state.selection.main.head };
+            opacity, animations: area.getAnimations().length, cursor: controller.view().state.selection.main.head };
         });
         assert.equal(result.sameArea, true); assert.equal(result.sameView, true);
-        assert.equal(result.duration, 160); assert.equal(result.cursor, 3); assert.equal(result.sameAnimation, true);
-        assert.equal(result.frames.length, 2); assert.equal(result.frames.every(frame => !('filter' in frame) && !('transform' in frame)), true);
+        assert.equal(result.opacity, '1'); assert.equal(result.cursor, 3); assert.equal(result.animations, 0);
         await page.evaluate(() => window.test.controller.visit({ file: 'a.ts' }));
       });
       await t.test('减少动态效果立即停止过渡，编辑和工具操作仍可用', async () => {

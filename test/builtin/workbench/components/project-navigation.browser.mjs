@@ -162,7 +162,7 @@ try {
     await t.test('项目同名符号显示来源，按路径缩小范围并跳到其他文件', async () => {
       await start(); await page.getByRole('button', { name: '项目符号', exact: true }).click();
       await input(page).fill('#add'); await page.waitForFunction(() => document.querySelectorAll('.sc-wb-navigator-list [role=option]').length === 2);
-      assert.match(await page.locator('.sc-wb-symbol-source').innerText(), /项目声明索引.*3 个文件.*索引完成/);
+      assert.match(await page.locator('.sc-wb-symbol-source').innerText(), /项目声明索引.*4 个文件.*索引完成/);
       assert.match(await results(page).nth(1).innerText(), /b.ts:2:17/);
       await capture(page, 'project-symbols-light'); await page.evaluate(() => window.test.theme('idea', true)); await capture(page, 'project-symbols-dark');
       await choose('#add b.ts'); await page.waitForFunction(() => window.test.controller.snapshot().file === 'b.ts');

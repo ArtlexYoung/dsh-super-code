@@ -505,7 +505,7 @@ try {
     } finally { await page.close(); }
   });
 
-  await test('后台打开文件时不播放编辑区淡入，返回后可正常切换', async () => {
+  await test('后台切到另一个文件，返回后显示正确内容并可继续切换', async () => {
     const page = await browser.newPage({ viewport: { width: 1280, height: 850 } });
     const editor = page.locator('.sc-wb-editor-area');
     const visit = file => page.evaluate(file => window.test.controller.visit({ file }), file);
@@ -514,28 +514,18 @@ try {
       if (!hidden) delete document.hidden;
       document.dispatchEvent(new Event('visibilitychange'));
     }, hidden);
-    const fadeCount = () => editor.evaluate(node => node.getAnimations().filter(animation => !animation.animationName && !animation.transitionProperty).length);
     try {
       await page.goto(`http://127.0.0.1:${server.address().port}/`);
-      await editor.evaluate(node => node.style.setProperty('--sc-duration-content', '10000ms'));
       await visit('a.ts');
       await page.locator('.sc-wb-tab[data-file-tab="a.ts"][data-active=true]').waitFor();
-      assert.equal(await fadeCount(), 1);
       await visibility(true);
-      assert.equal(await fadeCount(), 0);
       await visit('b.ts');
       await page.locator('.sc-wb-tab[data-file-tab="b.ts"][data-active=true]').waitFor();
-      assert.equal(await fadeCount(), 0);
       await visibility(false);
-      assert.equal(await fadeCount(), 0);
+      assert.match(await editor.locator('.cm-content').innerText(), /Another add/);
       await visit('a.ts');
       await page.locator('.sc-wb-tab[data-file-tab="a.ts"][data-active=true]').waitFor();
-      assert.equal(await fadeCount(), 1);
-      await page.emulateMedia({ reducedMotion: 'reduce' });
-      await page.waitForFunction(() => !document.querySelector('.sc-wb-editor-area').getAnimations().length);
-      await visit('b.ts');
-      await page.locator('.sc-wb-tab[data-file-tab="b.ts"][data-active=true]').waitFor();
-      assert.equal(await fadeCount(), 0);
+      assert.match(await editor.locator('.cm-content').innerText(), /Adds an amount/);
     } finally { await page.close(); }
   });
 

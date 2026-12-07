@@ -96,7 +96,10 @@ export function apply(ctx, { Button, Select, MarkdownText, Conversation, prefere
             fileMentions: (chat, openFile) => closingFileMentions(chat, mentions, sessionId, openFile) };
         },
       };
-      const hostFrame = navigation.store && ready.slots.registerFactory && ready.slots.snapshot?.('factory:conversation.content')?.length;
+      // Some hosts expose the content factory without the frame that mounts the workbench.
+      const hostFrame = navigation.store && ready.slots.registerFactory
+        && ready.slots.snapshot?.('factory:conversation.content')?.length
+        && ready.slots.snapshot('conversation.hero.frame').length;
       if (hostFrame) {
         const { registerWorkbenchFrame } = require('./components/HostChat.jsx');
         registerWorkbenchFrame(ready, contribution, Workbench, preference);

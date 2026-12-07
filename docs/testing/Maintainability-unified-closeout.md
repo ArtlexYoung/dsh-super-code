@@ -30,7 +30,7 @@ Windows ARM64 首轮预检发现原 QEMU 挂载为空，17 项受阻。已核对
 
 只读检查确认来宾 C 盘剩余 2,410,557,440 字节，可以同时容纳一份 1 GiB 测试文件和一份同目录的原子写入临时文件。原目录的第二次执行沿用 15 项，只重试大文件保存和执行待办 Desktop，用时 408.806 秒，两项均通过，虚拟机再次正常关机。报告保留首次失败、第二次结果及各自的收尾证据。
 
-当前用例报告 `Current-Report-complete.json`、统一报告 `Unified-Report-latest.json`、历史适用性登记 `Historical-applicability-go-cold-order.json` 位于设计目录 `evidence/Unified-closeout/`。65 项当前用例全部通过。105 项历史定义加 Windows ARM64 目录、Linux SSHFS 和 Windows 离线运行三项补验共 108 项，其中 54 项通过、34 项受阻、7 项待验、1 项失败、7 项保留历史记录、5 项排除。距离完整通过还差 42 项。用原运行的 `handoff` 查看失败和恢复条件，用 `run` 续跑。
+当前用例报告 `Current-Report-complete.json`、统一报告 `Unified-Report-latest.json`、历史适用性登记 `Historical-applicability-remote-receipts.json` 位于设计目录 `evidence/Unified-closeout/`。65 项当前用例全部通过。105 项历史定义加 Windows ARM64 目录、Linux SSHFS 和 Windows 离线运行三项补验共 108 项，其中 54 项通过、34 项受阻、7 项待验、1 项失败、7 项保留历史记录、5 项排除。距离完整通过还差 42 项。用原运行的 `handoff` 查看失败和恢复条件，用 `run` 续跑。
 
 34 项受阻涉及 Windows x64、Intel Mac、实体手机和 iOS、真实模型、SSH 文件挂载、独立客户端或升级候选，以及工作台性能的 CPU 条件。Windows ARM64 已通过 26 条 Desktop 基础断言，其中 22 条与历史 AMD64 证据逐字相同。历史 AMD64 项仍需相同架构的实测。7 项待验包含移动客户端专项和原回归总项。117 条原回归要求中，91 条已关联本轮验证过的原测试入口。6 条分发要求已有 5 条通过。分支核对确认工作台已正式合回主干，冻结包里的编译产物和入口与构建树一致。PKG-05 已核对包内成员和 source map，并扫描统一报告索引的 530 份文字证据。其中 455 份命中用户目录规则，常见凭据格式未命中。相邻的 508 张截图去重后有 245 张，文字识别发现 6 张含用户目录形式的路径。PKG-05 保持部分通过，仍需人工核对路径和截图脱敏。扫描只记录类别和数量，原始证据保留。逐项证据见 `Historical-117-package-review-privacy.json`。
 
@@ -82,7 +82,7 @@ Go SSH 专项首次把系统上下文消息计作重复提交。更正后，第�
 
 同会话 ID 隔离已接入统一入口。规范 Linux rc.5 SSH A 和 rc.3 Relay B 分别持有版本锁，在同一 Go 进程内切换，B 页面稳定后才让 A 的待完成回合结束。登记 Go 1.4.0 和正式 Go 1.7.0 分别以 105.153 秒、104.853 秒通过该次执行器断言与收尾。B 的标题、回复、回合统计及服务端事件、任务、记忆摘要一致，两个宿主正常退出，模拟器回收。前三轮的脚本错误和安装收尾失败也有原收据。69 项定向框架检查通过，125 个执行器文件和 6 个 Skill 文件的交付补丁重放核对。见 `Historical-go-same-id-isolation.json`、`Go-same-id-integration.json`。
 
-PKG-05 已按系统统计 455 份文字路径命中，其中 429 份含 macOS 用户目录，72 份含 Linux 用户目录（部分文件同时包含两种路径）。六张命中截图均生成遮盖副本并通过第二次文字识别，原始证据继续保留本地，PKG-05 仍为部分通过。DEP-01 已核对 32 个 macOS/Linux 规范宿主的 640 项依赖，以及实际解析的 require/import 入口文件摘要，与各宿主锁文件版本一致。Windows ARM64 来宾的只读取证已覆盖另外 16 个规范宿主。320 项依赖均解析出 require 和 import 入口及文件摘要。其中 300 项与锁文件一致，0.1.5-rc.3 的 20 项只有已安装文件证据。虚拟机正常关机。插件进程中的实际依赖绑定及外部组件完整依赖仍待验。见 `Historical-117-package-path-redaction.json`、`Historical-117-host-dependency-resolution.json` 和 `Historical-117-windows-host-dependencies.json`。
+PKG-05 已按系统统计 455 份文字路径命中，其中 429 份含 macOS 用户目录，72 份含 Linux 用户目录（部分文件同时包含两种路径）。六张命中截图均生成遮盖副本并通过第二次文字识别，原始证据继续保留本地，PKG-05 仍为部分通过。DEP-01 已核对 32 个 macOS/Linux 规范宿主的 640 项依赖，以及实际解析的 require/import 入口文件摘要，与各宿主锁文件版本一致。Windows ARM64 来宾的只读取证已覆盖另外 16 个规范宿主。320 项依赖均解析出 require 和 import 入口及文件摘要。其中 300 项与各宿主的锁文件一致。0.1.5-rc.3 的规范安装当年由原安装去重取得，目录本身缺锁文件。本轮按 `Preparation.json` 找到原安装，确认 20 项的版本与原锁文件一致，包内文件内容逐项匹配。两次取证后虚拟机均正常关机。插件进程中的实际依赖绑定及外部组件完整依赖仍待验。见 `Historical-117-package-path-redaction.json`、`Historical-117-host-dependency-resolution.json`、`Historical-117-windows-host-dependencies.json` 和 `Historical-117-windows-old-host-provenance.json`。
 
 同会话 ID 专项改动后的普通 Relay 四项定向回归（批准、拒绝、取消、重连）全部通过，耗时 141.778 秒，宿主正常退出、端口释放、安装保留。统一报告追加该轮四项新收据，当前范围仍为 65/65。
 
@@ -95,3 +95,5 @@ PKG-05 已按系统统计 455 份文字路径命中，其中 429 份含 macOS �
 同 ID 用量显示专项已补齐。受控模型给 B 会话返回431 tokens，给 A 的迟到回合返回913 tokens。登记 Go 1.4.0 和官方 Go 1.7.0 分别在110.087秒、112.536秒内复验通过，B 的用量、标题、内容、任务和记忆保持原值，两宿主及模拟器正常收尾。历史同 ID 项改为通过，19项手机场景中18项取得通过结果，快捷入口仍失败。定向框架首轮有旧测试夹具缺少 runtime 字段而失败，补齐后113项全部通过。125个外层文件和6个Skill文件的补丁回放核对通过。证据为 `Historical-go-same-id-token-usage.json`。
 
 受控模型夹具更新后补跑了 17 项手机回归，16 项通过，Go 内嵌 Web 的记忆场景在宿主冷重启后遇到认证提示。执行器把冷重启排到普通 Go 场景之后，并在重启专项开始前通过应用菜单返回原生会话。切换到 Web 的点按未生效时，仅在同一控件仍可见的情况下重试一次。最后一次通过了取消、记忆保存和宿主冷重启三项，用时 162.404 秒，宿主、端口和模拟器清理通过。98 项定向框架检查通过，初次失败、中间复验和原始收据均保留。见 `Historical-go-cold-queue-order.json`。
+
+117 条回归明细又核对了 9 条远程要求。REM-11 在当前支持范围内通过，Go SSH 与 Relay 都有远端安装、手机审批和宿主文件结果。其余 8 条取得部分覆盖，分别保留真实模型、物理断网、独立远程机器、平台及通道组合等原条件。macOS 和 Linux 两份真实 SSH 收据均核对到断连无本机回退、恢复后无重复写入，以及取消后无迟到文件。Go SSH、Relay、AA 三通道的批准、拒绝和取消共 9 份原始收据也已核对。117 条回归总项仍待验，证据见 `Historical-117-remote-receipts.json`。

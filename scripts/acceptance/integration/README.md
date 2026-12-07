@@ -58,3 +58,5 @@ Windows ARM64 官方 Desktop 目录选择通过 `--only=win32-desktop-latest-dir
 Go SSH 自动恢复通过 `--only=mobile-followup-20261126--go-reconnect` 执行。用本轮登记的 Go APK 和规范 Linux rc.5 Web 宿主，验证后台返回和宿主冷重启后原会话自动恢复。更新后的补丁已重放核对 118 个外层文件和 6 个 Skill 文件。[统一验收进度](../../../docs/testing/Maintainability-unified-closeout.md)
 
 Go SSH 原生切 Web 通过 `--only=remaining-acceptance-20261126--ssh-phone-native-and-web` 执行。场景核对两次会话目标、任务和记忆面板，以及原生插件设置的 Web 目标。补丁重放核对 119 个外层文件和 6 个 Skill 文件。四轮实测及失败条件见[统一验收进度](../../../docs/testing/Maintainability-unified-closeout.md)。
+
+Linux 真挂载专项由统一入口 `--only=linux-sshfs-rc5` 派发，复用规范 Linux rc.5 宿主卷和已登记的 SSHFS 夹具。在隔离容器中运行真实 SSHFS/FUSE，保存恢复、卸载、重挂及清理收据。[统一验收进度](../../../docs/testing/Maintainability-unified-closeout.md)

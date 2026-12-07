@@ -75,9 +75,9 @@
     {
       "path": "run.mjs",
       "before": "d497a78716fb0d6a6b2b7006774b65b750bb854ee1f289fece2b52800ef92e46",
-      "after": "db36490ac4f4cfa7b558ff482881c5f7037b546b9a67f9e7c0c21b1a8560ac54",
+      "after": "992f7a6b29c2964dec82281a8d245e8758de3820ea0c8c39026c69798b3086d3",
       "beforeLines": 491,
-      "afterLines": 578
+      "afterLines": 597
     },
     {
       "path": "summary.mjs",
@@ -103,16 +103,16 @@
     {
       "path": "workflow.mjs",
       "before": "8f3960938f59f8991a8955f17fe494f4c6e94e5fde825f450ed6be0bd64ed50d",
-      "after": "484d640585177cacf12e9cb8cd4a01a0acafd49ef4ab8538c50d109424b9a4f6",
+      "after": "05d08c2fe677453c3a51f215f9bb9eff512f25818136acf5fe25d3277fd638d2",
       "beforeLines": 130,
-      "afterLines": 203
+      "afterLines": 204
     },
     {
       "path": "catalog.mjs",
       "before": "27dd62264e9130a4d5e623871b004616ad676187cd31d1b93eb125b51bdb6fd5",
-      "after": "c1646d4a1a8570a951245d1600289efecfa8170c3f16cb78dacf2415010583c2",
+      "after": "dfd5a9e49a6fe5dde7732d4dd3dbd1cac153e84c627b60c8bba868e1e53fd899",
       "beforeLines": 24,
-      "afterLines": 113
+      "afterLines": 116
     },
     {
       "path": "mobile/host-identity.mjs",
@@ -166,9 +166,9 @@
     {
       "path": "remote/ssh.mjs",
       "before": "9e4dc48d7d590c05b9236afe6be89a52f1737c51dea370b5d0e49ce4732c6b0b",
-      "after": "d04c5d5bf7762a1a880fa873231a1d86619d9232afd8d4b5ec6e745f50bf2633",
+      "after": "28075cc312239538f4229de622ea664d1ca4a69d0cc8f37c440da44c1fe60be3",
       "beforeLines": 140,
-      "afterLines": 141
+      "afterLines": 219
     },
     {
       "path": "windows/probe.mjs",
@@ -832,6 +832,20 @@
       "after": "158d38b6d2a033c54c61a25e9420ba1853ea2a80f5dd5dc3593b252947b315a0",
       "beforeLines": 0,
       "afterLines": 111
+    },
+    {
+      "path": "remote/sshfs-dispatch.mjs",
+      "before": null,
+      "after": "57550cc8210ff8547e868b72e598d51a59dd1b9efdfa3f3ce206a0fd2082d6a3",
+      "beforeLines": 0,
+      "afterLines": 74
+    },
+    {
+      "path": "remote/sshfs-runtime.mjs",
+      "before": null,
+      "after": "9492a70e27d39423e9c2d653628b764a2f30a00cbcf0984b48cc1eda94bdedec",
+      "beforeLines": 0,
+      "afterLines": 87
     }
   ],
   "baseNote": "mobile/queue.mjs base reconstructed from saved snapshot by reversing the documented initial lease hook"

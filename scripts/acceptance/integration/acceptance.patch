@@ -815,6 +815,9 @@ diff --git a/run.mjs b/run.mjs
 @@ -85,0 +129,2 @@
 +const hostLeaseDirectory=join(root,'host-leases');
 +const leaseHosts=(platform,versions,operation)=>withHostLeases(hostLeaseDirectory,[...new Set(versions)].map(version=>({system:platform,version})),{run:explicitOutput??'acceptance'},operation,{before:()=>{assertHostsIdle(platform,versions,{resources,maps});if(platform==='darwin')for(const version of versions.filter(version=>macDesktopReleases[version])){const executable=macDesktopExecutable(version);if(existsSync(executable))checkReleased(resolve(executable,'../../..'));}}});
+@@ -94 +139 @@
+-const selectedLinuxHosts=Object.fromEntries([...new Set(cases.filter(row=>row.execution==='lifecycle'&&row.platform==='linux').map(row=>row.version))].map(version=>[version,maps.linux[version]]));
++const selectedLinuxHosts=Object.fromEntries([...new Set(cases.filter(row=>row.platform==='linux'&&['lifecycle','sshfs'].includes(row.execution)).map(row=>row.version))].map(version=>[version,maps.linux[version]]));
 @@ -154,5 +199,4 @@
 -const mobileAndroid=mobileChannelsSelected.length?{boot:resources.android.base?'prepared-snapshot':'cold',base:resources.android.base?.id,uiReader:uiReaderHash?'resident':'stock',uiReaderSha256:uiReaderHash}:undefined;
 -const windowsResumeBase=option('windows-resume-base');
@@ -848,7 +851,17 @@ diff --git a/run.mjs b/run.mjs
 +const sharedMobile=sharedMobileTasks(mobileChannelsSelected.map(transport=>({transport,chosen:cases.filter(row=>row.execution==='mobile'&&(row.channel??'go-ssh')===transport),runtime:{nativeHostVolume:mobileFixedHosts[transport]?.volume,interruptAfter}})));
 +const sharedMobileIdentity=sharedMobile.length?{channels:sharedMobile.map(task=>({channel:task.transport,cases:task.chosen.map(({history,...row})=>row),inputs:channelInputs[task.transport],resources:mobileChannels?.[task.transport]}))}:undefined;
 +const mobileIdentity=Object.fromEntries(mobileChannelsSelected.map(channel=>[channel,{resources:mobileResources,channel:mobileChannels?.[channel],...(sharedMobile.some(task=>task.transport===channel)?{sharedHost:sharedMobileIdentity}:{}),
-@@ -243 +293,7 @@
+@@ -239,0 +290,9 @@
++let sshfsExecution,runSshfs;
++if(cases.some(row=>row.execution==='sshfs')){
++ try{
++  assert(linuxHostLayer?.kind==='volume','SSHFS requires the registered Linux host volume');
++  const dispatcher=await import('./remote/sshfs-dispatch.mjs');
++  runSshfs=dispatcher.runSshfs;
++  sshfsExecution={inputs:dispatcher.sshfsInputs(project,hash)};
++ }catch(error){sshfsExecution={unavailable:error.message};}
++}
+@@ -243 +302,7 @@
 -const caseFingerprints=Object.fromEntries(cases.map(row=>{
 +const performanceInputs=cases.some(row=>row.execution==='performance')?
 + (await import('./drivers/workbench-performance-inputs.mjs')).workbenchPerformanceInputs():undefined;
@@ -857,12 +870,13 @@ diff --git a/run.mjs b/run.mjs
 + return [platform,{path:realpathSync(file),sha256:hash(file)}];
 +}));
 +function caseIdentity(row){
-@@ -246,4 +302,10 @@
+@@ -246,4 +311,11 @@
 - const inputs={...(row.platform==='win32'||row.channel==='next'?{windowsExecution}:{}),...(row.platform==='linux'&&row.execution==='lifecycle'&&linuxHostLayer?{linuxHostLayer:{image:linuxHostLayer.image,volume:linuxHostLayer.volume,volumeIdentity:linuxHostLayer.volumeIdentity,host:linuxHostLayer.hosts[row.version]}}:{}),budget:caseBudget(row,budget),candidate:identity.sha256,version:candidateVersion,definition,files,environment:row.execution==='mobile'?mobileIdentity[row.channel??'go-ssh']:row.execution==='remote'?{resources,maps,remoteIdentity,node:process.version}:{resources,maps,windowsJobs,linuxJobs,darwinJobs,linuxStorage,node:process.version}};
 - return [row.id,createHash('sha256').update(JSON.stringify(inputs)).digest('hex')];
 -}));
 -const fingerprint=createHash('sha256').update(JSON.stringify({candidate:identity,selected,resources,maps,windowsJobs,linuxJobs,darwinJobs,linuxStorage,linuxHostLayer,sourceHashes,mobileIdentity,remoteIdentity,budget,sourceEvidence,windowsExecution})).digest('hex');
 + const inputs={...(row.execution==='performance'?{performanceInputs}:{}),...(row.execution==='checks'?{sourceEvidence,...(row.browserRequirements?{browserEvidence}:{}),...(row.upstreamRequirements?{upstreamEvidence}:{}),...(row.componentsRequirements?{componentsEvidence}:{}),...(row.queueRequirements?{queueEvidence}:{})}:{}),...((row.group==='settings'||row.browser)?{browser:browserInputs[row.platform]}:{}),...(row.platform==='win32'&&windowsDesktopReleases[row.version]?{desktopExecutable:windowsDesktopReleases[row.version]}:{}),...(row.platform==='darwin'&&macDesktopReleases[row.version]?{desktopRelease:macDesktopReleases[row.version]}:{}),...(row.platform==='win32'||row.channel==='next'?{windowsExecution}:{}),...(row.platform==='linux'&&row.execution==='lifecycle'&&linuxHostLayer?{linuxHostLayer:{image:linuxHostLayer.image,volume:linuxHostLayer.volume,volumeIdentity:linuxHostLayer.volumeIdentity,host:linuxHostLayer.hosts[row.version]}}:{}),budget:caseBudget(row,budget),candidate:identity.sha256,version:candidateVersion,definition,files,environment:row.execution==='mobile'?mobileIdentity[row.channel??'go-ssh']:row.execution==='remote'?{resources,maps,remoteIdentity,node:process.version}:{resources,maps,windowsJobs,linuxJobs,darwinJobs,linuxStorage,node:process.version}};
++ if(row.execution==='sshfs')inputs.sshfs={...sshfsExecution,hostLayer:linuxHostLayer};
 + const {candidate,...behavior}=inputs;
 + return {fingerprint:createHash('sha256').update(JSON.stringify(inputs)).digest('hex'),behaviorFingerprint:createHash('sha256').update(JSON.stringify(behavior)).digest('hex')};
 +}
@@ -871,18 +885,18 @@ diff --git a/run.mjs b/run.mjs
 +const caseBehaviorFingerprints=Object.fromEntries(caseIdentities.map(([id,value])=>[id,value.behaviorFingerprint]));
 +const coldLoadFrom=option('cold-load-from')?resolve(option('cold-load-from')):undefined,shadow=args.includes('--shadow-inherit');
 +const coldLoadIdentity=coldLoadFrom?hash(join(coldLoadFrom,'Report.json')):undefined;
-+const fingerprint=createHash('sha256').update(JSON.stringify({candidate:identity,selected,selectionScope,resources,maps,windowsJobs,linuxJobs,darwinJobs,linuxStorage,linuxHostLayer,sourceHashes,mobileIdentity,remoteIdentity,performanceInputs,browserInputs,budget,sourceEvidence,browserEvidence,upstreamEvidence,componentsEvidence,queueEvidence,windowsExecution,interruptAfter,coldLoadIdentity,shadow})).digest('hex');
-@@ -268 +330 @@
++const fingerprint=createHash('sha256').update(JSON.stringify({candidate:identity,selected,selectionScope,resources,maps,windowsJobs,linuxJobs,darwinJobs,linuxStorage,linuxHostLayer,sourceHashes,mobileIdentity,remoteIdentity,sshfsExecution,performanceInputs,browserInputs,budget,sourceEvidence,browserEvidence,upstreamEvidence,componentsEvidence,queueEvidence,windowsExecution,interruptAfter,coldLoadIdentity,shadow})).digest('hex');
+@@ -268 +340 @@
 - if(unavailable.includes(row))return {...row,status:'blocked',reason:row.reason??'Requires a separate graphical desktop'};
 + if(unavailable.includes(row))return {...row,status:'blocked',reason:row.reason??(row.execution==='performance'?'Requires the canonical macOS ARM64 Web host':'Requires a separate graphical desktop')};
-@@ -272 +334,2 @@
+@@ -272 +344,2 @@
 - const directory=claim&&existsSync(claim)?read(claim).output:batch?.directory;
 + const assigned=active?readShared(join(batch.directory,'Lanes.json'))?.[row.id]:undefined;
 + const directory=claim&&existsSync(claim)?read(claim).output:assigned??batch?.directory;
-@@ -276 +339 @@
+@@ -276 +349 @@
 - if(existsSync(file)){const receipt=read(file);return {...row,...receipt,status:receipt.passed?'passed':'failed'}}
 + if(existsSync(file)){const receipt=read(file);return {...row,...receipt,status:receipt.passed?'passed':receipt.blocked?'blocked':'failed'}}
-@@ -282,17 +344,0 @@
+@@ -282,17 +354,0 @@
 -function inheritPassed(){
 - for(const previousOutput of list('inherit-from')){
 -  const path=resolve(previousOutput);assert(path!==output,'Cannot inherit the current output');
@@ -900,40 +914,40 @@ diff --git a/run.mjs b/run.mjs
 -  }
 - }
 -}
-@@ -305,0 +352,2 @@
+@@ -305,0 +362,2 @@
 +}else if(mode==='plan'&&args.includes('--compact')){
 + console.log(JSON.stringify({candidate:identity.sha256,selectionScope:selectionScope??{name:'all'},selected:selected.length,runnable:cases.length,blocked:unavailable.length,platforms:summarize(selected.map(row=>({status:row.platform}))),source:workflow.source.status}));
-@@ -307 +355 @@
+@@ -307 +365 @@
 - console.log(JSON.stringify({entry:import.meta.filename,candidate:identity,fingerprint,output,budget,workflow,windowsExecution,linuxJobs,darwinJobs,windowsJobs,linuxHostLayer,mobileFixedHosts,mobileDeviceAdmission,mobileAndroid,counts:summarize(selected.map(row=>({...row,status:unavailable.includes(row)?'blocked':'runnable'}))),cases:selected,resources,scope:'Historical evidence retains its original candidate; it is never a current-candidate pass.'},null,2));
 + console.log(JSON.stringify({selectionScope,entry:import.meta.filename,candidate:identity,fingerprint,output,budget,workflow,windowsExecution,linuxJobs,darwinJobs,windowsJobs,linuxHostLayer,mobileFixedHosts,mobileDeviceAdmission,mobileAndroid,counts:summarize(selected.map(row=>({...row,status:unavailable.includes(row)?'blocked':'runnable'}))),cases:selected,resources,scope:'Historical evidence retains its original candidate; it is never a current-candidate pass.'},null,2));
-@@ -310,0 +359,3 @@
+@@ -310,0 +369,3 @@
 +}else if(mode==='run'&&prior?.state==='finished'&&!prior.executionComplete&&!retry.length&&!option('resume-condition')){
 + assert.equal(prior.fingerprint,fingerprint,'Inputs changed; use a new output directory and inherit intact evidence');
 + console.log(JSON.stringify(compactSummary(prior,reportFile)));process.exitCode=prior.outcome==='passed'?0:1;
-@@ -315,0 +367 @@
+@@ -315,0 +377 @@
 +  verifyReuseProof(receipt);
-@@ -317 +369 @@
+@@ -317 +379 @@
 - console.log(JSON.stringify(prior,null,2));process.exitCode=prior.complete?0:1;
 + console.log(JSON.stringify(compactSummary(prior,reportFile)));process.exitCode=prior.outcome==='passed'?0:1;
-@@ -323 +375 @@
+@@ -323 +385 @@
 - else save(join(output,'Inputs.json'),{fingerprint,caseFingerprints,cases:selected,candidate:identity});
-+ else save(join(output,'Inputs.json'),{fingerprint,caseFingerprints,caseBehaviorFingerprints,cases:selected,candidate:identity,browserInputs});
-@@ -325,0 +378,2 @@
++ else save(join(output,'Inputs.json'),{fingerprint,caseFingerprints,caseBehaviorFingerprints,cases:selected,candidate:identity,browserInputs,sshfsExecution});
+@@ -325,0 +388,2 @@
 + const condition=option('resume-condition')?hash(resolve(option('resume-condition'))):undefined;
 + if(condition&&prior)assert.notEqual(condition,prior.resumeCondition,'Resume condition has not changed; inspect the previous blocker');
-@@ -327 +381 @@
+@@ -327 +391 @@
 - const report={workflow,executionContext:{budget,linuxJobs,darwinJobs,windowsJobs,linuxStorage,windowsExecution,linuxHostLayer,mobileFixedHosts,mobileDeviceAdmission,mobileAndroid},reportVersion:sourceHashes['reports.mjs'],activeAttempt:{id:attemptRecord.id,evidence:attemptRecord.evidence},attempts:attemptRecord.previous,fingerprint,caseFingerprints,mode,candidate:identity,startedAt:new Date().toISOString(),environment:[],rows:[],cleanup:[],complete:false,executionComplete:false,scope:'Selected requirements; blocked historical scenarios remain visible and are not passes.'};
 + const report={selectionScope,resumeCondition:condition,workflow,executionContext:{budget,linuxJobs,darwinJobs,windowsJobs,linuxStorage,windowsExecution,linuxHostLayer,browserInputs,mobileFixedHosts,mobileDeviceAdmission,mobileAndroid},reportVersion:sourceHashes['reports.mjs'],activeAttempt:{id:attemptRecord.id,evidence:attemptRecord.evidence},attempts:attemptRecord.previous,fingerprint,caseFingerprints,caseBehaviorFingerprints,mode,candidate:identity,startedAt:new Date().toISOString(),environment:[],rows:[],cleanup:[],complete:false,executionComplete:false,scope:'Selected requirements; blocked historical scenarios remain visible and are not passes.'};
-@@ -352 +406,4 @@
+@@ -352 +416,4 @@
 -  if(mode==='run')inheritPassed();
 +  if(mode==='run')report.reuseDecisions=inheritPassed({output,cases,identity,caseFingerprints,caseBehaviorFingerprints,receiptFor,save,sourceEvidence,coldLoadFrom,shadow,caseIdentity,attemptId:attemptRecord.id,previousOutputs:list('inherit-from'),coldCase:row=>{
 +   const found=catalog.find(value=>value.id==='linux-web-'+row.version&&value.driver==='drivers/web-unix.mjs'&&value.group==='lifecycle');
 +   return found?{...found,dependsOn:[...(found.dependsOn??[]),...(found.sessionPrerequisites??[])]}:undefined;
 +  }});
-@@ -369 +426 @@
+@@ -369 +436 @@
 -   const pending=pendingCases(cases.filter(row=>laneFor(row)===lane),{retry,receiptFor,read});
 +   const pending=pendingCases(cases.filter(row=>laneFor(row)===lane),{retry,receiptFor,read,sharedMobileChannels:sharedMobile.map(task=>task.transport)});
-@@ -383,0 +441,7 @@
+@@ -383,0 +451,7 @@
 +  function checkProof(row) {
 +   if(row.queueRequirements)return queueRequirementEvidence(queueEvidence,sourceEvidence,identity);
 +   if(row.componentsRequirements)return componentRequirementEvidence(componentsEvidence,sourceEvidence,identity);
@@ -941,7 +955,7 @@ diff --git a/run.mjs b/run.mjs
 +   if(row.browserRequirements)return browserRequirementEvidence(row.browserRequirements,browserEvidence);
 +   return sourceRequirementEvidence(row,sourceEvidence);
 +  }
-@@ -384,0 +449,9 @@
+@@ -384,0 +459,9 @@
 +   checks:({directory,cases,report})=>{
 +    report.environment.push({platform:'checks',passed:true,scope:'Verified candidate-bound check receipts; no runtime started'});
 +    for(const row of cases){
@@ -951,34 +965,43 @@ diff --git a/run.mjs b/run.mjs
 +    }
 +    report.cleanup.push({platform:'checks',passed:true,scope:'No host or browser resources acquired'});
 +   },
-@@ -386,2 +459,3 @@
+@@ -386,2 +469,12 @@
 -   remote:({directory,cases,report,check})=>mode==='probe'?report.environment.push({platform:'remote',...check}):scheduler.run('remote',{memory:2,cpu:1},()=>remote(directory,cases,report)),
 -   win32:({directory,cases,report,persist},{taskIds,executeTask})=>runWindows({root,resources,suite,candidate,candidateVersion,fingerprint,mode,read,save,hash,stopped:()=>cancelled,persist,windowsJobs,scheduler,session:sessionFor('win32'),prepareWindows:taskIds.includes('windows/prepare')?operation=>executeTask('windows/prepare',operation):operation=>operation()},directory,cases,report),
 +   performance:({directory,cases,report})=>leaseHosts('darwin',cases.map(row=>row.version),()=>unixWorker('darwin',directory,cases,report)),
++   sshfs:({directory,cases,report,check})=>{
++    assert(!sshfsExecution.unavailable,sshfsExecution.unavailable);
++    if(mode==='probe'){report.environment.push({platform:'linux',...check});return;}
++    const [row]=cases;
++    assert.equal(cases.length,1);
++    return leaseHosts('linux',[row.version],()=>scheduler.run('sshfs',{memory:2,cpu:1},()=>runSshfs({
++     root,project,resources,fixed:linuxHostLayer,inputs:sshfsExecution.inputs,identity,command,save,output:directory,row,report,
++    })));
++   },
 +   remote:({directory,cases,report,check})=>mode==='probe'?report.environment.push({platform:'remote',...check}):leaseHosts('darwin',cases.map(row=>row.version).filter(Boolean),()=>scheduler.run('remote',{memory:2,cpu:1},()=>remote(directory,cases,report))),
 +   win32:({directory,cases,report,persist},{taskIds,executeTask})=>leaseHosts('win32',cases.map(row=>row.version),()=>runWindows({root,windowsDesktopReleases,resources,suite,candidate,candidateVersion,fingerprint,mode,read,save,hash,stopped:()=>cancelled,persist,windowsJobs,scheduler,session:sessionFor('win32'),prepareWindows:taskIds.includes('windows/prepare')?operation=>executeTask('windows/prepare',operation):operation=>operation()},directory,cases,report)),
-@@ -391 +465 @@
+@@ -391 +484 @@
 -    return runMobile({root,output,identity,resources,aaWeb,webInputs,nextPayload,apkSha256,mobileFixedHosts,read,save,command,scheduler,session:sessionFor('mobile'),isolatedWindows,parallelWindows,attemptId:attemptRecord.id,executeTask,stopped:()=>cancelled},{out:directory,selected:cases,report,persist});
 +    return runMobile({root,output,identity,resources,aaWeb,webInputs,nextPayload,apkSha256,mobileFixedHosts,read,save,command,scheduler,session:sessionFor('mobile'),isolatedWindows,parallelWindows,attemptId:attemptRecord.id,executeTask,leaseHosts,interruptAfter,bridgeIdentity:createHash('sha256').update(JSON.stringify(channelInputs.aa??null)).digest('hex'),stopped:()=>cancelled},{out:directory,selected:cases,report,persist});
-@@ -396 +470 @@
+@@ -396 +489 @@
 -   return runBatch({lane,chosen,attemptRecord,mode,output,identity,caseFingerprints,retry,receiptFor,read,save,hash,stopped:()=>cancelled},{
 +   return runBatch({lane,chosen,attemptRecord,mode,output,identity,caseFingerprints,caseBehaviorFingerprints,sharedMobileChannels:sharedMobile.map(task=>task.transport),retry,receiptFor,read,save,hash,stopped:()=>cancelled},{
-@@ -402 +476 @@
+@@ -402 +495 @@
 -  };let result;try{result=await (lane==='mobile'?perform():executeTask(lane,perform));return result;}catch(error){const blocked={environment:[{platform:lane,passed:false,reason:error.message}],rows:[],cleanup:[{platform:lane,passed:true,notStarted:true}]};const out=join(output,lane);mkdirSync(out,{recursive:true});save(join(out,'Platform-report.json'),blocked);report.environment.push(...blocked.environment);report.cleanup.push(...blocked.cleanup);}finally{
 +  };let result;try{result=await (lane==='mobile'?perform():executeTask(lane,perform));return result;}catch(error){const blocked={environment:[{platform:lane,passed:false,reason:error.message}],rows:[],cleanup:[{platform:lane,passed:false,reason:'Lane failed; inspect the retained host lease and owned resources'}]};const out=join(output,lane);mkdirSync(out,{recursive:true});save(join(out,'Platform-report.json'),blocked);report.environment.push(...blocked.environment);report.cleanup.push(...blocked.cleanup);}finally{
-@@ -422,2 +496,2 @@
+@@ -422,2 +515,2 @@
 -  finishAttempt(report,attemptRecord);delete report.activeAttempt;save(reportFile,report);
 -  console.log(JSON.stringify({output,status:report.status,counts:report.counts,durationMs:report.durationMs,complete:report.complete,executionComplete:report.executionComplete,problems:[...report.environment,...report.cleanup].filter(row=>!row.passed)},null,2));process.exitCode=report.complete?0:1;
 +  finishAttempt(report,attemptRecord);delete report.activeAttempt;Object.assign(report,runOutcome(report));save(reportFile,report);
 +  console.log(JSON.stringify(compactSummary(report,reportFile)));process.exitCode=(mode==='probe'?report.executionComplete:report.outcome==='passed')?0:1;
-@@ -431,0 +506,2 @@
+@@ -431,0 +525,2 @@
 +  const release=macDesktopReleases[row.version];
 +  const desktop=release?prepareDesktopHost(root,release):undefined;
-@@ -433 +509,2 @@
+@@ -433 +528,2 @@
 -  const exit=await command([process.execPath,join(root,row.driver),row.version],root,{SC_ROOT:root,SC_PRODUCT:resources.product,SC_OUTPUT:task,SC_PACKAGE:candidate,SC_PACKAGE_VERSION:candidateVersion},join(out,row.id+'.log'));
 +  const exit=await command([process.execPath,join(root,row.driver),row.version],root,{SC_ROOT:root,SC_PRODUCT:resources.product,SC_OUTPUT:task,SC_PACKAGE:candidate,SC_PACKAGE_VERSION:candidateVersion,...(desktop?{SC_DESKTOP_HOST:JSON.stringify(desktop)}:{})},join(out,row.id+'.log'));
 +  if(desktop)checkReleased(desktop.directory);
-@@ -436,2 +513,15 @@
+@@ -436,2 +532,15 @@
 -  save(join(out,row.id+'.json'),receipt);report.rows.push(receipt);report.cleanup.push({platform:'darwin',group:'remote',passed:result?.containerRemoved===true&&result?.hostExits?.every(value=>value.code===0),evidence});
 -  if(receipt.passed)await command([process.execPath,join(root,'cleanup-success.mjs'),task],root,{});
 +  const server=result?.sshServerCleanup;
@@ -996,7 +1019,7 @@ diff --git a/run.mjs b/run.mjs
 +  }
 +  save(join(out,row.id+'.json'),receipt);report.rows.push(receipt);report.cleanup.push(cleanup);
 +  assert(cleanup.passed,receipt.reason);
-@@ -441,10 +531,11 @@
+@@ -441,10 +550,11 @@
 - const jobs=platform==='linux'?linuxJobs:selected.every(row=>row.channel==='web')?darwinJobs:1;
 - if(mode==='run'&&jobs>1&&selected.length>1&&!selected.some(row=>row.dependsOn?.length)){
 -  const queue=join(out,'claims');mkdirSync(queue,{recursive:true});
@@ -1018,15 +1041,15 @@ diff --git a/run.mjs b/run.mjs
 +  return leaseHosts(platform,rows.map(row=>row.version),()=>unixWorker(platform,directory,rows,report,undefined,ports[index]));
 + }));
 + const failure=settled.find(result=>result.status==='rejected');if(failure)throw failure.reason;
-@@ -460,0 +552 @@
+@@ -460,0 +571 @@
 + assert(!existsSync(join(out,'Storage.json'))||read(join(out,'Storage.json')).status!=='retained-export-failed','Inspect retained Linux storage before replay');
-@@ -465,2 +557,3 @@
+@@ -465,2 +576,3 @@
 - save(join(out,'Jobs.json'),{platform,queue,port,hosts,hostManifests,mode,candidate,candidateVersion,cases:selected,allowForeground,product:resources.product,cancelFile:join(output,'Cancel.request'),webNodeOverrides:resources.webNodeOverrides?.[platform]});
 - const worker=join(root,'worker.mjs');let volume,container;let argv=[process.execPath,worker,root,out];
 + save(join(out,'Jobs.json'),{platform,queue,port,hosts,hostManifests,desktopReleases:platform==='darwin'?macDesktopReleases:undefined,mode,candidate,candidateVersion,cases:selected,allowForeground,product:resources.product,cancelFile:join(output,'Cancel.request'),webNodeOverrides:resources.webNodeOverrides?.[platform]});
 + const worker=join(root,'worker.mjs');let pool,work;
 + let argv=[process.execPath,worker,root,out];
-@@ -468,13 +561,5 @@
+@@ -468,13 +580,5 @@
 -  assert.equal(execFileSync(resources.docker,['image','inspect',image,'--format','{{.Id}}'],{encoding:'utf8'}).trim(),image);
 -  const storage=queue?['--mount',`type=bind,source=${queue},target=${queue}`]:[];
 -  if(fixed?.kind==='volume')storage.push('--mount',`type=volume,source=${fixed.volume},target=/dsh-acceptance-hosts,readonly`);
@@ -1045,16 +1068,16 @@ diff --git a/run.mjs b/run.mjs
 +  work='/acceptance-work/'+createHash('sha256').update(out).digest('hex').slice(0,24);
 +  argv=[resources.docker,'exec','--env','SC_WORK_ROOT='+work,pool.name,'node',worker,root,out];
 +  save(join(out,'Storage.json'),{...pool,work,output:out,status:'reused-persistent-environment'});
-@@ -482 +566,0 @@
+@@ -482 +585,0 @@
 - if(volume)save(join(out,'Storage.json'),{volume,container,output:out,status:'running'});
-@@ -484 +567,0 @@
+@@ -484 +586,0 @@
 - if(volume)save(join(out,'Storage.json'),{volume,container,output:out,status:'awaiting-export'});
-@@ -486 +569,3 @@
+@@ -486 +588,3 @@
 - if(volume)try{exportVolume({root,resources,save,volume,container,out,selected,rows:r.rows})}catch(error){report.cleanup.push({platform,passed:false,reason:'Inspect retained Linux storage: '+join(out,'Storage.json')});throw error}
 + if(pool){
 +  exportPoolEvidence({pool,work,out,rows:r.rows,save,copy:([,source,staging])=>copyContainerEvidence({root,resources,source,staging})});
 + }
-@@ -490 +575,3 @@
+@@ -490 +594,3 @@
 - report.cleanup.push({platform,passed:(exit.code===0||interrupted||completedWithFailedCase)&&!exit.signal,interrupted,exit});
 + const cleaned=(exit.code===0||interrupted||completedWithFailedCase)&&!exit.signal&&!r.rows.some(row=>row.cleanupError);
 + report.cleanup.push({platform,passed:cleaned,interrupted,exit});
@@ -1806,13 +1829,16 @@ diff --git a/workflow.mjs b/workflow.mjs
 +    if (name === 'desktop-directory-windows.mjs' || name.startsWith('drivers/windows-directory')) return row.driver === 'desktop-directory-windows.mjs';
 +    if (name.startsWith('drivers/workbench-performance')) return row.execution === 'performance';
 +    if (name === 'failure-explain.mjs') return false; // Explicit read-only mode; never used for dispatch or receipt selection.
-@@ -114,0 +158,3 @@
+@@ -115 +158,4 @@
+-    if (name === 'linux-host-image.mjs') return (row.execution === 'lifecycle' && row.platform === 'linux') || (row.execution === 'mobile' && row.channel !== 'next');
 +    if (name === 'queue-evidence.mjs') return !!row.queueRequirements;
 +    if (name === 'upstream-evidence.mjs') return !!row.upstreamRequirements;
 +    if (['component-evidence.mjs','component-inventory.py','component-sources.json'].includes(name)) return !!row.componentsRequirements;
-@@ -117 +163,12 @@
++    if (name === 'linux-host-image.mjs') return row.execution === 'sshfs' || (row.execution === 'lifecycle' && row.platform === 'linux') || (row.execution === 'mobile' && row.channel !== 'next');
+@@ -117 +163,13 @@
 -    if (row.execution === 'remote') return name.startsWith('remote/') || name === 'cleanup-success.mjs';
-+    if (row.execution === 'remote') return name.startsWith('remote/') || ['cleanup-success.mjs','desktop-host.mjs','desktop-package.mjs'].includes(name);
++    if (row.execution === 'sshfs') return ['remote/ssh.mjs','remote/fixture.mjs','remote/sshfs-runtime.mjs','remote/sshfs-dispatch.mjs','cleanup-success.mjs','linux-host-image.mjs','desktop-host.mjs','remote/server-pool.mjs'].includes(name);
++    if (row.execution === 'remote') return (name.startsWith('remote/') && !name.startsWith('remote/sshfs-')) || ['cleanup-success.mjs','desktop-host.mjs','desktop-package.mjs'].includes(name);
 +    if (row.execution === 'lifecycle') {
 +      if (name === row.driver) return true;
 +      const ui = uiDependencies.get(row.driver);
@@ -1824,7 +1850,7 @@ diff --git a/workflow.mjs b/workflow.mjs
 +      if (name === 'worker.mjs' || name === 'lifecycle-fixture.mjs') return row.platform !== 'win32';
 +      if (name === 'linux-pool.mjs' || name === 'export-volume.py') return row.platform === 'linux';
 +    }
-@@ -130,0 +188,16 @@
+@@ -130,0 +189,16 @@
 +
 +/** Reuse candidate-bound, hash-verified source results without dispatching a host. */
 +export function sourceRequirementEvidence(row, source) {
@@ -1899,7 +1925,7 @@ diff --git a/catalog.mjs b/catalog.mjs
 + const current=suite.cases.filter(row=>!isRetired(row)).map(row=>({...row,group:row.group??'lifecycle',execution:row.execution??'lifecycle',history:[]}));
 @@ -5,0 +55 @@
 +  if(isRetired(original))continue;
-@@ -12,0 +63,39 @@
+@@ -12,0 +63,42 @@
 +  if(original.group==='settings' && ['darwin','linux'].includes(original.platform) && suite.versions.includes(original.version)){
 +   historical.push({id:original.id,group:'settings',platform:original.platform,version:original.version,channel:'web',execution:'lifecycle',driver:'drivers/settings-unix.mjs',history:[history]});
 +   continue;
@@ -1908,6 +1934,9 @@ diff --git a/catalog.mjs b/catalog.mjs
 +   for(const desktop of current.filter(row=>['darwin','win32'].includes(row.platform)&&row.channel?.startsWith('desktop-'))) historical.push({...desktop,id:desktop.id+'-appearance',group:'native-ui',driver:'desktop-appearance.mjs',history:[],parentRequirement:original.id,completionCriteria:'在官方原生窗口操作中英文明暗主题，关闭重开及冷重启后状态正确，正常退出；仅覆盖该登记平台/版本'});
 +   for(const desktop of current.filter(row=>row.platform==='darwin'&&row.channel?.startsWith('desktop-'))) historical.push({...desktop,id:desktop.id+'-directory',group:'native-ui',driver:'desktop-directory.mjs',history:[],parentRequirement:original.id,completionCriteria:'通过真实macOS目录选择框取消/选择中文空格目录，重复选择不新增条目，冷重启保存、移除恢复与正常退出；要求已有辅助功能权限'});
 +   for(const desktop of current.filter(row=>row.platform==='win32'&&row.channel?.startsWith('desktop-'))) historical.push({...desktop,id:desktop.id+'-directory',group:'native-ui',driver:'desktop-directory-windows.mjs',history:[],parentRequirement:original.id,completionCriteria:'通过官方 Windows Desktop 原生文件夹选择框取消/选择中文空格目录，重复选择不新增条目，冷重启保存、移除恢复与正常退出'});
++  }
++  if(original.id==='main-full-20261125--remote-ssh' && suite.versions.includes('0.2.2-rc.5')){
++   historical.push({id:'linux-sshfs-rc5',parentRequirement:original.id,group:'remote',platform:'linux',version:'0.2.2-rc.5',channel:'sshfs',execution:'sshfs',driver:'remote/ssh.mjs',history:[],completionCriteria:'真实 SSHFS/FUSE 挂载、断连与恢复、卸载后远端写入、重挂后原生回读，以及宿主和挂载的正常收尾'});
 +  }
 +  if(original.id==='main-full-20261125--workflows' && suite.versions.includes('0.2.2-rc.5')){
 +   historical.push({id:original.id,group:'workflows',platform:'darwin',version:'0.2.2-rc.5',channel:'web',execution:'lifecycle',driver:'drivers/workflows-unix.mjs',browser:true,history:[history]});
@@ -2260,68 +2289,175 @@ diff --git a/remote/ssh.mjs b/remote/ssh.mjs
 +import {driverHost} from '../desktop-host.mjs';
 @@ -13,0 +15 @@
 +import {acquireSshServer} from './server-pool.mjs';
-@@ -18 +20,2 @@
+@@ -18 +20,8 @@
 -const task=process.env.SC_OUTPUT,home=join(task,'home'),profile=join(home,'profiles/web'),host=hosts[version],req=createRequire(join(host,'package.json'));
 +const resources=JSON.parse(await readFile(join(root,'Resources.json'),'utf8'));
-+const task=process.env.SC_OUTPUT,home=join(task,'home'),profile=join(home,'profiles/web'),runtime=driverHost(hosts[version]),host=runtime.path;
-@@ -22 +25 @@
++const sshfs = process.env.SC_SSHFS;
++if (sshfs) assert.equal(process.platform, 'linux');
++const task=process.env.SC_OUTPUT,home=join(task,'home'),profile=join(home,'profiles/web'),runtime=driverHost(sshfs ? process.env.SC_HOST : hosts[version]),host=runtime.path;
++if (sshfs) {
++ assert.equal(createHash('sha256').update(await readFile(join(host,'package.json'))).digest('hex'),process.env.SC_HOST_MANIFEST,'Canonical Linux host manifest changed');
++ assert(runtime.resolve('@deepseek-ai/dsh/lib/bin.js').startsWith(host + '/'),'Linux CLI resolved outside the canonical host');
++}
+@@ -19,0 +29 @@
++let mount;
+@@ -22 +32 @@
 -const resolvedVersions=['dsh-session','dsh-llm'].map(name=>req(req.resolve('@deepseek-ai/'+name+'/package.json')).version);
 +const resolvedVersions=runtime.versions;
-@@ -26 +29 @@
+@@ -26 +36 @@
 -const result={version,resolvedVersions,platform:process.platform,arch:process.arch,node:process.version,packageVersion:process.env.SC_PACKAGE_VERSION,archiveSha256:createHash('sha256').update(await readFile(archive)).digest('hex'),checks:[],issues:[],errors:[]};let child,nativeApi,boot=0,containerId;const containerName='sc-main-network-'+process.pid;
 +const result={version,resolvedVersions,platform:process.platform,arch:process.arch,node:process.version,packageVersion:process.env.SC_PACKAGE_VERSION,host:{path:host,desktop:runtime.desktop},archiveSha256:createHash('sha256').update(await readFile(archive)).digest('hex'),checks:[],issues:[],errors:[]};let child,nativeApi,boot=0,server;
-@@ -43,2 +46,2 @@
+@@ -41,0 +52 @@
++ if (sshfs) result.hostLaunchAttempted = true;
+@@ -43,2 +54,2 @@
 - const env={...process.env,DSH_HOME:home,DSH_DESKTOP_NEXT_HOME:home,DSH_AGENTS_HOME:join(task,'agents'),NODE_PATH:join(host,'node_modules'),SSH_CONNECTION:'127.0.0.1 1 127.0.0.1 2'};delete env.ELECTRON_RUN_AS_NODE;
 - child=spawn(process.execPath,[req.resolve('@deepseek-ai/dsh/lib/bin.js'),'--profile','web','--no-open','--port','26484'],{cwd:task,env,detached:true,stdio:['ignore',log.fd,log.fd]});await log.close();
 + const env={...process.env,DSH_HOME:home,DSH_DESKTOP_NEXT_HOME:home,DSH_AGENTS_HOME:join(task,'agents'),NODE_PATH:join(host,'node_modules'),SSH_CONNECTION:'127.0.0.1 1 127.0.0.1 2'};delete env.ELECTRON_RUN_AS_NODE;Object.assign(env,runtime.cliEnvironment);
 + child=spawn(runtime.runtime,[runtime.resolve('@deepseek-ai/dsh/lib/bin.js'),'--profile','web','--no-open','--port','26484'],{cwd:task,env,detached:true,stdio:['ignore',log.fd,log.fd]});await log.close();
-@@ -56 +59 @@
+@@ -56 +67 @@
 - const data=await response.json();assert(data.result?.ok,'RPC failed: '+method);return data.result.value;
 + assert.equal(response.status,200,'RPC HTTP '+method);const data=await response.json();assert(data.result?.ok,'RPC failed: '+method);return data.result.value;
-@@ -62 +65 @@
+@@ -62 +73 @@
 - for(const name of await readdir(join(host,'node_modules'))){
 + if(!runtime.desktop)for(const name of await readdir(join(host,'node_modules'))){
-@@ -70 +73 @@
+@@ -70 +81 @@
 - const cli=req.resolve('@deepseek-ai/dsh/lib/bin.js');
 + const cli=runtime.resolve('@deepseek-ai/dsh/lib/bin.js');
-@@ -72,2 +75,2 @@
+@@ -72,2 +83,2 @@
 - const install=await timer.measure('install',()=>run(process.execPath,[cli,'plugin','--profile','web','add','--offline',archive],{cwd:task,env:{...process.env,DSH_HOME:home,CI:'1'},timeout:90000,maxBuffer:2e6}));await writeFile(join(task,'Install.log'),install.stdout+'\n'+install.stderr);
 - const fixture=join(profile,'Fixture.mjs');await writeFile(fixture,(await readFile(join(root,'remote/fixture.mjs'),'utf8')).replaceAll('@@EVENTS@@',pathToFileURL(join(root,'events.mjs')).href).replaceAll('@@LLM@@',process.env.SC_LLM||pathToFileURL(req.resolve('@deepseek-ai/dsh-llm')).href).replaceAll('@@SCOPE@@',pathToFileURL(req.resolve('@deepseek-ai/dsh-scope')).href).replaceAll('@@TOOLS@@',pathToFileURL(req.resolve('@deepseek-ai/dsh-tools')).href).replaceAll('@@TASK@@',task.replaceAll('\\','/')))
 + const install=await timer.measure('install',()=>run(runtime.runtime,[cli,'plugin','--profile','web','add','--offline',archive],{cwd:task,env:{...process.env,...runtime.cliEnvironment,DSH_HOME:home,CI:'1'},timeout:90000,maxBuffer:2e6}));await writeFile(join(task,'Install.log'),install.stdout+'\n'+install.stderr);
 + const fixture=join(profile,'Fixture.mjs');await writeFile(fixture,(await readFile(join(root,'remote/fixture.mjs'),'utf8')).replaceAll('/fixture/ServerOnly.txt','/sc-ssh-pool-fixture/ServerOnly.txt').replaceAll('@@EVENTS@@',pathToFileURL(join(root,'events.mjs')).href).replaceAll('@@LLM@@',process.env.SC_LLM||pathToFileURL(runtime.resolve('@deepseek-ai/dsh-llm')).href).replaceAll('@@SCOPE@@',pathToFileURL(runtime.resolve('@deepseek-ai/dsh-scope')).href).replaceAll('@@TOOLS@@',pathToFileURL(runtime.resolve('@deepseek-ai/dsh-tools')).href).replaceAll('@@TASK@@',task.replaceAll('\\','/')))
-@@ -79 +82 @@
+@@ -76,9 +87,22 @@
+- const esbuild=createRequire(join(product,'package.json'))('esbuild');
+- await mkdir(join(remoteInstalled,'lib'),{recursive:true});
+- for(const file of ['package.json','cordis.patch.yml','LICENSE'])await writeFile(join(remoteInstalled,file),await readFile(join(remoteSource,file)));
 - await esbuild.build({entryPoints:[join(remoteSource,'src/index.ts')],outfile:join(remoteInstalled,'lib/index.js'),bundle:true,platform:'node',target:'node24',format:'esm',packages:'external',metafile:true}).then(async build=>{
-+ await esbuild.build({entryPoints:[join(remoteSource,'src/index.ts')],outfile:join(remoteInstalled,'lib/index.js'),bundle:true,platform:'node',target:'node24',format:'esm',packages:'external',metafile:true,plugins:runtime.desktop?[{name:'use-bundled-host-dependencies',setup(build){build.onResolve({filter:/^(ws|yaml)$/},({path})=>({path:pathToFileURL(runtime.resolve(path)).href,external:true}));}}]:[]}).then(async build=>{
-@@ -84 +87 @@
+-  const files={};for(const path of Object.keys(build.metafile.inputs)){files[path]=createHash('sha256').update(await readFile(path)).digest('hex')}
+-  await writeFile(join(task,'RemoteSourceManifest.json'),JSON.stringify({sourceArchiveSha256:createHash('sha256').update(await readFile(join(root,'../../../validation/dsh-super-code/remote-tools-20261114-x2SNgZ/Remote-plugin-source.tar.gz'))).digest('hex'),files},null,2));
+- });
+- await writeFile(join(remoteInstalled,'lib/ssh-askpass.cjs'),await readFile(join(remoteSource,'src/ssh-askpass.cjs')),{mode:0o700});
 - for(const dependency of ['ws','yaml'])assert.ok(existsSync(join(profile,'node_modules',dependency)),dependency+' not available from the actual host');
++ if (sshfs) {
++   const bundle = process.env.SC_SSHFS_REMOTE_BUNDLE;
++   const files = {};
++   await mkdir(join(remoteInstalled, 'lib'), {recursive: true});
++   for (const name of ['package.json', 'cordis.patch.yml', 'LICENSE', 'lib/index.js', 'lib/ssh-askpass.cjs']) {
++     const source = join(bundle, name);
++     const contents = await readFile(source);
++     files[name] = createHash('sha256').update(contents).digest('hex');
++     await writeFile(join(remoteInstalled, name), contents, {mode: name.endsWith('.cjs') ? 0o700 : 0o644});
++   }
++   await writeFile(join(task, 'RemoteSourceManifest.json'), JSON.stringify({bundle, files}, null, 2));
++ } else {
++  const esbuild=createRequire(join(product,'package.json'))('esbuild');
++  await mkdir(join(remoteInstalled,'lib'),{recursive:true});
++  for(const file of ['package.json','cordis.patch.yml','LICENSE'])await writeFile(join(remoteInstalled,file),await readFile(join(remoteSource,file)));
++  await esbuild.build({entryPoints:[join(remoteSource,'src/index.ts')],outfile:join(remoteInstalled,'lib/index.js'),bundle:true,platform:'node',target:'node24',format:'esm',packages:'external',metafile:true,plugins:runtime.desktop?[{name:'use-bundled-host-dependencies',setup(build){build.onResolve({filter:/^(ws|yaml)$/},({path})=>({path:pathToFileURL(runtime.resolve(path)).href,external:true}));}}]:[]}).then(async build=>{
++   const files={};for(const path of Object.keys(build.metafile.inputs)){files[path]=createHash('sha256').update(await readFile(path)).digest('hex')}
++   await writeFile(join(task,'RemoteSourceManifest.json'),JSON.stringify({sourceArchiveSha256:createHash('sha256').update(await readFile(join(root,'../../../validation/dsh-super-code/remote-tools-20261114-x2SNgZ/Remote-plugin-source.tar.gz'))).digest('hex'),files},null,2));
++  });
++  await writeFile(join(remoteInstalled,'lib/ssh-askpass.cjs'),await readFile(join(remoteSource,'src/ssh-askpass.cjs')),{mode:0o700});
++ }
 + if(!runtime.desktop)for(const dependency of ['ws','yaml'])assert.ok(existsSync(join(profile,'node_modules',dependency)),dependency+' not available from the actual host');
-@@ -89,3 +92,2 @@
+@@ -89,3 +113,7 @@
 - await writeFile(join(ssh,'sshd_config'),['Port 22','ListenAddress 0.0.0.0','HostKey /fixture/ssh/server','AuthorizedKeysFile /root/.ssh/authorized_keys','PermitRootLogin prohibit-password','PasswordAuthentication no','KbdInteractiveAuthentication no','PubkeyAuthentication yes','UsePAM no','AllowTcpForwarding yes','X11Forwarding no','PrintMotd no','Subsystem sftp internal-sftp'].join('\n')+'\n');
 - const started=await run('docker',['run','--pull=never','-d','--name',containerName,'--entrypoint','/bin/sh','-p','127.0.0.1:56396:22','--mount','type=bind,src='+task+',dst=/fixture,readonly','--mount','type=bind,src='+shared+',dst=/srv/project',"sha256:8d55060f25ef880cfd09dd61941b7d807048b08e989a1550b214fed659f8c498",'-c','mkdir -p /run/sshd /root/.ssh; chmod 700 /root/.ssh; cp /fixture/ssh/client.pub /root/.ssh/authorized_keys; chmod 600 /root/.ssh/authorized_keys; exec /usr/sbin/sshd -D -e -f /fixture/ssh/sshd_config']);containerId=started.stdout.trim();
 - assert.match(containerId,/^[a-f0-9]{64}$/);
++ if (sshfs) {
++   const {startSshfsServer} = await import('./sshfs-runtime.mjs');
++   server = await startSshfsServer(task);
++ } else {
 + await writeFile(join(ssh,'sshd_config'),['Port 22','ListenAddress 0.0.0.0','HostKey /sc-ssh-pool-fixture/ssh/server','AuthorizedKeysFile /root/.ssh/authorized_keys','PermitRootLogin prohibit-password','PasswordAuthentication no','KbdInteractiveAuthentication no','PubkeyAuthentication yes','UsePAM no','AllowTcpForwarding yes','X11Forwarding no','PrintMotd no','Subsystem sftp internal-sftp'].join('\n')+'\n');
 + server=await acquireSshServer({root,task,resources});result.sshServer=server.receipt;
-@@ -93 +95 @@
++ }
+@@ -93 +121 @@
 - const target={kind:'ssh',host:'127.0.0.1',port:56396,user:'root',identityFile:join(ssh,'client'),remotePath:'/srv/project'};
 + const target={kind:'ssh',host:'127.0.0.1',port:56396,user:'root',identityFile:join(ssh,'client'),remotePath:'/srv/sc-ssh-pool-project'};
-@@ -97,2 +99,2 @@
+@@ -97,2 +125,11 @@
 - const container=JSON.parse((await run('docker',['inspect',containerId])).stdout)[0];
 - await writeFile(join(task,'Environment.json'),JSON.stringify({client:{platform:process.platform,arch:process.arch,node:process.version,harness:version},server:{image:container.Image,containerId,os:'Debian12',arch:'arm64'},remotePlugin:{version:'0.4.0',sourceBuild:true},fileSharing:'Docker bind; not SSHFS',packageSha256:result.archiveSha256},null,2));
-+ const container=JSON.parse((await server.docker(['inspect',server.receipt.containerId])).stdout)[0];
-+ await writeFile(join(task,'Environment.json'),JSON.stringify({client:{platform:process.platform,arch:process.arch,node:process.version,harness:version},server:{image:container.Image,containerId:container.Id,reused:server.receipt.reused,os:'Debian12',arch:'arm64'},remotePlugin:{version:'0.4.0',sourceBuild:true},fileSharing:'Docker bind; not SSHFS',packageSha256:result.archiveSha256},null,2));
-@@ -115 +117 @@
++ let serverIdentity = {os:'Debian12',arch:'arm64'};
++ if (sshfs) {
++   const {sshfsMount} = await import('./sshfs-runtime.mjs');
++   mount = await sshfsMount(task, sshfs, {...target, remotePath: shared});
++   await mount.mount();
++   assert.equal(await readFile(join(mount.path, 'input.txt'), 'utf8'), 'SERVER_INPUT_42\n');
++ } else {
++   const container=JSON.parse((await server.docker(['inspect',server.receipt.containerId])).stdout)[0];
++   serverIdentity = {...serverIdentity, image:container.Image, containerId:container.Id, reused:server.receipt.reused};
++ }
++ await writeFile(join(task,'Environment.json'),JSON.stringify({client:{platform:process.platform,arch:process.arch,node:process.version,harness:version},server:serverIdentity,remotePlugin:{version:'0.4.0',sourceBuild:true},fileSharing:sshfs?'SSHFS/FUSE':'Docker bind; not SSHFS',packageSha256:result.archiveSha256},null,2));
+@@ -106 +143 @@
+- const workspace=await remoteRpc('add',{target,mode:'light',localPath:shared,title:'隔离SSH项目'});await writeFile(join(task,'Workspace.json'),JSON.stringify(workspace,null,2));
++ const workspace=await remoteRpc('add',{target,mode:'light',localPath:mount?.path ?? shared,title:'隔离SSH项目'});await writeFile(join(task,'Workspace.json'),JSON.stringify(workspace,null,2));
+@@ -111 +148,23 @@
+-  for(let attempt=0;attempt<600;attempt++){const records=await events(id),end=records.findLast(e=>e.type==='turn/end');if(end?.data.reason?.kind==='error')throw Error(JSON.stringify(end));const done=records.findLast(e=>e.type==='assistant/message'&&JSON.stringify(e).includes('Remote complete: '+label));if(done&&end?.seq>done.seq)return records;await new Promise(r=>setTimeout(r,100))}throw Error('Turn timeout: '+label);
++  for (let attempt = 0; attempt < 600; attempt++) {
++   const records = await events(id);
++   const source = records.findLast(event => event.type === 'user/message'
++     && event.data.source?.kind === 'user'
++     && event.data.content?.some(block => block.type === 'text' && block.text === label));
++   if (source) {
++    const end = records.findLast(event => event.type === 'turn/end' && event.seq > source.seq);
++    const reason = end?.data.reason;
++    if (reason?.kind === 'error') {
++     const message = reason.error?.message ?? '';
++     if (mount && label === 'REMOTE_INTERRUPT' && message.includes(mount.path + '/') && /\bEIO\b/.test(message)) {
++      result.interruption = reason;
++      return records;
++     }
++     throw Error(JSON.stringify(end));
++    }
++    const done = records.findLast(event => event.type === 'assistant/message' && event.seq > source.seq
++      && JSON.stringify(event).includes('Remote complete: ' + label));
++    if (done && end?.seq > done.seq) return records;
++   }
++   await new Promise(resolve => setTimeout(resolve, 100));
++  }
++  throw Error('Turn timeout: ' + label);
+@@ -115,2 +174,2 @@
 - const first=await prompt(remoteId,'REMOTE_START');assert.match(JSON.stringify(first),/ISOLATED_SSH_SERVER/);assert.match(JSON.stringify(first),/Linux/);assert.match(JSON.stringify(first),/\/srv\/project/);
+- assert.equal(await readFile(join(shared,'answer.txt'),'utf8'),'42\n');assert.equal(await readFile(join(shared,'writes.log'),'utf8'),'REMOTE_START\n');assert.equal(existsSync('/tmp/dsh-sc-remote-r16-server-only.txt'),false);assert.equal((await sshRun('cat /tmp/dsh-sc-remote-r16-server-only.txt')).stdout,'42\n');
 + const first=await prompt(remoteId,'REMOTE_START');assert.match(JSON.stringify(first),/ISOLATED_SSH_SERVER/);assert.match(JSON.stringify(first),/Linux/);const remoteRealPath=(await sshRun('cd /srv/sc-ssh-pool-project && pwd -P')).stdout.trim();assert(JSON.stringify(first).includes(remoteRealPath),'Tool output must match the independently queried server directory');result.remoteRealPath=remoteRealPath;
-@@ -126 +128 @@
++ assert.equal(await readFile(join(shared,'answer.txt'),'utf8'),'42\n');assert.equal(await readFile(join(shared,'writes.log'),'utf8'),'REMOTE_START\n');if (!sshfs) assert.equal(existsSync('/tmp/dsh-sc-remote-r16-server-only.txt'),false);assert.equal((await sshRun('cat /tmp/dsh-sc-remote-r16-server-only.txt')).stdout,'42\n');
+@@ -119,2 +178,2 @@
+- result.checks.push('Complete DSH uses the unmodified third-party guard and real SSH; remote tools, task create/read, method and durable memory work, server-only file exists exclusively on Linux');
+- const localFirst=await prompt(localId,'LOCAL');assert.match(JSON.stringify(localFirst),/Darwin/);assert.ok((await calls()).find(c=>c.label==='LOCAL').tools.includes('run_code'));assert.equal(existsSync(join(local,'answer.txt')),false);result.checks.push('Simultaneous local session keeps PTC and executes on macOS; remote session does not change local tool selection');
++ result.checks.push('Complete DSH uses the unmodified third-party guard and real SSH; remote tools, task create/read, method and durable memory work, server file is independently verified over SSH');
++ const localFirst=await prompt(localId,'LOCAL');assert.match(JSON.stringify(localFirst),sshfs ? /Linux/ : /Darwin/);assert.ok((await calls()).find(c=>c.label==='LOCAL').tools.includes('run_code'));assert.equal(existsSync(join(local,'answer.txt')),false);result.checks.push('Simultaneous local session keeps PTC and executes locally; remote session does not change local tool selection');
+@@ -126 +185 @@
 - await send(remoteId,'REMOTE_INTERRUPT');await observed('interrupt-started.txt');await run('docker',['stop','-t','1',containerId]);await completed(remoteId,'REMOTE_INTERRUPT');await run('docker',['start',containerId]);for(let i=0;;i++){try{await sshRun('true');break}catch(error){if(i>=40||/authentication|Permission denied/i.test(error.stderr||''))throw error;await new Promise(r=>setTimeout(r,100))}}await remoteRpc('reconnect',{id:workspace.id});await new Promise(r=>setTimeout(r,8500));assert.equal(existsSync(join(shared,'interrupt-late.txt')),false);assert.equal(await readFile(join(shared,'writes.log'),'utf8'),'REMOTE_START\n');
 + await send(remoteId,'REMOTE_INTERRUPT');await observed('interrupt-started.txt');await server.interrupt();await completed(remoteId,'REMOTE_INTERRUPT');await server.resume();for(let i=0;;i++){try{await sshRun('true');break}catch(error){if(i>=40||/authentication|Permission denied/i.test(error.stderr||''))throw error;await new Promise(r=>setTimeout(r,100))}}await remoteRpc('reconnect',{id:workspace.id});await new Promise(r=>setTimeout(r,8500));assert.equal(existsSync(join(shared,'interrupt-late.txt')),false);assert.equal(await readFile(join(shared,'writes.log'),'utf8'),'REMOTE_START\n');
-@@ -130 +132 @@
+@@ -128,0 +188,4 @@
++ if (mount) {
++   await mount.unmount();
++   assert.deepEqual(await readdir(mount.path), []);
++ }
+@@ -130 +193,14 @@
 - await writeFile(join(task,'ServerIndependent.json'),JSON.stringify({answer:(await sshRun('cat /srv/project/answer.txt')).stdout,writes:(await sshRun('cat /srv/project/writes.log')).stdout,cancelLate:existsSync(join(shared,'cancel-late.txt')),interruptLate:existsSync(join(shared,'interrupt-late.txt')),localInput:await readFile(join(local,'input.txt'),'utf8'),serverOnlyLocalExists:existsSync('/tmp/dsh-sc-remote-r16-server-only.txt')},null,2));
++ if (mount) {
++   await prompt(remoteId, 'REMOTE_UNMOUNTED');
++   assert.deepEqual(await readdir(mount.path), []);
++   assert.equal((await sshRun('cat /srv/sc-ssh-pool-project/unmounted-answer.txt')).stdout, 'REMOTE_ONLY\n');
++   result.checks.push('An unmounted client directory stays empty while remote_bash writes on the SSH server');
++   await mount.mount();
++   const remounted = await prompt(remoteId, 'REMOTE_REMOUNTED');
++   assert(JSON.stringify(remounted).includes('REMOTE_ONLY'));
++   assert.equal(await readFile(join(mount.path, 'unmounted-answer.txt'), 'utf8'), 'REMOTE_ONLY\n');
++   assert.equal(await readFile(join(mount.path, 'writes.log'), 'utf8'), 'REMOTE_START\nRECOVERED\n');
++   await mount.unmount();
++   result.checks.push('Remount restores native read in the same session without replaying the write');
++ }
 + await writeFile(join(task,'ServerIndependent.json'),JSON.stringify({answer:(await sshRun('cat /srv/sc-ssh-pool-project/answer.txt')).stdout,writes:(await sshRun('cat /srv/sc-ssh-pool-project/writes.log')).stdout,cancelLate:existsSync(join(shared,'cancel-late.txt')),interruptLate:existsSync(join(shared,'interrupt-late.txt')),localInput:await readFile(join(local,'input.txt'),'utf8'),serverOnlyLocalExists:existsSync('/tmp/dsh-sc-remote-r16-server-only.txt')},null,2));
-@@ -135,2 +137 @@
+@@ -135,2 +211,5 @@
 - if(containerId){await run('docker',['logs',containerId]).then(r=>writeFile(join(task,'SshServer.log'),r.stdout+r.stderr));await run('docker',['stop','-t','1',containerId]);await writeFile(join(task,'ContainerExit.json'),(await run('docker',['inspect','--format','{{json .State}}',containerId])).stdout);}
 - if(containerId){await run('docker',['rm',containerId]);result.containerRemoved=true;}
-+ if(server)try{result.sshServerCleanup=await server.release()}catch(error){result.passed=false;result.cleanupError=String(error.stack)}
++ if (mount) try {
++   if (await mount.mounted()) await mount.unmount();
++   result.unmounted = true;
++ } catch (error) {result.passed = false;result.cleanupError ??= error.message}
++ if(server)try{result.sshServerCleanup=await server.release()}catch(error){result.passed=false;result.cleanupError??=String(error.stack)}
 diff --git a/windows/probe.mjs b/windows/probe.mjs
 --- a/windows/probe.mjs
 +++ b/windows/probe.mjs
@@ -8998,4 +9134,175 @@ new file mode 100644
 +
 +  assert(results.every(row => row.passed), 'Go Web shortcut did not reach its target: ' + results.filter(row => !row.passed).map(row => row.name).join(', '));
 +  return {apkSha256: runtime.apkSha256, sessionId: id, pluginVersion: plugin.version, results, taskAndMemory: first};
++}
+diff --git a/remote/sshfs-dispatch.mjs b/remote/sshfs-dispatch.mjs
+new file mode 100644
+--- /dev/null
++++ b/remote/sshfs-dispatch.mjs
+@@ -0,0 +1,74 @@
++import assert from 'node:assert/strict';
++import {execFileSync} from 'node:child_process';
++import {createHash} from 'node:crypto';
++import {existsSync, readFileSync, realpathSync} from 'node:fs';
++import {join} from 'node:path';
++
++const toolSha256 = '87bea52e5fc77b66b0fdb83841572f2445131bebad876e166302e8b386eab983';
++const fixtureFiles = ['package.json', 'cordis.patch.yml', 'LICENSE', 'lib/index.js', 'lib/ssh-askpass.cjs'];
++
++export function sshfsInputs(project, hash) {
++  const fixture = join(project, 'source/validation/dsh-super-code/remote-consistency-20261123/main-integration-terminal-shutdown');
++  const executable = join(fixture, 'tools/sshfs/usr/bin/sshfs');
++  assert.equal(hash(executable), toolSha256, 'Registered SSHFS binary changed');
++  const remoteBundle = realpathSync(join(fixture, 'remote-plugin-bundle'));
++  return {executable, toolSha256, remoteBundle,
++    bundleFiles: Object.fromEntries(fixtureFiles.map(name => [name, hash(join(remoteBundle, name))]))};
++}
++
++export async function runSshfs({root, project, resources, fixed, inputs, identity, command, save, output, row, report}) {
++  assert.equal(fixed?.kind, 'volume', 'SSHFS requires the canonical Linux host volume');
++  const host = fixed.hosts[row.version];
++  const startedAt = new Date().toISOString();
++  const task = join(output, row.id);
++  const name = 'dsh-acceptance-sshfs-' + createHash('sha256').update(task).digest('hex').slice(0, 20);
++  const cidFile = join(output, 'Container-id');
++  const evidence = join(task, 'Result.json');
++  const cleanup = join(output, 'Container-cleanup.json');
++  const ownership = {name, image: fixed.image, host, volume: fixed.volume, volumeIdentity: fixed.volumeIdentity};
++  save(join(output, 'Container-owner.json'), ownership);
++  save(join(output, row.id + '.started.json'), {startedAt});
++  const argv = [resources.docker, 'run', '--pull=never', '--rm', '--init', '--network=none', '--name', name,
++    '--label', 'dsh.acceptance.sshfs=' + name, '--cidfile', cidFile,
++    '--device=/dev/fuse', '--cap-add=SYS_ADMIN',
++    '--mount', `type=bind,src=${project},dst=${project},readonly`,
++    '--mount', `type=bind,src=${output},dst=${output}`,
++    '--mount', `type=bind,src=${realpathSync(resources.pnpm)},dst=/pnpm,readonly`,
++    '--mount', `type=volume,src=${fixed.volume},dst=/dsh-acceptance-hosts,readonly`,
++    '--env', `PATH=${join(root, 'bin')}:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`];
++  const env = {SC_ROOT: root, SC_PRODUCT: resources.product, SC_PACKAGE: identity.path,
++    SC_PACKAGE_VERSION: identity.version, SC_OUTPUT: task, SC_HOST: host.path, SC_HOST_MANIFEST: host.manifestSha256,
++    SC_SSHFS: inputs.executable, SC_SSHFS_REMOTE_BUNDLE: inputs.remoteBundle};
++  for (const [key, value] of Object.entries(env)) argv.push('--env', key + '=' + value);
++  argv.push(fixed.image, 'node', join(root, row.driver), row.version);
++  const exit = await command(argv, root, {}, join(output, row.id + '.log'));
++  const id = existsSync(cidFile) ? readFileSync(cidFile, 'utf8').trim() : undefined;
++  const listing = execFileSync(resources.docker, ['ps', '--all', '--quiet', '--no-trunc',
++    '--filter', 'name=^/' + name + '$'], {encoding: 'utf8', timeout: 15000}).trim();
++  const removed = !listing;
++  const result = existsSync(evidence) ? JSON.parse(readFileSync(evidence)) : undefined;
++  const exitedNormally = ({code, signal}) => code === 0 && signal === null;
++  const hostExits = result?.hostExits ?? [];
++  const hostStopped = result?.hostLaunchAttempted !== true || (hostExits.length > 0 && hostExits.every(exitedNormally));
++  const sshExits = result?.sshServerCleanup?.exits ?? [];
++  const driverCleanupPassed = Boolean(removed && result?.unmounted && sshExits.length &&
++    sshExits.every(exitedNormally) && hostStopped && !result.cleanupError);
++  let passed = exit.code === 0 && result?.passed === true && result.archiveSha256 === identity.sha256 &&
++    Boolean(id) && driverCleanupPassed;
++  let cacheCleanup;
++  if (passed) {
++    const bundle = JSON.parse(readFileSync(join(task, 'RemoteSourceManifest.json')));
++    assert.deepEqual(bundle.files, inputs.bundleFiles, 'The installed SSH fixture does not match the registered inputs');
++    const logfile = join(output, row.id + '-cleanup.log');
++    const cacheExit = await command([process.execPath, join(root, 'cleanup-success.mjs'), task], root, {}, logfile);
++    cacheCleanup = {passed: cacheExit.code === 0 && !cacheExit.signal, exit: cacheExit, logfile,
++      receipt: join(task, 'Cache-cleanup.json')};
++    passed = cacheCleanup.passed;
++  }
++  save(cleanup, {...ownership, id, removed, exit, driverCleanupPassed, cacheCleanup});
++  report.environment.push({platform: 'linux', passed: Boolean(id && result), evidence: join(output, 'Container-owner.json')});
++  report.cleanup.push({platform: 'linux', passed: driverCleanupPassed && (cacheCleanup?.passed ?? true), evidence: cleanup});
++  report.rows.push({id: row.id, startedAt, finishedAt: new Date().toISOString(), passed,
++    evidence, exit, reason: result?.error ?? result?.cleanupError ?? (passed ? undefined : 'Inspect SSHFS driver and container receipts')});
++  return {cleanupPassed: removed};
++}
+diff --git a/remote/sshfs-runtime.mjs b/remote/sshfs-runtime.mjs
+new file mode 100644
+--- /dev/null
++++ b/remote/sshfs-runtime.mjs
+@@ -0,0 +1,87 @@
++import assert from 'node:assert/strict';
++import {execFile, spawn} from 'node:child_process';
++import {mkdir, readFile, writeFile, symlink} from 'node:fs/promises';
++import {join} from 'node:path';
++import {promisify} from 'node:util';
++import {waitForExit} from '../timing.mjs';
++
++const run = promisify(execFile);
++
++export async function startSshfsServer(task) {
++  const ssh = join(task, 'ssh');
++  await symlink(task, '/sc-ssh-pool-fixture');
++  await symlink(join(task, 'remote-project'), '/srv/sc-ssh-pool-project');
++  await mkdir('/run/sshd', {recursive: true});
++  await mkdir('/root/.ssh', {recursive: true, mode: 0o700});
++  await writeFile('/root/.ssh/authorized_keys', await readFile(join(ssh, 'client.pub')), {mode: 0o600, flag: 'wx'});
++  await writeFile(join(ssh, 'sshd_config'), [
++    'Port 56396', 'ListenAddress 127.0.0.1', 'HostKey ' + join(ssh, 'server'),
++    'AuthorizedKeysFile /root/.ssh/authorized_keys', 'PermitRootLogin prohibit-password',
++    'PasswordAuthentication no', 'KbdInteractiveAuthentication no', 'UsePAM no',
++    'PrintMotd no', 'Subsystem sftp internal-sftp',
++  ].join('\n') + '\n', {mode: 0o600});
++  let child;
++  const exits = [];
++  const resume = async () => {
++    assert(!child, 'The isolated SSH server is already running');
++    child = spawn('/usr/sbin/sshd', ['-D', '-e', '-f', join(ssh, 'sshd_config')], {
++      stdio: ['ignore', 'ignore', 'inherit'], detached: true,
++    });
++    await new Promise((resolve, reject) => {
++      child.once('spawn', resolve);
++      child.once('error', reject);
++    });
++  };
++  const interrupt = async () => {
++    if (!child) return;
++    const owned = child;
++    const {stdout} = await run('/bin/ps', ['-eo', 'pid=,ppid=']);
++    const parents = new Map(stdout.trim().split('\n').map(line => line.trim().split(/\s+/).map(Number)));
++    function belongsToServer(pid) {
++      while (pid > 1 && pid !== owned.pid) pid = parents.get(pid) ?? 0;
++      return pid === owned.pid;
++    }
++    for (const pid of [...parents.keys()].filter(pid => pid !== owned.pid && belongsToServer(pid))) {
++      try { process.kill(pid, 'SIGTERM'); }
++      catch (error) { if (error.code !== 'ESRCH') throw error; }
++    }
++    if (owned.exitCode === null && owned.signalCode === null) owned.kill('SIGTERM');
++    await waitForExit(owned, 10000);
++    assert.equal(owned.exitCode, 0, 'The isolated SSH daemon did not exit normally');
++    assert.equal(owned.signalCode, null);
++    exits.push({pid: owned.pid, code: owned.exitCode, signal: owned.signalCode});
++    child = undefined;
++  };
++  await resume();
++  return {interrupt, resume, release: async () => {
++    await interrupt();
++    return {exits};
++  }};
++}
++
++export async function sshfsMount(task, executable, target) {
++  const path = '/tmp/dsh-acceptance-mounted-project';
++  await mkdir(path, {mode: 0o700});
++  const args = [target.user + '@' + target.host + ':' + target.remotePath, path, '-p', String(target.port),
++    '-o', 'IdentityFile=' + target.identityFile, '-o', 'UserKnownHostsFile=' + join(task, 'ssh/known_hosts'),
++    '-o', 'StrictHostKeyChecking=yes', '-o', 'IdentitiesOnly=yes', '-o', 'reconnect',
++    '-o', 'ServerAliveInterval=1', '-o', 'ServerAliveCountMax=2'];
++  const mounted = async () => (await readFile('/proc/self/mountinfo', 'utf8')).split('\n').some(line => {
++    const [fields, filesystem] = line.split(' - ');
++    return fields.split(' ')[4] === path && filesystem?.startsWith('fuse.sshfs ');
++  });
++  return {
++    path,
++    mount: async () => {
++      assert(!await mounted(), 'An SSHFS mount already owns this path');
++      await run(executable, args, {timeout: 12000});
++      assert(await mounted(), 'Kernel did not register an SSHFS mount');
++    },
++    unmount: async () => {
++      assert(await mounted(), 'SSHFS mount is missing');
++      await run('/usr/bin/fusermount3', ['-u', path], {timeout: 12000});
++      assert(!await mounted(), 'SSHFS mount remains active');
++    },
++    mounted,
++  };
 +}

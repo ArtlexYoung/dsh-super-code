@@ -11,6 +11,9 @@ node scripts/acceptance/integration/apply.mjs --bundle skill --root /技能目�
 
 `acceptance.patch` 保存统一候选、复验终态、版本独占、Linux/手机持久池、官方 Desktop 内置 Harness 共用及回归测试。`skill.patch` 保存入口说明与按需读取规则。只有默认完整包用于正常分发，外层与 Skill 改动不进入 npm 包。
 
+日常验收从统一入口复用预装环境。维护环境时，用 `prepare-linux-hosts` 核对规范卷并准备已有镜像的运行容器，用 `prepare-windows-hosts` 核对规范虚拟机或补装缺失的官方 CLI，用 `prepare-macos-hosts` 核对本机预装版本。Android 快照及 AA 网页资源通过 `prepare-android` 准备。候选更新时直接运行统一验收。具体用法随外层 README 一并交付。
+Windows 用例的可写目录使用登记的来宾工作盘。系统磁盘上的固定脚本与候选包缓存继续按内容摘要复用。两套候选的实际运行、环境复用及收尾结果见[统一验收进度](../../../docs/testing/Maintainability-unified-closeout.md)。
+
 已将外层补丁应用到保存的修改前快照，并逐文件核对应用后 SHA；本机目标也按摘要核对。`mobile/queue.mjs` 的快照晚于最初两处 lease 改动，因此 Manifest 明确标注该文件的基线由快照反向恢复；如果目标前摘要不同，应人工审阅这一段，应用脚本不会强行覆盖。其余文件使用原始快照。
 
 回退前保存新证据和已修改文件。只有目标仍匹配本目录的 after 摘要时，才可审阅对应反向补丁；回退代码不会删除环境、用户 profile、持久卷或历史证据。旧入口不具备跨通道唯一宿主锁，回退后不能并行启动同版本宿主。

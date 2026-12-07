@@ -4,6 +4,12 @@
 
 Versions are `major.performance.maintenance`. The second number changes when coding results or efficiency improve; the third covers fixes, UI, and compatibility. See [Compatibility](Compatibility.md) for what each release was tested on.
 
+## 0.5.2 · Unreleased
+
+- Added support for official DeepSeek Harness `0.2.3-alpha.4`. The pre-release candidate passed checks on macOS, Linux, and Windows Web, plus macOS and Windows Desktop. [Compatibility requirements](Compatibility.md)
+- Fixed Code Workbench failing to appear on older desktop hosts. Restored conversation search, turn navigation, and per-file reading positions, and added controls for conversation font size, line spacing, and text margins.
+- The unified pre-release checks reuse each system's preinstalled DSH versions, install the candidate plugin into the selected version, and record timings and retry results.
+
 ## 0.5.1 · 2026-12-03
 
 - Open, save, and convert GBK files. Large files support chunked editing, saving, and plain-text search across chunks. Search results jump to the matching chunk. Fixed line navigation, editor switching after disk changes, and file operations in separate windows.

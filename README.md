@@ -2,7 +2,7 @@
 
 中文 · [English](README.en.md)
 
-[![npm 总下载量](https://img.shields.io/npm/dt/dsh-super-code?label=npm%20downloads)](https://npmtrends.com/dsh-super-code) [![npm 当前发布版本](https://img.shields.io/npm/v/dsh-super-code)](https://www.npmjs.com/package/dsh-super-code) [![支持 16 个 Harness 版本](https://img.shields.io/badge/Harness-16%20versions-blue)](docs/Compatibility.md) [![许可证：Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+[![npm 总下载量](https://img.shields.io/npm/dt/dsh-super-code?label=npm%20downloads)](https://npmtrends.com/dsh-super-code) [![npm 当前发布版本](https://img.shields.io/npm/v/dsh-super-code)](https://www.npmjs.com/package/dsh-super-code) [![支持 17 个 Harness 版本](https://img.shields.io/badge/Harness-17%20versions-blue)](docs/Compatibility.md) [![许可证：Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
 更聪明、更节省、更好用的 DeepSeek Harness 编程工具，包含 Super Code 编程预设、代码工作台、工作流工作台、Windows 兼容、远程支持以及更多功能。
 
@@ -104,6 +104,8 @@
 
 # 2 最近更新
 
+**0.5.2** 适配 DeepSeek Harness `0.2.3-alpha.4`，修复旧版桌面中代码工作台无法显示的问题。发布前的统一验收复用预装的 DSH 环境，安装候选插件后执行跨平台检查。[兼容性记录](docs/Compatibility.md)
+
 **0.5.1**：代码工作台支持 GBK 读写和大文件分块搜索，修复标签、草稿和保存冲突。目录授权可以在连接恢复后重新收到请求，Windows 随包 Bash 增加了启动时的文件占用检查。
 
 **0.5.0**：新增可按对话切换的增强预设和工作台网页标签，更新设置、侧栏和工作流，并改善超大文件编辑与 Git 操作。
@@ -116,12 +118,12 @@
 
 # 3 安装
 
-验证过的 DeepSeek Harness 版本（16 个）：
+兼容性检查覆盖 17 个 DeepSeek Harness 版本。
 
 - `0.1.5-rc.3`、`0.1.7-rc.2`、`0.2.0-rc.2`
 - `0.2.1-rc.1` ～ `0.2.1-rc.5`
 - `0.2.2-rc.1` ～ `0.2.2-rc.5`
-- `0.2.3-alpha.1`、`0.2.3-alpha.2`、`0.2.3-alpha.3`
+- `0.2.3-alpha.1` ～ `0.2.3-alpha.4`
 
 后续 `0.2.3` 系列的 alpha、rc 和正式版允许安装；未发布版本仍需实际验证。`0.2.4` 及更高系列不自动放行。
 
@@ -135,7 +137,7 @@
 
 ## 3.2 Web / 命令行版
 
-Harness `0.2.2-rc.1` 至 `0.2.3-alpha.1` 要求 Node.js `24.9.0` 或更新版本。`0.2.3-alpha.2` 和 `0.2.3-alpha.3` 需要 24.x 中的 `24.22.3` 及以上版本，或 `26.13.1` 及以上版本。插件单独运行时支持 Node.js `22.0.0`。
+Harness `0.2.2-rc.1` 至 `0.2.3-alpha.1` 要求 Node.js `24.9.0` 或更新版本。`0.2.3-alpha.2` 至 `0.2.3-alpha.4` 需要 24.x 中的 `24.22.3` 及以上版本，或 `26.13.1` 及以上版本。插件单独运行时支持 Node.js `22.0.0`。
 
 ```bash
 npm install -g @deepseek-ai/dsh            # 已安装 dsh 命令可跳过
@@ -154,13 +156,13 @@ dsh plugin --profile web add dsh-super-code
 Web 版：运行以下命令（文件名以实际下载的为准）：
 
 ```bash
-dsh plugin --profile web add ./dsh-super-code-0.5.1.tgz
+dsh plugin --profile web add ./dsh-super-code-0.5.2.tgz
 ```
 
 离线安装：安装前，请先下载 `.tgz` 并安装 Harness。Web 版还需要显式添加 `--offline`，避免安装器尝试联网：
 
 ```bash
-dsh plugin --profile web add ./dsh-super-code-0.5.1.tgz --offline
+dsh plugin --profile web add ./dsh-super-code-0.5.2.tgz --offline
 ```
 
 </details>

@@ -2,7 +2,7 @@
 
 [中文](README.md) · English
 
-[![npm total downloads](https://img.shields.io/npm/dt/dsh-super-code?label=npm%20downloads)](https://npmtrends.com/dsh-super-code) [![Latest npm release](https://img.shields.io/npm/v/dsh-super-code)](https://www.npmjs.com/package/dsh-super-code) [![16 supported Harness versions](https://img.shields.io/badge/Harness-16%20versions-blue)](docs/en/Compatibility.md) [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+[![npm total downloads](https://img.shields.io/npm/dt/dsh-super-code?label=npm%20downloads)](https://npmtrends.com/dsh-super-code) [![Latest npm release](https://img.shields.io/npm/v/dsh-super-code)](https://www.npmjs.com/package/dsh-super-code) [![17 supported Harness versions](https://img.shields.io/badge/Harness-17%20versions-blue)](docs/en/Compatibility.md) [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
 A coding plugin for DeepSeek Harness designed to make development easier and use fewer tokens. It includes the Super Code preset, a code workbench, workflow consoles, Windows compatibility, and remote development support.
 
@@ -105,6 +105,8 @@ Enable the corresponding workflow under **Settings → Super Code → Preset Ski
 
 # 2 Recent releases
 
+**0.5.2** adds support for DeepSeek Harness `0.2.3-alpha.4` and fixes Code Workbench failing to appear on older desktop hosts. The unified acceptance process installs the candidate plugin into preinstalled DSH environments for cross-platform checks. [Compatibility record](docs/en/Compatibility.md)
+
 **0.5.1** adds GBK read and write support and plain-text search in large files. It fixes tab and draft recovery, save conflicts, and folder authorization after reconnecting, and checks for busy runtime files before launching bundled Bash on Windows.
 
 **0.5.0** added per-conversation Enhanced mode and browser tabs in Code Workbench, refreshed settings, the sidebar, and workflows, and improved large-file editing and Git operations.
@@ -117,12 +119,12 @@ Versions follow `major.performance.maintenance`. The second number changes for c
 
 # 3 Install
 
-Compatibility checks cover 16 DeepSeek Harness versions.
+Compatibility checks cover 17 DeepSeek Harness versions.
 
 - `0.1.5-rc.3`, `0.1.7-rc.2`, and `0.2.0-rc.2`
 - `0.2.1-rc.1` through `0.2.1-rc.5`
 - `0.2.2-rc.1` through `0.2.2-rc.5`
-- `0.2.3-alpha.1`, `0.2.3-alpha.2`, and `0.2.3-alpha.3`
+- `0.2.3-alpha.1` through `0.2.3-alpha.4`
 
 [Compatibility record](docs/en/Compatibility.md)
 
@@ -136,7 +138,7 @@ Open **Plugins → Add plugin** in the left sidebar, enter `dsh-super-code`, the
 
 ## 3.2 Web / CLI
 
-Harness `0.2.2-rc.1` through `0.2.3-alpha.1` requires Node.js `24.9.0` or later. For `0.2.3-alpha.2` and `0.2.3-alpha.3`, use `24.22.3` or later in the 24.x series, or `26.13.1` or later. The plugin itself supports Node.js `22.0.0`.
+Harness `0.2.2-rc.1` through `0.2.3-alpha.1` requires Node.js `24.9.0` or later. For `0.2.3-alpha.2` through `0.2.3-alpha.4`, use `24.22.3` or later in the 24.x series, or `26.13.1` or later. The plugin itself supports Node.js `22.0.0`.
 
 ```bash
 npm install -g @deepseek-ai/dsh            # skip if dsh is already installed
@@ -155,13 +157,13 @@ Desktop: enter the full path of the package in "Package name or address", then c
 Web: run the following command (use the actual file name):
 
 ```bash
-dsh plugin --profile web add ./dsh-super-code-0.5.1.tgz
+dsh plugin --profile web add ./dsh-super-code-0.5.2.tgz
 ```
 
 For offline installation, download the `.tgz` and install Harness in advance. For Web, add `--offline` to prevent the installer from making network requests.
 
 ```bash
-dsh plugin --profile web add ./dsh-super-code-0.5.1.tgz --offline
+dsh plugin --profile web add ./dsh-super-code-0.5.2.tgz --offline
 ```
 
 </details>

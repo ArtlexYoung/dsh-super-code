@@ -907,8 +907,8 @@
       "path": "windows/session.mjs",
       "before": "82141a4a02cc8de3c595ec860415923d1b3ea41ebb2889669825f4ea3220ae57",
       "beforeLines": 125,
-      "after": "a8ce9968a170547604c0f19257eb3f6ef41ff8f786fcd6fe26ffe457a5cdb78b",
-      "afterLines": 126
+      "after": "6b8bebadb6e6de9a1aa2613056769c64f0db9b09bb4ae1fc5baf111e25c83fa1",
+      "afterLines": 129
     }
   ],
   "baseNote": "mobile/queue.mjs base reconstructed from saved snapshot by reversing the documented initial lease hook"

@@ -11147,8 +11147,15 @@ new file mode 100644
 diff --git a/windows/session.mjs b/windows/session.mjs
 --- a/windows/session.mjs
 +++ b/windows/session.mjs
-@@ -16 +16 @@
+@@ -16 +16,3 @@
 -export function createWindowsSession(root, output, {attached = false, scheduler, node, diskOptions, label = 'windows', base, control = base?.control, controlTimeout} = {}) {
 +export function createWindowsSession(root, output, {attached = false, scheduler, node, diskOptions, label = 'windows', base, control = base?.control, controlTimeout, updateController = true} = {}) {
-@@ -100,0 +101 @@
++  const registrationSeconds = Number(process.env.DSH_ACCEPTANCE_WINDOWS_REGISTRATION_SECONDS ?? 420);
++  assert(Number.isSafeInteger(registrationSeconds) && registrationSeconds > 0, 'Windows guest registration timeout must be a positive number of seconds');
+@@ -66,0 +69 @@
++      phases.guestRegistrationLimitMs = registrationSeconds * 1000;
+@@ -69 +72 @@
+-        await wait(() => registration(), 420, 'guest registration');
++        await wait(() => registration(), registrationSeconds, 'guest registration');
+@@ -100,0 +104 @@
 +      assert(updateController, 'Windows guest controller differs; run prepare-windows-hosts before acceptance');

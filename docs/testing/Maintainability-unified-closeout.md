@@ -30,7 +30,7 @@ Windows ARM64 首轮预检发现原 QEMU 挂载为空，17 项受阻。已核对
 
 只读检查确认来宾 C 盘剩余 2,410,557,440 字节，可以同时容纳一份 1 GiB 测试文件和一份同目录的原子写入临时文件。原目录的第二次执行沿用 15 项，只重试大文件保存和执行待办 Desktop，用时 408.806 秒，两项均通过，虚拟机再次正常关机。报告保留首次失败、第二次结果及各自的收尾证据。
 
-当前用例报告 `Current-Report-complete.json`、统一报告 `Unified-Report-latest.json`、历史适用性登记 `Historical-applicability-go-official-161.json` 位于设计目录 `evidence/Unified-closeout/`。65 项当前用例全部通过。105 项历史定义加 Windows ARM64 目录、Linux SSHFS 和 Windows 离线运行三项补验共 108 项，其中 53 项通过、34 项受阻、8 项待验、1 项失败、7 项保留历史记录、5 项排除。距离完整通过还差 43 项。用原运行的 `handoff` 查看失败和恢复条件，用 `run` 续跑。
+当前用例报告 `Current-Report-complete.json`、统一报告 `Unified-Report-latest.json`、历史适用性登记 `Historical-applicability-go-official-170.json` 位于设计目录 `evidence/Unified-closeout/`。65 项当前用例全部通过。105 项历史定义加 Windows ARM64 目录、Linux SSHFS 和 Windows 离线运行三项补验共 108 项，其中 53 项通过、34 项受阻、8 项待验、1 项失败、7 项保留历史记录、5 项排除。距离完整通过还差 43 项。用原运行的 `handoff` 查看失败和恢复条件，用 `run` 续跑。
 
 34 项受阻涉及 Windows x64、Intel Mac、实体手机和 iOS、真实模型、SSH 文件挂载、独立客户端或升级候选，以及工作台性能的 CPU 条件。Windows ARM64 已通过 26 条 Desktop 基础断言，其中 22 条与历史 AMD64 证据逐字相同。历史 AMD64 项仍需相同架构的实测。8 项待验包含移动客户端专项和原回归总项。117 条原回归要求中，91 条已关联本轮验证过的原测试入口。6 条分发要求已有 5 条通过。分支核对确认工作台已正式合回主干，冻结包里的编译产物和入口与构建树一致。PKG-05 已核对包内成员和 source map，并扫描统一报告索引的 530 份文字证据。其中 455 份命中用户目录规则，常见凭据格式未命中。相邻的 508 张截图去重后有 245 张，文字识别发现 6 张含用户目录形式的路径。PKG-05 保持部分通过，仍需人工核对路径和截图脱敏。扫描只记录类别和数量，原始证据保留。逐项证据见 `Historical-117-package-review-privacy.json`。
 
@@ -64,7 +64,9 @@ Go SSH 专项首次把系统上下文消息计作重复提交。更正后，第�
 
 官方 Go 1.6.1 的本地 APK 已按发布摘要和签名核对。使用相同设备、冻结插件包和规范宿主复验时，两次会话快捷入口和任务、记忆面板通过，插件设置快捷入口仍打开旧会话。该轮用时 129.505 秒，收尾通过。见 `Historical-go-official-161-shortcuts.json`。
 
-117 条历史回归的依赖条件中，DEP-02 的 16 项官方查询已核对日期和渠道。DEP-01 已核对包内 8,051 个文件、146 份实际安装的清单和基线差异。还需检查宿主和可选组件的运行时解析。见 `Historical-117-dependency-review.json`。
+最新官方 Go 1.7.0 的 APK 已核对发布摘要和签名。首次会话快捷出现预览提示，确认后进入 Web 首页。再次切换和设置快捷入口也进入首页。三条导航均失败，模拟器、宿主和端口在 169.663 秒内正常收尾。官方 1.6.1 与 1.7.0 标签的相关源码均在页面执行导航脚本前标记目标已发送。实测和源码证据分别见 `Historical-go-official-170-shortcuts.json`、`Historical-go-upstream-navigation-review.json`。
+
+117 条历史回归中，DEP-02 的 16 项官方查询已核对日期和渠道。DEP-01 已核对包内 8,051 个文件、146 份实际安装的清单和基线差异。还需检查宿主和可选组件的运行时解析。设置 CFG-04 和 CFG-05 共核对 6 条已通过的源码断言，覆盖冲突、失败写入、后续刷新失败和显式重试。见 `Historical-117-dependency-review.json`、`Historical-117-settings-receipt-review.json`。
 
 ## 恢复、宿主和用量
 

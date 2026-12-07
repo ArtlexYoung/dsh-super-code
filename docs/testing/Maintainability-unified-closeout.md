@@ -46,7 +46,7 @@ Windows ARM64 目录补验使用 `--only=win32-desktop-latest-directory`。第�
 
 工作台五项历史性能已接入统一入口。复验用 `run.mjs run --only=main-full-20261125--performance`，传入本轮候选、同候选的源码报告及新输出目录。该项共用 macOS ARM64 rc.5 官方内置 Web 宿主与版本锁。原场景分别比较工作台关闭起步和已启用启动。每组在四次 CPU 空闲率均达到 60% 后，采集 20 个基线样本和 10 对交替样本。基线前后中位数波动和候选退化分别以 10% 为门限。
 
-五轮记录均已保留。首轮发现候选默认打开工作台，第二轮发现取消时浏览器被重复关闭。修正后，R3 至 R5 的关闭组均完成基线、候选和真实 SIGTERM 演练。R5 核对了候选的 9 组源码与分发收据，浏览器和 DSH 正常关闭。四次 CPU 空闲率为 68.35%、1.70%、67.94% 和 56.82%。105.428 秒后本轮以受阻结束，两组正式计时均未执行。原基线核对见 `Historical-workbench-baseline-preflight.json`，五轮结果与清理收据见 `Historical-workbench-performance-attempts.json`。性能相关框架检查 122 项通过，交付补丁重放核对了 114 个外层文件和 6 个 Skill 文件。
+七轮工作台性能记录均已保留。首轮发现候选默认打开工作台，第二轮发现取消时浏览器被重复关闭。修正后，第三至第五轮均完成关闭组的基线、候选和真实 SIGTERM 演练。第五轮四次 CPU 空闲率为 68.35%、1.70%、67.94% 和 56.82%。第六轮在 3.566 秒内结束，执行器使用的 Node v24.22.3 与原协议要求的 v24.18.1 不符。第七轮使用 v24.18.1，三次演练的浏览器和 DSH 均正常退出，端口释放。四次 CPU 空闲率为 78%、8.85%、5.76% 和 9.96%，100.123 秒后以受阻结束。两组均未正式计时。原基线、前五轮和本次两轮原始收据分别见 `Historical-workbench-baseline-preflight.json`、`Historical-workbench-performance-attempts.json` 和 `Historical-workbench-performance-r6-r7.json`。性能相关框架检查 122 项通过，交付补丁重放核对了 114 个外层文件和 6 个 Skill 文件。
 
 另外核对了两条历史清理汇总。旧 Windows x64 有 29 个临时路径的清理收据，本轮相同两版 Windows Web 与新版 Desktop 有 ARM64 私有缓存回收和虚拟机关机收据，x64 复验仍受设备条件限制。Go SSH 定向补验前后，原工作区 9 个受保护文件及 Git 暂存区摘要一致。历史清理总项已通过。Go SSH、AA 和 Relay 的收据关联了实际宿主所有者、正常退出、端口释放、临时 AVD 删除、独立服务回收和规范安装保留。真实 SSH 服务保留为已停止的池，运行配置已移除。本轮所核对的手机场景使用受控模型，SSH 记录 0 次外部模型请求。原批次真实模型槽的释放保留在原清理记录中。证据见 `Historical-remaining-cleanup-verified.json`。
 
@@ -64,7 +64,7 @@ Go SSH 专项首次把系统上下文消息计作重复提交。更正后，第�
 
 官方 Go 1.6.1 的本地 APK 已按发布摘要和签名核对。使用相同设备、冻结插件包和规范宿主复验时，两次会话快捷入口和任务、记忆面板通过，插件设置快捷入口仍打开旧会话。该轮用时 129.505 秒，收尾通过。见 `Historical-go-official-161-shortcuts.json`。
 
-最新官方 Go 1.7.0 的 APK 已核对发布摘要和签名。首次会话快捷出现预览提示，确认后进入 Web 首页。再次切换和设置快捷入口也进入首页。三条导航均失败，模拟器、宿主和端口在 169.663 秒内正常收尾。官方 1.6.1 与 1.7.0 标签的相关源码均在页面执行导航脚本前标记目标已发送。实测和源码证据分别见 `Historical-go-official-170-shortcuts.json`、`Historical-go-upstream-navigation-review.json`。
+最新官方 Go 1.7.0 的 APK 已核对发布摘要和签名。首次会话快捷出现预览提示，确认后进入 Web 首页。再次切换和设置快捷入口也进入首页。三条导航均失败，模拟器、宿主和端口在 169.663 秒内正常收尾。12 月 7 日查询官方最新发布仍为 v1.7.0，ARM64 APK 摘要与该次失败收据相同。查询记录见 `Go-official-release-check-20261207.json`。官方 1.6.1 与 1.7.0 标签的相关源码均在页面执行导航脚本前标记目标已发送。实测和源码证据分别见 `Historical-go-official-170-shortcuts.json`、`Historical-go-upstream-navigation-review.json`。
 
 117 条历史回归中，DEP-02 的 16 项官方查询已核对日期和渠道。DEP-01 已核对包内 8,051 个文件、146 份实际安装的清单和基线差异。还需检查宿主和可选组件的运行时解析。设置 CFG-04 和 CFG-05 共核对 6 条已通过的源码断言，覆盖冲突、失败写入、后续刷新失败和显式重试。见 `Historical-117-dependency-review.json`、`Historical-117-settings-receipt-review.json`。
 
@@ -97,3 +97,5 @@ PKG-05 已按系统统计 455 份文字路径命中，其中 429 份含 macOS �
 受控模型夹具更新后补跑了 17 项手机回归，16 项通过，Go 内嵌 Web 的记忆场景在宿主冷重启后遇到认证提示。执行器把冷重启排到普通 Go 场景之后，并在重启专项开始前通过应用菜单返回原生会话。切换到 Web 的点按未生效时，仅在同一控件仍可见的情况下重试一次。最后一次通过了取消、记忆保存和宿主冷重启三项，用时 162.404 秒，宿主、端口和模拟器清理通过。98 项定向框架检查通过，初次失败、中间复验和原始收据均保留。见 `Historical-go-cold-queue-order.json`。
 
 117 条回归明细又核对了 9 条远程要求。REM-11 在当前支持范围内通过，Go SSH 与 Relay 都有远端安装、手机审批和宿主文件结果。其余 8 条取得部分覆盖，分别保留真实模型、物理断网、独立远程机器、平台及通道组合等原条件。macOS 和 Linux 两份真实 SSH 收据均核对到断连无本机回退、恢复后无重复写入，以及取消后无迟到文件。Go SSH、Relay、AA 三通道的批准、拒绝和取消共 9 份原始收据也已核对。117 条回归总项仍待验，证据见 `Historical-117-remote-receipts.json`。
+
+另核对了 SKL-09 与 TOOL-02、TOOL-08、TOOL-10 的原始要求。源码断言覆盖 PStack 只读角色的权限说明与旧版 SDK 输出投影。macOS Web、Linux Web、Windows ARM64 Web 和 Desktop 的四份官方 rc.5 收据均记录了用受控模型经 `run_code` 执行任务和记忆工具、恢复后继续原会话及重复请求去重。Windows 驱动通过追加式日志等待匹配回复和 `turn/end`，已导出的结果仍缺原始事件。四条保留部分通过。待补行为包括只读角色的实际操作、同参数允许与禁用的副作用对照，以及 Windows 完整事件与读写错误断言。见 `Historical-117-tool-receipts.json`。

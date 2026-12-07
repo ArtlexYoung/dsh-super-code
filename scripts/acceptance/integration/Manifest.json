@@ -96,9 +96,9 @@
     {
       "path": "windows-queue.mjs",
       "before": "6e1c91e5e07393ceb0712ab41efaf3d32f0f9521ab4ecd2e23cce106c69887e1",
-      "after": "0b09a8b2a0b512db1406e16e11fbc5c143e55f8b9415d13194aa0c64550b7222",
+      "after": "ddb146add4acb1db0f2f74848b93a8e34066eadb0d1aefdfda25a9990ce645b7",
       "beforeLines": 136,
-      "afterLines": 149
+      "afterLines": 153
     },
     {
       "path": "workflow.mjs",
@@ -173,9 +173,9 @@
     {
       "path": "windows/probe.mjs",
       "before": "f72100dbd79677cb4f6916b5635b320c25b71a7991f86388aeffe62c0a10ceb6",
-      "after": "b7624cf7e1e9e8c2176886ccb255667f4a584ab3e6603e3be157ccd3da2daf4b",
+      "after": "762b92115d4812592fcb8d5fcdf2da6ede4166ed335bf97fc575b4d7d89b26ab",
       "beforeLines": 51,
-      "afterLines": 57
+      "afterLines": 58
     },
     {
       "path": "drivers/web-windows.mjs",
@@ -187,9 +187,9 @@
     {
       "path": "drivers/desktop-windows.mjs",
       "before": "0c7807172d7e8ef8f52818c46c01e5e9933f7b482f45e09fd213feb479d2cc6f",
-      "after": "6cd311e903148d725f53359df1dd6672c42acef64bee8060fd0bf69cf681d5fd",
+      "after": "b5135b3adfa6c175255ba9badc893bf8928010c51e4ae2c9045dd48faa452c9a",
       "beforeLines": 365,
-      "afterLines": 400
+      "afterLines": 436
     },
     {
       "path": "windows/electron-web.mjs",
@@ -243,9 +243,9 @@
     {
       "path": "windows-inputs.test.mjs",
       "before": null,
-      "after": "eb1f4342bce9a0b43cac966b427001977e0bce71a16e3a57f19902bdc6d1ca38",
+      "after": "a1aecb6d93fa054021e02b23c2d62559dff3ea72bf2a94265807813944b01167",
       "beforeLines": 0,
-      "afterLines": 93
+      "afterLines": 99
     },
     {
       "path": "drivers/ui-unix.mjs",
@@ -909,6 +909,13 @@
       "beforeLines": 125,
       "after": "6b8bebadb6e6de9a1aa2613056769c64f0db9b09bb4ae1fc5baf111e25c83fa1",
       "afterLines": 129
+    },
+    {
+      "path": "mobile/case-memory.mjs",
+      "before": "d793fd401297027287551647aa7e420789355e77d6f95b6c867331cbdf1796b5",
+      "after": "3a0f1a29e004a1923ff550a15f7dd88b76944e846c48a6dd4888d65ce79f7fdb",
+      "beforeLines": 40,
+      "afterLines": 46
     }
   ],
   "baseNote": "mobile/queue.mjs base reconstructed from saved snapshot by reversing the documented initial lease hook"

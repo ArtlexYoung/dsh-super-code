@@ -2147,43 +2147,54 @@ diff --git a/unified.test.mjs b/unified.test.mjs
 diff --git a/windows-queue.mjs b/windows-queue.mjs
 --- a/windows-queue.mjs
 +++ b/windows-queue.mjs
-@@ -5,0 +6 @@
+@@ -2 +2 @@ import assert from 'node:assert/strict';
+-import {createHash} from 'node:crypto';
++import {createHash,randomUUID} from 'node:crypto';
+@@ -5,0 +6 @@ import {runQueue} from './queue.mjs';
 +import {windowsInputPlan} from './windows-inputs.mjs';
-@@ -8,2 +8,0 @@
+@@ -8,2 +8,0 @@ import {createTiming} from './timing.mjs';
 -const guestWorkRoot = 'C:/DSHAcceptance';
 -
-@@ -23 +22 @@
+@@ -23 +22 @@ export async function runWindows(context, out, selected, report) {
 -  const {winRoot, hosts} = prepared;
 +  const {winRoot, hosts, inputs} = prepared;
-@@ -25 +24 @@
+@@ -25 +24 @@ export async function runWindows(context, out, selected, report) {
 -  const execute = (row, lane) => scheduler.run('windows/' + row.id, {cpu: 1}, () => runCase(row, lane, {context, out, vmOut, winRoot, host: hosts.get(row.version), dispatch, report}), context.resources.mobile?.nextPipeline ? 1 : 0);
 +  const execute = (row, lane) => scheduler.run('windows/' + row.id, {cpu: 1}, () => runCase(row, lane, {context, out, vmOut, winRoot, inputs, host: hosts.get(row.version), dispatch, report}), context.resources.mobile?.nextPipeline ? 1 : 0);
-@@ -30 +29,2 @@
+@@ -30 +29,2 @@ export async function runWindows(context, out, selected, report) {
 -  await runQueue(selected.filter(row => row.channel === 'web'), windowsJobs, execute, stopped);
 +  const web=selected.filter(row=>row.channel==='web');
 +  await runQueue([...new Set(web.map(row=>row.version))],windowsJobs,async(version,lane)=>{for(const row of web.filter(row=>row.version===version)){if(stopped())break;await execute(row,lane);}},stopped);
-@@ -35 +35 @@
+@@ -35 +35 @@ async function prepareQueue(context,selected,{vmOut,report,dispatch,upload}){
 -  const {root,resources,candidate,fingerprint,mode,read,stopped,windowsJobs}=context;
 +  const {root,resources,candidate,mode,read,stopped,windowsJobs}=context;
-@@ -37,0 +38 @@
+@@ -37,0 +38 @@ async function prepareQueue(context,selected,{vmOut,report,dispatch,upload}){
 +  const desktops = Object.fromEntries(versions.filter(version=>context.windowsDesktopReleases?.[version]).map(version=>[version,context.windowsDesktopReleases[version]]));
-@@ -40,2 +41,3 @@
+@@ -40,2 +41,3 @@ async function prepareQueue(context,selected,{vmOut,report,dispatch,upload}){
 -  const archives = Object.fromEntries(versions.filter(version=>resources.windows.hostArchives?.[version]).map(version=>[version,resources.windows.hostArchives[version].sha256]));
 -  const probeFiles = ['probe.mjs', 'Windows-hosts.json'].map(name => upload(name, join(root, name === 'probe.mjs' ? 'windows/probe.mjs' : name), 'C:/DSHAcceptance/' + name));
 +  const preparing = mode === 'prepare-windows-hosts';
 +  const archives = Object.fromEntries(versions.filter(version=>preparing && resources.windows.hostArchives?.[version]).map(version=>[version,resources.windows.hostArchives[version].sha256]));
 +  const probeFiles = ['probe.mjs', 'Windows-hosts.json', 'desktop-host.mjs'].map(name => upload(name, join(root, name === 'probe.mjs' ? 'windows/probe.mjs' : name), 'C:/DSHAcceptance/' + name));
-@@ -43 +45 @@
+@@ -43,3 +45,7 @@ async function prepareQueue(context,selected,{vmOut,report,dispatch,upload}){
 -    const result = await dispatch({id, cwd: 'C:/DSHAcceptance', argv: [resources.windows.node, 'C:/DSHAcceptance/probe.mjs',JSON.stringify(versions),JSON.stringify(archives)], files: probeFiles, artifacts: [{name: 'Probe.json', path: 'C:/DSHAcceptance/Probe.json'}]});
-+    const result = await dispatch({id, cwd: 'C:/DSHAcceptance', argv: [resources.windows.node, 'C:/DSHAcceptance/probe.mjs',JSON.stringify(versions),JSON.stringify(desktops)], files: probeFiles, artifacts: [{name: 'Probe.json', path: 'C:/DSHAcceptance/Probe.json'}]});
-@@ -53 +55 @@
+-    const evidence = join(vmOut, id + '.Probe.json'), probe = read(evidence);
+-    assert([0, 1].includes(result.code) && Array.isArray(probe.rows), 'Windows inventory did not produce a usable receipt');
++    const requestId = randomUUID();
++    const result = await dispatch({id, cwd: 'C:/DSHAcceptance', argv: [resources.windows.node, 'C:/DSHAcceptance/probe.mjs',JSON.stringify(versions),JSON.stringify(desktops),requestId], files: probeFiles, artifacts: [{name: 'Probe.json', path: 'C:/DSHAcceptance/Probe.json'}]});
++    const evidence = join(vmOut, id + '.Probe.json');
++    const failure = 'Windows inventory did not produce a current receipt; inspect '+join(vmOut,id+'.stderr.log');
++    assert([0, 1].includes(result.code) && existsSync(evidence), failure);
++    const probe = read(evidence);
++    assert(probe.requestId === requestId && Array.isArray(probe.rows), failure);
+@@ -53 +59 @@ async function prepareQueue(context,selected,{vmOut,report,dispatch,upload}){
 -    if (!archive || stopped()) continue;
 +    if (!archives[version] || desktops[version] || stopped()) continue;
-@@ -62 +64,2 @@
+@@ -62 +68,2 @@ async function prepareQueue(context,selected,{vmOut,report,dispatch,upload}){
 -      assert(!installed.destinationExists, 'Host destination already exists without a matching archive receipt: ' + mappings[version]);
 +      assert(installed.missing && !installed.destinationExists,
 +        'A Windows host already exists without a matching archive receipt: ' + (installed.path ?? mappings[version]));
-@@ -79,2 +82,6 @@
+@@ -79,2 +86,6 @@ async function prepareQueue(context,selected,{vmOut,report,dispatch,upload}){
 -  const hosts = new Map(probe.rows.filter(row => !row.missing).map(row => [row.version, row.path]));
 -  const missing = probe.rows.filter(row => row.missing).map(row => ({version: row.version, reason: preparationFailures.get(row.version) ?? 'Installed Windows host was not found'}));
 +  const hosts = new Map(probe.rows.filter(row => !row.missing).map(row => [row.version, row]));
@@ -2192,13 +2203,13 @@ diff --git a/windows-queue.mjs b/windows-queue.mjs
 +      'Registered Windows host is missing; run prepare-windows-hosts before acceptance';
 +    return {version:row.version, path:row.path, reason:preparationFailures.get(row.version) ?? reason, detail:row.reason};
 +  });
-@@ -84 +91 @@
+@@ -84 +95 @@ async function prepareQueue(context,selected,{vmOut,report,dispatch,upload}){
 -  if (mode === 'probe' || stopped()) return;
 +  if (preparing || mode === 'probe' || stopped()) return;
-@@ -86 +93 @@
+@@ -86 +97 @@ async function prepareQueue(context,selected,{vmOut,report,dispatch,upload}){
 -    report.rows.push({id: row.id, passed: false, reason: missing.find(item => item.version === row.version).reason, evidence});
 +    report.rows.push({id: row.id, passed: false, blocked: true, reason: missing.find(item => item.version === row.version).reason, evidence});
-@@ -92,6 +99,4 @@
+@@ -92,6 +103,4 @@ async function prepareQueue(context,selected,{vmOut,report,dispatch,upload}){
 -  const winRoot = `${guestWorkRoot}/inputs/${fingerprint.slice(0,16)}`;
 -  const common = ['Windows-hosts.json', 'lifecycle-fixture-windows.mjs', 'ConsoleChild.cs', 'ConsoleChild.ps1', 'continue-next-directory-r2.ps1', 'cleanup-success.mjs', 'events.mjs', 'timing.mjs', 'workbench-release.mjs'];
 -  const uploads = common.map(name => upload(name, join(root, name), winRoot + '/' + name));
@@ -2209,37 +2220,37 @@ diff --git a/windows-queue.mjs b/windows-queue.mjs
 +  const winRoot = inputs.scriptRoot;
 +  const uploads = inputs.files.map(file => ({...upload(file.name, file.source, file.target, file.sha256), group: file.group}));
 +  environment.inputs = {scripts: winRoot, candidate: inputs.candidatePath, store: inputs.store, scriptDigest: inputs.digest};
-@@ -100 +105,3 @@
+@@ -100 +109,3 @@ async function prepareQueue(context,selected,{vmOut,report,dispatch,upload}){
 -  const prepared = await timer.measure('prepare-tools',()=>dispatch({id: 'prepare-tools', cwd: winRoot, argv: [resources.windows.node,winRoot+'/prepare.mjs',winRoot,JSON.stringify(preparation)], files: uploads,artifacts:[{name:'Preparation.json',path:winRoot+'/Preparation.json'}]})).finally(()=>timer.finish());
 +  const prepared = await timer.measure('prepare-tools',()=>dispatch({id: 'prepare-tools', measureFiles: true, cwd: winRoot, argv: [resources.windows.node,winRoot+'/prepare.mjs',winRoot,JSON.stringify(preparation)], files: uploads,artifacts:[{name:'Preparation.json',path:winRoot+'/Preparation.json'}]})).finally(()=>timer.finish());
 +  environment.filePreparation = prepared.filePreparation;
 +  environment.filePreparationEvidence = join(vmOut, 'prepare-tools.result.json');
-@@ -102 +109 @@
+@@ -102 +113 @@ async function prepareQueue(context,selected,{vmOut,report,dispatch,upload}){
 -  return {winRoot, hosts};
 +  return {winRoot, hosts, inputs};
-@@ -106,2 +113,3 @@
+@@ -106,2 +117,3 @@ async function runCase(row, lane, state) {
 -  const {context, out, vmOut, winRoot, host, dispatch, report} = state;
 -  const {resources, candidateVersion, fingerprint, read, save, persist} = context;
 +  const {context, out, vmOut, winRoot, inputs, host: installation, dispatch, report} = state;
 +  const host = installation.path;
 +  const {resources, candidateVersion, read, save, persist} = context;
-@@ -110 +118,2 @@
+@@ -110 +122,2 @@ async function runCase(row, lane, state) {
 -  const task = `${guestWorkRoot}/runs/${runId}/${row.id}`;
 +  // Put per-case writes on the persistent guest work disk, separate from Windows.
 +  const task = `${resources.windows.root}/runs/${runId}/${row.id}`;
-@@ -118 +127,2 @@
+@@ -118 +131,2 @@ async function runCase(row, lane, state) {
 -    const env = {SC_HOST: host, SC_ROOT: winRoot, SC_OUTPUT: task, SC_PACKAGE: winRoot + '/candidate.tgz', SC_PACKAGE_VERSION: candidateVersion, SC_FIXTURE: 'lifecycle-fixture-windows.mjs', SC_PNPM: resources.windows.pnpm, SC_PNPM_STORE: winRoot + '/pnpm-store', SC_PLAYWRIGHT: resources.windows.playwright, SC_PORT: String(27484 + lane * 10), PATH: `T:/SuperCodeWorkbenchAcceptance-20261119/lifecycle-continuation/bin;${runtime.slice(0,runtime.lastIndexOf('/'))};C:/Windows/System32;C:/Windows;C:/SuperCodeTools/Git/cmd`};
 +    const env = {SC_HOST: host, SC_ROOT: winRoot, SC_OUTPUT: task, SC_PACKAGE: inputs.candidatePath, SC_PACKAGE_VERSION: candidateVersion, SC_FIXTURE: 'lifecycle-fixture-windows.mjs', SC_PNPM: resources.windows.pnpm, SC_PNPM_STORE: inputs.store, SC_PLAYWRIGHT: resources.windows.playwright, SC_PORT: String(27484 + lane * 10), PATH: `T:/SuperCodeWorkbenchAcceptance-20261119/lifecycle-continuation/bin;${runtime.slice(0,runtime.lastIndexOf('/'))};C:/Windows/System32;C:/Windows;C:/SuperCodeTools/Git/cmd`};
 +    if (installation.desktop) env.SC_DESKTOP_HOST = JSON.stringify(installation.desktop);
-@@ -120 +130,3 @@
+@@ -120 +134,3 @@ async function runCase(row, lane, state) {
 -    const result = await dispatch({id: row.id, cwd: winRoot, argv: [runtime, winRoot + '/' + row.driver.split('/').at(-1), row.version], env, artifacts: [{name: 'artifact-Result.json', path: task + '/Result.json'}]});
 +    const artifacts=[{name:'artifact-Result.json',path:task+'/Result.json'}];
 +    if(['desktop-appearance.mjs','desktop-directory-windows.mjs'].includes(row.driver))artifacts.push({name:'Host.log',path:task+'/Host.log'});
 +    const result = await dispatch({id: row.id, cwd: winRoot, argv: [runtime, winRoot + '/' + row.driver.split('/').at(-1), row.version], env, artifacts});
-@@ -122 +134 @@
+@@ -122 +138 @@ async function runCase(row, lane, state) {
 -    final = {id: row.id, passed: result.code === 0 && actual?.passed === true && actual.archiveSha256 === report.candidate.sha256, evidence, reason: actual?.error ?? result.error ?? result.artifactError, startedAt: at, finishedAt: new Date().toISOString(), timing: actual?.timing};
 +    final = {id: row.id, passed: result.code === 0 && actual?.passed === true && actual.archiveSha256 === report.candidate.sha256, evidence, workspace:task, reason: actual?.error ?? result.error ?? result.artifactError, startedAt: at, finishedAt: new Date().toISOString(), timing: actual?.timing};
-@@ -125,0 +138 @@
+@@ -125,0 +142 @@ async function runCase(row, lane, state) {
 +  assert(final.passed,'Stop and inspect the failed Windows case before reusing its host: '+row.id);
 diff --git a/workflow.mjs b/workflow.mjs
 --- a/workflow.mjs
@@ -2964,11 +2975,11 @@ diff --git a/remote/ssh.mjs b/remote/ssh.mjs
 diff --git a/windows/probe.mjs b/windows/probe.mjs
 --- a/windows/probe.mjs
 +++ b/windows/probe.mjs
-@@ -4 +4,2 @@
+@@ -4 +4,2 @@ import {execFileSync} from 'node:child_process';
 -import {join} from 'node:path';
 +import {dirname, join, win32} from 'node:path';
 +import {inspectDesktopHost} from './desktop-host.mjs';
-@@ -6,7 +7,2 @@
+@@ -6,7 +7,2 @@ import {join} from 'node:path';
 -const mappings = ['T:/SuperCodeWorkbenchAcceptance-20261119/language-followup/Windows-hosts.json', 'C:/SuperCodeWorkbenchAcceptance-20261119/Windows-hosts.json'];
 -const maps = [];
 -for (const path of mappings) {
@@ -2978,16 +2989,17 @@ diff --git a/windows/probe.mjs b/windows/probe.mjs
 -const fallback = JSON.parse(await readFile('C:/DSHAcceptance/Windows-hosts.json', 'utf8'));
 +const mappingFile = 'C:/DSHAcceptance/Windows-hosts.json';
 +const hosts = JSON.parse(await readFile(mappingFile, 'utf8'));
-@@ -14,2 +10,6 @@
+@@ -14,2 +10,7 @@ const rows = [];
 -const selected = process.argv[2] ? JSON.parse(process.argv[2]) : Object.keys(fallback);
 -const archives = process.argv[3] ? JSON.parse(process.argv[3]) : {};
 +const selected = process.argv[2] ? JSON.parse(process.argv[2]) : Object.keys(hosts);
 +const desktops = process.argv[3] ? JSON.parse(process.argv[3]) : {};
++const requestId = process.argv[4];
 +const normalize = file => win32.normalize(file).toLowerCase();
 +const occupied = Object.keys(desktops).length ? execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
 +  'Get-CimInstance Win32_Process | ForEach-Object { if ($_.ExecutablePath) { $_.ExecutablePath } }'],
-+  {encoding:'utf8',timeout:30000,windowsHide:true}).split(/\r?\n/).filter(Boolean).map(normalize) : [];
-@@ -17,4 +17,3 @@
++  {encoding:'utf8',timeout:90000,windowsHide:true}).split(/\r?\n/).filter(Boolean).map(normalize) : [];
+@@ -17,4 +18,3 @@ for (const version of selected) {
 -  const old = fallback[version];
 -  const candidates = [...maps.filter(x => x.hosts?.[version]).map(x => x.hosts[version]), old];
 -  let found;
@@ -2995,7 +3007,7 @@ diff --git a/windows/probe.mjs b/windows/probe.mjs
 +  const path = hosts[version];
 +  if (desktops[version]) {
 +    const executable = desktops[version];
-@@ -22,13 +21,7 @@
+@@ -22,13 +22,7 @@ for (const version of selected) {
 -      const require = createRequire(join(path, 'package.json'));
 -      const actual = ['dsh-session', 'dsh-llm'].map(name => require(require.resolve(`@deepseek-ai/${name}/package.json`)).version);
 -      const bin = require.resolve('@deepseek-ai/dsh/lib/bin.js');
@@ -3016,7 +3028,7 @@ diff --git a/windows/probe.mjs b/windows/probe.mjs
 +      rows.push({version, missing:true, reason:error.message});
 +    }
 +    continue;
-@@ -35,0 +29,13 @@
+@@ -35,0 +30,13 @@ for (const version of selected) {
 +  let found, reason;
 +  try {
 +    const require = createRequire(join(path, 'package.json'));
@@ -3030,17 +3042,17 @@ diff --git a/windows/probe.mjs b/windows/probe.mjs
 +      if (receipt.version === version && /^[a-f0-9]{64}$/.test(receipt.archiveSha256) && require('@deepseek-ai/dsh/package.json').version === version) found.archiveSha256 = receipt.archiveSha256;
 +    } catch {}
 +  } catch(error) {reason=error.message;}
-@@ -37,2 +43,2 @@
+@@ -37,2 +44,2 @@ for (const version of selected) {
 -  if (old) {
 -    try { await stat(old); destinationExists = true; }
 +  if (path) {
 +    try { await stat(path); destinationExists = true; }
-@@ -41 +47 @@
+@@ -41 +48 @@ for (const version of selected) {
 -  rows.push({...found ?? {version, missing: true, candidates}, destinationExists});
 +  rows.push({...found ?? {version, missing:true, path, reason}, destinationExists});
-@@ -48 +54 @@
+@@ -48 +55 @@ for (const path of ['C:/', 'T:/', 'C:/SuperCodeTools', 'C:/Program Files', 'T:/S
 -const result = {platform: process.platform, arch: process.arch, node: process.version, rows, roots, maps, passed: rows.length > 0 && rows.every(x => !x.missing)};
-+const result = {platform: process.platform, arch: process.arch, node: process.version, rows, roots, mappingFile, passed: rows.length > 0 && rows.every(x => !x.missing)};
++const result = {requestId, platform: process.platform, arch: process.arch, node: process.version, rows, roots, mappingFile, passed: rows.length > 0 && rows.every(x => !x.missing)};
 diff --git a/drivers/web-windows.mjs b/drivers/web-windows.mjs
 --- a/drivers/web-windows.mjs
 +++ b/drivers/web-windows.mjs
@@ -3098,23 +3110,23 @@ diff --git a/drivers/web-windows.mjs b/drivers/web-windows.mjs
 diff --git a/drivers/desktop-windows.mjs b/drivers/desktop-windows.mjs
 --- a/drivers/desktop-windows.mjs
 +++ b/drivers/desktop-windows.mjs
-@@ -4 +4 @@
+@@ -4 +4 @@ import {pathToFileURL} from 'node:url';
 -import {join} from 'node:path';
 +import {join, win32} from 'node:path';
-@@ -10,0 +11 @@
+@@ -10,0 +11 @@ import {createServer} from 'node:net';
 +import {setTimeout as delay} from 'node:timers/promises';
-@@ -16 +17,3 @@
+@@ -16 +17,3 @@ assert.ok(root && process.env.SC_OUTPUT && process.env.SC_PACKAGE && process.env
 -const {waitForExit}=await import(pathToFileURL(join(root,'timing.mjs')).href);
 +const {driverHost}=await import(pathToFileURL(join(root,'desktop-host.mjs')).href);
 +const {createTiming,waitForExit}=await import(pathToFileURL(join(root,'timing.mjs')).href);
 +const timer=createTiming();
-@@ -22 +25 @@
+@@ -22 +25 @@ const native=!!process.env.SC_EXECUTABLE,profileName=native?'desktop':'web';
 -const task=process.env.SC_OUTPUT,home=join(task,'home'),profile=join(home,'profiles',profileName),host=process.env.SC_HOST||def.host,req=createRequire(join(host,'package.json'));
 +const task=process.env.SC_OUTPUT,home=join(task,'home'),profile=join(home,'profiles',profileName),runtime=driverHost(process.env.SC_HOST||def.host),host=runtime.path;
-@@ -26 +29 @@
+@@ -26 +29 @@ process.env.npm_config_cache=join(task,'npm-cache');
 -const resolvedVersions=['dsh-session','dsh-llm'].map(name=>req(req.resolve('@deepseek-ai/'+name+'/package.json')).version);
 +const resolvedVersions=runtime.versions;
-@@ -31 +34,6 @@
+@@ -31 +34,6 @@ const{chromium}=createRequire(process.env.SC_PLAYWRIGHT)('./index.js');
 -const result={version,resolvedVersions,platform:process.platform,arch:process.arch,node:process.version,packageVersion:process.env.SC_PACKAGE_VERSION,archiveSha256:createHash('sha256').update(await readFile(archive)).digest('hex'),checks:[],issues:[],errors:[]};let child,browser,page,nativeApi,boot=0;
 +const result={version,resolvedVersions,platform:process.platform,arch:process.arch,node:process.version,packageVersion:process.env.SC_PACKAGE_VERSION,host:{path:host,desktop:runtime.desktop},archiveSha256:createHash('sha256').update(await readFile(archive)).digest('hex'),checks:[],issues:[],errors:[]};let child,browser,page,nativeApi,boot=0;
 +async function checkPort(){
@@ -3122,22 +3134,22 @@ diff --git a/drivers/desktop-windows.mjs b/drivers/desktop-windows.mjs
 + await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(native?27485:27484,'127.0.0.1',resolve)});
 + await new Promise((resolve,reject)=>server.close(error=>error?reject(error):resolve()));
 +}
-@@ -33,2 +40,0 @@
+@@ -33,2 +40,0 @@ async function checkResources(){
 - // Other Web evaluations own independent homes and ports; their mere existence
 - // is not a conflict. Keep our own lifecycle serial and check the actual port.
-@@ -37,2 +43,4 @@
+@@ -37,2 +43,4 @@ async function checkResources(){
 -  const {stdout}=await run(powershell,['-NoProfile','-Command',"Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -eq '"+process.env.SC_EXECUTABLE+"' } | Select-Object -ExpandProperty ProcessId"],{windowsHide:true});
 -  assert.equal(stdout.trim(),'','Official application already running; preserve other instances');
 +  const {stdout}=await run(powershell,['-NoProfile','-NonInteractive','-Command','Get-CimInstance Win32_Process | ForEach-Object { if ($_.ExecutablePath) { $_.ExecutablePath } }'],{windowsHide:true,timeout:15000});
 +  const target=win32.normalize(process.env.SC_EXECUTABLE).toLowerCase();
 +  assert(!stdout.split(/\r?\n/).some(path=>path&&win32.normalize(path).toLowerCase()===target),
 +   'Official application already running; preserve other instances');
-@@ -40,3 +48 @@
+@@ -40,3 +48 @@ async function checkResources(){
 - const server=createServer();
 - await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(native?27485:27484,'127.0.0.1',resolve)});
 - await new Promise((resolve,reject)=>server.close(error=>error?reject(error):resolve()));
 + await checkPort();
-@@ -44,0 +51,10 @@
+@@ -44,0 +51,10 @@ async function stop(){
 + if(!child)return;
 + const current=child, exit={boot,pid:current.pid,forced:false,portReleased:false};
 + (result.hostExits??=[]).push(exit);
@@ -3148,7 +3160,7 @@ diff --git a/drivers/desktop-windows.mjs b/drivers/desktop-windows.mjs
 +   await waitForExit(current,15000);
 +  }catch(error){exit.quitError=String(error);}
 + }
-@@ -46 +62,12 @@
+@@ -46 +62,12 @@ async function stop(){
 - if(child&&child.exitCode===null&&child.signalCode===null){const c=child;await run('taskkill.exe',['/PID',String(c.pid),'/T'],{windowsHide:true}).catch(()=>{});await waitForExit(c,5000);if(c.exitCode===null&&c.signalCode===null)await run('taskkill.exe',['/PID',String(c.pid),'/T','/F'],{windowsHide:true}).catch(()=>{});}
 + if(current.exitCode===null&&current.signalCode===null){
 +  await run('taskkill.exe',['/PID',String(current.pid),'/T'],{windowsHide:true,timeout:15000}).catch(()=>{});
@@ -3162,7 +3174,7 @@ diff --git a/drivers/desktop-windows.mjs b/drivers/desktop-windows.mjs
 + exit.code=current.exitCode;
 + exit.signal=current.signalCode;
 + assert(exit.code!==null||exit.signal!==null,'Owned Desktop process still running: '+current.pid);
-@@ -47,0 +75,7 @@
+@@ -47,0 +75,7 @@ async function stop(){
 + const deadline=Date.now()+10000;
 + for(;;){
 +  try{await checkPort();break;}
@@ -3170,20 +3182,66 @@ diff --git a/drivers/desktop-windows.mjs b/drivers/desktop-windows.mjs
 + }
 + exit.portReleased=true;
 + if(native)assert(exit.quit&&exit.code===0&&!exit.forced,'Official Desktop exit was not confirmed: '+JSON.stringify(exit));
-@@ -49 +83,2 @@
+@@ -49 +83,2 @@ async function stop(){
 -async function start(){
 +async function start(){return timer.measure('host-start',startHost)}
 +async function startHost(){
-@@ -163 +198 @@
+@@ -54 +89,19 @@ async function start(){
+- if(native){for(let i=0;i<500;i++){if(child.exitCode!==null||child.signalCode!==null)throw Error('Desktop exited: '+logfile);try{const tabs=await(await fetch('http://127.0.0.1:27485/json/list')).json();if(tabs.some(t=>t.url.startsWith('dsh-app:')))break}catch{}await new Promise(r=>setTimeout(r,100))}browser=await chromium.connectOverCDP('http://127.0.0.1:27485');for(let i=0;i<100;i++){page=browser.contexts().flatMap(context=>context.pages()).find(candidate=>candidate.url().startsWith('dsh-app:'));if(page)break;await new Promise(resolve=>setTimeout(resolve,100))}assert.ok(page,'Desktop page missing after CDP attachment');page.setDefaultTimeout(60000);page.on('pageerror',error=>result.errors.push(error.message));
++ if(native){
++ const started=Date.now(),endpoint='http://127.0.0.1:27485';
++ const startup={boot,timeoutMs:180000};
++ (result.desktopStartup??=[]).push(startup);
++ while(Date.now()-started<startup.timeoutMs){
++  if(child.exitCode!==null||child.signalCode!==null)throw Error('Desktop exited: '+logfile);
++  if(!browser){
++   const tabs=await fetch(endpoint+'/json/list',{signal:AbortSignal.timeout(2000)}).then(response=>response.json()).catch(()=>[]);
++   startup.welcomeSeen ||= tabs.some(tab=>tab.url?.endsWith('/welcome.html'));
++   if(tabs.some(tab=>tab.url?.startsWith('dsh-app:')))browser=await chromium.connectOverCDP(endpoint,{timeout:10000});
++  }
++  page=browser?.contexts().flatMap(context=>context.pages()).find(candidate=>candidate.url().startsWith('dsh-app:'));
++  if(page)break;
++  await delay(250);
++ }
++ startup.elapsedMs=Date.now()-started;
++ startup.mainWindow=Boolean(page);
++ assert.ok(page,'Official Desktop did not expose its main window within '+startup.timeoutMs+' ms');
++ page.setDefaultTimeout(60000);page.on('pageerror',error=>result.errors.push(error.message));
+@@ -163 +216 @@ try{
 - const fixture=join(profile,'Fixture.mjs');await writeFile(fixture,(await readFile(join(root,process.env.SC_FIXTURE||'lifecycle-fixture.mjs'),'utf8')).replaceAll('@@EVENTS@@',pathToFileURL(join(root,'events.mjs')).href).replaceAll('@@LLM@@',pathToFileURL(req.resolve('@deepseek-ai/dsh-llm')).href).replaceAll('@@SCOPE@@',pathToFileURL(req.resolve('@deepseek-ai/dsh-scope')).href).replaceAll('@@TOOLS@@',pathToFileURL(req.resolve('@deepseek-ai/dsh-tools')).href).replaceAll('@@TASK@@',task.replaceAll('\\','/')))
 + const fixture=join(profile,'Fixture.mjs');await writeFile(fixture,(await readFile(join(root,process.env.SC_FIXTURE||'lifecycle-fixture.mjs'),'utf8')).replaceAll('@@EVENTS@@',pathToFileURL(join(root,'events.mjs')).href).replaceAll('@@LLM@@',pathToFileURL(runtime.resolve('@deepseek-ai/dsh-llm')).href).replaceAll('@@SCOPE@@',pathToFileURL(runtime.resolve('@deepseek-ai/dsh-scope')).href).replaceAll('@@TOOLS@@',pathToFileURL(runtime.resolve('@deepseek-ai/dsh-tools')).href).replaceAll('@@TASK@@',task.replaceAll('\\','/')))
-@@ -168 +203 @@
+@@ -168 +221 @@ try{
 - let installation;try{installation=await rpc('pluginManager/installBundle',{spec:archive,options:{enabled:true,saveExact:true}})}catch(error){if(!reloadError(error))throw error;installation={responseLostDuringReload:true}}
 + let installation;try{installation=await timer.measure('install',()=>rpc('pluginManager/installBundle',{spec:archive,options:{enabled:true,saveExact:true}}))}catch(error){if(!reloadError(error))throw error;installation={responseLostDuringReload:true}}
-@@ -348 +383 @@
+@@ -329,3 +382,21 @@ try{
+- await content.focus();await page.keyboard.press('Control+a');await page.keyboard.insertText('export const saved = true;\n');await page.locator('[data-toolbar-action=save]').click();
+- await page.waitForFunction(()=>/^(已保存|Saved)/.test(document.querySelector('.sc-wb-status')?.textContent||''));
+- assert.equal(await readFile(join(task,'workspace','example.ts'),'utf8'),'export const saved = true;\n');
++ const diskFile=join(task,'workspace','example.ts'),edited='export const saved = true;';
++ const saveButton=page.locator('[data-toolbar-action=save]');
++ const saveStatus=page.locator('.sc-wb-status > span').first();
++ result.workbenchSave={};
++ try{
++  await content.selectText();
++  await page.keyboard.insertText(edited);
++  await content.locator('.cm-line').filter({hasText:/^export const saved = true;$/}).waitFor();
++  await page.locator('[data-toolbar-action=save][data-emphasis=true]').waitFor();
++  result.workbenchSave.editor=await content.innerText();
++  assert.equal(result.workbenchSave.editor.trimEnd(),edited);
++  await saveButton.click();
++  await saveStatus.filter({hasText:/^(已保存|Saved)/}).waitFor();
++ }finally{
++  const observed=await Promise.allSettled([saveStatus.textContent({timeout:2000}),saveButton.getAttribute('data-emphasis',{timeout:2000}),readFile(diskFile,'utf8')]);
++  for(const [index,key] of ['status','dirty','disk'].entries()){
++   const entry=observed[index];
++   result.workbenchSave[key]=entry.status==='fulfilled'?entry.value:null;
++  }
++ }
++ assert.equal(result.workbenchSave.disk,edited);
+@@ -348 +419 @@ try{
 - let removal;try{removal=await rpc('pluginManager/removeBundle',{name:'dsh-super-code'})}catch(error){if(!String(error).includes('HTTP 404'))throw error;await stop();const cli=await run(process.execPath,[req.resolve('@deepseek-ai/dsh/lib/bin.js'),'plugin','--profile','web','remove','dsh-super-code'],{cwd:profile,env:{...process.env,DSH_HOME:home,CI:'1',npm_config_offline:'true'},timeout:90000,maxBuffer:2e6});removal={via:'official-cli',...cli}};await writeFile(join(task,'Removal.json'),JSON.stringify(removal));
 + let removal;try{removal=await rpc('pluginManager/removeBundle',{name:'dsh-super-code'})}catch(error){if(!String(error).includes('HTTP 404'))throw error;await stop();const cli=await run(runtime.runtime,[runtime.resolve('@deepseek-ai/dsh/lib/bin.js'),'plugin','--profile',profileName,'remove','dsh-super-code'],{cwd:profile,env:{...process.env,...runtime.cliEnvironment,DSH_HOME:home,CI:'1',npm_config_offline:'true'},timeout:90000,maxBuffer:2e6});removal={via:'official-cli',...cli}};await writeFile(join(task,'Removal.json'),JSON.stringify(removal));
-@@ -364 +399 @@
+@@ -364 +435 @@ try{
 -finally{await stop();await mkdir(task,{recursive:true});for(const file of await readdir(task))if(/^Host-\d+\.log$/.test(file)){const path=join(task,file);await writeFile(path,(await readFile(path,'utf8')).replace(/(token=)[^&\s]+/g,'$1<redacted>'));}await writeFile(join(task,'Result.json'),JSON.stringify(result,null,2)+'\n');console.log(JSON.stringify(result,null,2))}
 +finally{try{await stop()}catch(error){result.passed=false;result.cleanupError=String(error.stack);result.error??=result.cleanupError;}await mkdir(task,{recursive:true});for(const file of await readdir(task))if(/^Host-\d+\.log$/.test(file)){const path=join(task,file);await writeFile(path,(await readFile(path,'utf8')).replace(/(token=)[^&\s]+/g,'$1<redacted>'));}result.timing=timer.finish();await writeFile(join(task,'Result.json'),JSON.stringify(result,null,2)+'\n');console.log(JSON.stringify(result,null,2))}
 diff --git a/windows/electron-web.mjs b/windows/electron-web.mjs
@@ -3659,7 +3717,7 @@ diff --git a/windows-inputs.test.mjs b/windows-inputs.test.mjs
 new file mode 100644
 --- /dev/null
 +++ b/windows-inputs.test.mjs
-@@ -0,0 +1,93 @@
+@@ -0,0 +1,99 @@
 +import test from 'node:test';
 +import assert from 'node:assert/strict';
 +import {createHash} from 'node:crypto';
@@ -3722,20 +3780,25 @@ new file mode 100644
 + const {runWindows}=await import('./windows-queue.mjs');
 + const directory=await mkdtemp(join(tmpdir(),'windows-queue-inputs-'));t.after(()=>rm(directory,{recursive:true,force:true}));
 + const roots=[];
-+ async function execute(name,windowsJobs,version,candidate){
++ async function execute(name,windowsJobs,version,candidate,{staleReceipt=false}={}){
 +  const out=join(directory,name),vmOut=join(out,'vm');await mkdir(vmOut,{recursive:true});
 +  const jobs=[],candidateHash=digest(candidate),row={id:'win32-web-'+version,platform:'win32',channel:'web',version,driver:'drivers/web-windows.mjs'};
 +  const session={directory:vmOut,start:async()=>({concurrency:2}),upload:(source,path,id,sha256=digest(source))=>({source,path,id,sha256}),dispatch:async job=>{
 +   jobs.push(job);
-+   if(job.id==='environment')await writeFile(join(vmOut,'environment.Probe.json'),JSON.stringify({rows:[{version,path:'C:/Hosts/'+version}]}));
++   if(job.id==='environment')await writeFile(join(vmOut,'environment.Probe.json'),JSON.stringify({requestId:staleReceipt?'previous-request':job.argv.at(-1),rows:[{version,path:'C:/Hosts/'+version}]}));
 +   if(job.id===row.id)await writeFile(join(vmOut,row.id+'.artifact-Result.json'),JSON.stringify({passed:true,archiveSha256:candidateHash}));
-+   return {code:0,filePreparation:job.measureFiles?{fixed:{hits:12},perRun:{hits:1}}:undefined};
++   return {code:staleReceipt&&job.id==='environment'?1:0,filePreparation:job.measureFiles?{fixed:{hits:12},perRun:{hits:1}}:undefined};
 +  }};
 +  const report={candidate:{sha256:candidateHash},environment:[],rows:[],cleanup:[]};
 +  // Production callbacks publish synchronously; retain that contract in the fixture.
 +  const {writeFileSync}=await import('node:fs');
 +  const context={root:'/runner',resources:{windows:{root:'T:/DSHAcceptance',node:'C:/Node/node.exe',pnpm:'C:/pnpm.cjs'}},candidate,candidateVersion:'0.5.0',fingerprint:name,mode:'run',session,windowsJobs,stopped:()=>false,scheduler:{run:(_id,_budget,operation)=>operation()},hash:digest,
 +   read:file=>file.endsWith('Windows-hosts.json')?{[version]:'C:/Hosts/'+version}:JSON.parse(readFileSync(file)),save:(file,value)=>writeFileSync(file,JSON.stringify(value)),persist:()=>{}};
++  if(staleReceipt){
++   await assert.rejects(runWindows(context,out,[row],report),/did not produce a current receipt/);
++   assert.deepEqual(jobs.map(job=>job.id),['environment']);
++   return;
++  }
 +  await runWindows(context,out,[row],report);
 +  assert.equal(report.rows[0].passed,true);assert(report.cleanup.every(row=>row.passed));
 +  const preparation=jobs.find(job=>job.id==='prepare-tools'),actual=jobs.find(job=>job.id===row.id);
@@ -3749,6 +3812,7 @@ new file mode 100644
 +  roots.push({preparation,actual,report});
 + }
 + await execute('one',1,'version-one','candidate-a');await execute('different-selection',2,'version-two','candidate-a');await execute('new-candidate',1,'version-one','candidate-b');
++ await execute('stale-probe',1,'version-one','candidate-a',{staleReceipt:true});
 + assert.equal(roots[0].actual.env.SC_ROOT,roots[1].actual.env.SC_ROOT);assert.equal(roots[0].actual.env.SC_ROOT,roots[2].actual.env.SC_ROOT);
 + assert.equal(roots[0].actual.env.SC_PACKAGE,roots[1].actual.env.SC_PACKAGE);assert.notEqual(roots[0].actual.env.SC_PACKAGE,roots[2].actual.env.SC_PACKAGE);
 + assert.equal(new Set(roots.map(row=>row.actual.env.SC_PNPM_STORE)).size,1);
@@ -11302,3 +11366,16 @@ diff --git a/windows/session.mjs b/windows/session.mjs
 +        await wait(() => registration(), registrationSeconds, 'guest registration');
 @@ -100,0 +104 @@
 +      assert(updateController, 'Windows guest controller differs; run prepare-windows-hosts before acceptance');
+diff --git a/mobile/case-memory.mjs b/mobile/case-memory.mjs
+--- a/mobile/case-memory.mjs
++++ b/mobile/case-memory.mjs
+@@ -12 +12 @@ export async function memory(){
+- let menuOpened=false,retriedSwitch=false;
++ let menuOpened=false,retriedSwitch=false,requestedReconnect=false;
+@@ -18,0 +19,6 @@ export async function memory(){
++  const reconnect=matches('Disconnected, reconnect now').find(node=>node.clickable==='true'&&node.enabled!=='false');
++  if(reconnect&&!requestedReconnect){
++   requestedReconnect=true;
++   await choose(label(reconnect));
++   return false;
++  }

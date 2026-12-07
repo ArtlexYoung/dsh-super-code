@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,10 +9,19 @@ export const excludedCaseIds = ['darwin-next', 'win32-next', 'phone-next-allow',
 
 export const retiredVersions = ['0.1.7-alpha.1', '0.2.2-alpha.2', '0.2.2-alpha.3'];
 
+const addedVersion = '0.2.3-alpha.4';
+const previousVersion = '0.2.3-alpha.3';
+const hostPlatforms = { 'Mac-hosts.json': 'darwin', 'Linux-hosts.json': 'linux', 'Windows-hosts.json': 'win32' };
+
 // Keep local paths and historical evidence in their original configuration files.
-export async function updateSupportScope(root, apply = false) {
+export async function updateSupportScope(root, apply = false, alpha4Hosts, alpha4Desktop = {}) {
+  const { macSha256, windowsExecutable } = alpha4Desktop;
+  if (macSha256) assert.match(macSha256, /^[a-f0-9]{64}$/);
+  assert(alpha4Hosts || !(macSha256 || windowsExecutable), 'Supply the alpha.4 host paths before registering Desktop');
   const changes = [];
-  for (const name of ['Suite.json', 'Mac-hosts.json', 'Linux-hosts.json', 'Windows-hosts.json']) {
+  const files = ['Suite.json', ...Object.keys(hostPlatforms)];
+  if (alpha4Hosts) files.push('Resources.json');
+  for (const name of files) {
     const path = join(root, name), before = await readFile(path, 'utf8');
     const data = JSON.parse(before);
     if (name === 'Suite.json') {
@@ -20,8 +30,46 @@ export async function updateSupportScope(root, apply = false) {
       data.excludedChannels = [...new Set([...(data.excludedChannels ?? []), ...excludedChannels])];
       data.excludedCaseIds = [...new Set([...(data.excludedCaseIds ?? []), ...excludedCaseIds])];
       data.retiredVersions = [...new Set([...(data.retiredVersions ?? []), ...retiredVersions])];
+      if (alpha4Hosts && !data.versions.includes(addedVersion)) data.versions.push(addedVersion);
+      if (alpha4Hosts) {
+        for (const platform of Object.values(hostPlatforms)) {
+          const id = `${platform}-web-${addedVersion}`;
+          if (data.cases.some(row => row.id === id)) continue;
+          const index = data.cases.findIndex(row => row.id === `${platform}-web-${previousVersion}`);
+          assert(index >= 0, `Missing prior Web lifecycle case for ${platform}`);
+          data.cases.splice(index + 1, 0, { ...data.cases[index], id, version: addedVersion });
+        }
+        const desktops = [
+          ['darwin', macSha256 && { desktopArchiveSha256: macSha256 }],
+          ['win32', windowsExecutable && { executable: windowsExecutable }],
+        ];
+        for (const [platform, installation] of desktops) {
+          if (!installation) continue;
+          const id = `${platform}-desktop-alpha4`;
+          const existing = data.cases.find(row => row.id === id);
+          if (existing) {
+            for (const [key, value] of Object.entries(installation)) assert.equal(existing[key], value, `Preserve the existing ${id} installation`);
+            continue;
+          }
+          const index = data.cases.findIndex(row => row.id === `${platform}-desktop-latest`);
+          assert(index >= 0, `Missing Desktop lifecycle case for ${platform}`);
+          data.cases.splice(index + 1, 0, { ...data.cases[index], ...installation, id, version: addedVersion });
+        }
+      }
+    } else if (name === 'Resources.json') {
+      for (const platform of Object.values(hostPlatforms)) {
+        const runtimes = data.webNodeOverrides?.[platform];
+        assert(runtimes?.[previousVersion], `Missing Node runtime for ${platform} ${previousVersion}`);
+        runtimes[addedVersion] ??= runtimes[previousVersion];
+      }
     } else {
       for (const version of retiredVersions) delete data[version];
+      if (alpha4Hosts) {
+        const host = alpha4Hosts[hostPlatforms[name]];
+        assert(host, `Supply the canonical ${hostPlatforms[name]} alpha.4 installation path`);
+        assert(!data[addedVersion] || data[addedVersion] === host, `Preserve the existing alpha.4 installation in ${name}`);
+        data[addedVersion] = host;
+      }
     }
     const after = JSON.stringify(data, null, 2) + '\n';
     if (JSON.stringify(JSON.parse(before)) !== JSON.stringify(data)) changes.push({ name, path, before, after });
@@ -38,7 +86,14 @@ export async function updateSupportScope(root, apply = false) {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const { values } = parseArgs({ options: { root: { type: 'string' }, apply: { type: 'boolean' } } });
+  const { values } = parseArgs({ options: {
+    root: { type: 'string' }, apply: { type: 'boolean' },
+    'alpha4-macos': { type: 'string' }, 'alpha4-linux': { type: 'string' }, 'alpha4-windows': { type: 'string' },
+    'alpha4-macos-desktop-sha256': { type: 'string' }, 'alpha4-windows-desktop-exe': { type: 'string' },
+  } });
   if (!values.root) throw new Error('Specify --root; --apply is optional');
-  console.log(JSON.stringify(await updateSupportScope(resolve(values.root), values.apply)));
+  const alpha4Hosts = { darwin: values['alpha4-macos'], linux: values['alpha4-linux'], win32: values['alpha4-windows'] };
+  const includeAlpha4 = Object.values(alpha4Hosts).some(Boolean);
+  const alpha4Desktop = { macSha256: values['alpha4-macos-desktop-sha256'], windowsExecutable: values['alpha4-windows-desktop-exe'] };
+  console.log(JSON.stringify(await updateSupportScope(resolve(values.root), values.apply, includeAlpha4 ? alpha4Hosts : undefined, alpha4Desktop)));
 }

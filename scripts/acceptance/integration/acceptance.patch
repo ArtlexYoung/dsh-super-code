@@ -2591,7 +2591,7 @@ diff --git a/desktop-package.mjs b/desktop-package.mjs
 @@ -39 +40,14 @@
 -export function stageDesktop(root, desktop) {
 +function desktopLocation(cache, version) {
-+  assert.match(version, /^\d+\.\d+\.\d+-rc\.\d+$/);
++  assert.match(version, /^\d+\.\d+\.\d+-(?:alpha|rc)\.\d+$/);
 +  const directory = join(cache, version);
 +  const app = join(directory, applicationName);
 +  return {directory, app, executable: join(app, 'Contents', 'MacOS', executableName), archive: join(app, 'Contents', 'Resources', 'app.asar')};

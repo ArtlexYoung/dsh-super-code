@@ -654,9 +654,13 @@ test('affected Windows terminal releases block only local read-only persistent P
 
   await f.stopOfficial()
   assert.equal((await f.call(minimal.agent, 'pwsh')).isError, false)
-  const alpha3 = await fixture(t, { ...fixtureOptions, terminalVersion: '0.2.3-alpha.3' })
-  assert.equal((await alpha3.call(alpha3.make('alpha3-read-only').agent, 'pwsh')).isError, true)
-  const otherRelease = await fixture(t, { ...fixtureOptions, terminalVersion: '0.2.3-alpha.4' })
+  for (const terminalVersion of ['0.2.3-alpha.3', '0.2.3-alpha.4']) {
+    const affected = await fixture(t, { ...fixtureOptions, terminalVersion })
+    const result = await affected.call(affected.make(terminalVersion + '-read-only').agent, 'pwsh')
+    assert.equal(result.isError, true)
+    assert.match(JSON.stringify(result), /SUPER_CODE_READ_ONLY_PERSISTENT_PWSH_UNSUPPORTED/)
+  }
+  const otherRelease = await fixture(t, { ...fixtureOptions, terminalVersion: '0.2.3-alpha.5' })
   assert.equal((await otherRelease.call(otherRelease.make('other-release').agent, 'pwsh')).isError, false)
   const otherPlatform = await fixture(t, { ...fixtureOptions, platform: 'linux' })
   assert.equal((await otherPlatform.call(otherPlatform.make('other-platform').agent, 'pwsh')).isError, false)

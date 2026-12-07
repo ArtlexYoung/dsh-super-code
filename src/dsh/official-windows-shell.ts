@@ -37,13 +37,14 @@ interface Selection {
 }
 // Minimal has a persistent PTY, with a different execution and approval contract.
 const presets = new Set(['standard', 'ptc', 'cordis'])
+const affectedPersistentPowerShellVersions = new Set(['0.2.3-alpha.2', '0.2.3-alpha.3', '0.2.3-alpha.4'])
 
 function guardReadOnlyPersistentPowerShell(ctx: Context): void {
   ctx.inject(['agentPresets', 'sandboxPolicy', 'tools'], owner => {
     const registry = owner.get('agentPresets') as Registry
     try {
       const manifest = hostRequire(owner)('@deepseek-ai/dsh-terminal-bash/package.json') as { version?: string }
-      if (manifest.version !== '0.2.3-alpha.2' && manifest.version !== '0.2.3-alpha.3') return
+      if (!manifest.version || !affectedPersistentPowerShellVersions.has(manifest.version)) return
     } catch { return }
     owner.tools.guard(({ name, agent }) => {
       if (name !== 'pwsh' || !agent?.session || registeredTool(owner, 'remote_bash', agent)) return

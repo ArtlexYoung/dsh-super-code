@@ -4,7 +4,11 @@
 
 Current support is defined in [the 2026-12-03 matrix](#current-support-and-acceptance-scope-2026-12-03). Dated records below describe their original test scope and do not restore retired versions.
 
-## Harness 0.2.3-alpha.3 and later 0.2.3 releases (2026-12-01)
+## Harness 0.2.3-alpha.4 (2026-12-08)
+
+The official alpha.4 release requires Node.js `^24.22.3 || >=26.13.1`. The existing DSH, Cordis, and Schemastery peer ranges accept its official dependencies. On Windows, alpha.4 still initializes persistent PowerShell with a command that fails in Constrained Language Mode. The plugin reports this condition when a local read-only session calls persistent PowerShell. The host continues to govern permissions and one-shot PowerShell calls.
+
+## Harness 0.2.3-alpha.3 (2026-12-01)
 
 `main` supports the Native/PTC tool registries, Balanced and Enhanced modes, file and line navigation, return to Chat, and workflow navigation in `0.2.3-alpha.3`. All 18 optional Harness peers retain the previous 15 versions and accept later alpha, rc, and stable releases through `>=0.2.3-alpha.1 <0.2.4-0`. Cordis and Schemastery retain their older ranges and add `~4.2.0-alpha.1` and `~3.20.0-alpha.1`, respectively. Allowing installation does not mean unreleased versions have been tested.
 
@@ -100,7 +104,7 @@ Harness enforces permissions. A request for a child Agent to work read-only is a
 
 ## Current support and acceptance scope (2026-12-03)
 
-The current matrix contains 16 Harness versions. Lifecycle acceptance targets macOS ARM64, a Linux ARM64 container, and a Windows 11 ARM64 VM, for 48 combinations. This table defines the required scope; it does not claim every candidate has passed every combination. Results below retain their actual candidate, platform, and date.
+The current matrix contains 17 Harness versions. Lifecycle acceptance targets macOS ARM64, a Linux ARM64 container, and a Windows 11 ARM64 VM, for 51 combinations. Results below identify the candidate, platform, and date actually tested.
 
 | Series | Included versions | Count |
 |---|---|---:|
@@ -109,7 +113,7 @@ The current matrix contains 16 Harness versions. Lifecycle acceptance targets ma
 | 0.2.0 | `0.2.0-rc.2` | 1 |
 | 0.2.1 | `0.2.1-rc.1` through `0.2.1-rc.5` | 5 |
 | 0.2.2 | `0.2.2-rc.1` through `0.2.2-rc.5` | 5 |
-| 0.2.3 | `0.2.3-alpha.1`, `0.2.3-alpha.2`, `0.2.3-alpha.3` | 3 |
+| 0.2.3 | `0.2.3-alpha.1` through `0.2.3-alpha.4` | 4 |
 
 `0.1.7-alpha.1`, `0.2.2-alpha.2`, and `0.2.2-alpha.3` have been removed from support and acceptance. Their historical evidence remains for reference and cannot add them back to the current queue. The browser capability threshold recorded below is historical; the earliest currently supported host with browser tabs is `0.1.7-rc.2`.
 

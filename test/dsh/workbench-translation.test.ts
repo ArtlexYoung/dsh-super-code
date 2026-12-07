@@ -26,7 +26,8 @@ async function fixture(t: any) {
 test('翻译 Remote 默认使用当前模型并关闭思考，不读取文件或修改会话', async t => {
   const { requests, session, selected, service, signal } = await fixture(t)
   const before = session.seq, input = { instruction: '翻译“Calculate total.”为中文', history: [] }
-  for await (const result of service.translate(session.id, JSON.stringify(input), signal)) assert.deepEqual(result, { kind: 'ask', text: '计算总额。' })
+  const events = await Array.fromAsync(service.translate(session.id, JSON.stringify(input), signal))
+  assert.deepEqual(events, [{ kind: 'delta', text: '计算总额。' }, { kind: 'ask', text: '计算总额。' }])
   assert.equal(requests[0].model, 'current'); assert.equal(requests[0].reasoningEffort, 'off')
   assert.equal(requests[0].system, undefined); assert.equal(requests[0].tools, undefined)
   assert.equal(requests[0].messages.length, 1)

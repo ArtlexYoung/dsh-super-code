@@ -36,7 +36,7 @@ const worker = await build({ entryPoints:[join(repo,'builtin/workbench/analysis/
 const app = await build({ stdin:{contents:fixture,loader:'jsx',resolveDir:repo},bundle:true,write:false,platform:'browser',format:'esm',loader:{'.css':'text'},plugins:overrides,define:{__WORKBENCH_ANALYSIS_WORKER__:JSON.stringify(worker.outputFiles[0].text)} });
 const server=createServer((req,res)=>{res.setHeader('content-type',req.url==='/app.js'?'text/javascript':'text/html');res.end(req.url==='/app.js'?app.outputFiles[0].contents:'<!doctype html><meta charset="utf-8"><style>html,body,#root{height:100%;margin:0}</style><div id="root"></div><script type="module" src="/app.js"></script>')});
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
-const browser=await(process.env.SC_TEST_BROWSER==='webkit'?webkit:chromium).launch({headless:true});
+const browser=await(process.env.SC_TEST_BROWSER==='webkit'?webkit:chromium).launch({ headless: true, executablePath: process.env.SC_TEST_EXECUTABLE || undefined });
 const evidence=process.env.SC_TEST_ARTIFACTS;
 try {
   await test('位置导航、绑定解析、紧凑候选与流式搜索', {timeout:90000}, async t=>{

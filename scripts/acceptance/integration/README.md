@@ -1,0 +1,52 @@
+# 外层验收与本机 Skill 的可重放改动
+
+外层 acceptance 和本机 skill 不属于插件仓库 Git。本目录保存本轮补丁、逐文件前后 SHA 以及保守应用入口，避免只有本机修改而无法交付。
+
+```sh
+node scripts/acceptance/integration/apply.mjs --bundle acceptance --root /外层/source/compatibility_package/dsh-super-code/acceptance
+node scripts/acceptance/integration/apply.mjs --bundle skill --root /技能目录/dsh-super-code-test
+```
+
+默认只核对并输出 `ready` 或 `already-applied`。需要写入时加 `--apply`。已匹配修改后摘要的文件保留，只应用仍匹配修改前摘要的文件，因此可以继续完成部分应用的补丁。任一文件与前后基线均不符时，整批在写入前停止，手工合并该文件，不覆盖其他会话修改。2026-12-06 核对时，本机 Skill 的 6 份文件和外层验收目录的 109 份文件匹配修改后摘要。外层的第 110 份文件 `mobile/environment.mjs` 另有两处模拟器目录清理改动，已原位保留。
+
+`acceptance.patch` 保存统一候选、复验终态、版本独占、Linux/手机持久池、官方 Desktop 内置 Harness 共用及回归测试。`skill.patch` 保存入口说明与按需读取规则。只有默认完整包用于正常分发，外层与 Skill 改动不进入 npm 包。
+
+已将外层补丁应用到保存的修改前快照，并逐文件核对应用后 SHA；本机目标也按摘要核对。`mobile/queue.mjs` 的快照晚于最初两处 lease 改动，因此 Manifest 明确标注该文件的基线由快照反向恢复；如果目标前摘要不同，应人工审阅这一段，应用脚本不会强行覆盖。其余文件使用原始快照。
+
+回退前保存新证据和已修改文件。只有目标仍匹配本目录的 after 摘要时，才可审阅对应反向补丁；回退代码不会删除环境、用户 profile、持久卷或历史证据。旧入口不具备跨通道唯一宿主锁，回退后不能并行启动同版本宿主。
+
+版本范围配置与代码补丁分开处理，避免把本机路径和历史日志复制进仓库：
+
+```sh
+node scripts/acceptance/integration/support-scope.mjs --root /外层/source/compatibility_package/dsh-super-code/acceptance
+```
+
+核对待调整文件后加 `--apply`，会从当前矩阵和三系统宿主映射移除三个退役版本，并登记 `retiredVersions`；同时按用户要求登记 NEXT 的 `excludedChannels` 和 `excludedCaseIds`，从当前与历史队列排除 NEXT；保留历史用例、其它配置及已安装程序。先结束正在运行的队列，再调整配置。重新执行不会产生额外改动。
+
+补丁使用零行上下文，并由逐文件前摘要保护；应用时需要 `--unidiff-zero`。前摘要不匹配时必须合并，不能靠减少上下文绕过文件身份校验。
+
+历史设置页面驱动通过 `--group=settings --platform=darwin,linux` 运行。执行前在外层 `Resources.json` 的 `browsers` 中登记 `darwin`、`linux` 已有浏览器可执行路径。路径属于本机配置，不写入补丁；Linux 可从项目只读挂载使用缓存浏览器，不需要重建镜像。Windows x64 历史项保留原设备条件。
+
+历史源码与浏览器总项通过 `checks` 阶段引用已有报告。浏览器另传 `--browser-evidence=/统一browser报告`，并同时提供候选绑定的 `--source-evidence=/统一full报告`。两者输入、工具链与构建必须一致；登记脚本发生改变时先复核覆盖再更新SHA，缺断言或跳过不能计通过。
+
+原生外观专项与设置、工作流共用生命周期；相关驱动、Windows依赖上传及PID退出校验包含在补丁中。Skill通用入口保留在 `references/implemented-runner.md`，专项细节放到 `references/implemented-scenarios.md`，按所选场景读取。实际验证结果与未通过条件见 `docs/testing/Maintainability-native-appearance.md`。
+
+真实 SSH 专项的持久服务池及退出校验也包含在补丁中。镜像保持不变，密钥、脚本和项目按轮次外置；复用记录及限制见 `docs/testing/Maintainability-ssh-reuse.md`。
+
+macOS 原生目录选择子场景、精确退出菜单选择和缺失清理收据的诊断也包含在补丁中。相关自动检查通过，真实目录完整流程及新退出方式仍未通过，恢复条件见 `docs/testing/Maintainability-native-directory.md`；不要用旧外观记录代替修改后的生命周期验证。
+
+外层 `README.md` 现在仅说明已实现的唯一安装、持久池、规范 Windows 两盘、复验与短报告。原330行全文保留在 `README-history-20261205.md`，历史容器、差分盘与 NEXT 操作不再作为日常入口。两份文档均纳入补丁，当前共83文件；`mobile/environment.mjs` 的他人既存差异仍排除在补丁刷新之外。
+
+Windows运行库预检补丁新增三文件，当前外层共86文件。本机Skill仍为六文件。`windows/vm.py inputs <磁盘目录>` 只输出实际启动器、QEMU、固件、资源与磁盘路径，`preflight.mjs` 在获取宿主锁和启动VM前检查存在性，不自动挂载镜像。两项新回归及相邻共40项通过；真实缺QEMU环境在269毫秒内阻止17项派发，VM和版本锁均未创建。证据见设计目录 `evidence/S7/runtime-preflight/Delivery-check.json`，这不等于Windows功能验收通过。
+
+设置页面补验又修复了异步路由观察绕过收尾和持久池导出硬链接被拒绝的问题，外层补丁现为90文件。UI观察辅助文件已登记到场景依赖与Windows上传清单；关闭浏览器前等待观察完成，错误仍进入失败收据。持久池与旧卷共用独立文件解包器。67个不同自动检查得到通过结果；Linux13版设置130断言通过，macOS/Windows相关真实UI仍待复验。原失败和恢复依据见 `docs/testing/Maintainability-settings-recovery.md`。
+
+继承收据的入口现已核对来源结束状态、候选SHA和单项收据指纹。15项定向检查通过，已结束的部分失败运行仍可提供完整通过项；异常来源在派发前停止。外层仍为90文件、Skill为6文件，补丁回放通过。详见 `docs/testing/Maintainability-receipt-inheritance.md`。
+
+Go SSH 与 Relay 的普通场景现共用一个官方 rc.5 进程，外层补丁扩展为99文件，Skill仍为6文件，回放摘要全部一致。`mobile/environment.mjs` 中本次共享宿主改动已单独提取，其余既存差异继续排除。13项功能首轮的回收失败保留，修复后两项完整收尾补验通过；不能记成修复后完整13项重跑。详见 `docs/testing/Maintainability-shared-mobile-host.md`。
+
+候选内容核对新增 `candidate-content.py` 及相关测试，外层补丁现为101文件、Skill为6文件，回放通过。统一 `compare-candidates` 只读实际归档并创建报告，不授权跨候选宿主沿用。适用范围与未完成门槛见 `docs/testing/Maintainability-candidate-content.md`。
+
+Linux手机宿主的官方安装步骤已独立为 `mobile/linux-profile-installation.mjs` 并纳入安装模板身份；外层补丁现为107文件，Skill为6文件，全部回放SHA一致。真实三项首次安装与后续模板命中、正常退出均通过；每轮活动副本仍会复制。详见 [安装缓存身份修复](../../../docs/testing/Maintainability-install-recipe.md)。
+
+Linux手机活动安装复用与收尾分支已纳入补丁，当前110个外层文件、6个Skill文件，回放SHA一致。目录按版本占用，文件修改或异常退出保留现场，显式恢复只处理原池内的已停止使用者。实现与实测范围见 [活动安装复用](../../../docs/testing/Maintainability-active-installation.md)。

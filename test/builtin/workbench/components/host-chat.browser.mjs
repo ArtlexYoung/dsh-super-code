@@ -78,7 +78,7 @@ await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 
 try {
   const engine = process.env.SC_TEST_BROWSER === 'webkit' ? webkit : chromium;
-  const browser = await engine.launch({ headless: true });
+  const browser = await engine.launch({ headless: true, executablePath: process.env.SC_TEST_EXECUTABLE || undefined });
   try {
     await test('长对话滚动历史时，几何查询不会随历史长度线性增加', { timeout: 12_000 }, async t => {
       const page = await browser.newPage({ viewport: { width: 1360, height: 820 } });

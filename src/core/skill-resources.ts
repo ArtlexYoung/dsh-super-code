@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
-import { cp, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { copyFile, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 import { z } from 'zod'
 
 const fileSchema = z.object({ path: z.string().refine(value => !!value && !value.includes('\\') && !value.includes('\0') && !value.includes(':')
@@ -35,7 +35,7 @@ export async function locateSkillResource(builtin: string, store: string, id: st
   const imported = join(store, id, inventory.digest)
   try {
     if (await readFile(join(imported, 'Receipt.json'), 'utf8') === inventory.digest && await directoryExists(join(imported, 'content'))) {
-      await verifySkillResource(join(imported, 'content'), inventory)
+      await verifySkillResource(join(imported, 'content'), inventory, { allowLocalMetadata: false })
       return { state: 'available', directory: join(imported, 'content'), source: 'local', digest: inventory.digest }
     }
   } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
@@ -47,12 +47,15 @@ export async function locateSkillResource(builtin: string, store: string, id: st
   return { state: 'missing', id, digest: inventory.digest }
 }
 
-export async function verifySkillResource(directory: string, inventory: SkillResourceInventory): Promise<void> {
+export async function verifySkillResource(directory: string, inventory: SkillResourceInventory, { allowLocalMetadata = true }: { allowLocalMetadata?: boolean } = {}): Promise<void> {
   const files: string[] = []
   const walk = async (path: string, prefix: string): Promise<void> => {
     if (!await directoryExists(path)) throw new Error('Invalid Skill resource directory')
     for (const entry of await readdir(path, { withFileTypes: true })) {
-      if (['.DS_Store', '__pycache__', '.git', 'node_modules'].includes(entry.name) || entry.name.endsWith('.pyc')) continue
+      if (['.DS_Store', '__pycache__', '.git', 'node_modules'].includes(entry.name) || entry.name.endsWith('.pyc')) {
+        if (allowLocalMetadata) continue
+        throw new Error(`Skill resource file set differs: ${prefix}${entry.name}`)
+      }
       const name = prefix + entry.name
       if (entry.isDirectory()) { await walk(join(path, entry.name), name + '/'); continue }
       if (!entry.isFile()) throw new Error('Skill resources cannot contain links or special files')
@@ -75,17 +78,23 @@ export async function importSkillResource(store: string, source: string, id: str
   if (sha256(JSON.stringify(inventory.files)) !== inventory.digest) throw new Error('Invalid Skill resource inventory')
   const parent = join(store, id), target = join(parent, inventory.digest)
   await mkdir(parent, { recursive: true })
-  if (await directoryExists(target)) { await verifySkillResource(join(target, 'content'), inventory); return join(target, 'content') }
+  if (await directoryExists(target)) { await verifySkillResource(join(target, 'content'), inventory, { allowLocalMetadata: false }); return join(target, 'content') }
   await verifySkillResource(source, inventory)
   const stage = await mkdtemp(join(parent, '.import-'))
   try {
-    await cp(source, join(stage, 'content'), { recursive: true, errorOnExist: true, force: false })
-    await verifySkillResource(join(stage, 'content'), inventory)
+    const content = join(stage, 'content')
+    await mkdir(content)
+    for (const file of inventory.files) {
+      const destination = join(content, file.path)
+      await mkdir(dirname(destination), { recursive: true })
+      await copyFile(join(source, file.path), destination)
+    }
+    await verifySkillResource(join(stage, 'content'), inventory, { allowLocalMetadata: false })
     await writeFile(join(stage, 'Receipt.json'), inventory.digest, { flag: 'wx' })
     try { await rename(stage, target) }
     catch (error) {
       if (!['EEXIST', 'ENOTEMPTY'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error
-      await verifySkillResource(join(target, 'content'), inventory)
+      await verifySkillResource(join(target, 'content'), inventory, { allowLocalMetadata: false })
     }
     return join(target, 'content')
   } finally { await rm(stage, { recursive: true, force: true }) }

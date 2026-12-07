@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, writeFile, rename, cp, lstat } from 'node:fs/promises';
 import { resolve, join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { sources, command, inspectSource, prepareSource } from './sources.mjs';
+import { readSources, command, inspectSource, prepareSource, inspectionInputs } from './sources.mjs';
 import { inspectDependencies, updateDependencies } from './dependencies.mjs';
 import { acquireLock, updateCheckout } from './checkout.mjs';
 import { developmentInstall } from './install.mjs';
@@ -15,13 +15,14 @@ const usage = 'npm run updates:check [-- --only oil-ui,mattpocock,pstack,openspe
 
 export function parseOptions(args) {
   const { values } = parseArgs({ args, options: { apply: { type: 'boolean' }, branch: { type: 'string' }, only: { type: 'string' }, report: { type: 'string' }, help: { type: 'boolean' } }, strict: true });
-  const only = values.only ? values.only.split(',') : [...sources.map(source => source.id), 'dependencies'];
-  if (only.some(id => ![...sources.map(source => source.id), 'dependencies'].includes(id) && !/^dependencies:(?:@[a-z0-9-]+\/)?[a-z0-9._-]+$/.test(id))) throw new Error('Unknown update target');
   if (values.apply && (!values.branch || !/^(?:chore|feat)\/[a-z0-9][a-z0-9./-]+$/.test(values.branch) || values.branch.includes('..'))) throw new Error('--apply requires an explicit chore/... or feat/... local branch');
-  return { ...values, only };
+  return { ...values, only: values.only?.split(',') };
 }
 
-export async function inspectUpdates(directory, only) {
+export async function inspectUpdates(directory, requested) {
+  const sources = await readSources(directory);
+  const only = requested ?? [...sources.map(source => source.id), 'dependencies'];
+  if (only.some(id => ![...sources.map(source => source.id), 'dependencies'].includes(id) && !/^dependencies:(?:@[a-z0-9-]+\/)?[a-z0-9._-]+$/.test(id))) throw new Error('Unknown update target');
   const skills = [], failures = [];
   for (const source of sources.filter(source => only.includes(source.id))) {
     try { skills.push(await inspectSource(directory, source)); }
@@ -32,7 +33,7 @@ export async function inspectUpdates(directory, only) {
     try { dependencies = await inspectDependencies(directory, only.includes('dependencies') ? [] : only.filter(id => id.startsWith('dependencies:')).map(id => id.slice(13))); }
     catch (error) { failures.push({ id: 'dependencies', error: error.message }); }
   }
-  return { skills, dependencies, failures };
+  return { targets: only, skills, dependencies, failures };
 }
 
 export async function verifyCandidate(directory, logDirectory) {
@@ -93,12 +94,16 @@ export async function main(args) {
   await mkdir(state, { recursive: true });
   const runDirectory = await mkdtemp(join(state, 'run-'));
   const reportPath = options.report ? resolve(options.report) : join(runDirectory, 'report.json');
-  const report = { startedAt: new Date().toISOString(), base: await command('git', ['rev-parse', 'HEAD'], root), mode: options.apply ? 'apply' : 'check', runDirectory };
+  const report = { startedAt: new Date().toISOString(), mode: options.apply ? 'apply' : 'check', runDirectory, targets: options.only };
   let release;
   try {
     if (options.apply) release = await acquireLock(root, options.branch);
     const checkout = options.apply ? await updateCheckout(root, options, runDirectory) : root;
+    report.base = await command('git', ['rev-parse', 'HEAD'], checkout);
+    report.inputs = await inspectionInputs(checkout);
     report.inspection = await inspectUpdates(checkout, options.only);
+    report.targets = report.inspection.targets;
+    if (JSON.stringify(report.inputs) !== JSON.stringify(await inspectionInputs(checkout))) throw new Error('Update inspection inputs changed during the check');
     if (options.apply) report.result = await applyUpdates(root, options, report.inspection, runDirectory, checkout);
     if (!options.apply) {
       const skipped = blockedTargets(report.inspection);
@@ -107,6 +112,7 @@ export async function main(args) {
     }
   } catch (error) { report.result = { status: 'failed', error: error.message }; process.exitCode = 1; }
   finally {
+    report.finishedAt = new Date().toISOString();
     await mkdir(dirname(reportPath), { recursive: true });
     await writeFile(reportPath, JSON.stringify(report, null, 2) + '\n');
     if (release) await release();

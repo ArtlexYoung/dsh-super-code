@@ -1,0 +1,775 @@
+{
+  "schema": 1,
+  "target": "source/compatibility_package/dsh-super-code/acceptance",
+  "files": [
+    {
+      "path": "acceptance.test.mjs",
+      "before": "5ebc343648ae5c67851704996d129c2938c542a07af94b366fd2b4fd8078cf12",
+      "after": "400eb8efd11b22ef8a3447d81d46007c5a069edac72226c2fa62b6a2248809ff",
+      "beforeLines": 196,
+      "afterLines": 176
+    },
+    {
+      "path": "build-candidate.mjs",
+      "before": "dd48885df1ede63779eb3da2c70498b32d1a1d48f6b59cd3873c6aff1caf9676",
+      "after": "8c34e6a006e7daa6253c666f1d11bd8a369e9e2c0aa513f6ab3acc15cf61c482",
+      "beforeLines": 77,
+      "afterLines": 87
+    },
+    {
+      "path": "host-leases.mjs",
+      "before": null,
+      "after": "325a2ff00863d950efe34eb31bc9b5a55298504c2c547aabdbd2ef13766e67d0",
+      "beforeLines": 0,
+      "afterLines": 53
+    },
+    {
+      "path": "linux-pool.mjs",
+      "before": null,
+      "after": "a1780308368a65fa3bbc02c37e62dcbae65e0924aef1215b9b404b2f004aac68",
+      "beforeLines": 0,
+      "afterLines": 44
+    },
+    {
+      "path": "maintainability.test.mjs",
+      "before": null,
+      "after": "28383ff50b6b9a2ac46cef7670b3f2371a4f022a190262fe88a47eeb42c5a4be",
+      "beforeLines": 0,
+      "afterLines": 197
+    },
+    {
+      "path": "mobile/environment.mjs",
+      "before": "423bb819de5eb504d477bb2f49453eee383851509a147f88d015bbd12c52b122",
+      "after": "3294bfe711c1d258f1964139d08ef7b245e705cf041c4559cd4b186909eb5ee5",
+      "beforeLines": 204,
+      "afterLines": 214
+    },
+    {
+      "path": "mobile/host-pool.mjs",
+      "before": null,
+      "after": "c3f7df63a9f66ba03e0c5e051b0fb8c4c1df8ce0549d30f8585f7b7b8cd30455",
+      "beforeLines": 0,
+      "afterLines": 48
+    },
+    {
+      "path": "mobile/host-service-linux.mjs",
+      "before": "1588ccf1516578ac8253d50cbed790acc8a4d6e9d20c4445cdd94bfdf42c9f90",
+      "after": "345cd0f3ccaf5e3884d8608e39e701978fc8e9aab50d134252d628548fdd4225",
+      "beforeLines": 101,
+      "afterLines": 116
+    },
+    {
+      "path": "mobile/host-service.mjs",
+      "before": "43ca5661f2bbee2c1f55968da6566dfca2eb69229025948d415c96ed3b10b67c",
+      "after": "9275a5c9b8fde7a469bebbf517182cbc0650b28185f138f7ecd76d5173e13745",
+      "beforeLines": 42,
+      "afterLines": 36
+    },
+    {
+      "path": "mobile/queue.mjs",
+      "before": "d54e3d5b488b9e6528165cb9d8fb20bd52cf706e58c5539a9e9edd78146ace83",
+      "after": "d5b53685ac46a88217fe60f23f2c4aefd6529c5db1ef80f020f01c1dadadfd49",
+      "beforeLines": 97,
+      "afterLines": 141
+    },
+    {
+      "path": "run.mjs",
+      "before": "d497a78716fb0d6a6b2b7006774b65b750bb854ee1f289fece2b52800ef92e46",
+      "after": "f012de03af513b4b9bce579f750bb86feffbbe9f94a8eea0f031b5f2302f0775",
+      "beforeLines": 491,
+      "afterLines": 575
+    },
+    {
+      "path": "summary.mjs",
+      "before": null,
+      "after": "ffaec5ac1faddda49f7bc61b27da66391e486e0a531aa7c3424f66bbe9588a2a",
+      "beforeLines": 0,
+      "afterLines": 96
+    },
+    {
+      "path": "unified.test.mjs",
+      "before": "268193e9c25d7b502e7e25745733b1b2c371ac30a41c2b6a5547d679d9e02286",
+      "after": "26575a2286ba5a7d683fabeb70272b9bd0d143d99a22541d868bda31056ab4a1",
+      "beforeLines": 595,
+      "afterLines": 977
+    },
+    {
+      "path": "windows-queue.mjs",
+      "before": "6e1c91e5e07393ceb0712ab41efaf3d32f0f9521ab4ecd2e23cce106c69887e1",
+      "after": "1456b158d441a6b94d1acf8ffc9a003a6b9d4728fa32c58529ec4523195f1fdf",
+      "beforeLines": 136,
+      "afterLines": 144
+    },
+    {
+      "path": "workflow.mjs",
+      "before": "8f3960938f59f8991a8955f17fe494f4c6e94e5fde825f450ed6be0bd64ed50d",
+      "after": "34782412397b2ca2bf1b50c24fb4bf662df7e917894adaaf29fc174a6cc24a77",
+      "beforeLines": 130,
+      "afterLines": 200
+    },
+    {
+      "path": "catalog.mjs",
+      "before": "27dd62264e9130a4d5e623871b004616ad676187cd31d1b93eb125b51bdb6fd5",
+      "after": "a93fe8797ff6882475c3d57b7e1b5c0f1efc17a9d2ff6c6adfe29a386a7c76be",
+      "beforeLines": 24,
+      "afterLines": 100
+    },
+    {
+      "path": "mobile/host-identity.mjs",
+      "before": null,
+      "after": "72896a9ce5c8233d026c2510ace444f99314552a08b8892ae662c26ecbf2ff50",
+      "beforeLines": 0,
+      "afterLines": 8
+    },
+    {
+      "path": "mobile/plugin-dependencies.mjs",
+      "before": null,
+      "after": "03106588ab1df05bdc4d729eb845197ae56ec575263c2b95da3b911352d58354",
+      "beforeLines": 0,
+      "afterLines": 39
+    },
+    {
+      "path": "desktop-host.mjs",
+      "before": null,
+      "after": "a32f307e39563319658e62f20518a4ea7fe3bcb633b7d496969b42bfec5dcb4b",
+      "beforeLines": 0,
+      "afterLines": 62
+    },
+    {
+      "path": "desktop-package.mjs",
+      "before": "61be98aa43e524f0cd141b7e9c27f930c0a983d43744071a3433a48fbd7e2d52",
+      "after": "039d1c0acf5b1a1f4261e323206c9f3b73114854031a0c2f4bbee03453f77125",
+      "beforeLines": 65,
+      "afterLines": 86
+    },
+    {
+      "path": "worker.mjs",
+      "before": "512057dad83c76b67132c2b46b00b7c058832adea4837023782c4c9b44b82c5d",
+      "after": "578a34eeda3f05a961fa85ad8cecbe7f96e933bd86ac1e761cce09a40755527c",
+      "beforeLines": 70,
+      "afterLines": 81
+    },
+    {
+      "path": "drivers/web-unix.mjs",
+      "before": "52dd2ffd477f110c5e13b5968ba71efe1043f751af284d86df6b4dbeb52c0900",
+      "after": "6e0fa70fd3dfd4d2b81026486a5ba82d30df3eded71252c0a04a09487d9126f5",
+      "beforeLines": 323,
+      "afterLines": 324
+    },
+    {
+      "path": "drivers/desktop-macos.mjs",
+      "before": "f7e6b5ce8e07f00cd8a2b0abb052df69a3e57a7b2ab83b9d8332a07288144cd2",
+      "after": "d18b71a1be7e545b2c1328132719fe27440d283772607d2ddb0d495954387bb3",
+      "beforeLines": 341,
+      "afterLines": 344
+    },
+    {
+      "path": "remote/ssh.mjs",
+      "before": "9e4dc48d7d590c05b9236afe6be89a52f1737c51dea370b5d0e49ce4732c6b0b",
+      "after": "d04c5d5bf7762a1a880fa873231a1d86619d9232afd8d4b5ec6e745f50bf2633",
+      "beforeLines": 140,
+      "afterLines": 141
+    },
+    {
+      "path": "windows/probe.mjs",
+      "before": "f72100dbd79677cb4f6916b5635b320c25b71a7991f86388aeffe62c0a10ceb6",
+      "after": "86f9dba65cd7c745dd8206df7a11082eae887e28a7c5af60395fcab18cfc81fe",
+      "beforeLines": 51,
+      "afterLines": 68
+    },
+    {
+      "path": "drivers/web-windows.mjs",
+      "before": "520d2f80d2bf4d25d39d52a95232e7d107f509eb08d01d9f523086ff2016c185",
+      "after": "7838fc6d9739e4f8d505c775e650f7bf433a52669ed3267f9f6da265ed889e1b",
+      "beforeLines": 328,
+      "afterLines": 336
+    },
+    {
+      "path": "drivers/desktop-windows.mjs",
+      "before": "0c7807172d7e8ef8f52818c46c01e5e9933f7b482f45e09fd213feb479d2cc6f",
+      "after": "0cec1bd81bcb3e51d962347ac547cd095ecd5dee24b59beb5a947c414cc4044b",
+      "beforeLines": 365,
+      "afterLines": 368
+    },
+    {
+      "path": "windows/electron-web.mjs",
+      "before": null,
+      "beforeLines": 0,
+      "after": "e3e8c2e94a864a314bed62d7b66d97b5dd2819e8c139fc3ae3df7d256a0fc899",
+      "afterLines": 9
+    },
+    {
+      "path": "workflow.test.mjs",
+      "before": "70c223d3d9ea2e81f42ed15c6721bba2caa5fad4c9143256f772c933c019595c",
+      "beforeLines": 464,
+      "after": "b32aee919ea14b05151c4f021970df41ad6e430cfac49f7bd51308f9a00ceb04",
+      "afterLines": 485
+    },
+    {
+      "path": "drivers/settings-unix.mjs",
+      "before": null,
+      "after": "4e105bacb379750c72d4ebe41651630c59ce3e97a04a5c6cbd06cf421dfcee60",
+      "beforeLines": 0,
+      "afterLines": 4
+    },
+    {
+      "path": "drivers/settings-scenario.mjs",
+      "before": null,
+      "after": "a939f0638e4889f83e189b1c6afe9d45fb788b12d0d4247ee90407019fe181ee",
+      "beforeLines": 0,
+      "afterLines": 194
+    },
+    {
+      "path": "drivers/settings-observer.mjs",
+      "before": null,
+      "after": "24ac533902c817a62484d277f8249cdd47e34b1dca25221d0e88474bb184f087",
+      "beforeLines": 0,
+      "afterLines": 15
+    },
+    {
+      "path": "browser-evidence.mjs",
+      "before": null,
+      "after": "14fd3a46aae9b31ddb4b17e0a7df41a047c5bd77aa54f5fa39171568081e6243",
+      "beforeLines": 0,
+      "afterLines": 102
+    },
+    {
+      "path": "windows-inputs.mjs",
+      "before": null,
+      "after": "f76da2aec13880f59e30ac7942f5643f2e1bb8d7e447cd7eaaca44e88ecc3ade",
+      "beforeLines": 0,
+      "afterLines": 25
+    },
+    {
+      "path": "windows-inputs.test.mjs",
+      "before": null,
+      "after": "1ad080100e3514c8935cdf65674aeaa8568a159f963fdb2c54e322d0808ac5df",
+      "beforeLines": 0,
+      "afterLines": 65
+    },
+    {
+      "path": "drivers/ui-unix.mjs",
+      "before": null,
+      "after": "497bd7a4dee05fd98c7a40c7b3a031936f0758074eff8e1ca147f8624f5841d6",
+      "beforeLines": 0,
+      "afterLines": 252
+    },
+    {
+      "path": "drivers/workflows-unix.mjs",
+      "before": null,
+      "after": "2061ebd5e791b0ac0214bfe46217444b5cbf92dff0493b14b2f9b933ceb79cb7",
+      "beforeLines": 0,
+      "afterLines": 25
+    },
+    {
+      "path": "drivers/workflows-scenario.mjs",
+      "before": null,
+      "after": "ff56786e34f4441c0cab52594d4a5ae7fb2c71d65f3719ec3c9e3a5e7da0e7d1",
+      "beforeLines": 0,
+      "afterLines": 105
+    },
+    {
+      "path": "drivers/workflows-model.mjs",
+      "before": null,
+      "after": "aa82d479f3edf1f28f5c57b3e11f7de87f9eeaa44ec98919ccf751e4842a141f",
+      "beforeLines": 0,
+      "afterLines": 28
+    },
+    {
+      "path": "drivers/workflows-files.mjs",
+      "before": null,
+      "after": "de7487ee008440f2d65c3edee31483631dacf7e993555fc857f4b8a4c05a9195",
+      "beforeLines": 0,
+      "afterLines": 7
+    },
+    {
+      "path": "drivers/verify-installed-archive.py",
+      "before": null,
+      "after": "6f52819be29184f7a5415b0d40da843059befabf059c8ad04ec823264f4a189c",
+      "beforeLines": 0,
+      "afterLines": 29
+    },
+    {
+      "path": "upstream-evidence.mjs",
+      "before": null,
+      "after": "ec73eedd9697c34b03279ef1297691ba58ddafe5d20c32356fcd8f986b0d69d1",
+      "beforeLines": 0,
+      "afterLines": 36
+    },
+    {
+      "path": "upstream-evidence.test.mjs",
+      "before": null,
+      "after": "2fd35da0f4dd5cbdc47e89daf79c7a7ef226b2c7992837431496d422c3c30c3f",
+      "beforeLines": 0,
+      "afterLines": 23
+    },
+    {
+      "path": "component-inventory.py",
+      "before": null,
+      "after": "7f2977cdfd81f31d3a71d08c91d843b56e6c41eb1dc3f1a9589027052094582d",
+      "beforeLines": 0,
+      "afterLines": 166
+    },
+    {
+      "path": "component-sources.json",
+      "before": null,
+      "after": "76fcb8f8c5c53642765be5b60d0f8a4c75a7b595e667f9f5c4dcc0ab08ba9717",
+      "beforeLines": 0,
+      "afterLines": 32
+    },
+    {
+      "path": "component-evidence.mjs",
+      "before": null,
+      "after": "e4964ecb08141005e5eeb2e2f0b927a1f4eeb1f05f0e56b7d5bbbb58f3020770",
+      "beforeLines": 0,
+      "afterLines": 43
+    },
+    {
+      "path": "component-evidence.test.mjs",
+      "before": null,
+      "after": "ea904a61bad900ebb6fa40e17a0bf5a4890335360292ff550c7585f35a661d49",
+      "beforeLines": 0,
+      "afterLines": 71
+    },
+    {
+      "path": "mobile/runner.mjs",
+      "before": "4802e18a0bfa89cbe85efc0bd2d3a86ae8f471b8d39b26a0fa12d962304eb253",
+      "after": "a5210f1d099847d4f1be7327bd54ca9937fd6bda5c9156df85239f4be67f45ad",
+      "beforeLines": 99,
+      "afterLines": 116
+    },
+    {
+      "path": "queue-evidence.mjs",
+      "before": null,
+      "after": "07b37cbeb98c24f70526ee1d43fcc3c8d6be217af811d5ef08b740aa5a72864b",
+      "afterLines": 76
+    },
+    {
+      "path": "queue-evidence.test.mjs",
+      "before": null,
+      "after": "4cf3a6e8177e5ab281d5770057f2b5de507d3fd98816f85ca1e8d2e5ecd4b3af",
+      "afterLines": 59
+    },
+    {
+      "path": "mobile/case-session.mjs",
+      "before": "daf851bd9d14a0e0c519c1d0b41e35f0aee2f6e4446c0208f627f42f5eafe336",
+      "after": "995766baf2b8413bf9551afac067912241a46d3db91630466326cac24a7a9d14",
+      "beforeLines": 186,
+      "afterLines": 190
+    },
+    {
+      "path": "mobile/approval-navigation.test.mjs",
+      "before": null,
+      "after": "a4cd02e0259a7b1177d6d8f9a1f8da8a9c83df3f09bcb489a19de14554c93772",
+      "beforeLines": 0,
+      "afterLines": 64
+    },
+    {
+      "path": "mobile/case-aa-global-memory.mjs",
+      "before": "97dea09a3534d2335c43912db1dbd88e433f8e58452891a62b93f9f05b991c22",
+      "beforeLines": 84,
+      "after": "90d04a7284058c93eec785d2164633ff67e5088d2cbacd62f354000241c39c8b",
+      "afterLines": 85
+    },
+    {
+      "path": "mobile/case-cold-restart.mjs",
+      "before": null,
+      "beforeLines": 0,
+      "after": "606e1cd8f62481c63655263edd146450f5ee412a9390b993faa129b4fff5e82b",
+      "afterLines": 27
+    },
+    {
+      "path": "mobile/case-modules.mjs",
+      "before": "c735dd95ce18a66faed7469723e37266ed0db58227c78258bf4d3af9f2643672",
+      "beforeLines": 11,
+      "after": "16d60c0a3adfbf021fa16c461e518dc208a394ac95d71754aba0ea8489bc6217",
+      "afterLines": 13
+    },
+    {
+      "path": "mobile/cold-restart.test.mjs",
+      "before": null,
+      "beforeLines": 0,
+      "after": "6cbc34df77b858f7973948354faea646e06501aeb4f6a68709c21218420fb7a8",
+      "afterLines": 64
+    },
+    {
+      "path": "mobile/resources.test.mjs",
+      "before": "32fa3ad0de3b76764994c37da89e9045ff50451d13a454a6edd71639310f5970",
+      "beforeLines": 238,
+      "after": "b9e8085b8b30deb0f19054cae8cefd46f077ec645b741fd06dfd38c0f7ccb042",
+      "afterLines": 238
+    },
+    {
+      "path": "mobile/installation-retirement.py",
+      "before": null,
+      "beforeLines": 0,
+      "after": "d91500c09987f6cc75347ef6f3dcf5de78e6be80453e292fce0576a8b411f836",
+      "afterLines": 301
+    },
+    {
+      "path": "mobile/installation-retirement.test.py",
+      "before": null,
+      "beforeLines": 0,
+      "after": "12f8ad50e9742a103c9cc20068442be42b9210805db77fde38db36e147de120a",
+      "afterLines": 255
+    },
+    {
+      "path": "mobile/retirement-runner.test.mjs",
+      "before": null,
+      "beforeLines": 0,
+      "after": "23fd1cefababe629f0c95296f2cadd7075ce4a693e856a5d51e8e8efb9369db9",
+      "afterLines": 32
+    },
+    {
+      "path": "mobile/PhoneFixture.mjs",
+      "before": "cf76ae596553a78ac7959857ef0cfc032acb84934b92b710a7ec73aa49bd926a",
+      "beforeLines": 46,
+      "after": "2fef1c33c42f61d6db410e26d39e3700eeff5355c38e630241d0c798658dec74",
+      "afterLines": 50
+    },
+    {
+      "path": "mobile/case-approval.mjs",
+      "before": "e860132812a7fd0bdb99086b24b4840bca43d8d169c201265991fdc70c282c94",
+      "beforeLines": 7,
+      "after": "3028812c4ce7256af5f113c37903ff2dc372ac5da142cad2b648ff123675c1dd",
+      "afterLines": 7
+    },
+    {
+      "path": "mobile/case-cancel.mjs",
+      "before": "fce602d33b91cc7392b144b471e5c6f381b985351a8b44a77c259651275e2917",
+      "beforeLines": 5,
+      "after": "cd02be75483ef939072ad0308ceeee481a1d7da29fe5d9c2cae4af6c184490b6",
+      "afterLines": 5
+    },
+    {
+      "path": "mobile/case-compact-history.mjs",
+      "before": null,
+      "beforeLines": 0,
+      "after": "45c71394ff52a01932e0edeb4ab52151d9e4fb100cd8e1510e07a1be6bb5d7a6",
+      "afterLines": 58
+    },
+    {
+      "path": "mobile/compact-evidence.mjs",
+      "before": null,
+      "beforeLines": 0,
+      "after": "6590ce41e0ce71eb4688e7a1602a931922129490e9e6059001832a87271c37ff",
+      "afterLines": 33
+    },
+    {
+      "path": "mobile/compact-history.test.mjs",
+      "before": null,
+      "beforeLines": 0,
+      "after": "29a196ba20d50c8b6eb627470af094bf68422f4de5c7f4480811009203f05a34",
+      "afterLines": 77
+    },
+    {
+      "path": "mobile/compact-observer.mjs",
+      "before": null,
+      "beforeLines": 0,
+      "after": "5c5d2707a1fe49e5228edecf4a25f883735a0cccc8e9e62d94daeeae10782ef4",
+      "afterLines": 65
+    },
+    {
+      "path": "mobile/mobile-cases.mjs",
+      "before": "f357c934f5af7051bcbee9ae85b8882800633686ba534c349767b2ab3e3132a5",
+      "beforeLines": 10,
+      "after": "3472376a34e98dfe372d8bfd5152098c79da5aa62935483cbcc014d8e008ae3c",
+      "afterLines": 11
+    },
+    {
+      "path": "desktop-appearance.mjs",
+      "before": null,
+      "beforeLines": 0,
+      "after": "a75ddcb69d1d131b7fc33f44db31b2308cdff325cf928a36f942f57c9018e351",
+      "afterLines": 3
+    },
+    {
+      "path": "desktop-appearance.test.mjs",
+      "before": null,
+      "beforeLines": 0,
+      "after": "5d8cf39eef923ea7f04e578b46140a22fc5a15c4c09ade2090bdb572901011fa",
+      "afterLines": 41
+    },
+    {
+      "path": "drivers/appearance-scenario.mjs",
+      "before": null,
+      "beforeLines": 0,
+      "after": "85d7ce0799cd72e275c9379328a5d0738242894d3e65924a5da63999278ec413",
+      "afterLines": 97
+    },
+    {
+      "path": "drivers/desktop-quit.mjs",
+      "before": null,
+      "beforeLines": 0,
+      "after": "1023f86fa246a5c9cba4ffaaa0fcdaecef6189a3250648f9eebe41579597285c",
+      "afterLines": 71
+    },
+    {
+      "path": "drivers/desktop-quit.ps1",
+      "before": null,
+      "beforeLines": 0,
+      "after": "7c63770daa24840746f20a2e8d814e8b140bc50513ce6c05db2580f6710bb609",
+      "afterLines": 23
+    },
+    {
+      "path": "drivers/ui-process.mjs",
+      "before": null,
+      "beforeLines": 0,
+      "after": "89d72ae554868af1340a2b2d3a71aa8e2ee6b125a264fa417319b63697fbaf74",
+      "afterLines": 18
+    },
+    {
+      "path": "remote/server-entry.mjs",
+      "before": null,
+      "beforeLines": 0,
+      "after": "5e7d18380b37af6f896f7a524cc5f8eb9dbf65f9e10897220410c0b83810eb16",
+      "afterLines": 24
+    },
+    {
+      "path": "remote/server-pool.mjs",
+      "before": null,
+      "beforeLines": 0,
+      "after": "7b1062c4f74058a7744b99c1d0f4e1924a075818335cf67c8dbf46af50eaeb21",
+      "afterLines": 61
+    },
+    {
+      "path": "remote/server-pool.test.mjs",
+      "before": null,
+      "beforeLines": 0,
+      "after": "7429247b573e6116882367ba2fac58e8c98fa34262a47dbae0bbef09b6e3e460",
+      "afterLines": 20
+    },
+    {
+      "path": "summary.test.mjs",
+      "before": null,
+      "beforeLines": 0,
+      "after": "bd49d1a027168a475791e6af08dc905c1f59801861b814bd94b0037b5cb854ff",
+      "afterLines": 59
+    },
+    {
+      "path": "desktop-directory.mjs",
+      "before": null,
+      "beforeLines": 0,
+      "after": "c72e737cc9915b0580e1b024b7ef5e437b68a7b2e207c00942047e90663be5df",
+      "afterLines": 3
+    },
+    {
+      "path": "desktop-directory.test.mjs",
+      "before": null,
+      "beforeLines": 0,
+      "after": "00f0b17723fcd392a0407b761c77793746ab4ca17c3c9e2673aeaeec825a58d2",
+      "afterLines": 41
+    },
+    {
+      "path": "drivers/directory-scenario.mjs",
+      "before": null,
+      "beforeLines": 0,
+      "after": "7c77672a1d4c128e8be1fa2132ff74aa642ad701d5ebbf39f7bdedabdac5ddfe",
+      "afterLines": 101
+    },
+    {
+      "path": "README.md",
+      "before": "4d8e4e9033bf108f64b73ce9a13240ff692671a8de86a01b3720595124586560",
+      "after": "b0986070df68a9426d679ff3616e907e4b3f8e15c666f1886aff7e20879d6d05",
+      "beforeLines": 330,
+      "afterLines": 71
+    },
+    {
+      "path": "README-history-20261205.md",
+      "before": null,
+      "after": "50c3e974082f9de8563e8c70fd8ee41250d5c52abd84e4ddb5d3ba64126f8444",
+      "beforeLines": 0,
+      "afterLines": 336
+    },
+    {
+      "path": "preflight.mjs",
+      "before": "d301f362a4ce8f34431a59ce904d2009ebe3d71ae420e6f0171272d860d7f679",
+      "after": "42f4ec26f032a81552068df64781e71c8ac976050ff3f07eaa830af65ef32071",
+      "beforeLines": 48,
+      "afterLines": 52
+    },
+    {
+      "path": "windows/vm.py",
+      "before": "aa1bf44c976bc0c54d53e1e73359f090752bf8d2c1febdfa60044c185ebac1f4",
+      "after": "cb55726432eac3e63a2dbb649b9a6104bfa5763e403880e7a525e65dc4e95250",
+      "beforeLines": 234,
+      "afterLines": 243
+    },
+    {
+      "path": "runtime-inputs.test.mjs",
+      "before": null,
+      "after": "a9a8b2b402ebf6dbee3e2de8ea8e7df785ac6d82ce93f3576b203afd077bc297",
+      "beforeLines": 0,
+      "afterLines": 42
+    },
+    {
+      "path": "drivers/ui-observation.mjs",
+      "before": null,
+      "beforeLines": 0,
+      "after": "4c0f8aa200fe1edd3f0d7d285d29259f18c3d9b10e428b0de22b1663bdd748fc",
+      "afterLines": 22
+    },
+    {
+      "path": "ui-observation.test.mjs",
+      "before": null,
+      "beforeLines": 0,
+      "after": "e626dc76eb03a75bd3ac3a1e81e2fb39c7d388e2b08d4d0a890c33cedd6a236c",
+      "afterLines": 30
+    },
+    {
+      "path": "pool-export.test.mjs",
+      "before": null,
+      "beforeLines": 0,
+      "after": "be6dba52d0f7153b0c5fda3cff246ae6d241f9aaaccf1f1b01bd0f6252429dc2",
+      "afterLines": 34
+    },
+    {
+      "path": "linux-storage.mjs",
+      "before": "cfdd4e6cdaf409461441be93a624c06dc402fce77e4df7efb3d136e4f98e9d48",
+      "beforeLines": 27,
+      "after": "08bab588cae2db01c1e1d605006a3dc96598bd40c666e7ab780fca4cf21f650c",
+      "afterLines": 30
+    },
+    {
+      "path": "events.mjs",
+      "before": "2b3e6f4b2e9e2edfeb7c181a0d92a346b99dbec5820e18f28946dae75d36a3eb",
+      "beforeLines": 50,
+      "after": "6ef142e6b54ea0f4cac360f6faa1f6baa1757fe4a5445444d69aea1dd25361ac",
+      "afterLines": 51
+    },
+    {
+      "path": "mobile/config.mjs",
+      "before": "934a60c07775ca9ce2abea62e40036b6bcb6fd4304e23d9a13b008ef64dbd950",
+      "beforeLines": 11,
+      "after": "d5791acf25a410ba903ef59b21df7184c79038dd64838747f660018802af3040",
+      "afterLines": 13
+    },
+    {
+      "path": "mobile/connect-go.mjs",
+      "before": "42663b15c4fdc1176d37d298a3416331a12e5fa6e39d4dd4f089fe7ee96ca7f2",
+      "beforeLines": 82,
+      "after": "f8d9703de3aeaa8c8f31262ad5263d24a43588e2035a6dcd60cef7d08a3fbca7",
+      "afterLines": 82
+    },
+    {
+      "path": "mobile/connect-relay.mjs",
+      "before": "ed9e613bdbdce047e42d2215e80815b9818ec0fb30feb8df9cd12531c8eacd8d",
+      "beforeLines": 48,
+      "after": "7812a0d813503b1a24b1af728335defdb9a694f16017fa1384bdadf41fc5d667",
+      "afterLines": 48
+    },
+    {
+      "path": "mobile/mobile-control.mjs",
+      "before": "e9b56d24cfcf22163fc94ef33a764d74cc27a650f76f7a21f7ef3355177ecfae",
+      "beforeLines": 19,
+      "after": "394032ea617973cfd9b6948005eb64f903e0390dbe0dee2791ff7211ac52eb1e",
+      "afterLines": 20
+    },
+    {
+      "path": "mobile/rpc.mjs",
+      "before": "da2bf9e81473949e41b5922bcb6b735dd3983ff9d73fafd91822fcd8e1c95d98",
+      "beforeLines": 38,
+      "after": "5ce51b70c11d32c3a96e01e869daf537178a1d55f292a5eee44f3a5cf27870b7",
+      "afterLines": 38
+    },
+    {
+      "path": "mobile/shared-host.mjs",
+      "before": null,
+      "beforeLines": 0,
+      "after": "b5842524d35fbe6949ecaf9118724e966909259e4125a8736264959528fed832",
+      "afterLines": 91
+    },
+    {
+      "path": "mobile/shared-host.test.mjs",
+      "before": null,
+      "beforeLines": 0,
+      "after": "484d52b5c3ca467d58a92dd8beaf16fc2b1d0ce3b594349f6a6cd7adabab2967",
+      "afterLines": 94
+    },
+    {
+      "path": "run-batch.mjs",
+      "before": "22123804336cf2776980784dc8d5cea846b411d9a18beb26b11793ae95dd4653",
+      "beforeLines": 76,
+      "after": "af46b79d78021dbd119cad18c2e4f8a5f94130fa1b20d40ea9188d68580d08f7",
+      "afterLines": 80
+    },
+    {
+      "path": "candidate-content.py",
+      "before": null,
+      "beforeLines": 0,
+      "after": "a0ee62336b594ec20d27a479ba5fae7a4ae4d76affaec587cf82750a29f41ec7",
+      "afterLines": 106
+    },
+    {
+      "path": "candidate-content.test.mjs",
+      "before": null,
+      "beforeLines": 0,
+      "after": "71e480dcffb9697e5d0e4099ae88fe1121191e4fbcaaca564ce0eac38f8cff8a",
+      "afterLines": 80
+    },
+    {
+      "path": "receipt-reuse.mjs",
+      "before": null,
+      "after": "66a017b4ec77f91fae97cc8ca4d81c552c825c8a80024b4c2b811ac8d1b0e686",
+      "beforeLines": 0,
+      "afterLines": 111
+    },
+    {
+      "path": "receipt-reuse.test.mjs",
+      "before": null,
+      "after": "530a7bdaa1ddc3b4d5eef04c31468e61c9cae07ce12823f1a53ef275bc58ae42",
+      "beforeLines": 0,
+      "afterLines": 91
+    },
+    {
+      "path": "failure-explain.mjs",
+      "before": null,
+      "after": "ed21b0a331f655da1ff9014acd1c11f9604092606343a9c9c32c66f79a2e2db1",
+      "beforeLines": 0,
+      "afterLines": 85
+    },
+    {
+      "path": "failure-explain.test.mjs",
+      "before": null,
+      "after": "96189444c07d612591ec31217e58f9cc123537a03cea684171475f503126d2d1",
+      "beforeLines": 0,
+      "afterLines": 64
+    },
+    {
+      "path": "mobile/linux-profile-installation.mjs",
+      "before": null,
+      "after": "33122e8fe873d76d5ffafad6b3021640797519cb59a3a2a2d9f948c4a6fbe55b",
+      "beforeLines": 0,
+      "afterLines": 48
+    },
+    {
+      "path": "mobile/linux-profile-installation.test.mjs",
+      "before": null,
+      "after": "8ececf68212559e15b9aa64bd345269796cab6874a8bed4ff027fc7f721d0cc1",
+      "beforeLines": 0,
+      "afterLines": 109
+    },
+    {
+      "path": "mobile/active-profile.mjs",
+      "before": null,
+      "after": "21cbeebf8068542a24e6ed948d7d5cfa3084d4e26ee6902e823e68e0c92db9c3",
+      "beforeLines": 0,
+      "afterLines": 169
+    },
+    {
+      "path": "mobile/active-profile.test.mjs",
+      "before": null,
+      "after": "6e167ae315677a7bc1ce9aacc68022d21566a1e3b935da516f7ff4a70db779a1",
+      "beforeLines": 0,
+      "afterLines": 126
+    },
+    {
+      "path": "mobile/host-pool.test.mjs",
+      "before": null,
+      "after": "d4bc59c49d49662e16e08675ecbb1d65fd6391d64f2028a1cacc7b2ed8e746d7",
+      "beforeLines": 0,
+      "afterLines": 23
+    }
+  ],
+  "baseNote": "mobile/queue.mjs base reconstructed from saved snapshot by reversing the documented initial lease hook"
+}

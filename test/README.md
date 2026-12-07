@@ -17,15 +17,23 @@
 
 首次运行先执行 `npm install`，它会自动构建。`lib` 是本地生成的编译产物，不纳入 Git。构建先在独立空目录生成 `lib/dist`，成功后替换本工作区产物；输入与产物摘要未变时沿用构建收据。删除或改名后的旧模块不会留进下一次构建。
 
+验收调度、更新工具及已登记的检查脚本只消费构建产物，修改它们不会触发产品重新编译。构建器、输入读取、进程执行、Skill 生成和产品资源仍参与构建身份，未知脚本按完整输入处理。候选与检查清单继续登记全部工具文件。
+
 ```sh
 npm test
 ```
 
 `npm test` 保留全部 TypeScript 测试覆盖，同时执行已登记的 README、存储工具检查。它先核对构建，再冻结一份候选 tgz；包内容和空缓存离线安装检查使用这一份包。完整日志、输入身份、检查结果和 `Candidate.json` 保存在 `.development/checks/run-*`，终端只显示摘要。
 
-日常检查可用 `npm run check:fast`（架构、类型、Skill 清单、`test/core` 及独立 JS 脚本测试，不含其他 TS、分发和浏览器）；分发专项用 `npm run check:package`；51 个独立浏览器脚本由 `npm run check:browser` 执行。`npm run check:plan` 列出全部检查和测试文件。快速检查只用于开发反馈，全部 TypeScript 覆盖仍由 `npm test` 执行，不能将两种不同范围的耗时当作同覆盖提速。Python 存储工具测试使用 `python3`，可通过 `SUPER_CODE_PYTHON` 指定已有解释器。
+日常检查可用 `npm run check:fast`（架构、类型、Skill 清单、`test/core` 及独立 JS 脚本测试，不含其他 TS、分发和浏览器）；分发专项用 `npm run check:package`；独立浏览器脚本由 `npm run check:browser` 执行。`npm run check:plan` 列出全部检查和测试文件。快速检查只用于开发反馈，全部 TypeScript 覆盖仍由 `npm test` 执行，不能将两种不同范围的耗时当作同覆盖提速。Python 存储工具测试使用 `python3`，可通过 `SUPER_CODE_PYTHON` 指定已有解释器。
+
+浏览器检查为每个脚本保存独立日志，某个脚本失败后继续执行其余脚本。相同输入下再次运行 `npm run check:browser -- --previous /原运行/Report.json` 时，只补失败、缺失或日志摘要发生变化的脚本；终端列出失败文件。
+
+`scripts/checks/browser-inputs.json` 登记已核对读取范围的浏览器脚本和共享测试夹具。登记的内容摘要匹配时，每个脚本单独计算行为键，其他测试文件变化不使其失效；产品、分发、执行器、依赖、构建输出及外部浏览器输入仍完整登记。脚本或共享夹具改变时自动退回完整输入，新增脚本也直接执行；核对实际读取范围后才更新对应摘要，不批量重生成清单代替审查。收据中的 `inputScope` 说明采用哪种范围，`--force` 和 `--shadow` 均实际执行全部选择项。
 
 需要沿用已有检查时传 `--previous /原Report.json`；只有行为输入、环境摘要和日志内容一致的成功项可沿用，包检查始终实跑。`--shadow` 会记录原本可沿用的项但仍执行全部选择项，用于对照选择器；`--force` 强制执行。新检查、未知输入或损坏证据保守重跑。
+
+`check:plan` 为每组检查列出 `dependencies`，包含输入目录、执行代码、构建或候选前置步骤，以及可沿用条件。类型、架构、Skill 和 Python 存储检查使用已经核对的范围。核心快速测试保留全部产品代码、资源、脚本、依赖配置及核心测试输入；只修改 README、文档或其他测试组时可沿用原核心测试结果。新增动态读取时须同步登记依赖，读取审计仅作补查。完整源码、独立脚本及浏览器组总项继续记录完整输入；浏览器逐脚本沿用按上述清单决定。
 
 仅构建候选用 `npm run candidate:build`，它不表示验收通过。复验已有候选时运行 `npm run check:package -- --candidate /绝对路径/Candidate.json`，要求使用与候选输入匹配的工作区。`pack:check` 是分发入口的兼容名称；`npm test` 已包含它的覆盖，不必紧接着重复执行。
 

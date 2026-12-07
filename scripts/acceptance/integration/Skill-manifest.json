@@ -1,0 +1,49 @@
+{
+  "schema": 1,
+  "target": "dsh-super-code-test",
+  "files": [
+    {
+      "path": "SKILL.md",
+      "before": "3f499b58ae86ee2e42c53a9e1555adc42eee14de1f091511839ef15637cbb7be",
+      "after": "24b989874f768e711682890840d4d0118c6c48362efb3e39827595398ea02da0",
+      "beforeLines": 59,
+      "afterLines": 67
+    },
+    {
+      "path": "references/automated-acceptance.md",
+      "before": "2ab01306362cac20cec2f20bb4cab9b142bddb1e62c814345781c4d135043f50",
+      "after": "50f43f60e69a08fe315df49768a166dd401d21e789935b9e8cf4f321c2dda648",
+      "beforeLines": 35,
+      "afterLines": 39
+    },
+    {
+      "path": "references/batch-acceptance.md",
+      "before": "3af27c72f0d25db5b5d264c13868ae3e5843e61b9614e9320f6e3e78e00caded",
+      "after": "7925733aa4b29ae0eec8769633ef177a37c65135b6e34218d3141f82aaf3181b",
+      "beforeLines": 131,
+      "afterLines": 133
+    },
+    {
+      "path": "references/implemented-runner.md",
+      "before": null,
+      "after": "d649cac6c6e58192c9088795245486b30d3edeb622c3fe46c39de002bdeb3f75",
+      "beforeLines": 0,
+      "afterLines": 94
+    },
+    {
+      "path": "references/resource-lifecycle.md",
+      "before": "41721e59eefc4dce2d8b71a424c8d9be68fd70442d99e92b9d03652df0b3f207",
+      "after": "3008c876e8999ad888fb34ce313726731ffb37f13ad8763d67d6e3fdb24614f2",
+      "beforeLines": 46,
+      "afterLines": 63
+    },
+    {
+      "path": "references/implemented-scenarios.md",
+      "before": null,
+      "beforeLines": 0,
+      "after": "e466200c17b289e38f5d2c725f3836a4d8f98e5d2372a86a2a670f4b66a1440b",
+      "afterLines": 69
+    }
+  ],
+  "baseNote": "automated-acceptance base recovered by reversing the two documented additions"
+}

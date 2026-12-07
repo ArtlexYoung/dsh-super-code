@@ -18,7 +18,7 @@ const baseline=process.env.SC_TEST_BASELINE;
 const files=['builtin/workbench/windows/markdown.jsx','builtin/workbench/editor/languages.js','builtin/workbench/components/PanelContent.jsx','builtin/workbench/style.css'];
 const app=await build({absWorkingDir:repo,stdin:{contents:fixture,resolveDir:repo,loader:'jsx'},bundle:true,write:false,format:'esm',loader:{'.css':'text','.woff2':'dataurl'},plugins:baseline?[{name:'baseline-source',setup(build){build.onLoad({filter:/\.(?:jsx?|css)$/},async args=>{const path=files.find(path=>join(repo,path)===args.path);if(path)return{contents:await readFile(join(baseline,path),'utf8'),loader:path.endsWith('.css')?'text':'jsx'}})}}]:[]});
 const server=createServer((req,res)=>{res.setHeader('content-type',req.url==='/app.js'?'text/javascript':'text/html');res.end(req.url==='/app.js'?app.outputFiles[0].contents:'<!doctype html><meta charset=utf-8><style>html,body,#root{height:100%;margin:0}</style><div id=root></div><script type=module src=/app.js></script>')});await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
-const browser=await(process.env.SC_TEST_BROWSER==='webkit'?webkit:chromium).launch({headless:true});
+const browser=await(process.env.SC_TEST_BROWSER==='webkit'?webkit:chromium).launch({ headless: true, executablePath: process.env.SC_TEST_EXECUTABLE || undefined });
 try{
  await test('Markdown语法配色、对话折行和定义空结果布局',{timeout:60000},async t=>{
   const page=await browser.newPage({viewport:{width:1100,height:850},reducedMotion:'reduce'}),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto('http://127.0.0.1:'+server.address().port);await page.locator('.sc-wb-locations').waitFor();

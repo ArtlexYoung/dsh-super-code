@@ -1,5 +1,4 @@
 import React from '../ui/react.js'
-import { createPortal } from 'react-dom'
 import { ActionButton, SelectControl } from '../ui/controls.js'
 import { text } from '../ui/locale.js'
 
@@ -45,5 +44,6 @@ export function QuestionNavigation({ questions, selected, jump, t, label, target
     React.createElement(ActionButton, { type: 'button', disabled: current.replySeq === undefined,
       title: text(t, current.replySeq === undefined ? 'workbench.noReply' : 'workbench.replyHint'),
       onClick: () => jump(current.replySeq, current.seq) }, text(t, 'workbench.viewReply')))
-  return target ? createPortal(navigation, target) : navigation
+  // Settings can register before the host provides a DOM renderer.
+  return target ? require('react-dom').createPortal(navigation, target) : navigation
 }

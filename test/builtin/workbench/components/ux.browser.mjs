@@ -66,10 +66,13 @@ try {
       await page.locator('.sc-wb-main').focus(); await page.keyboard.press('Control+Shift+o');
       await navigation().fill('missing'); await page.getByText('没有找到结果', { exact: true }).waitFor();
       await navigation().fill('a.ts');
+      await page.locator('.sc-wb-navigator-list[aria-busy=false] [role=option][title="a.ts"]').waitFor();
       await navigation().dispatchEvent('keydown', { key: 'Enter', isComposing: true });
       assert.equal(await page.evaluate(() => window.test.controller.snapshot().file), null);
       await navigation().press('Enter'); await page.waitForFunction(() => window.test.controller.snapshot().file === 'a.ts');
-      await page.keyboard.press('Control+Shift+o'); await navigation().fill('folder test'); await navigation().press('Enter');
+      await page.keyboard.press('Control+Shift+o'); await navigation().fill('folder test');
+      await page.locator('.sc-wb-navigator-list[aria-busy=false] [role=option][title="folder/test.py"]').waitFor();
+      await navigation().press('Enter');
       await page.waitForFunction(() => window.test.controller.snapshot().file === 'folder/test.py');
       await page.keyboard.press('Control+Shift+o');
       assert.equal(await page.locator('.sc-wb-navigator-list [role=option]').first().getAttribute('title'), 'a.ts');
@@ -143,8 +146,14 @@ try {
           return { root: width('.sc-wb-main'), code: width('.sc-wb-code'), left: width('.sc-wb-explorer'), right: width('.sc-wb-right'), toolbar: toolbar.clientWidth, toolbarContent: toolbar.scrollWidth };
         });
         measurements.push({ ...bounds, dark });
-        assert.ok(bounds.code >= (width === 1160 ? 540 : 419), JSON.stringify(bounds));
-        if (width === 1160) assert.ok(bounds.toolbarContent <= bounds.toolbar + 1, JSON.stringify(bounds));
+        assert.ok(bounds.code >= 419, JSON.stringify(bounds));
+        if (width === 1160) {
+          assert.equal(bounds.left, 200);
+          assert.equal(bounds.right, 380);
+          // Two 40px tool rails and two 4px dividers flank the panels.
+          assert.equal(bounds.code, bounds.root - bounds.left - bounds.right - 88);
+          assert.ok(bounds.toolbarContent <= bounds.toolbar + 1, JSON.stringify(bounds));
+        }
         await capture(page, `layout-${width}-${dark ? 'dark' : 'light'}`);
       }
       await page.evaluate(() => {

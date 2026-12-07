@@ -8,6 +8,12 @@ export const fileDigest = async path => digest(await readFile(path));
 export const readJson = async path => JSON.parse(await readFile(path, 'utf8'));
 export const buildDirectories = ['src', 'client', 'builtin', 'runtime', 'presets', 'locales', 'scripts'];
 const configuration = ['package.json', 'package-lock.json', 'tsconfig.json', 'cordis.patch.yml'];
+const checkOnlyFiles = new Set(['architecture.mjs', 'browser.mjs', 'candidate.mjs', 'catalog.mjs', 'reuse.mjs', 'run.mjs', 'usage.mjs'].map(name => 'scripts/checks/' + name));
+
+// These tools consume build outputs. Product compilation never imports them.
+export function isBuildInput(path) {
+  return !path.startsWith('scripts/acceptance/') && !path.startsWith('scripts/updates/') && path !== 'scripts/checks/browser-inputs.json' && !checkOnlyFiles.has(path);
+}
 
 export async function filesUnder(root, prefix = '') {
   const entries = await readdir(join(root, prefix), { withFileTypes: true });
@@ -38,7 +44,7 @@ export async function buildIdentity(root, { distribution = false, tests = false 
   }
   if (distribution) paths.push('README.md', 'README.en.md', 'LICENSE');
   if (tests) paths.push(...await filesUnder(root, 'source/readme'));
-  const inventory = await fileInventory(root, paths);
+  const inventory = await fileInventory(root, distribution || tests ? paths : paths.filter(isBuildInput));
   const require = createRequire(join(root, 'package.json'));
   const tools = Object.fromEntries(await Promise.all(['typescript', 'esbuild'].map(async name => {
     const path = require.resolve(`${name}/package.json`);

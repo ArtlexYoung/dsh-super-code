@@ -6,8 +6,10 @@ import { createHash } from 'node:crypto';
 import yaml from 'js-yaml';
 
 export const execute = promisify(execFile);
-export const sources = JSON.parse(await readFile(new URL('../../builtin/skills/catalog.json', import.meta.url), 'utf8'))
-  .map(({ id, update }) => ({ id, ...update, release: update.releasePattern ? new RegExp(update.releasePattern) : undefined }));
+export async function readSources(root) {
+  const catalog = await readJson(join(root, 'builtin/skills/catalog.json'));
+  return catalog.map(({ id, update }) => ({ id, ...update, release: update.releasePattern ? new RegExp(update.releasePattern) : undefined }));
+}
 const reviewedLicenseHashes = {
   // OpenSpec v2.2.0 has the same MIT terms with an updated copyright notice.
   // The release tag, npm tarball and revision d0ee451308f09992e6adbf1693c3d4f4c37424ed match.
@@ -15,6 +17,12 @@ const reviewedLicenseHashes = {
 };
 export const hash = data => createHash('sha256').update(data).digest('hex');
 export const readJson = async path => JSON.parse(await readFile(path, 'utf8'));
+export async function inspectionInputs(root) {
+  const catalog = await readJson(join(root, 'builtin/skills/catalog.json'));
+  const paths = ['package.json', 'package-lock.json', 'builtin/skills/catalog.json',
+    ...catalog.flatMap(({ id }) => [`builtin/skills/${id}/distribution.json`, `builtin/skills/${id}/LICENSE`])];
+  return Promise.all(paths.sort().map(async path => ({ path, sha256: hash(await readFile(join(root, path))) })));
+}
 export async function command(file, args, cwd, options = {}) {
   if (file === 'npm' && process.env.npm_execpath) return command(process.execPath, [process.env.npm_execpath, ...args], cwd, options);
   if (file === 'npm' && process.platform === 'win32') throw new Error('Run maintenance through npm run updates:check or npm run updates:apply on Windows');

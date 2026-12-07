@@ -35,7 +35,7 @@ async function copyRuntimeDependencies(root, stage) {
       const target = join(stage, 'node_modules', key);
       await mkdir(dirname(target), { recursive: true });
       await cp(source, target, { recursive: true, mode: constants.COPYFILE_FICLONE,
-        filter: path => !relative(source, path).split(sep).includes('node_modules') });
+        filter: path => !relative(source, path).split(sep).some(part => part === 'node_modules' || part === '.DS_Store') });
       await visit(join(source, 'package.json'));
     }
   }

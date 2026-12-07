@@ -77,7 +77,7 @@ const server=createServer(async(req,res)=>{
   }catch(error){res.statusCode=500;res.end(JSON.stringify({error:error.message}))}
 });
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
-const browser=await(process.env.SC_TEST_BROWSER==='webkit'?webkit:chromium).launch({headless:true});
+const browser=await(process.env.SC_TEST_BROWSER==='webkit'?webkit:chromium).launch({ headless: true, executablePath: process.env.SC_TEST_EXECUTABLE || undefined });
 try{
   await test('索引在首个文件等待读取时预读其他文件，打开文件和编辑仍可用', async () => {
     const page = await browser.newPage();

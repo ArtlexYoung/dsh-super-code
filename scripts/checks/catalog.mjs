@@ -1,5 +1,27 @@
 import { filesUnder } from './identity.mjs';
 
+const dependencies = {
+  architecture: { paths: ['src/'], reason: 'All source imports and runtime cycles' },
+  types: { paths: ['src/', 'tsconfig.json', 'package.json', 'package-lock.json'], reason: 'The TypeScript project and dependency declarations' },
+  'skills-pstack': { paths: ['builtin/skills/pstack/', 'scripts/skills/pstack/', 'package.json', 'package-lock.json'], reason: 'Vendored source, conversion overrides and compiler dependencies' },
+  'skills-catalog': { paths: ['builtin/skills/', 'builtin/workflows/', 'scripts/skills/', 'package.json', 'package-lock.json'], reason: 'Catalog metadata and Skill frontmatter' },
+  'skills-resources': { paths: ['builtin/skills/', 'scripts/skills/', 'package.json', 'package-lock.json'], reason: 'All distributed resource bytes, modes and exclusion rules' },
+  'fast-tests': {
+    paths: ['src/', 'client/', 'builtin/', 'runtime/', 'presets/', 'locales/', 'scripts/', 'test/core/', 'test/validation-root.ts', 'package.json', 'package-lock.json', 'tsconfig.json', 'cordis.patch.yml'],
+    reason: 'Core tests, shared fixtures and all product code/resources; audited core tests do not consume documentation or other test suites',
+  },
+  'storage-tests': { paths: ['runtime/storage/'], reason: 'Python staging tool, tests and copied runtime templates' },
+};
+
+export function checkDependencies(check) {
+  return {
+    ...(dependencies[check.id] ?? { paths: ['*'], reason: 'Dynamic inputs have not been isolated; retain the complete inventory' }),
+    execution: ['scripts/checks/'],
+    prerequisites: [...(check.build ? ['build'] : []), ...(check.candidate ? ['candidate'] : [])],
+    reuse: check.candidate ? 'always-run' : 'matching-inputs-and-evidence',
+  };
+}
+
 export const checkCatalog = [
   { id: 'architecture', modes: ['fast', 'full'], command: ['node', 'scripts/checks/architecture.mjs'] },
   { id: 'types', modes: ['fast', 'full'], command: ['typescript', 'bin/tsc', '-p', 'tsconfig.json', '--noEmit'] },

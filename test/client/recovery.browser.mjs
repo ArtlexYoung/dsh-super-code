@@ -16,6 +16,7 @@ import { ToolSettings } from './builtin/settings/tools.js';
 import { DirectoryRecovery } from './client/workbench/directory.js';
 import { BrowserPanel } from './builtin/workbench/browser/Browser.jsx';
 import { FileCompare } from './builtin/workbench/components/FileCompare.jsx';
+import { createFileSearch } from './builtin/workbench/file-search.js';
 import { Locations } from './builtin/workbench/components/PanelContent.jsx';
 import { Replace } from './builtin/workbench/components/Replace.jsx';
 import { Navigator } from './builtin/workbench/components/Navigator.jsx';
@@ -99,6 +100,7 @@ const routes = {
       panel(value){snapshot={panel:value}; for(const listener of listeners) listener()},
       async list(path){probe.calls++; if (!path) return location.hash === '#truncated' ? {entries:[],truncated:true} : {entries:[{type:'directory',path:'restricted'}]};
         if (!probe.permit) throw Error('Permission denied by fixture'); return {entries:[{type:'file',path:'restricted/restored.txt'}]};}};
+    workbench.files = createFileSearch(workbench.list);
     return <FileCompare panel={snapshot.panel} workbench={workbench} t={t} Button={Button} />;
   },
   navigator() {
@@ -159,7 +161,7 @@ const server = createServer((req, res) => {
   res.end('<!doctype html><meta charset="utf-8"><style>.sc-browser-viewport{width:320px;height:240px}.sc-browser-screen{position:relative}.sc-browser-screen canvas{width:100%;height:100%}.sc-wb-compare-files,.sc-wb-file-tree,.sc-wb-navigator-list .sc-wb-git-file-list{height:240px;position:relative}</style><main id="root"></main><script src="/app.js"></script>')
 })
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
-const browser = await chromium.launch()
+const browser = await chromium.launch({ headless: true, executablePath: process.env.SC_TEST_EXECUTABLE || undefined })
 const run = (name, path, check) => test(name, { timeout: 10000 }, async () => {
   const page = await browser.newPage()
   page.setDefaultTimeout(5500)

@@ -322,8 +322,16 @@ test('cancellation reaches the remote body and unloading releases native overrid
   f.bind(agent); f.guard(agent)
   const abort = new AbortController()
   const pending = f.call(agent, 'remote_bash', { wait: true }, abort.signal)
-  while (!f.counts().remote) await new Promise(resolve => setImmediate(resolve))
-  abort.abort()
+  let completed = false
+  pending.then(() => { completed = true }, () => { completed = true })
+  const deadline = Date.now() + 5000
+  try {
+    while (!f.counts().remote) {
+      assert.ok(!completed, 'Remote call ended before entering the cancellable body')
+      assert.ok(Date.now() < deadline, 'Remote call did not enter the cancellable body within 5 seconds')
+      await new Promise(resolve => setImmediate(resolve))
+    }
+  } finally { abort.abort() }
   assert.equal((await pending).isError, true)
   assert.deepEqual(f.counts(), { local: 0, remote: 1 })
   await f.mounted.dispose()

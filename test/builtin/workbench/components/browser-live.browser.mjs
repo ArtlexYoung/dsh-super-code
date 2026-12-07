@@ -37,10 +37,10 @@ api.browser=workspaceApi(remote,'demo').browser;
 window.browserDraft='已有草稿';const browserDraftListeners=new Set();
 function useBrowserInput(select){const[draft,setDraft]=React.useState(window.browserDraft);React.useEffect(()=>{browserDraftListeners.add(setDraft);return()=>browserDraftListeners.delete(setDraft)},[]);return select({draft,phase:'plain'})}
 const browserInputActions={setDraft(value){if(window.failBrowserDraft)throw Error('draft unavailable');window.browserDraft=value;browserDraftListeners.forEach(listener=>listener(value))}};
+function BrowserTestConversation(){return <div className="sc-wb-conversation" style={{padding:18}}><p>选中网页元素，写下你希望修改的地方。</p><p style={{color:'var(--wb-muted)',lineHeight:1.8}}>说明会追加到当前对话草稿。检查后再发送，原有文字会保留。</p></div>}
 `;
-const source = fixture.replace(/function Conversation\(\)\{[\s\S]*?\nfunction render/, `function Conversation(){return <div className="sc-wb-conversation" style={{padding:18}}><p>选中网页元素，写下你希望修改的地方。</p><p style={{color:'var(--wb-muted)',lineHeight:1.8}}>说明会追加到当前对话草稿。检查后再发送，原有文字会保留。</p></div>}
-function render`).replace("locale:()=>{language='en';render()}", "locale:(value='en')=>{language=value;render()}").replace('const controller=createWorkbench', bridge + '\nconst controller=createWorkbench')
-  .replace("sessionId='demo' t={t}", "sessionId='demo' useInput={useBrowserInput} inputActions={browserInputActions} t={t}");
+const source = fixture.replace('Conversation={Conversation}', 'Conversation={BrowserTestConversation}').replace("locale:()=>{language='en';render()}", "locale:(value='en')=>{language=value;render()}").replace('const controller=createWorkbench', bridge + '\nconst controller=createWorkbench')
+  .replace("sessionId='demo'", "sessionId='demo' useInput={useBrowserInput} inputActions={browserInputActions}");
 const bundle = await build({ stdin: { contents: source, loader: 'jsx', resolveDir: repo }, bundle: true, write: false, format: 'esm', platform: 'browser', loader: { '.css': 'text', '.woff2': 'dataurl' } });
 const server = createServer(async (request, response) => {
   try {
@@ -104,8 +104,18 @@ try {
     };
     await t.test('网页点击和中文输入传给同一页面', async () => {
       await clickTarget('#counter'); await target.waitForFunction(() => document.querySelector('#counter').textContent === '1');
+      await page.evaluate(() => {
+        const input = document.querySelector('.sc-browser-keyboard'); window.browserInputTrace = [];
+        const record = event => { window.browserInputTrace.push({ event, disabled: input.disabled, focused: document.activeElement === input }); window.browserInputTrace = window.browserInputTrace.slice(-12); };
+        new MutationObserver(() => record('disabled-change')).observe(input, { attributes: true, attributeFilter: ['disabled'] });
+        for (const name of ['blur', 'focus', 'input']) input.addEventListener(name, () => record(name));
+      });
       await clickTarget('#name'); await page.keyboard.insertText('中文说明');
-      await target.waitForFunction(() => document.querySelector('#name').value === '中文说明');
+      try { await target.waitForFunction(() => document.querySelector('#name').value === '中文说明'); }
+      catch (error) {
+        console.log('browser-input-diagnostic', JSON.stringify({ client: await page.evaluate(() => ({ active: document.activeElement?.className, trace: window.browserInputTrace })), target: await target.evaluate(() => ({ active: document.activeElement?.id, value: document.querySelector('#name').value })) }));
+        throw error;
+      }
     });
     await t.test('选取不会激活按钮，说明附加到原有草稿', async () => {
       await page.getByRole('button', { name: '选取元素', exact: true }).click(); await clickTarget('#counter');

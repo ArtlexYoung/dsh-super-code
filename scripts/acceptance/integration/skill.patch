@@ -192,7 +192,7 @@ diff --git a/references/implemented-scenarios.md b/references/implemented-scenar
 new file mode 100644
 --- /dev/null
 +++ b/references/implemented-scenarios.md
-@@ -0,0 +1,101 @@
+@@ -0,0 +1,109 @@
 +# 已实现专项：按所选场景读取
 +
 +通用候选、运行、恢复与资源规则见[统一入口](implemented-runner.md)。下文只在选择对应专项或诊断该类失败时读取。
@@ -254,6 +254,14 @@ new file mode 100644
 +需要复验一份独立 Go 客户端时，先核对 APK 来源、签名和 SHA-256。在统一入口为只选 Go SSH 的命令同时指定 `--go-apk=<文件>` 和 `--go-apk-sha=<摘要>`，并另设 `--output`。执行器使用从冷启动的独立模拟器正常安装 APK，仍使用规范宿主和版本锁。报告记录实际 APK 摘要，供核对各客户端的结果。
 +
 +若首次启动显示本机运行时安装未完成，可以使用应用提供的 “Use a remote host instead” 进入远程主机列表。常规首次启动仍经 “Remote host” 和 “Continue”。使用远程入口时，本机运行时安装状态按实际观察记录。
++
++## Go SSH 切到 Relay 时的同会话 ID 隔离
++
++用统一入口选择 `--only=mobile-followup-20261126--same-id-host-isolation`，指定冻结候选及对应源码报告。SSH A 使用规范 Linux 0.2.2-rc.5，Relay B 使用规范 Linux 0.2.2-rc.3。两个版本分别加锁，分别使用规范安装，复用同一宿主卷和同一 Go 模拟设备。需要核对单独的正式 APK 时，这个 Go SSH 用例也支持 `--go-apk` 和 `--go-apk-sha`。
++
++用官方宿主接口在 A、B 创建同一 ID 的会话。受控模型在 A 写入真实任务和记忆，在 B 读取空列表。用 Go 界面登记 Relay 并完成指纹核对，再从 SSH A 切到 Relay B。只有确认 B 的会话标题、回复和统计已经稳定后，才放行 A 的待完成回合。对照 B 在回合完成前、完成后及稳定后的标题、回复和回合统计，以及服务端的会话事件、任务和记忆。记录同一 Go PID、两个 DSH 版本的正常退出、端口释放、模拟器回收和活动安装保留收据。
++
++SSH 和 Relay 的运行证据使用同级目录。安装收尾检查按目录确认没有其他进程占用，目录嵌套会使运行中的 Relay 被识别为使用 SSH 的目录。保留早期尝试的收尾失败，先核对该轮两个版本的进程与副作用，再恢复占用锁。
 +
 +## AA 审批未显示
 +

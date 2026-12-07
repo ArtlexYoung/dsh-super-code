@@ -98,4 +98,6 @@ PKG-05 已按系统统计 455 份文字路径命中，其中 429 份含 macOS �
 
 117 条回归明细又核对了 9 条远程要求。REM-11 在当前支持范围内通过，Go SSH 与 Relay 都有远端安装、手机审批和宿主文件结果。其余 8 条取得部分覆盖，分别保留真实模型、物理断网、独立远程机器、平台及通道组合等原条件。macOS 和 Linux 两份真实 SSH 收据均核对到断连无本机回退、恢复后无重复写入，以及取消后无迟到文件。Go SSH、Relay、AA 三通道的批准、拒绝和取消共 9 份原始收据也已核对。117 条回归总项仍待验，证据见 `Historical-117-remote-receipts.json`。
 
-另核对了 SKL-09 与 TOOL-02、TOOL-08、TOOL-10 的原始要求。源码断言覆盖 PStack 只读角色的权限说明与旧版 SDK 输出投影。macOS Web、Linux Web、Windows ARM64 Web 和 Desktop 的四份官方 rc.5 收据均记录了用受控模型经 `run_code` 执行任务和记忆工具、恢复后继续原会话及重复请求去重。Windows 驱动通过追加式日志等待匹配回复和 `turn/end`，已导出的结果仍缺原始事件。四条保留部分通过。待补行为包括只读角色的实际操作、同参数允许与禁用的副作用对照，以及 Windows 完整事件与读写错误断言。见 `Historical-117-tool-receipts.json`。
+SKL-09、TOOL-02 和 TOOL-08 保留部分通过。源码断言覆盖 PStack 只读角色的权限说明与旧版 SDK 输出投影。macOS Web、Linux Web、Windows ARM64 Web 和 Desktop 的四份官方 rc.5 收据均记录了用受控模型经 `run_code` 执行任务和记忆工具、恢复后继续原会话及重复请求去重。原同参数允许与禁用对照可追溯到另一候选的六份宿主收据，本轮仍缺对应行为验证和只读角色的实际操作。见 `Historical-117-tool-receipts.json`。
+
+TOOL-10 已通过。Windows ARM64 Web 和 Desktop 的原运行目录共保留 9 份追加式事件日志。原结果摘要与统一报告一致。两端各有 9 个完整回合及 16 个完整步骤，各有一次取消。18 个请求 ID 均有效且互不重复，事件序号连续。第一次错误探针用目录代替日志，读取没有抛出预期异常。第二次用损坏日志验证解析时抛出 `SyntaxError`，向目录追加时抛出 `EISDIR`。两次使用了同一版采集器，取证和两轮探针后虚拟机均正常关机。三项现有框架测试通过。见 `Historical-117-windows-lifecycle-journals.json`。

@@ -77,7 +77,7 @@ export function createEditor({ parent, tooltipParent, index, t, changed, command
     ];
     // 重挂载时保留文档、选区和撤销历史，重新绑定当前页面的气泡容器与事件。
     const ready = saved ? saved.update({ effects: StateEffect.reconfigure.of(extensions) }).state : EditorState.create({ doc: Text.of(text.split(/\r\n?|\n/)), extensions });
-    preferencesByState.set(ready, preferences);
+    preferencesByState.set(ready, { preferences, restored: Boolean(saved) });
     return ready;
   }
   function configure(value) {
@@ -154,15 +154,20 @@ export function createEditor({ parent, tooltipParent, index, t, changed, command
     show(state) {
       finishRestore?.();
       if (view) view.setState(state); else view = new EditorView({ parent, state });
-      // 恢复的状态会保留旧 Compartment，先应用此次偏好，再按变化更新。
-      configured = null; configure(preferencesByState.get(state));
+      const { preferences, restored } = preferencesByState.get(state);
+      // 新状态已包含当前偏好，只有恢复状态可能沿用旧 Compartment。
+      configured = restored ? null : editorConfiguration(preferences);
+      if (restored) configure(preferences);
       const savedScroll = state.field(scrollPosition);
       if (savedScroll) view.dispatch({ effects: savedScroll.effect });
       else if (state.selection.main.head !== 0) view.dispatch({ effects: EditorView.scrollIntoView(state.selection.main, { y: 'center' }) });
       else view.scrollDOM.scrollTo(0, 0);
     },
     fileFormat(value) { view?.dispatch({ effects: fileFormat.reconfigure(formatExtensions(value)) }); },
-    readonly(value) { if (view && view.state.readOnly !== value) view.dispatch({ effects: readonly.reconfigure(EditorState.readOnly.of(value)) }); },
+    readonly(value) {
+      const readOnly = Boolean(value);
+      if (view && view.state.readOnly !== readOnly) view.dispatch({ effects: readonly.reconfigure(EditorState.readOnly.of(readOnly)) });
+    },
     preferences: configure,
     dispose() { finishRestore?.(); view?.destroy(); view = null; configured = null; },
   };

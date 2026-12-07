@@ -34,6 +34,19 @@ test('工作台精确保留空文件、中文路径、CRLF 和末尾换行', asy
   }
 })
 
+test('打开普通文件只解析一次项目目录并检查读前读后的文件版本', async t => {
+  const { files, root, ctx } = await fixture(t)
+  const path = '普通文件.ts', text = 'const value = 1;\r\n'
+  await writeFile(join(root, path), text)
+  const resolve = t.mock.method(ctx.fs, 'resolve')
+  const stat = t.mock.method(ctx.fs, 'stat')
+  const opened = await files.open('session', path)
+  assert.ok('text' in opened)
+  assert.equal(opened.text, text)
+  assert.equal(resolve.mock.callCount(), 2)
+  assert.equal(stat.mock.callCount(), 2)
+})
+
 test('工作台读取、原样保存和编辑保留 UTF-8 BOM，不吞掉连续的标记字符', async t => {
   const { files, root } = await fixture(t)
   for (const [index, text] of ['\uFEFFconst value = 1;\r\n', '\uFEFF\uFEFFvalue\n', '\uFEFF'].entries()) {

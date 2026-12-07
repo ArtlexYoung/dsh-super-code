@@ -224,6 +224,24 @@ try {
       });
       assert.equal(state,true);
     });
+    await t.test('打开普通文件时不会重复应用已经生效的编辑器设置', async () => {
+      const observed = await page.evaluate(async () => {
+        const {a} = window.test;
+        const reconfigured = [];
+        const stop = a.subscribeEditor(({file,update}) => {
+          if (update.transactions.some(transaction => transaction.reconfigured)) reconfigured.push(file);
+        });
+        try {
+          await a.visit({file:'a.ts'});
+          a.keepTab('a.ts');
+          await a.visit({file:'b.ts'});
+          return reconfigured;
+        } finally {
+          stop();
+        }
+      });
+      assert.deepEqual(observed, []);
+    });
     await t.test('文件内搜索框的撤销属于搜索文字，不撤回文件代码', async () => {
       await page.evaluate(async () => {
         const { a } = window.test; await a.visit({ file: 'a.ts' });

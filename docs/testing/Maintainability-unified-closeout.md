@@ -1,16 +1,38 @@
 # 最新完整候选的统一验收进度
 
+## 0.5.2 的预装环境
+
+Linux 使用一个固定基础镜像和一份预装 16 个 DSH 版本的只读卷。离线和手机宿主因网络条件不同使用各自的持久容器。Windows 使用原规范虚拟机，两块可写磁盘由同一台来宾使用，来宾内 16 个版本均已通过清点。macOS 经用户确认使用本机持久环境，已核对 16 个版本，其中两份官方 Desktop 的内置 Harness 同时供 Web 使用。
+
+先按需要运行 `prepare-linux-hosts`、`prepare-windows-hosts`、`prepare-macos-hosts` 或 `prepare-android`，日常通过 `run` 安装并验证冻结候选。日常入口使用登记的 DSH 路径。缺少规范安装、Linux 持久池、Android 快照或 AA 网页文件时，记录缺失条件和准备命令。Windows 归档只在准备命令下上传。Android 快照内已安装客户端，冷启动或替换 APK 按专项条件执行。测试仍使用隔离的工作目录、配置和场景所需服务。
+
+最新候选第一次定向复验 5 项通过、2 项受阻，10 项清理全部通过。Go SSH 指纹弹窗先显示标题，等待完整指纹出现后才和登记公钥比对。修正后第二轮 8 项全部通过，6 项环境与 12 项清理通过。原始报告见 `prepared-environment-acceptance-r1/Report.json` 和 `prepared-environment-acceptance-r2/Report.json`。
+
+两个冻结候选 `3978ca564…` 和 `c37d3d47…` 的完整矩阵收据显示，Linux 的镜像、预装卷和宿主池一致，Windows 的规范磁盘和 16 个版本安装路径一致，macOS 的 16 个版本安装路径和两份 Desktop 摘要一致。新版完整矩阵的 Windows 固定文件 14/14 命中，当轮只新传候选包。拆分准备入口后的补验再次使用同一个 Linux 池、手机宿主和 Android 快照，Windows 无 DSH 安装包上传。旧候选定向运行前后的 Docker 镜像列表和容器列表分别一致。
+
+旧候选定向运行有 4 项通过、3 项失败、1 项受阻，9 项已记录的清理检查通过。三系统 Web 和真实 SSH 通过，Go 插件列表与 AA 审批界面超时，Relay 因同组失败未执行。Windows `0.2.3-alpha.3` 的大文件保存因系统盘空间不足失败。确认 Windows 正常关机、进程和端口退出、磁盘句柄释放后，归档该轮的两个版本锁。将每个用例的可写工作目录移到既有来宾工作盘 `T:/DSHAcceptance/runs` 后，用原候选复验 Windows 两版 Web，2 项用例和 3 项清理均通过。原始失败与复验记录见 `prepared-environment-acceptance-r3/Report.json` 和 `prepared-environment-acceptance-r4/Report.json`。
+
+用新版候选补验 Windows Desktop 时，候选安装后，第四次启动因调试端口仍被占用失败。验收器在每次退出后检查本轮进程和端口释放。第二次通过 26 条功能断言和两项收尾，六次退出均使用了强制结束。接入官方 Desktop 退出菜单后，26 条断言再次全部通过，六次菜单退出均返回退出码 0，端口全部释放，虚拟机正常关机。三轮原始报告保存在 `prepared-environment-acceptance-r5/Report.json` 至 `prepared-environment-acceptance-r7/Report.json`。
+
+统一入口和 Windows 调度的最终定向检查通过 73 项，随后核对 Desktop 退出脚本、工作目录及工作流依赖的 39 项检查通过，两个检查范围有重叠。交付补丁重放核对 130 个执行器文件和 6 个 Skill 文件，摘要一致。环境清单、两套候选、续跑、恢复和本次复验收据见 `evidence/Unified-closeout/Prepared-environment-closeout-20261207.json`。
+
+## 当前候选与历史功能
+
 冻结的完整离线包 `c37d3d47…` 已通过 **65/65 项当前用例**，包括 Linux Web 16 项、手机 13 项、macOS Web 16 项、macOS Desktop 2 项、真实 SSH 1 项、Windows ARM64 17 项。同一轮还通过了工作台真实模型专项，10 项环境与 31 项清理检查全部通过，总耗时 1,689.865 秒。完整矩阵只记录耗时。工作台独立性能专项沿用双组采样和 10% 门限。
 
 统一报告逐项关联冻结包的 SHA-256、执行输入和原始收据，覆盖 65 项当前用例和 110 项历史定义及专项。新版的第一轮 42 项历史宿主补验中，35 项通过、4 项失败、3 项受阻。源码和离线分发的 9 组检查通过，浏览器历史登记的 47 个脚本共 679 条断言通过，另核对 5 项手机环境、离线安装和清理汇总。报告记录三个系统各 16 个版本的规范安装和当前矩阵占用释放。候选和宿主实测报告见 `evidence/S7/workbench-editor-configuration/full-r2/Report.json` 及外层验收目录 `unified-current-editor-configuration/Report.json`。
 
 新版工作台真实模型专项通过选区问答、显式保存和引用文件实际行号三条断言。应用记录三次模型操作，供应商请求次数与 token 未取得。真实 SSH 模型和原会话冷续聊仍缺证据。新版第一个源码检查运行在验证输入摘要时发现运行期间文档与交付补丁发生变动，固定输入后重新验证，9 组全部通过。
 
-截至本次汇总，历史范围有 57 项通过、33 项受阻、8 项待验、7 项保留记录、5 项排除。距离完整通过还差 41 项。42 项首轮宿主补验的失败均有原始收据。macOS 定向复验补齐两版目录和三项原受阻用例。验收器在页面重载后恢复设置，并等官方宿主保存主题再继续，三项 Desktop 外观复验均通过，含 Windows 虚拟机关机。Go 混合队列先验同会话 ID 隔离，再通过应用返回原 SSH 会话并验证冷重启，两项均通过。新版 SIGTERM 续跑保留了中断前两项的收据摘要，只补跑后三项，完成后重复执行未新增尝试。统一报告见 `evidence/Unified-closeout/Unified-Report-latest.json`。
+截至本次汇总，历史范围有 57 项通过、33 项受阻、8 项待验、7 项保留记录、5 项排除。历史功能还有 41 项待验或受阻，原条件保留在统一报告。42 项首轮宿主补验的失败均有原始收据。macOS 定向复验补齐两版目录和三项原受阻用例。验收器在页面重载后恢复设置，并等官方宿主保存主题再继续，三项 Desktop 外观复验均通过，含 Windows 虚拟机关机。Go 混合队列先验同会话 ID 隔离，再通过应用返回原 SSH 会话并验证冷重启，两项均通过。新版 SIGTERM 续跑保留了中断前两项的收据摘要，只补跑后三项，完成后重复执行未新增尝试。统一报告见 `evidence/Unified-closeout/Unified-Report-latest.json`。
 
 手机清理汇总在同一冻结候选上通过。统一入口执行 Go SSH、Relay 和 AA 各一项，共用原规范宿主，三项场景、三项环境和七项清理检查在 362.936 秒内全部通过。核对了正常退出、端口释放、模拟器及私有 ADB 停止、临时 AVD 和独立服务回收、规范安装保留。原工作区九个文件、HEAD、Git 暂存区和工作区状态前后一致。收据见 `evidence/Unified-closeout/Historical-editor-configuration-remaining-cleanup.json`。
 
-在同一官方 macOS ARM64 Web rc.5 宿主上交替执行四次，`c37d3d47…` 首次打开的中位数从 221.57 毫秒升至 298.64 毫秒（+34.78%），再次打开从 133.09 毫秒升至 183.71 毫秒（+38.04%）。首次点击到工作台外壳出现从 38.90 毫秒增至 51.05 毫秒，文件响应结束到编辑器内容出现从 67.30 毫秒增至 84.97 毫秒。另两次带源码定位的采样也复现退化。以 `c37d3d47…` 为对照的六次交替试跑中，延后作用域路径滚动的实验包测得首次打开慢 8.49%、再次打开慢 4.51%，已撤回实验改动。12 次诊断的宿主退出、浏览器关闭、端口释放和私有缓存清理均通过。新版仍待双组正式采样。样本、阶段时间和原始收据摘要见 `evidence/Unified-closeout/Workbench-editor-configuration-phases-r2.json`。
+在最新冻结候选上补验了异常宿主恢复。测试只终止本轮官方 Linux rc.5 宿主服务的所有者，验收器核对所有者退出、安装目录无活动使用者以及 16,121 个文件的摘要，随后释放安装占用并停止宿主池。Relay 通过统一入口重新使用该安装，精简历史专项、环境检查和两项清理通过，共用时 154.097 秒。规范安装的代次和文件树摘要与恢复收据一致。证据见 `evidence/Unified-closeout/Editor-configuration-owner-recovery.json`。
+
+在同一官方 macOS ARM64 Web rc.5 宿主上交替执行四次，`c37d3d47…` 首次打开的中位数从 221.57 毫秒升至 298.64 毫秒（+34.78%），再次打开从 133.09 毫秒升至 183.71 毫秒（+38.04%）。首次点击到工作台外壳出现从 38.90 毫秒增至 51.05 毫秒，文件响应结束到编辑器内容出现从 67.30 毫秒增至 84.97 毫秒。另两次带源码定位的采样也复现退化。以 `c37d3d47…` 为对照的六次交替试跑中，延后作用域路径滚动的实验包测得首次打开慢 8.49%、再次打开慢 4.51%，已撤回实验改动。12 次诊断的宿主退出、浏览器关闭、端口释放和私有缓存清理均通过。后续正式专项仅完成关闭组，未通过历史性能门限，macOS 清理通过。原报告见 `unified-editor-configuration-workbench-performance-r1/Report.json`。样本、阶段时间和原始收据摘要见 `evidence/Unified-closeout/Workbench-editor-configuration-phases-r2.json`。
+
+另六次交替短测把恢复文件时的编辑器配置合并到挂载前。以同一冻结候选为对照，首次打开中位数从 280.65 毫秒降到 256.51 毫秒（−8.60%），再次打开从 162.54 毫秒升到 181.34 毫秒（+11.57%）。六次的宿主和浏览器清理均通过。因再次打开变慢，已撤回实验改动。原始收据摘要见 `evidence/Unified-closeout/Workbench-restore-configuration-trial.json`。
 
 以下各节保留早期候选 `65d02b5d…` 的验证过程。原统一报告保存在 `evidence/Unified-closeout/Unified-Report-workbench-open-diagnosis.json`。
 

@@ -30,7 +30,7 @@ Windows ARM64 首轮预检发现原 QEMU 挂载为空，17 项受阻。已核对
 
 只读检查确认来宾 C 盘剩余 2,410,557,440 字节，可以同时容纳一份 1 GiB 测试文件和一份同目录的原子写入临时文件。原目录的第二次执行沿用 15 项，只重试大文件保存和执行待办 Desktop，用时 408.806 秒，两项均通过，虚拟机再次正常关机。报告保留首次失败、第二次结果及各自的收尾证据。
 
-当前用例报告 `Current-Report-complete.json`、统一报告 `Unified-Report-latest.json`、历史适用性登记 `Historical-applicability-go-same-id.json` 位于设计目录 `evidence/Unified-closeout/`。65 项当前用例全部通过。105 项历史定义加 Windows ARM64 目录、Linux SSHFS 和 Windows 离线运行三项补验共 108 项，其中 54 项通过、34 项受阻、7 项待验、1 项失败、7 项保留历史记录、5 项排除。距离完整通过还差 42 项。用原运行的 `handoff` 查看失败和恢复条件，用 `run` 续跑。
+当前用例报告 `Current-Report-complete.json`、统一报告 `Unified-Report-latest.json`、历史适用性登记 `Historical-applicability-host-dependencies.json` 位于设计目录 `evidence/Unified-closeout/`。65 项当前用例全部通过。105 项历史定义加 Windows ARM64 目录、Linux SSHFS 和 Windows 离线运行三项补验共 108 项，其中 54 项通过、34 项受阻、7 项待验、1 项失败、7 项保留历史记录、5 项排除。距离完整通过还差 42 项。用原运行的 `handoff` 查看失败和恢复条件，用 `run` 续跑。
 
 34 项受阻涉及 Windows x64、Intel Mac、实体手机和 iOS、真实模型、SSH 文件挂载、独立客户端或升级候选，以及工作台性能的 CPU 条件。Windows ARM64 已通过 26 条 Desktop 基础断言，其中 22 条与历史 AMD64 证据逐字相同。历史 AMD64 项仍需相同架构的实测。7 项待验包含移动客户端专项和原回归总项。117 条原回归要求中，91 条已关联本轮验证过的原测试入口。6 条分发要求已有 5 条通过。分支核对确认工作台已正式合回主干，冻结包里的编译产物和入口与构建树一致。PKG-05 已核对包内成员和 source map，并扫描统一报告索引的 530 份文字证据。其中 455 份命中用户目录规则，常见凭据格式未命中。相邻的 508 张截图去重后有 245 张，文字识别发现 6 张含用户目录形式的路径。PKG-05 保持部分通过，仍需人工核对路径和截图脱敏。扫描只记录类别和数量，原始证据保留。逐项证据见 `Historical-117-package-review-privacy.json`。
 
@@ -81,3 +81,5 @@ Go SSH 专项首次把系统上下文消息计作重复提交。更正后，第�
 独立计量选了浏览器总项、官方上游元数据、依赖复查和组件清单这 4 项。统一入口全部通过，执行用时 0.360 秒，期间有 1 次实际响应、130,684 输入 token（129,920 缓存，764 未缓存）及 93 输出 token。该窗口沿用已有原始收据，无宿主重启或新浏览器执行。计量明细保存在 `Metered-Usage.json`。完整矩阵的响应费用未知，开发和诊断的量另有 `Usage.json`。
 
 同会话 ID 隔离已接入统一入口。规范 Linux rc.5 SSH A 和 rc.3 Relay B 分别持有版本锁，在同一 Go 进程内切换，B 页面稳定后才让 A 的待完成回合结束。登记 Go 1.4.0 和正式 Go 1.7.0 分别以 105.153 秒、104.853 秒通过完整验收。B 的标题、回复、回合统计及服务端事件、任务、记忆摘要一致，两个宿主正常退出，模拟器回收。前三轮的脚本错误和安装收尾失败也有原收据。69 项定向框架检查通过，125 个执行器文件和 6 个 Skill 文件的交付补丁重放核对。见 `Historical-go-same-id-isolation.json`、`Go-same-id-integration.json`。
+
+PKG-05 已按系统统计 455 份文字路径命中，其中 429 份含 macOS 用户目录，72 份含 Linux 用户目录（部分文件同时包含两种路径）。六张命中截图均生成遮盖副本并通过第二次文字识别，原始证据继续保留本地，PKG-05 仍为部分通过。DEP-01 已核对 32 个 macOS/Linux 规范宿主的 640 项依赖，以及实际解析的 require/import 入口文件摘要，与各宿主锁文件版本一致。Windows 来宾、插件运行时实际绑定和外部组件完整依赖尚缺证据。见 `Historical-117-package-path-redaction.json` 和 `Historical-117-host-dependency-resolution.json`。

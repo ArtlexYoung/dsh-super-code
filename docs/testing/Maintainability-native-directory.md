@@ -16,4 +16,4 @@
 
 真实尝试使用候选 `9d8ac95b2801f372279d154ec153fb3e7c8b40234c305db835c788cbd628b277`。最新完整包 `65d02b5d…` 只移除系统元数据，其余 8,051 文件内容及权限已有等价证据；本批没有重新构建产品，也没有将旧候选的失败或通过改写成新包结果。
 
-从设计根 `evidence/S7/native-directory/Results.json` 查看原运行、候选及失败证据。环境恢复后使用原候选和源码报告，在新目录执行 `--only=darwin-desktop-latest-directory --allow-foreground`；驱动已改变，不能覆盖旧失败报告。新版通过后再补旧版目录及受影响的桌面外观、Web 设置与工作流。完整历史总项、全矩阵 300 秒和独立完整验收 token 目标均未通过。
+从设计根 `evidence/S7/native-directory/Results.json` 查看原运行、候选及失败证据。2026-12-06 的同候选复验及退出采样见 [统一验收进度](Maintainability-unified-closeout.md)。最终退出仍需真实宿主证据。完整矩阵耗时只记录，独立验收用量另行计量。

@@ -26,7 +26,7 @@
     {
       "path": "references/implemented-runner.md",
       "before": null,
-      "after": "d649cac6c6e58192c9088795245486b30d3edeb622c3fe46c39de002bdeb3f75",
+      "after": "7451799dbd4e36c4b79c417f4ae82fb089851550b5d6a9d8d6284e7b532feabf",
       "beforeLines": 0,
       "afterLines": 94
     },
@@ -41,8 +41,8 @@
       "path": "references/implemented-scenarios.md",
       "before": null,
       "beforeLines": 0,
-      "after": "e466200c17b289e38f5d2c725f3836a4d8f98e5d2372a86a2a670f4b66a1440b",
-      "afterLines": 69
+      "after": "83ad86c76dfa674d943d8239d418a6abe03341fdc51d5eed4bee5e2eddbca2cb",
+      "afterLines": 111
     }
   ],
   "baseNote": "automated-acceptance base recovered by reversing the two documented additions"

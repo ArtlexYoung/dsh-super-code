@@ -50,3 +50,19 @@ Go SSH 与 Relay 的普通场景现共用一个官方 rc.5 进程，外层补丁
 Linux手机宿主的官方安装步骤已独立为 `mobile/linux-profile-installation.mjs` 并纳入安装模板身份；外层补丁现为107文件，Skill为6文件，全部回放SHA一致。真实三项首次安装与后续模板命中、正常退出均通过；每轮活动副本仍会复制。详见 [安装缓存身份修复](../../../docs/testing/Maintainability-install-recipe.md)。
 
 Linux手机活动安装复用与收尾分支已纳入补丁，当前110个外层文件、6个Skill文件，回放SHA一致。目录按版本占用，文件修改或异常退出保留现场，显式恢复只处理原池内的已停止使用者。实现与实测范围见 [活动安装复用](../../../docs/testing/Maintainability-active-installation.md)。
+
+工作台历史性能已接入统一入口。补丁回放核对了 114 个外层文件和 6 个 Skill 文件，逐文件 SHA 一致。`mobile/environment.mjs` 的他人既存差异仍排除在更新之外。性能输入由清单按 SHA 校验，运行时复用现有基线、历史协议和浏览器资产。真实演练结果及恢复条件见[统一验收进度](../../../docs/testing/Maintainability-unified-closeout.md)。
+
+Windows ARM64 官方 Desktop 目录选择通过 `--only=win32-desktop-latest-directory` 单独执行。驱动用该版本的规范虚拟机和官方安装，在来宾图形会话中检查原生对话框的进程归属、焦点和关闭，再核对插件配置。117 个外层文件与 6 个 Skill 文件的补丁已按摘要重放。实跑结论见[统一验收进度](../../../docs/testing/Maintainability-unified-closeout.md)。
+
+Go SSH 自动恢复通过 `--only=mobile-followup-20261126--go-reconnect` 执行。用本轮登记的 Go APK 和规范 Linux rc.5 Web 宿主，验证后台返回和宿主冷重启后原会话自动恢复。更新后的补丁已重放核对 118 个外层文件和 6 个 Skill 文件。[统一验收进度](../../../docs/testing/Maintainability-unified-closeout.md)
+
+Go SSH 原生切 Web 通过 `--only=remaining-acceptance-20261126--ssh-phone-native-and-web` 执行。场景核对两次会话目标、任务和记忆面板，以及原生插件设置的 Web 目标。补丁重放核对 119 个外层文件和 6 个 Skill 文件。四轮实测及失败条件见[统一验收进度](../../../docs/testing/Maintainability-unified-closeout.md)。
+
+Linux 真挂载专项由统一入口 `--only=linux-sshfs-rc5` 派发，复用规范 Linux rc.5 宿主卷和已登记的 SSHFS 夹具。在隔离容器中运行真实 SSHFS/FUSE，保存恢复、卸载、重挂及清理收据。[统一验收进度](../../../docs/testing/Maintainability-unified-closeout.md)
+
+Windows ARM64 离线运行使用 `--only=win32-package-runtime-offline`，复用规范来宾与版本锁，从冻结包检查并发初始化、资源哈希、NTFS 命令链接、真实 Bash、损坏拒绝和恢复。外层执行器 122 个文件与 Skill 6 个文件已按摘要重放。[统一验收进度](../../../docs/testing/Maintainability-unified-closeout.md)
+
+Go SSH 接受单次命令指定的 `--go-apk=<文件>` 和 `--go-apk-sha=<摘要>`。仅选择 Go SSH 场景，使用冷启动模拟器和现有规范宿主。执行器在计划和收据中记录 APK 摘要，并依据实际客户端输入检查结果能否沿用。[统一验收进度](../../../docs/testing/Maintainability-unified-closeout.md)
+
+工具方案通过 `--only=darwin-tool-profiles-rc5,linux-tool-profiles-rc5` 补验，复用规范的官方 Web 宿主及版本占用登记。两端验证 Native 官方 Tools 服务与 PTC `run_code` 在同参数下分别允许写入、禁用后明确拒绝且不再写入。交付补丁 127 个外层文件已按摘要重放。用于本机核对的外层 `mobile/environment.mjs` 保留其他会话的已有差异。本机 Skill 6 个文件核对通过。[统一验收进度](../../../docs/testing/Maintainability-unified-closeout.md)

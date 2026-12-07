@@ -53,7 +53,7 @@
 
 最新完整包的当前范围、Linux 与手机合批结果和 macOS 退出复验见[统一验收进度](Maintainability-unified-closeout.md)。
 
-外层脚本在 `source/compatibility_package/dsh-super-code/acceptance`，不属于本仓库 Git。改造补丁和前后摘要保存在 `scripts/acceptance/integration/`，按其中说明核对基线后应用。项目入口接收显式 `--candidate=/包.tgz` 和 `--source-evidence=/源码Report.json`，或显式 `--build-workspace=/插件仓库`。选择场景使用 `Suite.json`。当前支持范围调整为 16 版；`retiredVersions` 排除已退役版本的当前与历史派发，原历史证据保留。配置变更通过 integration 中的 `support-scope.mjs` 重放，不把本机宿主路径写进代码补丁。
+外层脚本在 `source/unified-acceptance/dsh-super-code/acceptance`，不属于本仓库 Git。独立目录登记验收配置、固定资源、每轮输出及历史证据。旧入口通过同一目录的链接供旧命令读取。改造补丁和前后摘要保存在 `scripts/acceptance/integration/`，按其中说明核对基线后应用。项目入口接收显式 `--candidate=/包.tgz` 和 `--source-evidence=/源码Report.json`，或显式 `--build-workspace=<Suite.json 中登记的工作区 ID>`。选择场景使用 `Suite.json`。当前支持范围调整为 16 版；`retiredVersions` 排除已退役版本的当前与历史派发，原历史证据保留。配置变更通过 integration 中的 `support-scope.mjs` 重放，不把本机宿主路径写进代码补丁。
 
 `status --output=/运行目录` 只读短摘要。`finished + incomplete` 表示就绪任务已结束而验收有缺口；相同条件继续请求不再重开环境。恢复前先记录条件变化，使用 `--resume-condition=/条件.json`；明确失败用 `--retry=ID,...`。行为输入变化使用新目录，保留旧证据。`Recovery.json` 和导出暂存目录要求先核对副作用，不能盲目删除。
 

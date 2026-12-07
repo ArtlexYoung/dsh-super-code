@@ -3068,7 +3068,7 @@ diff --git a/browser-evidence.mjs b/browser-evidence.mjs
 new file mode 100644
 --- /dev/null
 +++ b/browser-evidence.mjs
-@@ -0,0 +1,102 @@
+@@ -0,0 +1,105 @@
 +import assert from 'node:assert/strict';
 +import {readFileSync} from 'node:fs';
 +import {createHash} from 'node:crypto';
@@ -3125,8 +3125,9 @@ new file mode 100644
 + ["test/builtin/workbench/git/panel.browser.mjs", "fd2b5c5b1d0f365da241bd480317e21ddfed742361860a7e50070c3ac18d0f50", 13],
 + ["test/builtin/workbench/windows/reading.browser.mjs", "0d2b5441a20aab5074965f09c18599cc9a65ec59ef5855e7f3ba114d52a65abd", 6],
 + ["test/builtin/workflows/library.browser.mjs", "55faae0c4f53cfa5816e5dab284b86cbbef7eb23424cfa1aef30391b43fe4f7f", 32],
-+ ["test/builtin/workbench/controller.browser.mjs", "570d66b1fbd0ad4dca3a4187d20447a79aa54c50ea35b77c9ce44c601598a378", 23],
-+].map(([file,sha256,tests])=>({file,sha256,tests}));
++ ["test/builtin/workbench/controller.browser.mjs", "570d66b1fbd0ad4dca3a4187d20447a79aa54c50ea35b77c9ce44c601598a378", 23,
++  [{sha256:"8a10b494f2f3322f713447559bb164fffe481c381ac610d1c18ad20e95dc4832",tests:24}]],
++].map(([file,sha256,tests,reviewedRevisions])=>({file,sha256,tests,...(reviewedRevisions?{reviewedRevisions}:{})}));
 +
 +export function readBrowserEvidence(file, source) {
 + if(!file)return;
@@ -3161,13 +3162,15 @@ new file mode 100644
 + const scripts=requirements.map(requirement=>{
 +  const row=browser.logs.find(log=>log.file===requirement.file);
 +  assert(row,'Missing historical browser script: '+requirement.file);
-+  assert.equal(browser.inputs.find(input=>input.path===requirement.file)?.sha256,requirement.sha256,'Historical browser script changed; review coverage: '+requirement.file);
++  const actual = browser.inputs.find(input=>input.path===requirement.file)?.sha256;
++  const revision = [requirement,...(requirement.reviewedRevisions??[])].find(item=>item.sha256===actual);
++  assert(revision,'Historical browser script changed; review coverage: '+requirement.file);
 +  const text=readFileSync(row.log,'utf8');
 +  const count=field=>{const values=[...text.matchAll(new RegExp('^(?:ℹ |# )'+field+' (\\d+)$','gm'))];assert.equal(values.length,1,'Missing or ambiguous browser '+field+': '+requirement.file);return Number(values[0][1]);};
-+  assert.equal(count('tests'),requirement.tests,'Historical browser test count differs: '+requirement.file);
-+  assert.equal(count('pass'),requirement.tests,'Historical browser assertions did not all pass: '+requirement.file);
++  assert.equal(count('tests'),revision.tests,'Historical browser test count differs: '+requirement.file);
++  assert.equal(count('pass'),revision.tests,'Historical browser assertions did not all pass: '+requirement.file);
 +  for(const field of ['fail','cancelled','skipped','todo'])assert.equal(count(field),0,'Incomplete browser assertions: '+requirement.file);
-+  return {...requirement,log:row.log,logSha256:row.logSha256};
++  return {file:requirement.file,sha256:revision.sha256,tests:revision.tests,log:row.log,logSha256:row.logSha256};
 + });
 + return {browser:browser.path,browserSha256:browser.sha256,scripts};
 +}

@@ -678,12 +678,18 @@ diff --git a/mobile/queue.mjs b/mobile/queue.mjs
 +  const poolFile=join(resources.cache??out,'mobile-host-pool.json');
 +  const previousPool=existsSync(poolFile)?read(poolFile):undefined;
 +  let sharedPorts=previousPool&&previousPool.identity?.image===resources.linuxImage?{sshPort:previousPool.identity.sshPort,hostPort:previousPool.identity.hostPort}:undefined;
-@@ -25 +30,3 @@
+@@ -23,0 +29,5 @@
++    if (transport === 'go-ssh') {
++      // A cold restart rotates the Web credentials used by ordinary phone scenarios.
++      const coldRestart = chosen.findIndex(row => row.action === 'goAutomaticReconnect');
++      if (coldRestart !== -1) chosen.push(...chosen.splice(coldRestart, 1));
++    }
+@@ -25 +35,3 @@
 -    const ports = await selectMobilePorts({transport}, reserved);reserved.push(...Object.values(ports), ports.emulatorPort + 1);
 +    const ports = await selectMobilePorts({transport,...sharedPorts}, reserved);
 +    if(transport!=='next'){if(sharedPorts)Object.assign(ports,sharedPorts);else sharedPorts={sshPort:ports.sshPort,hostPort:ports.hostPort};}
 +    reserved.push(...Object.values(ports), ports.emulatorPort + 1);
-@@ -29 +36,18 @@
+@@ -29 +41,18 @@
 -    tasks.push({transport, chosen, attempt, runtime: {transport, nativeHostVolume:mobileFixedHosts?.[transport]?.volume, nextGate, nextOfflineGate, independentDevice, nextEarlyLogin, androidBase:resources.android?.base?.id, androidApks:resources.android?.base?.apks, apkSha256:apkSha256?.[transport], stagedApk:resources.android?.base?.apks?.[['aa','next'].includes(transport)?'aa':'go'], deviceAfterHost: deferred.has(transport), ...ports, phoneGate: join(attempt, 'Phone.request')}});
 +    const coldAction = {'aa':'globalMemory','go-ssh':'goAutomaticReconnect'}[transport];
 +    const allowColdRestart = Boolean(coldAction && chosen.some(row=>row.action===coldAction));
@@ -703,10 +709,10 @@ diff --git a/mobile/queue.mjs b/mobile/queue.mjs
 +    isolationTask.runtime.isolationSession={sessionId,side:'A'};
 +    isolationTask.runtime.isolationPeer={directory,isolationSession:{sessionId,side:'B'},transport:'relay',hostOnlyVersion:row.peerVersion,nativeHostVolume:isolationPeerInput?.volume,sshPort,hostPort,controlPort,relayPort};
 +    reserved.push(sshPort,hostPort,controlPort,relayPort);
-@@ -57 +81 @@
+@@ -57 +86 @@
 -      return scheduler.run('mobile/'+transport,{memory:mobileMemory.host,mobileHosts:1},async()=>{
 +      const execute=async()=>{
-@@ -63,2 +87,8 @@
+@@ -63,2 +92,8 @@
 -        try {exit = await command([process.execPath, join(root, 'mobile/runner.mjs')], root, {SC_MOBILE_OUTPUT: attempt, SC_ANDROID_SDK: resolve(root, resources.android.sdk)}, join(attempt, 'mobile.log'), transport);}
 -        finally {clearInterval(interval);mirror();}
 +        try {
@@ -717,9 +723,9 @@ diff --git a/mobile/queue.mjs b/mobile/queue.mjs
 +              runtime.isolationPeer,async cleanup=>{report.cleanup.push({...cleanup,platform:'android',transport});persist();},launch);
 +          }else exit=await launch();
 +        } finally {clearInterval(interval);mirror();}
-@@ -69,0 +100 @@
+@@ -69,0 +105 @@
 +        if(!result.cleanup?.length||result.cleanup.some(row=>!row.passed))throw Error('Mobile host cleanup failed; keep the host lease for inspection');
-@@ -71,2 +102,5 @@
+@@ -71,2 +107,5 @@
 -        return {passed:exit.code===0&&result.environment.every(row=>row.passed)&&result.cleanup.every(row=>row.passed)&&result.rows.length===chosen.length&&result.rows.every(row=>row.passed)};
 -      });
 +        return {passed:exit.code===0&&result.environment.every(row=>row.passed)&&report.cleanup.filter(row=>row.transport===transport).every(row=>row.passed)&&result.rows.length===chosen.length&&result.rows.every(row=>row.passed)};
@@ -727,22 +733,22 @@ diff --git a/mobile/queue.mjs b/mobile/queue.mjs
 +      if(runtime.sharedHost)return execute();
 +      const hosts=runtime.isolationPeer?2:1;
 +      return scheduler.run('mobile/'+transport,{memory:mobileMemory.host*hosts,mobileHosts:hosts},execute);
-@@ -75 +109,4 @@
+@@ -75 +114,4 @@
 -      if (!runtime.nextGate) { await executeTask('mobile/'+transport, run); return; }
 +      if (!runtime.nextGate) {
 +        const version=mobileHostVersion(transport,resources);
 +        return await executeTask('mobile/'+transport,()=>runtime.sharedHost?run():leaseHosts(transport==='next'?'win32':'linux',[version,...(runtime.isolationPeer?[runtime.isolationPeer.hostOnlyVersion]:[])],run));
 +      }
-@@ -79,2 +116,4 @@
+@@ -79,2 +121,4 @@
 -        save(runtime.nextGate, {windowsSession:task.windowsSession, input:task.input});
 -        return runner;
 +        return leaseHosts('win32',[mobileHostVersion('next',resources)],async()=>{
 +          save(runtime.nextGate, {windowsSession:task.windowsSession, input:task.input});
 +          return runner;
 +        });
-@@ -93,0 +133 @@
+@@ -93,0 +138 @@
 +      return {passed:false};
-@@ -96 +136,29 @@
+@@ -96 +141,29 @@
 -  await Promise.all([...tasks.map(runChannel), offline, web]);
 +  const shared=sharedMobileTasks(tasks);
 +  async function runShared(){
@@ -1472,19 +1478,19 @@ diff --git a/unified.test.mjs b/unified.test.mjs
 +  await execute(process.execPath,[join(f.root,'run.mjs'),'run','--candidate='+f.suite.candidate.path,'--source-evidence='+f.sourceEvidence,'--output='+final,'--inherit-from='+next]);
 @@ -305 +443 @@
 - writeFileSync(join(directory,'mobile/config.mjs'),`export const resources={android:{}};export const root=${JSON.stringify(directory)},transport=${JSON.stringify(transport)},aaControlPort=1,aaWebPort=1,relayPort=1,sshPort=1,hostPort=1,adbPort=1,controlPort=1,serial='isolated',deviceHost=transport==='aa'?'127.0.0.1':'10.0.2.2';`);
-+ writeFileSync(join(directory,'mobile/config.mjs'),`export const resources={android:{}};export const root=${JSON.stringify(directory)},remoteTask='/task/phone-a',hostRoot=root,transport=${JSON.stringify(transport)},aaControlPort=1,aaWebPort=1,relayPort=1,sshPort=1,hostPort=1,adbPort=1,controlPort=1,serial='isolated',deviceHost=transport==='aa'?'127.0.0.1':'10.0.2.2';`);
++ writeFileSync(join(directory,'mobile/config.mjs'),`export const resources={android:{}},runtime={};export const root=${JSON.stringify(directory)},remoteTask='/task/phone-a',hostRoot=root,transport=${JSON.stringify(transport)},aaControlPort=1,aaWebPort=1,relayPort=1,sshPort=1,hostPort=1,adbPort=1,controlPort=1,serial='isolated',deviceHost=transport==='aa'?'127.0.0.1':'10.0.2.2';`);
 @@ -358 +496 @@
 -  const child=spawn(process.execPath,[join(f.root,'run.mjs'),'run','--output='+f.output],{stdio:'ignore'}),done=new Promise(resolve=>child.once('exit',resolve));
 +  const child=spawn(process.execPath,[join(f.root,'run.mjs'),'run','--candidate='+f.suite.candidate.path,'--source-evidence='+f.sourceEvidence,'--output='+f.output],{stdio:'ignore'}),done=new Promise(resolve=>child.once('exit',resolve));
 @@ -369 +507 @@
 -  writeFileSync(join(directory,'mobile/config.mjs'),`export const resources={android:{}};export const root=${JSON.stringify(directory)},transport='go-ssh',aaControlPort=1,aaWebPort=1,relayPort=1,sshPort=1,hostPort=1,adbPort=1,controlPort=1,serial='isolated';`);
-+  writeFileSync(join(directory,'mobile/config.mjs'),`export const resources={android:{}};export const root=${JSON.stringify(directory)},remoteTask='/task/phone-a',hostRoot=root,transport='go-ssh',aaControlPort=1,aaWebPort=1,relayPort=1,sshPort=1,hostPort=1,adbPort=1,controlPort=1,serial='isolated';`);
++  writeFileSync(join(directory,'mobile/config.mjs'),`export const resources={android:{}},runtime={};export const root=${JSON.stringify(directory)},remoteTask='/task/phone-a',hostRoot=root,transport='go-ssh',aaControlPort=1,aaWebPort=1,relayPort=1,sshPort=1,hostPort=1,adbPort=1,controlPort=1,serial='isolated';`);
 @@ -385 +523 @@
 -  writeFileSync(join(directory,'mobile/config.mjs'),`export const resources={android:{}};export const root=${JSON.stringify(directory)},transport='go-ssh',aaControlPort=1,adbPort=1,controlPort=1,serial='isolated'`);
-+  writeFileSync(join(directory,'mobile/config.mjs'),`export const resources={android:{}};export const root=${JSON.stringify(directory)},remoteTask='/task/phone-a',hostRoot=root,transport='go-ssh',aaControlPort=1,adbPort=1,controlPort=1,serial='isolated'`);
++  writeFileSync(join(directory,'mobile/config.mjs'),`export const resources={android:{}},runtime={};export const root=${JSON.stringify(directory)},remoteTask='/task/phone-a',hostRoot=root,transport='go-ssh',aaControlPort=1,adbPort=1,controlPort=1,serial='isolated'`);
 @@ -456 +594 @@
 -  writeFileSync(join(directory,'mobile/config.mjs'),`export const resources={android:{}};export const root=${JSON.stringify(directory)},transport='next',aaControlPort=1,adbPort=1,controlPort=1,serial='isolated'`);
-+  writeFileSync(join(directory,'mobile/config.mjs'),`export const resources={android:{}};export const root=${JSON.stringify(directory)},remoteTask='/task/phone-a',hostRoot=root,transport='next',aaControlPort=1,adbPort=1,controlPort=1,serial='isolated'`);
++  writeFileSync(join(directory,'mobile/config.mjs'),`export const resources={android:{}},runtime={};export const root=${JSON.stringify(directory)},remoteTask='/task/phone-a',hostRoot=root,transport='next',aaControlPort=1,adbPort=1,controlPort=1,serial='isolated'`);
 @@ -471 +609 @@
 -    return [composer,{text:'Ran 1 commands',bounds:'[0,180][100,200]'},{text:'Ran 1 commands',bounds:'[0,80][100,100]'},{text:'Waiting for your response below…'},...(state.scrolled?[{text:'Deny',clickable:'true',enabled:'true',bounds:state.approvalReads++===0?'[60,180][98,199]':'[60,175][98,194]'}]:[])];
 +    return [composer,{text:'Ran 1 commands',enabled:'true',bounds:'[0,180][100,200]'},{text:'Ran 1 commands',enabled:'true',bounds:'[0,80][100,100]'},{text:'Waiting for your response below…'},...(state.scrolled?[{text:'Deny',clickable:'true',enabled:'true',bounds:state.approvalReads++===0?'[60,180][98,199]':'[60,175][98,194]'}]:[])];
@@ -1517,9 +1523,16 @@ diff --git a/unified.test.mjs b/unified.test.mjs
 @@ -544 +682 @@
 -  const before=readFileSync(calls,'utf8');await assert.rejects(execute(process.execPath,[join(f.root,'run.mjs'),'run','--only=unknown','--build-workspace=fixture','--output='+f.output],options));assert.equal(readFileSync(calls,'utf8'),before);
 +  const before=readFileSync(calls,'utf8');await assert.rejects(execute(process.execPath,[join(f.root,'run.mjs'),'run','--candidate='+f.suite.candidate.path,'--source-evidence='+f.sourceEvidence,'--only=unknown','--build-workspace=fixture','--output='+f.output],options));assert.equal(readFileSync(calls,'utf8'),before);
-@@ -557 +695 @@
+@@ -557,2 +695,2 @@
 -  writeFileSync(join(directory,'mobile/config.mjs'),`export const resources={android:{}};export const root=${JSON.stringify(directory)},transport='go-ssh',aaControlPort=1,aaWebPort=1,relayPort=1,sshPort=1,hostPort=1,adbPort=1,controlPort=1,serial='fixture',deviceHost='10.0.2.2';`);
-+  writeFileSync(join(directory,'mobile/config.mjs'),`export const resources={android:{}};export const root=${JSON.stringify(directory)},remoteTask='/task/phone-a',hostRoot=root,transport='go-ssh',aaControlPort=1,aaWebPort=1,relayPort=1,sshPort=1,hostPort=1,adbPort=1,controlPort=1,serial='fixture',deviceHost='10.0.2.2';`);
+-  writeFileSync(join(directory,'events.mjs'),`export const state={phase:0,reads:0,fields:['','',''],menuReads:0,formReads:0,saveReads:0};export function createEventReader(){return async()=>[{type:'session/title',data:{title:'READY'}}]}`);
++  writeFileSync(join(directory,'mobile/config.mjs'),`export const resources={android:{}},runtime={};export const root=${JSON.stringify(directory)},remoteTask='/task/phone-a',hostRoot=root,transport='go-ssh',aaControlPort=1,aaWebPort=1,relayPort=1,sshPort=1,hostPort=1,adbPort=1,controlPort=1,serial='fixture',deviceHost='10.0.2.2';`);
++  writeFileSync(join(directory,'events.mjs'),`export const state={phase:0,reads:0,webTaps:0,fields:['','',''],menuReads:0,formReads:0,saveReads:0};export function createEventReader(){return async()=>[{type:'session/title',data:{title:'READY'}}]}`);
+@@ -560,2 +698,2 @@
+-  writeFileSync(join(directory,'mobile/android-ui.mjs'),`import {state} from '../events.mjs';export function createAndroidUI(){return {async action(mode,...args){if(mode==='snapshot'&&state.phase===2)state.reads++;if(mode==='snapshot'&&state.phase===8){state.formReads++;if(state.fields.every(Boolean))state.saveReads++;}if(mode==='fill'&&state.formReads<3)throw Error('Filled memory before fields loaded');if(mode==='fill')state.fields[Number(args[0])]=args[1];if(mode==='choose'){const name=args[0];if(name==='Save'&&state.saveReads<3)throw Error('Save moved while the keyboard closed');if(name==='Chats')state.phase=1;if(name==='Switch to Web')state.phase=2;if(name==='Chats and workspaces'){if(state.reads<3)throw Error('Clicked menu before Web finished loading');state.menuReads=state.reads;state.phase=3}if(name==='READY Session actions for READY')state.phase=4;if(name==='Open right sidebar')state.phase=5;if(name==='Super Code Task status')state.phase=6;if(name==='Memory')state.phase=7;if(name==='Add memory')state.phase=8}const label=text=>({text,desc:'',clickable:'true',bounds:text==='Save'?(state.saveReads>=2?'[903,1745][1029,1827]':'[889,1614][1015,1695]'):'[0,0][10,10]'});if(state.phase===0)return [{edit:true,text:'',desc:''},label('Chats')];if(state.phase===1)return ['All features','Switch to Web'].map(label);if(state.phase===2)return ['Chats and workspaces',...(state.reads>=3?['Send message']:[])].map(label);if(state.phase===8&&state.formReads<3)return [label('Loading')];if(state.phase===8)return [...state.fields.map(text=>({edit:true,text,desc:''})),label('Save')];return [label({3:'READY Session actions for READY',4:'Open right sidebar',5:'Super Code Task status',6:'Memory',7:'Add memory'}[state.phase])]}}}`);
+-  const {memory}=await import(pathToFileURL(join(directory,'mobile/mobile-cases.mjs')));assert.equal((await memory()).kind,'found');const {state}=await import(pathToFileURL(join(directory,'events.mjs')));assert.equal(state.menuReads,3);assert(state.formReads>=3);assert(state.saveReads>=3);
++  writeFileSync(join(directory,'mobile/android-ui.mjs'),`import {state} from '../events.mjs';export function createAndroidUI(){return {async action(mode,...args){if(mode==='snapshot'&&state.phase===2)state.reads++;if(mode==='snapshot'&&state.phase===8){state.formReads++;if(state.fields.every(Boolean))state.saveReads++;}if(mode==='fill'&&state.formReads<3)throw Error('Filled memory before fields loaded');if(mode==='fill')state.fields[Number(args[0])]=args[1];if(mode==='choose'){const name=args[0];if(name==='Save'&&state.saveReads<3)throw Error('Save moved while the keyboard closed');if(name==='Chats')state.phase=1;if(name==='Switch to Web'&&++state.webTaps===2)state.phase=2;if(name==='Chats and workspaces'){if(state.reads<3)throw Error('Clicked menu before Web finished loading');state.menuReads=state.reads;state.phase=3}if(name==='READY Session actions for READY')state.phase=4;if(name==='Open right sidebar')state.phase=5;if(name==='Super Code Task status')state.phase=6;if(name==='Memory')state.phase=7;if(name==='Add memory')state.phase=8}const label=text=>({text,desc:'',clickable:'true',bounds:text==='Save'?(state.saveReads>=2?'[903,1745][1029,1827]':'[889,1614][1015,1695]'):'[0,0][10,10]'});if(state.phase===0)return [{edit:true,text:'',desc:''},label('Chats')];if(state.phase===1)return ['All features','Switch to Web'].map(label);if(state.phase===2)return ['Chats and workspaces',...(state.reads>=3?['Send message']:[])].map(label);if(state.phase===8&&state.formReads<3)return [label('Loading')];if(state.phase===8)return [...state.fields.map(text=>({edit:true,text,desc:''})),label('Save')];return [label({3:'READY Session actions for READY',4:'Open right sidebar',5:'Super Code Task status',6:'Memory',7:'Add memory'}[state.phase])]}}}`);
++  const {memory}=await import(pathToFileURL(join(directory,'mobile/mobile-cases.mjs')));assert.equal((await memory()).kind,'found');const {state}=await import(pathToFileURL(join(directory,'events.mjs')));assert.equal(state.webTaps,2);assert.equal(state.menuReads,3);assert(state.formReads>=3);assert(state.saveReads>=3);
 @@ -578,2 +716,2 @@
 -  const output=join(f.directory,'changed'),res=await execute(process.execPath,[join(f.root,'run.mjs'),'run','--output='+output,'--inherit-from='+f.output]);
 -  assert.match(res.stdout,/"complete": true/);assert.equal(f.calls().length,priorCalls+1);
@@ -4468,7 +4481,7 @@ diff --git a/mobile/cold-restart.test.mjs b/mobile/cold-restart.test.mjs
 new file mode 100644
 --- /dev/null
 +++ b/mobile/cold-restart.test.mjs
-@@ -0,0 +1,87 @@
+@@ -0,0 +1,90 @@
 +import test from 'node:test';
 +import assert from 'node:assert/strict';
 +import {mkdtemp, rm, writeFile, readFile} from 'node:fs/promises';
@@ -4547,11 +4560,14 @@ new file mode 100644
 +  const root=await mkdtemp(join(tmpdir(),'mobile-cold-queue-'));t.after(()=>rm(root,{recursive:true,force:true}));
 +  for(const [channel,action,enabled] of [['aa','globalMemory',true],['aa','allow',false],['go-ssh','memory',false],['go-ssh','reconnect',false],['go-ssh','goAutomaticReconnect',true]]){
 +    const out=join(root,channel+'-'+action),selected=[{id:action,channel,action,execution:'mobile'}],report={environment:[],rows:[],cleanup:[]};let held=false,executed=0;
++    if(action==='goAutomaticReconnect')selected.push({id:'phone-memory',channel,action:'memory',execution:'mobile'});
 +    const context={root,output:out,identity:{},resources:{mobile:{},android:{sdk:root}},scheduler:createScheduler({devices:1,memory:16,mobileHosts:1}),
 +      read:file=>JSON.parse(readFileSync(file)),save:(file,value)=>writeFileSync(file,JSON.stringify(value)),executeTask:(_id,operation)=>operation(),stopped:()=>false,
 +      leaseHosts:async(system,versions,operation)=>{assert.equal(system,'linux');assert.deepEqual(versions,[channel==='aa'?'0.2.2-rc.3':'0.2.2-rc.5']);held=true;try{return await operation()}finally{held=false}},
 +      command:async(_args,_cwd,env)=>{assert(held);const jobs=JSON.parse(await readFile(join(env.SC_MOBILE_OUTPUT,'Jobs.json')));assert.equal(jobs.runtime.allowColdRestart,enabled);executed++;
-+        await writeFile(join(env.SC_MOBILE_OUTPUT,'Result.json'),JSON.stringify({environment:[{passed:true}],rows:[{id:action,passed:true}],cleanup:[{passed:true}]}));return {code:0};}
++        const ids=jobs.cases.map(row=>row.id);
++        assert.deepEqual(ids,action==='goAutomaticReconnect'?['phone-memory',action]:[action]);
++        await writeFile(join(env.SC_MOBILE_OUTPUT,'Result.json'),JSON.stringify({environment:[{passed:true}],rows:ids.map(id=>({id,passed:true})),cleanup:[{passed:true}]}));return {code:0};}
 +    };
 +    await runMobile(context,{out,selected,report,persist:()=>{}});assert.equal(executed,1);assert(report.environment.every(row=>row.passed));assert.equal(held,false);
 +  }
@@ -5216,11 +5232,19 @@ diff --git a/mobile/PhoneFixture.mjs b/mobile/PhoneFixture.mjs
 -    const args={description:'Phone acceptance actual shell operation',command,timeoutMs:90000,...(escalated?{sandbox_permissions:'danger-full-access',justification:prompt.includes('AUTO_STARTED')?'Windows Bash requires MSYS named pipes; approve this one command before testing cancellation.':'The phone acceptance writes one marker outside the workspace; wait for the user decision.'}:{})};
 +    const justification=reconnectCheck==='GO_COLD_READY'?'Append one marker inside the isolated acceptance workspace after recovery.':prompt.includes('AUTO_STARTED')?'Windows Bash requires MSYS named pipes; approve this one command before testing cancellation.':'The phone acceptance writes one marker outside the workspace; wait for the user decision.';
 +    const args={description:'Phone acceptance actual shell operation',command,timeoutMs:90000,...(escalated?{sandbox_permissions:'danger-full-access',justification}:{})};
-@@ -41 +73,2 @@
+@@ -41,2 +73,9 @@
 -   const block={type:'text',text:!session?'Mobile acceptance session':command?'Operation finished; inspect tool result.':'READY'};
+-   yield {type:'block-start',index:0,blockType:'text'};yield {type:'text-delta',index:0,text:block.text};yield {type:'block-end',index:0,block};yield {type:'finish',reason:{kind:'stop'}};
 +   const isolationReply=isolationSide?'SAME_ID_'+isolationSide+'_READY':prompt==='SAME_ID_A_LATE'?'SAME_ID_A_LATE_RESULT':undefined;
 +   const block={type:'text',text:!session?'Mobile acceptance session':isolationReply??reconnectCheck??(command?'Operation finished; inspect tool result.':'READY')};
-@@ -46,0 +80,5 @@
++   yield {type:'block-start',index:0,blockType:'text'};yield {type:'text-delta',index:0,text:block.text};yield {type:'block-end',index:0,block};
++   if(isolationReply){
++    const inputTokens=prompt==='SAME_ID_A_LATE'?900:isolationSide==='B'?418:600;
++    const outputTokens=13;
++    yield {type:'usage',usage:{inputTokens,outputTokens,cacheReadTokens:0,cacheWriteTokens:0,totalTokens:inputTokens+outputTokens}};
++   }
++   yield {type:'finish',reason:{kind:'stop'}};
+@@ -46,0 +86,5 @@
 +
 +function runtimeReconnectReply(prompt) {
 + if(prompt==='GO_BACKGROUND_PROBE')return 'GO_BACKGROUND_READY';
@@ -9078,7 +9102,7 @@ diff --git a/mobile/case-go-automatic-reconnect.mjs b/mobile/case-go-automatic-r
 new file mode 100644
 --- /dev/null
 +++ b/mobile/case-go-automatic-reconnect.mjs
-@@ -0,0 +1,131 @@
+@@ -0,0 +1,139 @@
 +import assert from 'node:assert/strict';
 +import {appendFile, readFile} from 'node:fs/promises';
 +import {join} from 'node:path';
@@ -9086,6 +9110,7 @@ new file mode 100644
 +import {approval, choose, edits, end, events, label, matches, newTurn, nodes, pause, run, send, session, title, turnRows, ui, waitFor} from './case-session.mjs';
 +import {requestColdRestart} from './case-cold-restart.mjs';
 +import {rpcFor} from './rpc.mjs';
++import {backToChat} from './connect-go.mjs';
 +
 +const app = 'io.github.ccch1mneyyy.dsh_app';
 +const backgroundMs = 40000;
@@ -9156,6 +9181,13 @@ new file mode 100644
 +    return {turn, reply, toolCalls: expectedToolCalls, phonePid: originalAppPid, ...(writesMarker && {approval: 'allowed-once'})};
 +  }
 +
++  await ui('snapshot');
++  if (matches('Native features').some(node => node.clickable === 'true')) {
++    await choose('Native features');
++    await choose('Switch to native');
++    await backToChat();
++  }
++  await waitFor(automaticallyReady, 35);
 +  await ui('key', 'KEYCODE_HOME');
 +  assert(!await hasForeground(), 'Go remained in the foreground');
 +  const backgroundStarted = performance.now();
@@ -9783,7 +9815,7 @@ diff --git a/mobile/case-go-same-id.mjs b/mobile/case-go-same-id.mjs
 new file mode 100644
 --- /dev/null
 +++ b/mobile/case-go-same-id.mjs
-@@ -0,0 +1,151 @@
+@@ -0,0 +1,162 @@
 +import assert from 'node:assert/strict';
 +import {createHash} from 'node:crypto';
 +import {existsSync} from 'node:fs';
@@ -9844,6 +9876,12 @@ new file mode 100644
 +}
 +const textOf = value => JSON.stringify(value);
 +const lastSeq = async events => (await events()).at(-1)?.seq ?? 0;
++function usageTotal(events){
++ const lastMessage=events.findLast(event=>event.type==='assistant/message');
++ const data=lastMessage?.data;
++ const chunk=data?.stream?.map(item=>item.chunk??item).findLast(item=>item.type==='usage');
++ return data?.usage?.totalTokens??chunk?.usage?.totalTokens;
++}
 +
 +async function observeB(name){
 + await see('SAME_ID_B_READY',45);
@@ -9874,6 +9912,8 @@ new file mode 100644
 + const [aBase,bBase]=await Promise.all([completion(eventsA,aStart),completion(eventsB,bStart)]);
 + assert(textOf(aBase).includes('SAME_ID_A_READY'));
 + assert(textOf(bBase).includes('SAME_ID_B_READY'));
++ const bTokens=usageTotal(bBase);
++ assert.equal(bTokens,431,'Host B did not record the controlled model token total');
 + const memoryOf=async rpc=>Promise.all(['global','project'].map(scope=>rpc('superCodeMemory/list',{sessionId,scope})));
 + const memoryA=await memoryOf(ssh);
 + assert(textOf(memoryA).includes('Host A isolated memory'),'Host A memory write is missing');
@@ -9911,6 +9951,7 @@ new file mode 100644
 +  await openHostChat(relayName,'Same ID - B');
 +  const before=await observeB('Same-id-B-before');
 +  assert(before.title&&before.reply&&before.metrics.length&&!before.leaked,'Host B title, history or statistics missing before release');
++  assert(before.metrics.some(value=>/\b431\s+tokens\b/i.test(value)),'Host B did not display its 431 tokens');
 +  const [memoryBefore,eventsBefore]=await Promise.all([memoryOf(relay),eventsB()]);
 +  const serverBefore={events:digest(eventsBefore),memory:digest(memoryBefore),toolResults:digest(bResults)};
 +  assert(memoryBefore.every(value=>value.items.length===0),'Host B memory was not empty');
@@ -9919,12 +9960,14 @@ new file mode 100644
 +  publishJson(releaseFile,{at:new Date().toISOString()});
 +  const late=await completion(eventsA,lateStart);
 +  assert(textOf(late).includes('SAME_ID_A_LATE_RESULT'),'Host A late reply missing');
++  const lateTokens=usageTotal(late);
++  assert.equal(lateTokens,913,'Host A did not record the distinct late token total');
 +  const after=await observeB('Same-id-B-after');
 +  await new Promise(resolve=>setTimeout(resolve,3000));
 +  const settled=await observeB('Same-id-B-settled');
 +  const [memoryAfter,eventsAfter,goPidAfter]=await Promise.all([memoryOf(relay),eventsB(),nativePid()]);
 +  const serverAfter={events:digest(eventsAfter),memory:digest(memoryAfter),toolResults:digest(toolResults(eventsAfter.filter(event=>event.seq>bStart)))};
-+  const receipt={sessionId,apkSha256:runtime.apkSha256,hosts:[hostA,hostB],goPid,goPidAfter,before,after,settled,serverBefore,serverAfter,lateEnd:late.at(-1)?.seq};
++  const receipt={sessionId,apkSha256:runtime.apkSha256,hosts:[hostA,hostB],goPid,goPidAfter,before,after,settled,serverBefore,serverAfter,tokenUsage:{hostB:bTokens,hostALate:lateTokens},lateEnd:late.at(-1)?.seq};
 +  save('Same-id-observations.json',receipt);
 +  assert.equal(goPidAfter,goPid,'Go restarted');
 +  assert.deepEqual(serverAfter,serverBefore,'Host B records changed after A ended');

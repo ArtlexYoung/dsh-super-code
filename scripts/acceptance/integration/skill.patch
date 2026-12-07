@@ -192,7 +192,7 @@ diff --git a/references/implemented-scenarios.md b/references/implemented-scenar
 new file mode 100644
 --- /dev/null
 +++ b/references/implemented-scenarios.md
-@@ -0,0 +1,93 @@
+@@ -0,0 +1,97 @@
 +# 已实现专项：按所选场景读取
 +
 +通用候选、运行、恢复与资源规则见[统一入口](implemented-runner.md)。下文只在选择对应专项或诊断该类失败时读取。
@@ -268,6 +268,10 @@ new file mode 100644
 +`--only=linux-sshfs-rc5` 复用规范 Linux rc.5 只读宿主卷及该版本占用，使用登记的 ARM64 SSHFS 工具和历史远程插件夹具。执行器在独立、无外部网络的容器中启动 SSH 服务，并核对内核实际登记的 SSHFS 挂载。正常离线安装完成后，验证远程工具、取消、断连及恢复，卸载后检查普通客户目录仍为空，使用 SSH 独立读取服务器写入，再重挂并在原会话用原生读取工具回读。断连时保留本轮真正观察到的挂载 EIO，并核对 SSH 恢复、无迟到写入及无重复执行。
 +
 +通过结果需要实际挂载及卸载记录、DSH 与 SSH 服务退出、临时容器移除和私有安装缓存清理。历史远程总项另含 Windows ARM64 SFTP 场景，仍须在配有 WinFsp 与 rclone 的规范来宾验证。macOS 真实 SSH 继续使用自己的规范宿主和持久 SSH 服务池。
++
++## Windows 离线运行资源
++
++`--only=win32-package-runtime-offline` 复用规范 Windows ARM64 来宾、版本锁和已校验的候选归档。测试直接提取包内运行模块和资源，四个进程同时准备空缓存，核对唯一发布目录、文件大小、SHA-256 和 NTFS 硬链接，并执行包内 Bash。测试还覆盖损坏缓存拒绝、损坏载荷拒绝后重试以及缺失入口恢复。通过时必须有候选摘要、私有夹具清理和虚拟机正常关机收据。此专项的行为输入为包内运行模块，官方 DSH 安装及功能结果来自各自的生命周期场景。
 +
 +## 官方原生桌面外观
 +

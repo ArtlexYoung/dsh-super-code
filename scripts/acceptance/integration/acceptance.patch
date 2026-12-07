@@ -1925,7 +1925,7 @@ diff --git a/catalog.mjs b/catalog.mjs
 + const current=suite.cases.filter(row=>!isRetired(row)).map(row=>({...row,group:row.group??'lifecycle',execution:row.execution??'lifecycle',history:[]}));
 @@ -5,0 +55 @@
 +  if(isRetired(original))continue;
-@@ -12,0 +63,42 @@
+@@ -12,0 +63,45 @@
 +  if(original.group==='settings' && ['darwin','linux'].includes(original.platform) && suite.versions.includes(original.version)){
 +   historical.push({id:original.id,group:'settings',platform:original.platform,version:original.version,channel:'web',execution:'lifecycle',driver:'drivers/settings-unix.mjs',history:[history]});
 +   continue;
@@ -1934,6 +1934,9 @@ diff --git a/catalog.mjs b/catalog.mjs
 +   for(const desktop of current.filter(row=>['darwin','win32'].includes(row.platform)&&row.channel?.startsWith('desktop-'))) historical.push({...desktop,id:desktop.id+'-appearance',group:'native-ui',driver:'desktop-appearance.mjs',history:[],parentRequirement:original.id,completionCriteria:'在官方原生窗口操作中英文明暗主题，关闭重开及冷重启后状态正确，正常退出；仅覆盖该登记平台/版本'});
 +   for(const desktop of current.filter(row=>row.platform==='darwin'&&row.channel?.startsWith('desktop-'))) historical.push({...desktop,id:desktop.id+'-directory',group:'native-ui',driver:'desktop-directory.mjs',history:[],parentRequirement:original.id,completionCriteria:'通过真实macOS目录选择框取消/选择中文空格目录，重复选择不新增条目，冷重启保存、移除恢复与正常退出；要求已有辅助功能权限'});
 +   for(const desktop of current.filter(row=>row.platform==='win32'&&row.channel?.startsWith('desktop-'))) historical.push({...desktop,id:desktop.id+'-directory',group:'native-ui',driver:'desktop-directory-windows.mjs',history:[],parentRequirement:original.id,completionCriteria:'通过官方 Windows Desktop 原生文件夹选择框取消/选择中文空格目录，重复选择不新增条目，冷重启保存、移除恢复与正常退出'});
++  }
++  if(original.id==='main-full-20261125--regressions' && suite.versions.includes('0.2.2-rc.5')){
++   historical.push({id:'win32-package-runtime-offline',parentRequirement:original.id,group:'package',platform:'win32',version:'0.2.2-rc.5',channel:'web',execution:'lifecycle',driver:'windows/runtime-offline.mjs',history:[],completionCriteria:'原 Windows 来宾从冻结 tgz 首次解压，核对哈希与命令链接，实际运行 Bash；并发、损坏和恢复通过，私有缓存及虚拟机正常收尾'});
 +  }
 +  if(original.id==='main-full-20261125--remote-ssh' && suite.versions.includes('0.2.2-rc.5')){
 +   historical.push({id:'linux-sshfs-rc5',parentRequirement:original.id,group:'remote',platform:'linux',version:'0.2.2-rc.5',channel:'sshfs',execution:'sshfs',driver:'remote/ssh.mjs',history:[],completionCriteria:'真实 SSHFS/FUSE 挂载、断连与恢复、卸载后远端写入、重挂后原生回读，以及宿主和挂载的正常收尾'});
@@ -9305,4 +9308,104 @@ new file mode 100644
 +    },
 +    mounted,
 +  };
++}
+diff --git a/windows/runtime-offline.mjs b/windows/runtime-offline.mjs
+new file mode 100644
+--- /dev/null
++++ b/windows/runtime-offline.mjs
+@@ -0,0 +1,95 @@
++import assert from 'node:assert/strict';
++import {execFile} from 'node:child_process';
++import {createHash} from 'node:crypto';
++import {cp, lstat, mkdir, readFile, readdir, rm, unlink, writeFile} from 'node:fs/promises';
++import {dirname, join} from 'node:path';
++import {pathToFileURL} from 'node:url';
++import {promisify} from 'node:util';
++
++const run = promisify(execFile);
++const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
++
++async function prepare(packageRoot, cacheRoot, source) {
++  const module = await import(pathToFileURL(join(packageRoot, 'lib/core/windows-runtime.js')).href);
++  return module.prepareWindowsRuntime({cacheRoot, source});
++}
++
++if (process.argv[2] === '--prepare') {
++  const [packageRoot, cacheRoot] = process.argv.slice(3);
++  const runtime = await prepare(packageRoot, cacheRoot);
++  console.log(JSON.stringify(runtime));
++} else {
++  await verify();
++}
++
++async function verify() {
++  const {SC_OUTPUT: output, SC_PACKAGE: archive} = process.env;
++  assert.equal(process.platform, 'win32');
++  assert(output && archive, 'Use the unified Windows acceptance entry');
++  const report = {passed: false, archiveSha256: sha256(await readFile(archive)), platform: process.platform,
++    arch: process.arch, node: process.version, checks: []};
++  await mkdir(dirname(output), {recursive: true});
++  await mkdir(output);
++  const scratch = join(output, 'runtime-fixtures');
++  const packageRoot = join(scratch, 'package');
++  const source = join(packageRoot, 'builtin/windows');
++  const cache = join(scratch, '中文 缓存');
++  try {
++    await mkdir(scratch);
++    await run('tar.exe', ['-xzf', archive, '-C', scratch, 'package/package.json', 'package/lib/core/windows-runtime.js',
++      'package/builtin/windows'], {timeout: 30000});
++    const manifest = JSON.parse(await readFile(join(source, 'manifest.json')));
++    const files = manifest.files.filter(file => file.arch === 'all' || file.arch === process.arch);
++    const children = await Promise.all(Array.from({length: 4}, () =>
++      run(process.execPath, [import.meta.filename, '--prepare', packageRoot, cache], {timeout: 30000})));
++    const [runtime, ...other] = children.map(child => JSON.parse(child.stdout));
++    for (const value of other) assert.deepEqual(value, runtime);
++    assert.deepEqual(await readdir(cache), [manifest.id + '-' + process.arch]);
++    for (const item of files) {
++      const bytes = await readFile(join(runtime.bin, item.name));
++      assert.equal(bytes.length, item.bytes);
++      assert.equal(sha256(bytes), item.sha256);
++    }
++    const busybox = await lstat(join(runtime.bin, 'busybox.exe'), {bigint: true});
++    const bash = await lstat(runtime.bash, {bigint: true});
++    for (const [name, target] of [...manifest.applets.map(name => [name, busybox]), ['sh', bash]]) {
++      const entry = await lstat(join(runtime.bin, name + '.exe'), {bigint: true});
++      assert(entry.isFile() && entry.ino === target.ino && entry.dev === target.dev);
++    }
++    report.checks.push('cold-offline-parallel-publish', 'payload-sizes-and-sha256', 'ntfs-command-links');
++    const executed = await run(runtime.bash, ['--noprofile', '--norc', '-c', 'printf %s DSH_OFFLINE_READY'], {timeout: 15000});
++    assert.equal(executed.stdout, 'DSH_OFFLINE_READY');
++    report.checks.push('execute-verified-bash');
++
++    const corruptCache = join(scratch, 'corrupt-cache');
++    const corruptRuntime = await prepare(packageRoot, corruptCache);
++    await writeFile(corruptRuntime.bash, 'damaged');
++    await assert.rejects(prepare(packageRoot, corruptCache), /failed verification: bash\.exe/);
++    assert.equal(await readFile(corruptRuntime.bash, 'utf8'), 'damaged');
++    report.checks.push('reject-corrupt-cache');
++
++    const corruptSource = join(scratch, 'corrupt-source');
++    const retryCache = join(scratch, 'retry-cache');
++    await cp(source, corruptSource, {recursive: true});
++    const badPayload = join(corruptSource, files.find(item => item.name === 'bash.exe').asset);
++    await writeFile(badPayload, 'damaged');
++    await assert.rejects(prepare(packageRoot, retryCache, corruptSource), /header|Corrupt/i);
++    assert.deepEqual(await readdir(retryCache), []);
++    await prepare(packageRoot, retryCache);
++    assert.deepEqual(await readdir(retryCache), [manifest.id + '-' + process.arch]);
++    report.checks.push('reject-corrupt-payload-and-retry');
++
++    await unlink(join(runtime.bin, 'sh.exe'));
++    assert.deepEqual(await prepare(packageRoot, cache), runtime);
++    assert((await lstat(join(runtime.bin, 'sh.exe'))).isFile());
++    assert.deepEqual(await readdir(cache), [manifest.id + '-' + process.arch]);
++    report.checks.push('recover-incomplete-cache');
++    await rm(scratch, {recursive: true});
++    report.privateScratchRemoved = true;
++    report.passed = true;
++  } catch (error) {
++    report.error = error.stack ?? String(error);
++  }
++  await writeFile(join(output, 'Result.json'), JSON.stringify(report, null, 2) + '\n', {flag: 'wx'});
++  process.exitCode = report.passed ? 0 : 1;
 +}

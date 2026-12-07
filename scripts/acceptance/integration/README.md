@@ -60,3 +60,5 @@ Go SSH 自动恢复通过 `--only=mobile-followup-20261126--go-reconnect` 执行
 Go SSH 原生切 Web 通过 `--only=remaining-acceptance-20261126--ssh-phone-native-and-web` 执行。场景核对两次会话目标、任务和记忆面板，以及原生插件设置的 Web 目标。补丁重放核对 119 个外层文件和 6 个 Skill 文件。四轮实测及失败条件见[统一验收进度](../../../docs/testing/Maintainability-unified-closeout.md)。
 
 Linux 真挂载专项由统一入口 `--only=linux-sshfs-rc5` 派发，复用规范 Linux rc.5 宿主卷和已登记的 SSHFS 夹具。在隔离容器中运行真实 SSHFS/FUSE，保存恢复、卸载、重挂及清理收据。[统一验收进度](../../../docs/testing/Maintainability-unified-closeout.md)
+
+Windows ARM64 离线运行使用 `--only=win32-package-runtime-offline`，复用规范来宾与版本锁，从冻结包检查并发初始化、资源哈希、NTFS 命令链接、真实 Bash、损坏拒绝和恢复。外层执行器 122 个文件与 Skill 6 个文件已按摘要重放。[统一验收进度](../../../docs/testing/Maintainability-unified-closeout.md)

@@ -110,9 +110,9 @@
     {
       "path": "catalog.mjs",
       "before": "27dd62264e9130a4d5e623871b004616ad676187cd31d1b93eb125b51bdb6fd5",
-      "after": "dfd5a9e49a6fe5dde7732d4dd3dbd1cac153e84c627b60c8bba868e1e53fd899",
+      "after": "54b0c77d7347207d80e528b142db3ef509ea5ded0fcad9e19208a4f13279460d",
       "beforeLines": 24,
-      "afterLines": 116
+      "afterLines": 119
     },
     {
       "path": "mobile/host-identity.mjs",
@@ -846,6 +846,13 @@
       "after": "9492a70e27d39423e9c2d653628b764a2f30a00cbcf0984b48cc1eda94bdedec",
       "beforeLines": 0,
       "afterLines": 87
+    },
+    {
+      "path": "windows/runtime-offline.mjs",
+      "before": null,
+      "after": "60e740a08dfc33aa898cb47798e25c7d1e2579f90ad2808cc0fb00aa1f7579e6",
+      "beforeLines": 0,
+      "afterLines": 95
     }
   ],
   "baseNote": "mobile/queue.mjs base reconstructed from saved snapshot by reversing the documented initial lease hook"

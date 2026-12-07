@@ -6250,7 +6250,7 @@ diff --git a/drivers/desktop-quit.mjs b/drivers/desktop-quit.mjs
 new file mode 100644
 --- /dev/null
 +++ b/drivers/desktop-quit.mjs
-@@ -0,0 +1,64 @@
+@@ -0,0 +1,78 @@
 +import assert from 'node:assert/strict';
 +import {join} from 'node:path';
 +const welcomeWatchers=new WeakMap();
@@ -6298,6 +6298,10 @@ new file mode 100644
 +    return JSON.parse(result.stdout);
 +  }
 +  assert.equal(process.platform,'win32');
++  return quitWindowsDesktop({runtime,port,pid,chromium,run,root});
++}
++
++export async function quitWindowsDesktop({runtime,port,pid,chromium,run,root}) {
 +  const connection=await chromium.connectOverCDP('http://127.0.0.1:'+port,{timeout:10000});
 +  try{
 +    const pages=connection.contexts().flatMap(context=>context.pages());
@@ -6310,8 +6314,18 @@ new file mode 100644
 +      if(await later.isVisible())await later.click();
 +    }
 +    const page=pages.find(page=>page.url().startsWith('dsh-app:'));assert(page,'Official Desktop page is unavailable');
-+    await page.bringToFront();await page.getByRole('menuitem',{name:/^(Application|应用|应用程序)$/,exact:true}).click();
-+    const result=await run('C:/SuperCodeTools/PowerShell7/pwsh.exe',['-NoProfile','-NonInteractive','-File',join(root,'drivers/desktop-quit.ps1'),'-TargetProcess',String(pid),'-Executable',runtime.desktop],{timeout:20000,windowsHide:true});
++    await page.bringToFront();
++    const menu=page.getByRole('menuitem',{name:/^(Application|应用|应用程序)$/,exact:true});
++    const args=['-NoProfile','-NonInteractive','-File',join(root,'drivers/desktop-quit.ps1'),'-TargetProcess',String(pid),'-Executable',runtime.desktop];
++    try{await menu.waitFor({state:'visible'});}
++    catch(error){
++      if(error.name!=='TimeoutError')throw error;
++      // The official Windows shell can expose the menu outside the renderer.
++      // Closing its main window takes the regular application shutdown path.
++      args.push('-CloseWindow');
++    }
++    if(!args.includes('-CloseWindow'))await menu.click();
++    const result=await run('C:/SuperCodeTools/PowerShell7/pwsh.exe',args,{timeout:20000,windowsHide:true});
 +    return JSON.parse(result.stdout);
 +  }finally{await connection.close();}
 +}
@@ -6319,13 +6333,18 @@ diff --git a/drivers/desktop-quit.ps1 b/drivers/desktop-quit.ps1
 new file mode 100644
 --- /dev/null
 +++ b/drivers/desktop-quit.ps1
-@@ -0,0 +1,23 @@
-+param([Parameter(Mandatory=$true)][int]$TargetProcess, [Parameter(Mandatory=$true)][string]$Executable)
+@@ -0,0 +1,28 @@
++param([Parameter(Mandatory=$true)][int]$TargetProcess, [Parameter(Mandatory=$true)][string]$Executable, [switch]$CloseWindow)
 +$ErrorActionPreference = 'Stop'
-+Add-Type -AssemblyName UIAutomationClient
-+Add-Type -AssemblyName UIAutomationTypes
 +$process = Get-Process -Id $TargetProcess
 +if (![string]::Equals([IO.Path]::GetFullPath($process.Path), [IO.Path]::GetFullPath($Executable), [StringComparison]::OrdinalIgnoreCase)) { throw 'The owned Desktop executable differs' }
++if ($CloseWindow) {
++  if (!$process.CloseMainWindow()) { throw 'The owned Desktop main window did not accept a close request' }
++  @{pid=$TargetProcess;action='native-main-window-close'} | ConvertTo-Json -Compress
++  exit 0
++}
++Add-Type -AssemblyName UIAutomationClient
++Add-Type -AssemblyName UIAutomationTypes
 +$condition = [System.Windows.Automation.AndCondition]::new(
 +  [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ProcessIdProperty, $TargetProcess),
 +  [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::MenuItem))
@@ -6595,11 +6614,12 @@ diff --git a/desktop-directory.test.mjs b/desktop-directory.test.mjs
 new file mode 100644
 --- /dev/null
 +++ b/desktop-directory.test.mjs
-@@ -0,0 +1,43 @@
+@@ -0,0 +1,67 @@
 +import test from 'node:test';
 +import assert from 'node:assert/strict';
++import {join} from 'node:path';
 +import {runInNewContext} from 'node:vm';
-+import {quitDesktop} from './drivers/desktop-quit.mjs';
++import {quitDesktop,quitWindowsDesktop} from './drivers/desktop-quit.mjs';
 +import {executionFiles} from './workflow.mjs';
 +
 +// Evaluate the actual request with a fake AppKit object. Never send native input.
@@ -6632,6 +6652,29 @@ new file mode 100644
 + }
 + const {operation,requests}=requestQuit({accepted:false});
 + await assert.rejects(operation,/Desktop rejected termination request/);assert.equal(requests(),1);
++});
++test('Windows Desktop closes the owned main window when its renderer has no Application menu',async()=>{
++ const executable='T:/official/DeepSeek Harness.exe';
++ for(const rendererMenu of [true,false]){
++  let clicks=0,closed=0;
++  const page={url:()=> 'dsh-app://shell/index.html',setDefaultTimeout(){},bringToFront(){},getByRole(role){
++   assert.equal(role,'menuitem');
++   return {async waitFor(){
++    if(!rendererMenu)throw Object.assign(new Error('Application menu missing'),{name:'TimeoutError'});
++   },async click(){clicks++;}};
++  }};
++  const chromium={async connectOverCDP(){
++   return {contexts:()=>[{pages:()=>[page]}],async close(){closed++;}};
++  }};
++  const action=rendererMenu?'native-exit-menu':'native-main-window-close';
++  const receipt=await quitWindowsDesktop({runtime:{desktop:executable},port:27485,pid:123,root:'/runner',chromium,run:async(file,args)=>{
++   assert.equal(file,'C:/SuperCodeTools/PowerShell7/pwsh.exe');
++   assert.deepEqual(args.slice(3,8),[join('/runner','drivers/desktop-quit.ps1'),'-TargetProcess','123','-Executable',executable]);
++   assert.deepEqual(args.slice(8),rendererMenu?[]:['-CloseWindow']);
++   return {stdout:JSON.stringify({pid:123,action})};
++  }});
++  assert.deepEqual(receipt,{pid:123,action});assert.equal(clicks,Number(rendererMenu));assert.equal(closed,1);
++ }
 +});
 +test('directory receipts include shared native dependencies and do not invalidate unrelated settings for directory-only changes',()=>{
 + const files=['desktop-directory.mjs','desktop-appearance.mjs','drivers/directory-scenario.mjs','drivers/appearance-scenario.mjs','drivers/ui-unix.mjs','drivers/settings-unix.mjs','drivers/settings-scenario.mjs','drivers/settings-observer.mjs','drivers/ui-process.mjs','drivers/desktop-quit.mjs'];

@@ -501,15 +501,15 @@
       "path": "drivers/desktop-quit.mjs",
       "before": null,
       "beforeLines": 0,
-      "after": "9f2dd07342aa8ed011b437d4ade67e905e65aee93e0cf38a8f33de9b89c9f80c",
-      "afterLines": 64
+      "after": "0b037589c0df14cd687ce20a18b946754286565b1bd5b034f3952b517a916796",
+      "afterLines": 78
     },
     {
       "path": "drivers/desktop-quit.ps1",
       "before": null,
       "beforeLines": 0,
-      "after": "7c63770daa24840746f20a2e8d814e8b140bc50513ce6c05db2580f6710bb609",
-      "afterLines": 23
+      "after": "a004dbf660857a1d3797157d6fb0a6961158b570073074c81a2621e0fc0c07eb",
+      "afterLines": 28
     },
     {
       "path": "drivers/ui-process.mjs",
@@ -557,8 +557,8 @@
       "path": "desktop-directory.test.mjs",
       "before": null,
       "beforeLines": 0,
-      "after": "cebfd7ed28eb779d0f61acc2b84bd65c0cf159329f94113154a7a6a92fa3c776",
-      "afterLines": 43
+      "after": "fc8c12e17d87bd0a3c934334e4f0f4229d04e27c50d1781aa09a544623e67107",
+      "afterLines": 67
     },
     {
       "path": "drivers/directory-scenario.mjs",

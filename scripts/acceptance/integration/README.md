@@ -41,6 +41,8 @@ node scripts/acceptance/integration/support-scope.mjs --root /外层/source/comp
 
 Windows 来宾控制程序需要更久才能注册时，可在验收命令上设置 `DSH_ACCEPTANCE_WINDOWS_REGISTRATION_SECONDS`。默认等待 420 秒。`Boot-timing.json` 分别记录等待上限与实际耗时。
 
+Windows 官方桌面在页面显示“应用”菜单时，从原生菜单执行“退出”。页面没有该菜单时，验收器核对本轮应用的 PID 和可执行文件路径，再请求 Windows 关闭主窗口。验收仍要求应用进程以状态码 0 正常退出并释放端口。
+
 历史设置页面驱动通过 `--group=settings --platform=darwin,linux` 运行。执行前在外层 `Resources.json` 的 `browsers` 中登记 `darwin`、`linux` 已有浏览器可执行路径。路径属于本机配置，不写入补丁；Linux 可从项目只读挂载使用缓存浏览器，不需要重建镜像。Windows x64 历史项保留原设备条件。
 
 历史源码与浏览器总项通过 `checks` 阶段引用已有报告。浏览器另传 `--browser-evidence=/统一browser报告`，并同时提供候选绑定的 `--source-evidence=/统一full报告`。两者输入、工具链与构建必须一致；登记脚本发生改变时先复核覆盖再更新SHA，缺断言或跳过不能计通过。

@@ -105,7 +105,12 @@ Enable the corresponding workflow under **Settings → Super Code → Preset Ski
 
 # 2 Recent releases
 
-**0.5.2** adds support for DeepSeek Harness `0.2.3-alpha.4` and fixes Code Workbench failing to appear on older desktop hosts. The unified acceptance process installs the candidate plugin into preinstalled DSH environments for cross-platform checks. [Compatibility record](docs/en/Compatibility.md)
+**0.5.2**
+
+- Code Workbench embeds the host conversation, streams answers to quick questions, supports drag-and-drop file import, restores reading positions automatically, and adds conversation font size, line spacing, and text margin controls.
+- Large-project indexing, file opening, global search, streaming rendering, and sidebar resizing use fewer repeated reads, writes, and layout updates.
+- Taste Skill ships a smaller set of design guidance and text references. Skill resource management, host tool adapters, and conversation record readers have been refactored.
+- Supports Harness `0.2.3-alpha.4` and fixes Code Workbench on older desktop hosts. Unified acceptance reuses preinstalled DSH versions on each operating system. The pre-release candidate passed all 70 cross-platform acceptance cases. [Compatibility record](docs/en/Compatibility.md)
 
 **0.5.1** adds GBK read and write support and plain-text search in large files. It fixes tab and draft recovery, save conflicts, and folder authorization after reconnecting, and checks for busy runtime files before launching bundled Bash on Windows.
 

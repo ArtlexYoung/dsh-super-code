@@ -8,6 +8,17 @@ Current support is defined in [the 2026-12-03 matrix](#current-support-and-accep
 
 The official alpha.4 release requires Node.js `^24.22.3 || >=26.13.1`. The existing DSH, Cordis, and Schemastery peer ranges accept its official dependencies. On Windows, alpha.4 still initializes persistent PowerShell with a command that fails in Constrained Language Mode. The plugin reports this condition when a local read-only session calls persistent PowerShell. The host continues to govern permissions and one-shot PowerShell calls.
 
+The unified acceptance run for 0.5.2 used a frozen candidate with internal version `0.5.1` (SHA-256 `c6fc8699f9d798be9debeea6f660369395423c100de183722f3de215a4eb076a`). All 70 cases in the current matrix passed.
+
+| Platform | Passed cases |
+|---|---:|
+| macOS ARM64 | 21 |
+| Linux ARM64 container | 17 |
+| Windows 11 ARM64 VM | 19 |
+| Android emulator | 13 |
+
+All five official `0.2.3-alpha.4` cases passed: macOS, Linux, and Windows Web, plus macOS and Windows Desktop. Windows Desktop used the official x64 application in an ARM64 VM. Nine source and distribution check groups and all 54 Chromium scripts passed. Distribution and empty-cache offline installation are checked separately after the candidate version is updated.
+
 ## Harness 0.2.3-alpha.3 (2026-12-01)
 
 `main` supports the Native/PTC tool registries, Balanced and Enhanced modes, file and line navigation, return to Chat, and workflow navigation in `0.2.3-alpha.3`. All 18 optional Harness peers retain the previous 15 versions and accept later alpha, rc, and stable releases through `>=0.2.3-alpha.1 <0.2.4-0`. Cordis and Schemastery retain their older ranges and add `~4.2.0-alpha.1` and `~3.20.0-alpha.1`, respectively. Allowing installation does not mean unreleased versions have been tested.

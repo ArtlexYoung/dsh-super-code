@@ -8,6 +8,17 @@
 
 官方 alpha.4 要求 Node.js `^24.22.3 || >=26.13.1`。现有 DSH、Cordis 和 Schemastery peer 范围接受该版本的官方依赖。Windows 的 alpha.4 仍使用受限语言模式无法执行的持久 PowerShell 初始化命令。插件会在本地只读会话调用持久 PowerShell 时明确报告原因，原有单次 PowerShell 和权限设置仍由宿主处理。
 
+0.5.2 发布前的统一验收使用包内版本仍为 `0.5.1` 的冻结候选（SHA-256 `c6fc8699f9d798be9debeea6f660369395423c100de183722f3de215a4eb076a`），当前矩阵 70 项全部通过。
+
+| 平台 | 通过项数 |
+|---|---:|
+| macOS ARM64 | 21 |
+| Linux ARM64 容器 | 17 |
+| Windows 11 ARM64 虚拟机 | 19 |
+| Android 模拟器 | 13 |
+
+官方 `0.2.3-alpha.4` 的 macOS、Linux、Windows Web 和 macOS、Windows Desktop 五项全部通过。Windows Desktop 使用官方 x64 应用在 ARM64 虚拟机内运行。源码与分发检查 9 组通过，Chromium 54 个脚本通过。候选升级包内版本后另行执行分发和空缓存离线安装检查。
+
 ## Harness 0.2.3-alpha.3（2026-12-01）
 
 `main` 已适配 `0.2.3-alpha.3` 的 Native/PTC 工具注册表、均衡与增强模式、文件与行号定位、返回聊天及工作流页面跳转。18 项可选 Harness peer 保留原有 15 个版本，并以 `>=0.2.3-alpha.1 <0.2.4-0` 接受后续 `0.2.3` 系列的 alpha、rc 和正式版。Cordis 和 Schemastery 保留旧范围，分别增加 `~4.2.0-alpha.1` 和 `~3.20.0-alpha.1`。这允许同系列安装，不代表未发布版本已经实测。

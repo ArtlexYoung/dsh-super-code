@@ -6,9 +6,16 @@ Versions are `major.performance.maintenance`. The second number changes when cod
 
 ## 0.5.2 · Unreleased
 
-- Added support for official DeepSeek Harness `0.2.3-alpha.4`. The pre-release candidate passed checks on macOS, Linux, and Windows Web, plus macOS and Windows Desktop. [Compatibility requirements](Compatibility.md)
-- Fixed Code Workbench failing to appear on older desktop hosts. Restored conversation search, turn navigation, and per-file reading positions, and added controls for conversation font size, line spacing, and text margins.
-- The unified pre-release checks reuse each system's preinstalled DSH versions, install the candidate plugin into the selected version, and record timings and retry results.
+- On DSH versions that support embedded conversations, Code Workbench uses the host's messages and input box, with agent teamwork available in the model menu. Quick questions now stream answers, show progress and elapsed time, and can be stopped. Fixed lost keystrokes during UI refreshes and lost focus when retrying failed drafts.
+- Drag files from the system file manager into the workbench. The drop location determines the destination directory. Individual files up to 8 MiB are supported, existing files with matching names are skipped, and successful imports can be undone.
+- Restored conversation search and turn navigation, updated the conversation history and display settings, and added automatic font sizing based on sidebar width. Font size, line spacing, and text margins can be adjusted manually. Improved diagram scaling, usage tooltip positioning, and selection while scrolling.
+- Reopening the workbench in the same conversation automatically restores tabs, splits, and reading positions per file, including Markdown preview scroll positions and large-file chunks. File links take priority when opening the workbench.
+- Project indexing reuses directory snapshots and applies incremental changes, reducing repeated directory scans during search and file watching. Large index caches are transferred and validated in batches before saving. Small index updates use bounded change records, and search misses are reused according to file versions. Opening ordinary files reuses path and attribute lookups and avoids redundant editor configuration.
+- Coalesced continuous UI updates to reduce layout work during streaming and repeated background reads and writes, improving sidebar resizing and editor interaction.
+- Taste Skill now bundles textual design guidance, color palettes, and typography references by default. The full kit remains available separately. Built-in Skills share a resource inventory with verified local imports. Packaging excludes Finder metadata.
+- Refactored DSH tool protocol adapters and execution policy to handle differences between host versions. Extracted conversation record reading and parsing to reduce circular dependencies between core modules.
+- Added support for official DeepSeek Harness `0.2.3-alpha.4` and fixed workbench mounting on older desktop hosts. The supported range includes 17 Harness versions, with `0.1.7-alpha.1`, `0.2.2-alpha.2`, and `0.2.2-alpha.3` retired. [Compatibility requirements](Compatibility.md)
+- Unified build, distribution, and acceptance checks reuse preinstalled DSH versions on each operating system, with a shared canonical installation per version. Checks can reuse valid results based on their actual inputs, diagnose failures, resume interrupted runs, and compare frozen packages. Stage timings and resource cleanup are recorded. The pre-release candidate passed 70 host acceptance cases (21 macOS, 17 Linux, 19 Windows, 13 Android), including all three Web and both Desktop platforms for `0.2.3-alpha.4`. All 54 Chromium scripts passed.
 
 ## 0.5.1 · 2026-12-03
 

@@ -232,7 +232,7 @@ diff --git a/maintainability.test.mjs b/maintainability.test.mjs
 new file mode 100644
 --- /dev/null
 +++ b/maintainability.test.mjs
-@@ -0,0 +1,219 @@
+@@ -0,0 +1,234 @@
 +import test from 'node:test';
 +import assert from 'node:assert/strict';
 +import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
@@ -413,6 +413,21 @@ new file mode 100644
 + assert.deepEqual([row.platform,row.version,row.channel,row.execution,row.driver,row.browser],['darwin','0.2.2-rc.5','web','lifecycle','drivers/workflows-unix.mjs',true]);
 + assert.deepEqual(row.history[0].definition,original);
 + assert.equal(catalogFor({...suite,versions:[]})[0].execution,'unavailable');
++});
++
++test('historical workbench live model keeps its original definition and runs on the official Web host', async () => {
++ const {catalogFor}=await import('./catalog.mjs');
++ const {executionFiles}=await import('./workflow.mjs');
++ const original={id:'main-full-20261125--live-model',group:'real-model',status:'inherited'};
++ const suite={versions:['0.2.2-rc.5'],cases:[],historicalManifest:{path:'historical'},historicalCases:[original]};
++ const [row]=catalogFor(suite);
++ assert.deepEqual([row.platform,row.version,row.channel,row.execution,row.realModel],['darwin','0.2.2-rc.5','web','lifecycle',true]);
++ assert.deepEqual(row.history[0].definition,original);
++ assert.equal(catalogFor({...suite,versions:[]})[0].execution,'unavailable');
++ const files={'drivers/workbench-live-model-account.py':'before','drivers/workbench-live-model.mjs':'before','drivers/ui-unix.mjs':'before'};
++ assert.deepEqual(executionFiles(row,files),Object.entries(files));
++ const normalWeb={platform:'darwin',execution:'lifecycle',driver:'drivers/web-unix.mjs'};
++ assert.deepEqual(executionFiles(normalWeb,files),[]);
 +});
 +
 +
@@ -711,7 +726,7 @@ diff --git a/mobile/queue.mjs b/mobile/queue.mjs
 +    const ports = await selectMobilePorts({transport,...sharedPorts}, reserved);
 +    if(transport!=='next'){if(sharedPorts)Object.assign(ports,sharedPorts);else sharedPorts={sshPort:ports.sshPort,hostPort:ports.hostPort};}
 +    reserved.push(...Object.values(ports), ports.emulatorPort + 1);
-@@ -29 +41,18 @@
+@@ -29 +41,20 @@
 -    tasks.push({transport, chosen, attempt, runtime: {transport, nativeHostVolume:mobileFixedHosts?.[transport]?.volume, nextGate, nextOfflineGate, independentDevice, nextEarlyLogin, androidBase:resources.android?.base?.id, androidApks:resources.android?.base?.apks, apkSha256:apkSha256?.[transport], stagedApk:resources.android?.base?.apks?.[['aa','next'].includes(transport)?'aa':'go'], deviceAfterHost: deferred.has(transport), ...ports, phoneGate: join(attempt, 'Phone.request')}});
 +    const coldAction = {'aa':'globalMemory','go-ssh':'goAutomaticReconnect'}[transport];
 +    const allowColdRestart = Boolean(coldAction && chosen.some(row=>row.action===coldAction));
@@ -719,8 +734,10 @@ diff --git a/mobile/queue.mjs b/mobile/queue.mjs
 +  }
 +  const isolationTask=tasks.find(task=>task.chosen.some(row=>row.action==='goSameIdIsolation'));
 +  if(isolationTask){
-+    const row=isolationTask.chosen.find(row=>row.action==='goSameIdIsolation');
-+    isolationTask.chosen=isolationTask.chosen.filter(item=>item!==row).concat(row);
++    const chosen = isolationTask.chosen;
++    const [row] = chosen.splice(chosen.findIndex(item => item.action === 'goSameIdIsolation'), 1);
++    const restart = chosen.findIndex(item => item.action === 'goAutomaticReconnect');
++    chosen.splice(restart === -1 ? chosen.length : restart, 0, row);
 +
 +    const poolPath=join(resources.cache,'mobile-host-pool-isolation.json');
 +    const cached=existsSync(poolPath)?read(poolPath).identity:undefined;
@@ -731,10 +748,10 @@ diff --git a/mobile/queue.mjs b/mobile/queue.mjs
 +    isolationTask.runtime.isolationSession={sessionId,side:'A'};
 +    isolationTask.runtime.isolationPeer={directory,isolationSession:{sessionId,side:'B'},transport:'relay',hostOnlyVersion:row.peerVersion,nativeHostVolume:isolationPeerInput?.volume,sshPort,hostPort,controlPort,relayPort};
 +    reserved.push(sshPort,hostPort,controlPort,relayPort);
-@@ -57 +86 @@
+@@ -57 +88 @@
 -      return scheduler.run('mobile/'+transport,{memory:mobileMemory.host,mobileHosts:1},async()=>{
 +      const execute=async()=>{
-@@ -63,2 +92,8 @@
+@@ -63,2 +94,8 @@
 -        try {exit = await command([process.execPath, join(root, 'mobile/runner.mjs')], root, {SC_MOBILE_OUTPUT: attempt, SC_ANDROID_SDK: resolve(root, resources.android.sdk)}, join(attempt, 'mobile.log'), transport);}
 -        finally {clearInterval(interval);mirror();}
 +        try {
@@ -745,9 +762,9 @@ diff --git a/mobile/queue.mjs b/mobile/queue.mjs
 +              runtime.isolationPeer,async cleanup=>{report.cleanup.push({...cleanup,platform:'android',transport});persist();},launch);
 +          }else exit=await launch();
 +        } finally {clearInterval(interval);mirror();}
-@@ -69,0 +105 @@
+@@ -69,0 +107 @@
 +        if(!result.cleanup?.length||result.cleanup.some(row=>!row.passed))throw Error('Mobile host cleanup failed; keep the host lease for inspection');
-@@ -71,2 +107,5 @@
+@@ -71,2 +109,5 @@
 -        return {passed:exit.code===0&&result.environment.every(row=>row.passed)&&result.cleanup.every(row=>row.passed)&&result.rows.length===chosen.length&&result.rows.every(row=>row.passed)};
 -      });
 +        return {passed:exit.code===0&&result.environment.every(row=>row.passed)&&report.cleanup.filter(row=>row.transport===transport).every(row=>row.passed)&&result.rows.length===chosen.length&&result.rows.every(row=>row.passed)};
@@ -755,22 +772,22 @@ diff --git a/mobile/queue.mjs b/mobile/queue.mjs
 +      if(runtime.sharedHost)return execute();
 +      const hosts=runtime.isolationPeer?2:1;
 +      return scheduler.run('mobile/'+transport,{memory:mobileMemory.host*hosts,mobileHosts:hosts},execute);
-@@ -75 +114,4 @@
+@@ -75 +116,4 @@
 -      if (!runtime.nextGate) { await executeTask('mobile/'+transport, run); return; }
 +      if (!runtime.nextGate) {
 +        const version=mobileHostVersion(transport,resources);
 +        return await executeTask('mobile/'+transport,()=>runtime.sharedHost?run():leaseHosts(transport==='next'?'win32':'linux',[version,...(runtime.isolationPeer?[runtime.isolationPeer.hostOnlyVersion]:[])],run));
 +      }
-@@ -79,2 +121,4 @@
+@@ -79,2 +123,4 @@
 -        save(runtime.nextGate, {windowsSession:task.windowsSession, input:task.input});
 -        return runner;
 +        return leaseHosts('win32',[mobileHostVersion('next',resources)],async()=>{
 +          save(runtime.nextGate, {windowsSession:task.windowsSession, input:task.input});
 +          return runner;
 +        });
-@@ -93,0 +138 @@
+@@ -93,0 +140 @@
 +      return {passed:false};
-@@ -96 +141,29 @@
+@@ -96 +143,29 @@
 -  await Promise.all([...tasks.map(runChannel), offline, web]);
 +  const shared=sharedMobileTasks(tasks);
 +  async function runShared(){
@@ -959,22 +976,28 @@ diff --git a/run.mjs b/run.mjs
 +  sshfsExecution={inputs:dispatcher.sshfsInputs(project,hash)};
 + }catch(error){sshfsExecution={unavailable:error.message};}
 +}
-@@ -243 +321,7 @@
+@@ -243 +321,12 @@
 -const caseFingerprints=Object.fromEntries(cases.map(row=>{
 +const performanceInputs=cases.some(row=>row.execution==='performance')?
 + (await import('./drivers/workbench-performance-inputs.mjs')).workbenchPerformanceInputs():undefined;
++const modelSchedulerInputs=cases.some(row=>row.realModel)?
++ ['eval_scheduler.py','evaluation_time.py'].map(name=>{
++  const path=join(project,'dsh-super-code/.development/v0.3.0',name);
++  return {name,sha256:existsSync(path)?hash(path):null};
++ }):undefined;
 +const browserInputs=Object.fromEntries([...new Set(cases.filter(row=>row.group==='settings'||row.browser).map(row=>row.platform))].map(platform=>{
 + const file=resources.browsers?.[platform];assert(file&&existsSync(file),'Missing registered browser for '+platform);
 + return [platform,{path:realpathSync(file),sha256:hash(file)}];
 +}));
 +function caseIdentity(row){
-@@ -246,4 +330,12 @@
+@@ -246,4 +335,13 @@
 - const inputs={...(row.platform==='win32'||row.channel==='next'?{windowsExecution}:{}),...(row.platform==='linux'&&row.execution==='lifecycle'&&linuxHostLayer?{linuxHostLayer:{image:linuxHostLayer.image,volume:linuxHostLayer.volume,volumeIdentity:linuxHostLayer.volumeIdentity,host:linuxHostLayer.hosts[row.version]}}:{}),budget:caseBudget(row,budget),candidate:identity.sha256,version:candidateVersion,definition,files,environment:row.execution==='mobile'?mobileIdentity[row.channel??'go-ssh']:row.execution==='remote'?{resources,maps,remoteIdentity,node:process.version}:{resources,maps,windowsJobs,linuxJobs,darwinJobs,linuxStorage,node:process.version}};
 - return [row.id,createHash('sha256').update(JSON.stringify(inputs)).digest('hex')];
 -}));
 -const fingerprint=createHash('sha256').update(JSON.stringify({candidate:identity,selected,resources,maps,windowsJobs,linuxJobs,darwinJobs,linuxStorage,linuxHostLayer,sourceHashes,mobileIdentity,remoteIdentity,budget,sourceEvidence,windowsExecution})).digest('hex');
 + const inputs={...(row.execution==='performance'?{performanceInputs}:{}),...(row.execution==='checks'?{sourceEvidence,...(row.browserRequirements?{browserEvidence}:{}),...(row.upstreamRequirements?{upstreamEvidence}:{}),...(row.componentsRequirements?{componentsEvidence}:{}),...(row.queueRequirements?{queueEvidence}:{})}:{}),...((row.group==='settings'||row.browser)?{browser:browserInputs[row.platform]}:{}),...(row.platform==='win32'&&windowsDesktopReleases[row.version]?{desktopExecutable:windowsDesktopReleases[row.version]}:{}),...(row.platform==='darwin'&&macDesktopReleases[row.version]?{desktopRelease:macDesktopReleases[row.version]}:{}),...(row.platform==='win32'||row.channel==='next'?{windowsExecution}:{}),...(row.platform==='linux'&&row.execution==='lifecycle'&&linuxHostLayer?{linuxHostLayer:{image:linuxHostLayer.image,volume:linuxHostLayer.volume,volumeIdentity:linuxHostLayer.volumeIdentity,host:linuxHostLayer.hosts[row.version]}}:{}),budget:caseBudget(row,budget),candidate:identity.sha256,version:candidateVersion,definition,files,environment:row.execution==='mobile'?mobileIdentity[row.channel??'go-ssh']:row.execution==='remote'?{resources,maps,remoteIdentity,node:process.version}:{resources,maps,windowsJobs,linuxJobs,darwinJobs,linuxStorage,node:process.version}};
 + if(row===isolationCase)inputs.isolationPeer=isolationPeerInput;
++ if(row.realModel)inputs.modelScheduler=modelSchedulerInputs;
 + if(row.execution==='sshfs')inputs.sshfs={...sshfsExecution,hostLayer:linuxHostLayer};
 + const {candidate,...behavior}=inputs;
 + return {fingerprint:createHash('sha256').update(JSON.stringify(inputs)).digest('hex'),behaviorFingerprint:createHash('sha256').update(JSON.stringify(behavior)).digest('hex')};
@@ -985,17 +1008,17 @@ diff --git a/run.mjs b/run.mjs
 +const coldLoadFrom=option('cold-load-from')?resolve(option('cold-load-from')):undefined,shadow=args.includes('--shadow-inherit');
 +const coldLoadIdentity=coldLoadFrom?hash(join(coldLoadFrom,'Report.json')):undefined;
 +const fingerprint=createHash('sha256').update(JSON.stringify({candidate:identity,selected,selectionScope,resources,maps,windowsJobs,linuxJobs,darwinJobs,linuxStorage,linuxHostLayer,sourceHashes,mobileIdentity,remoteIdentity,sshfsExecution,performanceInputs,browserInputs,budget,sourceEvidence,browserEvidence,upstreamEvidence,componentsEvidence,queueEvidence,windowsExecution,interruptAfter,coldLoadIdentity,shadow})).digest('hex');
-@@ -268 +360 @@
+@@ -268 +366 @@
 - if(unavailable.includes(row))return {...row,status:'blocked',reason:row.reason??'Requires a separate graphical desktop'};
 + if(unavailable.includes(row))return {...row,status:'blocked',reason:row.reason??(row.execution==='performance'?'Requires the canonical macOS ARM64 Web host':'Requires a separate graphical desktop')};
-@@ -272 +364,2 @@
+@@ -272 +370,2 @@
 - const directory=claim&&existsSync(claim)?read(claim).output:batch?.directory;
 + const assigned=active?readShared(join(batch.directory,'Lanes.json'))?.[row.id]:undefined;
 + const directory=claim&&existsSync(claim)?read(claim).output:assigned??batch?.directory;
-@@ -276 +369 @@
+@@ -276 +375 @@
 - if(existsSync(file)){const receipt=read(file);return {...row,...receipt,status:receipt.passed?'passed':'failed'}}
 + if(existsSync(file)){const receipt=read(file);return {...row,...receipt,status:receipt.passed?'passed':receipt.blocked?'blocked':'failed'}}
-@@ -282,17 +374,0 @@
+@@ -282,17 +380,0 @@
 -function inheritPassed(){
 - for(const previousOutput of list('inherit-from')){
 -  const path=resolve(previousOutput);assert(path!==output,'Cannot inherit the current output');
@@ -1013,40 +1036,40 @@ diff --git a/run.mjs b/run.mjs
 -  }
 - }
 -}
-@@ -305,0 +382,2 @@
+@@ -305,0 +388,2 @@
 +}else if(mode==='plan'&&args.includes('--compact')){
 + console.log(JSON.stringify({candidate:identity.sha256,selectionScope:selectionScope??{name:'all'},selected:selected.length,runnable:cases.length,blocked:unavailable.length,platforms:summarize(selected.map(row=>({status:row.platform}))),source:workflow.source.status}));
-@@ -307 +385 @@
+@@ -307 +391 @@
 - console.log(JSON.stringify({entry:import.meta.filename,candidate:identity,fingerprint,output,budget,workflow,windowsExecution,linuxJobs,darwinJobs,windowsJobs,linuxHostLayer,mobileFixedHosts,mobileDeviceAdmission,mobileAndroid,counts:summarize(selected.map(row=>({...row,status:unavailable.includes(row)?'blocked':'runnable'}))),cases:selected,resources,scope:'Historical evidence retains its original candidate; it is never a current-candidate pass.'},null,2));
 + console.log(JSON.stringify({selectionScope,entry:import.meta.filename,candidate:identity,fingerprint,output,budget,workflow,windowsExecution,linuxJobs,darwinJobs,windowsJobs,linuxHostLayer,mobileFixedHosts,mobileDeviceAdmission,mobileAndroid,explicitGoApk,counts:summarize(selected.map(row=>({...row,status:unavailable.includes(row)?'blocked':'runnable'}))),cases:selected,resources,scope:'Historical evidence retains its original candidate; it is never a current-candidate pass.'},null,2));
-@@ -310,0 +389,3 @@
+@@ -310,0 +395,3 @@
 +}else if(mode==='run'&&prior?.state==='finished'&&!prior.executionComplete&&!retry.length&&!option('resume-condition')){
 + assert.equal(prior.fingerprint,fingerprint,'Inputs changed; use a new output directory and inherit intact evidence');
 + console.log(JSON.stringify(compactSummary(prior,reportFile)));process.exitCode=prior.outcome==='passed'?0:1;
-@@ -315,0 +397 @@
+@@ -315,0 +403 @@
 +  verifyReuseProof(receipt);
-@@ -317 +399 @@
+@@ -317 +405 @@
 - console.log(JSON.stringify(prior,null,2));process.exitCode=prior.complete?0:1;
 + console.log(JSON.stringify(compactSummary(prior,reportFile)));process.exitCode=prior.outcome==='passed'?0:1;
-@@ -323 +405 @@
+@@ -323 +411 @@
 - else save(join(output,'Inputs.json'),{fingerprint,caseFingerprints,cases:selected,candidate:identity});
 + else save(join(output,'Inputs.json'),{fingerprint,caseFingerprints,caseBehaviorFingerprints,cases:selected,candidate:identity,browserInputs,sshfsExecution,explicitGoApk});
-@@ -325,0 +408,2 @@
+@@ -325,0 +414,2 @@
 + const condition=option('resume-condition')?hash(resolve(option('resume-condition'))):undefined;
 + if(condition&&prior)assert.notEqual(condition,prior.resumeCondition,'Resume condition has not changed; inspect the previous blocker');
-@@ -327 +411 @@
+@@ -327 +417 @@
 - const report={workflow,executionContext:{budget,linuxJobs,darwinJobs,windowsJobs,linuxStorage,windowsExecution,linuxHostLayer,mobileFixedHosts,mobileDeviceAdmission,mobileAndroid},reportVersion:sourceHashes['reports.mjs'],activeAttempt:{id:attemptRecord.id,evidence:attemptRecord.evidence},attempts:attemptRecord.previous,fingerprint,caseFingerprints,mode,candidate:identity,startedAt:new Date().toISOString(),environment:[],rows:[],cleanup:[],complete:false,executionComplete:false,scope:'Selected requirements; blocked historical scenarios remain visible and are not passes.'};
 + const report={selectionScope,resumeCondition:condition,workflow,executionContext:{budget,linuxJobs,darwinJobs,windowsJobs,linuxStorage,windowsExecution,linuxHostLayer,browserInputs,mobileFixedHosts,mobileDeviceAdmission,mobileAndroid,explicitGoApk},reportVersion:sourceHashes['reports.mjs'],activeAttempt:{id:attemptRecord.id,evidence:attemptRecord.evidence},attempts:attemptRecord.previous,fingerprint,caseFingerprints,caseBehaviorFingerprints,mode,candidate:identity,startedAt:new Date().toISOString(),environment:[],rows:[],cleanup:[],complete:false,executionComplete:false,scope:'Selected requirements; blocked historical scenarios remain visible and are not passes.'};
-@@ -352 +436,4 @@
+@@ -352 +442,4 @@
 -  if(mode==='run')inheritPassed();
 +  if(mode==='run')report.reuseDecisions=inheritPassed({output,cases,identity,caseFingerprints,caseBehaviorFingerprints,receiptFor,save,sourceEvidence,coldLoadFrom,shadow,caseIdentity,attemptId:attemptRecord.id,previousOutputs:list('inherit-from'),coldCase:row=>{
 +   const found=catalog.find(value=>value.id==='linux-web-'+row.version&&value.driver==='drivers/web-unix.mjs'&&value.group==='lifecycle');
 +   return found?{...found,dependsOn:[...(found.dependsOn??[]),...(found.sessionPrerequisites??[])]}:undefined;
 +  }});
-@@ -369 +456 @@
+@@ -369 +462 @@
 -   const pending=pendingCases(cases.filter(row=>laneFor(row)===lane),{retry,receiptFor,read});
 +   const pending=pendingCases(cases.filter(row=>laneFor(row)===lane),{retry,receiptFor,read,sharedMobileChannels:sharedMobile.map(task=>task.transport)});
-@@ -383,0 +471,7 @@
+@@ -383,0 +477,7 @@
 +  function checkProof(row) {
 +   if(row.queueRequirements)return queueRequirementEvidence(queueEvidence,sourceEvidence,identity);
 +   if(row.componentsRequirements)return componentRequirementEvidence(componentsEvidence,sourceEvidence,identity);
@@ -1054,7 +1077,7 @@ diff --git a/run.mjs b/run.mjs
 +   if(row.browserRequirements)return browserRequirementEvidence(row.browserRequirements,browserEvidence);
 +   return sourceRequirementEvidence(row,sourceEvidence);
 +  }
-@@ -384,0 +479,9 @@
+@@ -384,0 +485,9 @@
 +   checks:({directory,cases,report})=>{
 +    report.environment.push({platform:'checks',passed:true,scope:'Verified candidate-bound check receipts; no runtime started'});
 +    for(const row of cases){
@@ -1064,7 +1087,7 @@ diff --git a/run.mjs b/run.mjs
 +    }
 +    report.cleanup.push({platform:'checks',passed:true,scope:'No host or browser resources acquired'});
 +   },
-@@ -386,2 +489,12 @@
+@@ -386,2 +495,12 @@
 -   remote:({directory,cases,report,check})=>mode==='probe'?report.environment.push({platform:'remote',...check}):scheduler.run('remote',{memory:2,cpu:1},()=>remote(directory,cases,report)),
 -   win32:({directory,cases,report,persist},{taskIds,executeTask})=>runWindows({root,resources,suite,candidate,candidateVersion,fingerprint,mode,read,save,hash,stopped:()=>cancelled,persist,windowsJobs,scheduler,session:sessionFor('win32'),prepareWindows:taskIds.includes('windows/prepare')?operation=>executeTask('windows/prepare',operation):operation=>operation()},directory,cases,report),
 +   performance:({directory,cases,report})=>leaseHosts('darwin',cases.map(row=>row.version),()=>unixWorker('darwin',directory,cases,report)),
@@ -1079,28 +1102,28 @@ diff --git a/run.mjs b/run.mjs
 +   },
 +   remote:({directory,cases,report,check})=>mode==='probe'?report.environment.push({platform:'remote',...check}):leaseHosts('darwin',cases.map(row=>row.version).filter(Boolean),()=>scheduler.run('remote',{memory:2,cpu:1},()=>remote(directory,cases,report))),
 +   win32:({directory,cases,report,persist},{taskIds,executeTask})=>leaseHosts('win32',cases.map(row=>row.version),()=>runWindows({root,windowsDesktopReleases,resources,suite,candidate,candidateVersion,fingerprint,mode,read,save,hash,stopped:()=>cancelled,persist,windowsJobs,scheduler,session:sessionFor('win32'),prepareWindows:taskIds.includes('windows/prepare')?operation=>executeTask('windows/prepare',operation):operation=>operation()},directory,cases,report)),
-@@ -391 +504 @@
+@@ -391 +510 @@
 -    return runMobile({root,output,identity,resources,aaWeb,webInputs,nextPayload,apkSha256,mobileFixedHosts,read,save,command,scheduler,session:sessionFor('mobile'),isolatedWindows,parallelWindows,attemptId:attemptRecord.id,executeTask,stopped:()=>cancelled},{out:directory,selected:cases,report,persist});
 +    return runMobile({root,output,identity,resources,aaWeb,webInputs,nextPayload,apkSha256,mobileFixedHosts,isolationPeerInput,read,save,command,scheduler,session:sessionFor('mobile'),isolatedWindows,parallelWindows,attemptId:attemptRecord.id,executeTask,leaseHosts,interruptAfter,bridgeIdentity:createHash('sha256').update(JSON.stringify(channelInputs.aa??null)).digest('hex'),stopped:()=>cancelled},{out:directory,selected:cases,report,persist});
-@@ -396 +509 @@
+@@ -396 +515 @@
 -   return runBatch({lane,chosen,attemptRecord,mode,output,identity,caseFingerprints,retry,receiptFor,read,save,hash,stopped:()=>cancelled},{
 +   return runBatch({lane,chosen,attemptRecord,mode,output,identity,caseFingerprints,caseBehaviorFingerprints,sharedMobileChannels:sharedMobile.map(task=>task.transport),retry,receiptFor,read,save,hash,stopped:()=>cancelled},{
-@@ -402 +515 @@
+@@ -402 +521 @@
 -  };let result;try{result=await (lane==='mobile'?perform():executeTask(lane,perform));return result;}catch(error){const blocked={environment:[{platform:lane,passed:false,reason:error.message}],rows:[],cleanup:[{platform:lane,passed:true,notStarted:true}]};const out=join(output,lane);mkdirSync(out,{recursive:true});save(join(out,'Platform-report.json'),blocked);report.environment.push(...blocked.environment);report.cleanup.push(...blocked.cleanup);}finally{
 +  };let result;try{result=await (lane==='mobile'?perform():executeTask(lane,perform));return result;}catch(error){const blocked={environment:[{platform:lane,passed:false,reason:error.message}],rows:[],cleanup:[{platform:lane,passed:false,reason:'Lane failed; inspect the retained host lease and owned resources'}]};const out=join(output,lane);mkdirSync(out,{recursive:true});save(join(out,'Platform-report.json'),blocked);report.environment.push(...blocked.environment);report.cleanup.push(...blocked.cleanup);}finally{
-@@ -422,2 +535,2 @@
+@@ -422,2 +541,2 @@
 -  finishAttempt(report,attemptRecord);delete report.activeAttempt;save(reportFile,report);
 -  console.log(JSON.stringify({output,status:report.status,counts:report.counts,durationMs:report.durationMs,complete:report.complete,executionComplete:report.executionComplete,problems:[...report.environment,...report.cleanup].filter(row=>!row.passed)},null,2));process.exitCode=report.complete?0:1;
 +  finishAttempt(report,attemptRecord);delete report.activeAttempt;Object.assign(report,runOutcome(report));save(reportFile,report);
 +  console.log(JSON.stringify(compactSummary(report,reportFile)));process.exitCode=(mode==='probe'?report.executionComplete:report.outcome==='passed')?0:1;
-@@ -431,0 +545,2 @@
+@@ -431,0 +551,2 @@
 +  const release=macDesktopReleases[row.version];
 +  const desktop=release?prepareDesktopHost(root,release):undefined;
-@@ -433 +548,2 @@
+@@ -433 +554,2 @@
 -  const exit=await command([process.execPath,join(root,row.driver),row.version],root,{SC_ROOT:root,SC_PRODUCT:resources.product,SC_OUTPUT:task,SC_PACKAGE:candidate,SC_PACKAGE_VERSION:candidateVersion},join(out,row.id+'.log'));
 +  const exit=await command([process.execPath,join(root,row.driver),row.version],root,{SC_ROOT:root,SC_PRODUCT:resources.product,SC_OUTPUT:task,SC_PACKAGE:candidate,SC_PACKAGE_VERSION:candidateVersion,...(desktop?{SC_DESKTOP_HOST:JSON.stringify(desktop)}:{})},join(out,row.id+'.log'));
 +  if(desktop)checkReleased(desktop.directory);
-@@ -436,2 +552,15 @@
+@@ -436,2 +558,15 @@
 -  save(join(out,row.id+'.json'),receipt);report.rows.push(receipt);report.cleanup.push({platform:'darwin',group:'remote',passed:result?.containerRemoved===true&&result?.hostExits?.every(value=>value.code===0),evidence});
 -  if(receipt.passed)await command([process.execPath,join(root,'cleanup-success.mjs'),task],root,{});
 +  const server=result?.sshServerCleanup;
@@ -1118,7 +1141,7 @@ diff --git a/run.mjs b/run.mjs
 +  }
 +  save(join(out,row.id+'.json'),receipt);report.rows.push(receipt);report.cleanup.push(cleanup);
 +  assert(cleanup.passed,receipt.reason);
-@@ -441,10 +570,11 @@
+@@ -441,10 +576,11 @@
 - const jobs=platform==='linux'?linuxJobs:selected.every(row=>row.channel==='web')?darwinJobs:1;
 - if(mode==='run'&&jobs>1&&selected.length>1&&!selected.some(row=>row.dependsOn?.length)){
 -  const queue=join(out,'claims');mkdirSync(queue,{recursive:true});
@@ -1140,15 +1163,15 @@ diff --git a/run.mjs b/run.mjs
 +  return leaseHosts(platform,rows.map(row=>row.version),()=>unixWorker(platform,directory,rows,report,undefined,ports[index]));
 + }));
 + const failure=settled.find(result=>result.status==='rejected');if(failure)throw failure.reason;
-@@ -460,0 +591 @@
+@@ -460,0 +597 @@
 + assert(!existsSync(join(out,'Storage.json'))||read(join(out,'Storage.json')).status!=='retained-export-failed','Inspect retained Linux storage before replay');
-@@ -465,2 +596,3 @@
+@@ -465,2 +602,3 @@
 - save(join(out,'Jobs.json'),{platform,queue,port,hosts,hostManifests,mode,candidate,candidateVersion,cases:selected,allowForeground,product:resources.product,cancelFile:join(output,'Cancel.request'),webNodeOverrides:resources.webNodeOverrides?.[platform]});
 - const worker=join(root,'worker.mjs');let volume,container;let argv=[process.execPath,worker,root,out];
 + save(join(out,'Jobs.json'),{platform,queue,port,hosts,hostManifests,desktopReleases:platform==='darwin'?macDesktopReleases:undefined,mode,candidate,candidateVersion,cases:selected,allowForeground,product:resources.product,cancelFile:join(output,'Cancel.request'),webNodeOverrides:resources.webNodeOverrides?.[platform]});
 + const worker=join(root,'worker.mjs');let pool,work;
 + let argv=[process.execPath,worker,root,out];
-@@ -468,13 +600,5 @@
+@@ -468,13 +606,5 @@
 -  assert.equal(execFileSync(resources.docker,['image','inspect',image,'--format','{{.Id}}'],{encoding:'utf8'}).trim(),image);
 -  const storage=queue?['--mount',`type=bind,source=${queue},target=${queue}`]:[];
 -  if(fixed?.kind==='volume')storage.push('--mount',`type=volume,source=${fixed.volume},target=/dsh-acceptance-hosts,readonly`);
@@ -1167,16 +1190,16 @@ diff --git a/run.mjs b/run.mjs
 +  work='/acceptance-work/'+createHash('sha256').update(out).digest('hex').slice(0,24);
 +  argv=[resources.docker,'exec','--env','SC_WORK_ROOT='+work,pool.name,'node',worker,root,out];
 +  save(join(out,'Storage.json'),{...pool,work,output:out,status:'reused-persistent-environment'});
-@@ -482 +605,0 @@
+@@ -482 +611,0 @@
 - if(volume)save(join(out,'Storage.json'),{volume,container,output:out,status:'running'});
-@@ -484 +606,0 @@
+@@ -484 +612,0 @@
 - if(volume)save(join(out,'Storage.json'),{volume,container,output:out,status:'awaiting-export'});
-@@ -486 +608,3 @@
+@@ -486 +614,3 @@
 - if(volume)try{exportVolume({root,resources,save,volume,container,out,selected,rows:r.rows})}catch(error){report.cleanup.push({platform,passed:false,reason:'Inspect retained Linux storage: '+join(out,'Storage.json')});throw error}
 + if(pool){
 +  exportPoolEvidence({pool,work,out,rows:r.rows,save,copy:([,source,staging])=>copyContainerEvidence({root,resources,source,staging})});
 + }
-@@ -490 +614,3 @@
+@@ -490 +620,3 @@
 - report.cleanup.push({platform,passed:(exit.code===0||interrupted||completedWithFailedCase)&&!exit.signal,interrupted,exit});
 + const cleaned=(exit.code===0||interrupted||completedWithFailedCase)&&!exit.signal&&!r.rows.some(row=>row.cleanupError);
 + report.cleanup.push({platform,passed:cleaned,interrupted,exit});
@@ -1943,7 +1966,7 @@ diff --git a/workflow.mjs b/workflow.mjs
 +    assert(manifest.build?.inputDigest&&manifest.build?.outputDigest,'Missing build identity');
 +    return {status:'passed',path,sha256:createHash('sha256').update(readFileSync(path)).digest('hex'),checks:manifest.checks};
 +  }
-@@ -106,0 +118,30 @@
+@@ -106,0 +118,31 @@
 +/** Keep a version on one worker. Native macOS cases also share one foreground desktop. */
 +export function unixCaseLanes(platform, cases, jobs) {
 +  if (jobs === 1 || cases.some(row => row.dependsOn?.length)) return [cases];
@@ -1970,24 +1993,25 @@ diff --git a/workflow.mjs b/workflow.mjs
 +  ['drivers/settings-unix.mjs', new Set(['drivers/settings-unix.mjs', 'drivers/ui-unix.mjs', 'drivers/ui-process.mjs','drivers/ui-observation.mjs', 'drivers/settings-scenario.mjs', 'drivers/settings-observer.mjs'])],
 +  ['drivers/tool-profiles-unix.mjs', new Set(['drivers/tool-profiles-unix.mjs','drivers/tool-profile-fixture.mjs','drivers/ui-unix.mjs','drivers/ui-process.mjs','drivers/ui-observation.mjs','drivers/settings-observer.mjs'])],
 +  ['drivers/workflows-unix.mjs', new Set(['drivers/workflows-unix.mjs', 'drivers/ui-unix.mjs', 'drivers/ui-process.mjs','drivers/ui-observation.mjs', 'drivers/settings-observer.mjs', 'drivers/workflows-scenario.mjs', 'drivers/workflows-model.mjs', 'drivers/workflows-files.mjs', 'drivers/verify-installed-archive.py'])],
++  ['drivers/workbench-live-model.mjs', new Set(['drivers/workbench-live-model.mjs','drivers/workbench-live-model-account.py','drivers/ui-unix.mjs','drivers/ui-process.mjs','drivers/ui-observation.mjs','drivers/settings-observer.mjs'])],
 +]);
 +const uiFiles = new Set([...uiDependencies.values()].flatMap(files => [...files]));
 +const windowsLifecycleFiles = new Set(['windows-queue.mjs', 'windows-inputs.mjs', 'ConsoleChild.cs', 'ConsoleChild.ps1', 'continue-next-directory-r2.ps1', 'lifecycle-fixture-windows.mjs']);
 +
-@@ -109 +150 @@
+@@ -109 +151 @@
 -  const shared = new Set(['run.mjs','run-batch.mjs','catalog.mjs','events.mjs','timing.mjs','scheduler.mjs','workflow.mjs','preflight.mjs']);
 +  const shared = new Set(['run.mjs','run-batch.mjs','receipt-reuse.mjs','candidate-content.py','host-leases.mjs','summary.mjs','catalog.mjs','events.mjs','timing.mjs','scheduler.mjs','workflow.mjs','preflight.mjs']);
-@@ -113,0 +155,3 @@
+@@ -113,0 +156,3 @@
 +    if (name === 'desktop-directory-windows.mjs' || name.startsWith('drivers/windows-directory')) return row.driver === 'desktop-directory-windows.mjs';
 +    if (name.startsWith('drivers/workbench-performance')) return row.execution === 'performance';
 +    if (name === 'failure-explain.mjs') return false; // Explicit read-only mode; never used for dispatch or receipt selection.
-@@ -115 +159,4 @@
+@@ -115 +160,4 @@
 -    if (name === 'linux-host-image.mjs') return (row.execution === 'lifecycle' && row.platform === 'linux') || (row.execution === 'mobile' && row.channel !== 'next');
 +    if (name === 'queue-evidence.mjs') return !!row.queueRequirements;
 +    if (name === 'upstream-evidence.mjs') return !!row.upstreamRequirements;
 +    if (['component-evidence.mjs','component-inventory.py','component-sources.json'].includes(name)) return !!row.componentsRequirements;
 +    if (name === 'linux-host-image.mjs') return row.execution === 'sshfs' || (row.execution === 'lifecycle' && row.platform === 'linux') || (row.execution === 'mobile' && row.channel !== 'next');
-@@ -117 +164,13 @@
+@@ -117 +165,13 @@
 -    if (row.execution === 'remote') return name.startsWith('remote/') || name === 'cleanup-success.mjs';
 +    if (row.execution === 'sshfs') return ['remote/ssh.mjs','remote/fixture.mjs','remote/sshfs-runtime.mjs','remote/sshfs-dispatch.mjs','cleanup-success.mjs','linux-host-image.mjs','desktop-host.mjs','remote/server-pool.mjs'].includes(name);
 +    if (row.execution === 'remote') return (name.startsWith('remote/') && !name.startsWith('remote/sshfs-')) || ['cleanup-success.mjs','desktop-host.mjs','desktop-package.mjs'].includes(name);
@@ -2002,7 +2026,7 @@ diff --git a/workflow.mjs b/workflow.mjs
 +      if (name === 'worker.mjs' || name === 'lifecycle-fixture.mjs') return row.platform !== 'win32';
 +      if (name === 'linux-pool.mjs' || name === 'export-volume.py') return row.platform === 'linux';
 +    }
-@@ -130,0 +190,16 @@
+@@ -130,0 +191,16 @@
 +
 +/** Reuse candidate-bound, hash-verified source results without dispatching a host. */
 +export function sourceRequirementEvidence(row, source) {
@@ -2077,7 +2101,7 @@ diff --git a/catalog.mjs b/catalog.mjs
 + const current=suite.cases.filter(row=>!isRetired(row)).map(row=>({...row,group:row.group??'lifecycle',execution:row.execution??'lifecycle',history:[]}));
 @@ -5,0 +55 @@
 +  if(isRetired(original))continue;
-@@ -12,0 +63,50 @@
+@@ -12,0 +63,54 @@
 +  if(original.group==='settings' && ['darwin','linux'].includes(original.platform) && suite.versions.includes(original.version)){
 +   historical.push({id:original.id,group:'settings',platform:original.platform,version:original.version,channel:'web',execution:'lifecycle',driver:'drivers/settings-unix.mjs',history:[history]});
 +   continue;
@@ -2096,6 +2120,10 @@ diff --git a/catalog.mjs b/catalog.mjs
 +  }
 +  if(original.id==='main-full-20261125--workflows' && suite.versions.includes('0.2.2-rc.5')){
 +   historical.push({id:original.id,group:'workflows',platform:'darwin',version:'0.2.2-rc.5',channel:'web',execution:'lifecycle',driver:'drivers/workflows-unix.mjs',browser:true,history:[history]});
++   continue;
++  }
++  if(original.id==='main-full-20261125--live-model' && suite.versions.includes('0.2.2-rc.5')){
++   historical.push({id:original.id,group:'real-model',platform:'darwin',version:'0.2.2-rc.5',channel:'web',execution:'lifecycle',driver:'drivers/workbench-live-model.mjs',browser:true,realModel:true,history:[history],completionCriteria:'真实模型回答选区数值、生成修改后显式保存且只改变选区、阅读解释引用实际文件第二行，随后正常退出并清理'});
 +   continue;
 +  }
 +  if(original.id==='main-full-20261125--performance' && suite.versions.includes('0.2.2-rc.5')){
@@ -2354,8 +2382,8 @@ diff --git a/worker.mjs b/worker.mjs
 +   continue;
 +  }
 @@ -44,0 +52,4 @@
++ if(row.execution==='performance'||row.realModel)env.SC_CANCEL_FILE=jobs.cancelFile;
 + if(row.execution==='performance'){
-+   env.SC_CANCEL_FILE=jobs.cancelFile;
 +   env.SC_WORKBENCH_NODE=process.execPath;
 + }
 @@ -46 +57,3 @@
@@ -2374,7 +2402,7 @@ diff --git a/worker.mjs b/worker.mjs
 @@ -65 +78,3 @@
 - const final={id:row.id,startedAt:JSON.parse(readFileSync(started)).at,finishedAt:new Date().toISOString(),timing:result?.timing,passed:exit.code===0&&result?.passed===true&&result.archiveSha256===sha&&!cleanupError,evidence,reason:result?.error??exit.error??cleanupError,cleanupError,exit};
 + cleanupError??=result?result.cleanupError:'Driver finished without Result.json; inspect owned resources before retry';
-+ const blocked=row.execution==='performance'&&result?.blocked===true&&result.archiveSha256===sha&&!cleanupError;
++ const blocked=(row.execution==='performance'||row.realModel)&&result?.blocked===true&&result.archiveSha256===sha&&!cleanupError;
 + const final={id:row.id,startedAt:JSON.parse(readFileSync(started)).at,finishedAt:new Date().toISOString(),timing:result?.timing,passed:exit.code===0&&result?.passed===true&&result.archiveSha256===sha&&!cleanupError,...(blocked?{blocked}:{}),evidence,reason:result?.error??exit.error??cleanupError,cleanupError,exit};
 @@ -68,0 +84 @@
 + if(cleanupError)break;
@@ -3042,7 +3070,7 @@ diff --git a/browser-evidence.mjs b/browser-evidence.mjs
 new file mode 100644
 --- /dev/null
 +++ b/browser-evidence.mjs
-@@ -0,0 +1,102 @@
+@@ -0,0 +1,105 @@
 +import assert from 'node:assert/strict';
 +import {readFileSync} from 'node:fs';
 +import {createHash} from 'node:crypto';
@@ -3099,8 +3127,9 @@ new file mode 100644
 + ["test/builtin/workbench/git/panel.browser.mjs", "fd2b5c5b1d0f365da241bd480317e21ddfed742361860a7e50070c3ac18d0f50", 13],
 + ["test/builtin/workbench/windows/reading.browser.mjs", "0d2b5441a20aab5074965f09c18599cc9a65ec59ef5855e7f3ba114d52a65abd", 6],
 + ["test/builtin/workflows/library.browser.mjs", "55faae0c4f53cfa5816e5dab284b86cbbef7eb23424cfa1aef30391b43fe4f7f", 32],
-+ ["test/builtin/workbench/controller.browser.mjs", "570d66b1fbd0ad4dca3a4187d20447a79aa54c50ea35b77c9ce44c601598a378", 23],
-+].map(([file,sha256,tests])=>({file,sha256,tests}));
++ ["test/builtin/workbench/controller.browser.mjs", "570d66b1fbd0ad4dca3a4187d20447a79aa54c50ea35b77c9ce44c601598a378", 23,
++  [{sha256:"8a10b494f2f3322f713447559bb164fffe481c381ac610d1c18ad20e95dc4832",tests:24}]],
++].map(([file,sha256,tests,reviewedRevisions])=>({file,sha256,tests,...(reviewedRevisions?{reviewedRevisions}:{})}));
 +
 +export function readBrowserEvidence(file, source) {
 + if(!file)return;
@@ -3135,13 +3164,15 @@ new file mode 100644
 + const scripts=requirements.map(requirement=>{
 +  const row=browser.logs.find(log=>log.file===requirement.file);
 +  assert(row,'Missing historical browser script: '+requirement.file);
-+  assert.equal(browser.inputs.find(input=>input.path===requirement.file)?.sha256,requirement.sha256,'Historical browser script changed; review coverage: '+requirement.file);
++  const actual = browser.inputs.find(input=>input.path===requirement.file)?.sha256;
++  const revision = [requirement,...(requirement.reviewedRevisions??[])].find(item=>item.sha256===actual);
++  assert(revision,'Historical browser script changed; review coverage: '+requirement.file);
 +  const text=readFileSync(row.log,'utf8');
 +  const count=field=>{const values=[...text.matchAll(new RegExp('^(?:ℹ |# )'+field+' (\\d+)$','gm'))];assert.equal(values.length,1,'Missing or ambiguous browser '+field+': '+requirement.file);return Number(values[0][1]);};
-+  assert.equal(count('tests'),requirement.tests,'Historical browser test count differs: '+requirement.file);
-+  assert.equal(count('pass'),requirement.tests,'Historical browser assertions did not all pass: '+requirement.file);
++  assert.equal(count('tests'),revision.tests,'Historical browser test count differs: '+requirement.file);
++  assert.equal(count('pass'),revision.tests,'Historical browser assertions did not all pass: '+requirement.file);
 +  for(const field of ['fail','cancelled','skipped','todo'])assert.equal(count(field),0,'Incomplete browser assertions: '+requirement.file);
-+  return {...requirement,log:row.log,logSha256:row.logSha256};
++  return {file:requirement.file,sha256:revision.sha256,tests:revision.tests,log:row.log,logSha256:row.logSha256};
 + });
 + return {browser:browser.path,browserSha256:browser.sha256,scripts};
 +}
@@ -3274,7 +3305,7 @@ diff --git a/drivers/ui-unix.mjs b/drivers/ui-unix.mjs
 new file mode 100644
 --- /dev/null
 +++ b/drivers/ui-unix.mjs
-@@ -0,0 +1,260 @@
+@@ -0,0 +1,271 @@
 +import assert from 'node:assert/strict';
 +import { createRequire } from 'node:module';
 +import { pathToFileURL } from 'node:url';
@@ -3308,15 +3339,20 @@ new file mode 100644
 +const browserPath = scenario.browserPath ?? resources.browsers?.[process.platform];
 +if (!desktop) assert.ok(browserPath && existsSync(browserPath), 'Missing registered browser');
 +const digest = data => createHash('sha256').update(data).digest('hex');
-+const clean = text => text.replace(/(token=)[^&\s"<>]+/g, '$1<redacted>');
++const clean = text => (scenario.redact?.(text) ?? text).replace(/(token=)[^&\s"<>]+/g, '$1<redacted>');
 +const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 +const result = { version, platform: process.platform, arch: process.arch, node: process.version, archiveSha256: digest(await readFile(archive)), host: { path: host, desktop: runtime.desktop }, checks: [], errors: [], requestFailures: [], hostExits: [], externalModelCalls: 0 };
 +let child, browser, page, api, cancelled, cancelClose;
-+for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => {
++function cancel(signal) {
++  if (cancelled) return;
 +  cancelled = signal;
 +  result.cancelled = signal;
 +  if (browser) { cancelClose = closeObservedBrowser(browser,page); void cancelClose.catch(() => {}); }
-+});
++}
++for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => cancel(signal));
++const cancelScenario = () => cancel('scenario-aborted');
++scenario.signal?.addEventListener('abort', cancelScenario, {once:true});
++if (scenario.signal?.aborted) cancelScenario();
 +function checkCancellation() { assert.ok(!cancelled, 'Cancelled by ' + cancelled); }
 +
 +async function portFree() {
@@ -3450,7 +3486,12 @@ new file mode 100644
 +  page.on('websocket', socket => socket.on('socketerror', error => result.connectionErrors.push({ path: new URL(socket.url()).pathname, error: clean(String(error)) })));
 +  page.on('requestfailed', request => result.requestFailures.push({ path: new URL(request.url()).pathname, failure: request.failure()?.errorText }));
 +  if (!desktop) await page.goto(api.origin);
-+  await scenario.verify({ page, task, result, rpc, hostPid:()=>child.pid, restart: async()=>{
++  await scenario.verify({ page, task, result, rpc, openSocket(path) {
++    const url = new URL(path,api.origin);
++    assert.equal(url.origin,api.origin);
++    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
++    return new WebSocket(url,{headers:{cookie:api.cookie,origin:api.origin}});
++  }, hostPid:()=>child.pid, restart: async()=>{
 +    assert(desktop, 'Only the Desktop appearance scenario requests a restart');
 +    await closeObservedBrowser(browser,page);browser=undefined;await stopHost();
 +    await start();browser=await chromium.connectOverCDP('http://127.0.0.1:'+port);
@@ -3519,13 +3560,14 @@ new file mode 100644
 +  result.passed = true;
 +} catch (error) {
 +  result.passed = false; result.error = clean(String(error.stack));
-+  if (api) await writeFile(join(task, 'FailureConfiguration.json'), JSON.stringify(await rpc('superCodeToolSettings/readConfig'), null, 2)).catch(() => {});
-+  if (page) {
++  if (api && scenario.captureFailurePage !== false) await writeFile(join(task, 'FailureConfiguration.json'), JSON.stringify(await rpc('superCodeToolSettings/readConfig'), null, 2)).catch(() => {});
++  if (page && scenario.captureFailurePage !== false) {
 +    if(desktop&&browser)result.desktopPages=await Promise.all(browser.contexts().flatMap(context=>context.pages()).map(async value=>({url:value.url(),body:clean((await value.locator('body').innerText().catch(()=>'' )).slice(0,4000)),window:await value.evaluate(()=>({width:innerWidth,height:innerHeight,visibility:document.visibilityState,language:document.documentElement.lang,buttons:[...document.querySelectorAll('button')].map(button=>({label:button.getAttribute('aria-label')||button.textContent,visible:button.checkVisibility()}))})).catch(error=>({error:String(error)}))})));
 +    await writeFile(join(task, 'Failure.txt'), await page.locator('body').innerText().catch(() => '')).catch(() => {});
 +    await page.screenshot({ path: join(task, 'Failure.png'), animations: 'disabled' }).catch(error => {result.failureScreenshotError=clean(String(error));});
 +  }
 +} finally {
++  scenario.signal?.removeEventListener('abort', cancelScenario);
 +  try { await timer.measure('cleanup', finish); } catch (error) { result.passed = false; result.cleanupError = clean(String(error.stack)); }
 +  result.timing = timer.finish();
 +  await mkdir(task, { recursive: true });
@@ -5607,10 +5649,11 @@ diff --git a/drivers/appearance-scenario.mjs b/drivers/appearance-scenario.mjs
 new file mode 100644
 --- /dev/null
 +++ b/drivers/appearance-scenario.mjs
-@@ -0,0 +1,100 @@
+@@ -0,0 +1,146 @@
 +import assert from 'node:assert/strict';
-+import {writeFile} from 'node:fs/promises';
++import {readFile, writeFile} from 'node:fs/promises';
 +import {join} from 'node:path';
++import {setTimeout as delay} from 'node:timers/promises';
 +import {openSettings,openTools,handleAccountSetup} from './settings-scenario.mjs';
 +
 +// Reopen a closed Settings dialog or recover a renderer reload; never repeat a settings write.
@@ -5657,6 +5700,48 @@ new file mode 100644
 +    await page.getByText(english?'General':'通用设置',{exact:true}).waitFor();
 +  });
 +}
++async function selectTheme(page, english, dark) {
++  const preference = dark ? 'dark' : 'light';
++  const button = page.getByRole('button', {
++    name: english ? (dark ? 'Dark' : 'Light') : (dark ? '深色' : '浅色'),
++    exact: true,
++  });
++  const writesTheme = request => {
++    if (!['POST', 'PUT', 'PATCH'].includes(request.method()) ||
++      !new URL(request.url()).pathname.startsWith('/api/')) return false;
++    const args = request.postDataJSON()?.payload?.args;
++    return args?.ns === 'ui-theme' && args.ops?.some(op =>
++      op.op === 'set' && op.path?.length === 1 && op.path[0] === 'preference' && op.value === preference);
++  };
++  let requested = false;
++  const observe = request => { if (writesTheme(request)) requested = true; };
++  page.on('request', observe);
++  try {
++    await settingsNavigation(page, async () => {
++      if (requested) return;
++      await general(page);
++      if (await button.getAttribute('aria-pressed') === 'true') return;
++      try { await button.click({timeout: 8000}); }
++      catch (error) { if (!requested) throw error; }
++      requested = true;
++    });
++    if (!requested) return { preference, alreadySelected: true };
++    return { preference };
++  } finally {
++    page.off('request', observe);
++  }
++}
++async function waitForTheme(task, preference) {
++  const patch = join(task, 'home', 'profiles', 'desktop', 'cordis.patch.yml');
++  const deadline = Date.now() + 10000;
++  for (;;) {
++    const content = await readFile(patch, 'utf8');
++    const theme = /^- id: ui-theme\r?\n((?:[ \t][^\r\n]*\r?\n)*)/m.exec(content)?.[1];
++    if (/^    preference: (light|dark)\s*$/m.exec(theme ?? '')?.[1] === preference) return;
++    assert(Date.now() < deadline, 'Official host did not persist the selected ' + preference + ' theme');
++    await delay(100);
++  }
++}
 +async function captureState(page,task,name,english,dark) {
 +  const navigationRecoveries=await settingsNavigation(page,async()=>{
 +    await openTools(page,english);await page.getByText(english?'5 / 30 profiles':'5 / 30 套',{exact:true}).waitFor();
@@ -5687,10 +5772,13 @@ new file mode 100644
 +  await handleAccountSetup(page,result);
 +  result.appearance=[];
 +  result.languageTransitions=[];
++  result.themeSelections=[];
 +  for(const english of [false,true]){
 +    await language(page,english,result.languageTransitions);
 +    for(const dark of [false,true]){
-+      await general(page);await page.getByText(english?(dark?'Dark':'Light'):(dark?'深色':'浅色'),{exact:true}).click();
++      const selection = await selectTheme(page,english,dark);
++      await waitForTheme(task,selection.preference);
++      result.themeSelections.push({ ...selection, persisted: true });
 +      const name='Appearance-'+(english?'en':'zh')+'-'+(dark?'dark':'light');
 +      result.appearance.push(await captureState(page,task,name,english,dark));
 +      result.checks.push((english?'英文':'中文')+(dark?'深色':'浅色')+'在官方Desktop真实设置中切换，插件工具页和文字背景对比正确');
@@ -9839,7 +9927,7 @@ diff --git a/mobile/case-go-same-id.mjs b/mobile/case-go-same-id.mjs
 new file mode 100644
 --- /dev/null
 +++ b/mobile/case-go-same-id.mjs
-@@ -0,0 +1,162 @@
+@@ -0,0 +1,163 @@
 +import assert from 'node:assert/strict';
 +import {createHash} from 'node:crypto';
 +import {existsSync} from 'node:fs';
@@ -9997,6 +10085,7 @@ new file mode 100644
 +  assert.deepEqual(serverAfter,serverBefore,'Host B records changed after A ended');
 +  assert.deepEqual(after,before,'Host B phone view changed after A ended');
 +  assert.deepEqual(settled,before,'Host B phone view changed while settling');
++  if (runtime.allowColdRestart) await openHostChat('Automatic SSH', 'Same ID - A');
 +  return receipt;
 + }finally{
 +  if(!existsSync(releaseFile))publishJson(releaseFile,{at:new Date().toISOString(),duringCleanup:true});
@@ -10293,3 +10382,227 @@ new file mode 100644
 +      {id:'agent-default-model',config:{provider:'tool-profile-fixture',model:'fixture'}}];
 +  },
 +});
+diff --git a/drivers/workbench-live-model.mjs b/drivers/workbench-live-model.mjs
+new file mode 100644
+--- /dev/null
++++ b/drivers/workbench-live-model.mjs
+@@ -0,0 +1,186 @@
++import assert from 'node:assert/strict';
++import {spawn} from 'node:child_process';
++import {createHash, randomUUID} from 'node:crypto';
++import {existsSync} from 'node:fs';
++import {mkdir, readFile, unlink, writeFile} from 'node:fs/promises';
++import {dirname, join, resolve} from 'node:path';
++import {createInterface} from 'node:readline';
++import {setTimeout as delay} from 'node:timers/promises';
++import {fileURLToPath} from 'node:url';
++import {runUiScenario} from './ui-unix.mjs';
++
++const variable = 'OA4_TENCENT_API_KEY';
++const model = {provider:'tokenhub', model:'deepseek/deepseek-flash'};
++const endpoint = 'https://tokenhub.tencentmaas.com/plan/v3';
++const task = process.env.SC_OUTPUT;
++const version = process.argv[2];
++const project = resolve(dirname(fileURLToPath(import.meta.url)), '../../../../..');
++const candidate = createHash('sha256').update(await readFile(process.env.SC_PACKAGE)).digest('hex');
++const settingsPath = join(task, 'home/settings.yaml');
++const cancellation = new AbortController();
++for (const signal of ['SIGINT','SIGTERM']) process.once(signal, () => cancellation.abort());
++const watch = setInterval(() => {
++  if (process.env.SC_CANCEL_FILE && existsSync(process.env.SC_CANCEL_FILE)) cancellation.abort();
++}, 250).unref();
++
++async function unavailable(reason, blocked = true) {
++  await mkdir(task, {recursive:true});
++  await writeFile(join(task,'Result.json'), JSON.stringify({
++    version, archiveSha256:candidate, passed:false, blocked, error:reason,
++    externalModelCalls:0, hostExits:[],
++  }, null, 2), {flag:'wx',mode:0o600});
++  process.exitCode = 1;
++}
++
++async function run() {
++  if (!process.env[variable]) return unavailable('缺少已配置的模型凭据环境变量');
++  const scheduler = spawn('python3', [fileURLToPath(new URL('./workbench-live-model-account.py', import.meta.url)), project, candidate], {
++    env:{...process.env, DSH_EVAL_TIME_POLICY:'anytime'},
++    stdio:['pipe','pipe','ignore'],
++  });
++  scheduler.stdin.on('error', () => {}); // Cancellation or an account rejection can close the pipe first.
++  const exited = new Promise(resolve => {
++    scheduler.once('error', () => resolve(null));
++    scheduler.once('close', resolve);
++  });
++  const lines = createInterface({input:scheduler.stdout});
++  const admission = new Promise(resolve => {
++    lines.once('line', line => resolve(line === 'admitted'));
++    lines.once('close', () => resolve(false));
++  });
++  const timeout = AbortSignal.timeout(30_000);
++  const waiting = AbortSignal.any([timeout, cancellation.signal]);
++  const stopWaiting = () => scheduler.kill('SIGTERM');
++  waiting.addEventListener('abort', stopWaiting, {once:true});
++  if (waiting.aborted) stopWaiting();
++  const ready = await admission;
++  waiting.removeEventListener('abort', stopWaiting);
++  if (!ready) {
++    const code = await exited;
++    if (cancellation.signal.aborted) return unavailable('运行已取消', false);
++    if (timeout.aborted) return unavailable('等待共享模型槽超时');
++    if (code === 78) return unavailable('共享模型账号正在冷却或有恢复探针运行');
++    return unavailable('原模型账号调度器启动失败', false);
++  }
++  try {
++    await runUiScenario({
++      name:'workbench-live-model', observeSettings:false, captureFailurePage:false,
++      signal:cancellation.signal,
++      redact(text) {
++        for (const value of [process.env[variable], endpoint, model.model, model.provider]) {
++          text = text.replaceAll(value, '[已遮盖]');
++        }
++        return text;
++      },
++      async prepare() {
++        await writeFile(settingsPath, JSON.stringify({
++          'llm-pi-ai':{providers:{[model.provider]:{
++            apiKeyEnv:variable, api:'openai-responses', baseURL:endpoint,
++            timeoutMs:35_000, streamIdleTimeoutMs:20_000,
++            models:[{id:model.model, name:model.model, contextWindow:1_000_000, maxTokens:1_200, reasoningEfforts:{off:null,high:'high'}}],
++          }}},
++          'agent-default-model':{...model,reasoningEffort:'off'},
++        }), {flag:'wx',mode:0o600});
++      },
++      verify,
++    });
++  } finally {
++    scheduler.stdin.end(process.exitCode === 0 ? 'passed\n' : 'failed\n');
++    const schedulerExit = await exited;
++    if (existsSync(settingsPath)) await unlink(settingsPath);
++    if (schedulerExit !== 0 && process.exitCode === 0) {
++      process.exitCode = 1;
++      throw Error('模型账号调度器未正常释放');
++    }
++  }
++}
++
++async function verify({task, result, rpc, openSocket}) {
++  const workspace = join(task,'workspace');
++  const file = 'fixture.ts', path = join(workspace,file);
++  const text = 'const birds = 41;\nexport const total = birds + 1;\n';
++  await mkdir(workspace);
++  await writeFile(path,text,{flag:'wx'});
++  const created = await rpc('session/create',{request:{cwd:workspace,agentPreset:'super-code'}});
++  const sessionId = created.sessionId || created.id;
++  assert(sessionId,'正式宿主未创建测试会话');
++  const workbench = method => 'superCodeWorkbench/'+method;
++  let modelReady = false;
++  for (let attempt=0; attempt<30; attempt++) {
++    const available = await rpc(workbench('models'),{sessionId});
++    modelReady = available.some(option => option.provider === model.provider && option.model === model.model);
++    if (modelReady) break;
++    await delay(200, undefined, {signal:cancellation.signal});
++  }
++  assert(modelReady,'正式宿主未登记测试使用的模型');
++  await rpc('session/selectModel',{request:{sessionId,...model}});
++
++  result.modelUsage = {scope:'tested-model', requestsByProvider:null, tokens:null, reason:'工作台 RPC 收据只包含应用层响应'};
++  result.modelOperations = [];
++  const stream = async (method, content) => {
++    cancellation.signal.throwIfAborted();
++    const operation = {method, status:'sent'};
++    result.modelOperations.push(operation);
++    const signal = AbortSignal.any([cancellation.signal,AbortSignal.timeout(45_000)]);
++    const events = await new Promise((resolve,reject) => {
++      const socket = openSocket('/api/remote.mux');
++      const streamId = randomUUID(), items = [];
++      let settled = false;
++      function finish(error) {
++        if (settled) return;
++        settled = true;
++        signal.removeEventListener('abort', abort);
++        socket.close();
++        if (error) reject(error);
++        else resolve(items);
++      }
++      const abort = () => finish(signal.reason);
++      signal.addEventListener('abort',abort,{once:true});
++      socket.addEventListener('open', () => socket.send(JSON.stringify({
++        type:'open',streamId,endpoint:workbench(method),payload:{args:{sessionId,content:JSON.stringify(content)}},
++      })));
++      socket.addEventListener('message', ({data}) => {
++        try {
++          const frame = JSON.parse(data);
++          if (frame.streamId !== streamId) return;
++          if (frame.type === 'item') items.push(frame.value);
++          if (frame.type === 'end') finish();
++          if (frame.type === 'error') finish(new Error('正式宿主返回模型流错误'));
++        } catch {
++          finish(new Error('正式宿主返回无效模型流消息'));
++        }
++      });
++      socket.addEventListener('error', () => finish(new Error('工作台模型流连接失败')));
++      socket.addEventListener('close', () => finish(new Error('工作台模型流提前关闭')));
++      if (signal.aborted) abort();
++    });
++    operation.status = 'completed';
++    return events;
++  };
++
++  const selected = 'birds + 1', from = text.indexOf(selected);
++  const selection = {file,text,from,to:from+selected.length,history:[],model};
++  const [answer] = await stream('assist',{...selection,mode:'ask',instruction:'仅回答选中表达式的数值，不要附加解释。'});
++  assert(answer?.kind === 'ask' && /\b42\b/.test(answer.text),'真实模型未返回选区的数值 42');
++  result.externalModelCalls++;
++  result.checks.push('真实模型回答选中表达式为 42');
++
++  const [edit] = await stream('assist',{...selection,mode:'edit',instruction:'把选中表达式里的 1 换成 2，保留变量名。仅返回替换表达式。'});
++  assert(edit?.kind === 'edit' && /^birds\s*\+\s*2$/.test(edit.replacement),'真实模型未返回预期替换表达式');
++  assert.equal(await readFile(path,'utf8'),text);
++  const before = await rpc(workbench('read'),{sessionId,path:file});
++  const edited = text.slice(0,from)+edit.replacement+text.slice(from+selected.length);
++  await rpc(workbench('save'),{sessionId,content:JSON.stringify({path:file,version:before.version,text:edited})});
++  assert.equal(await readFile(path,'utf8'),edited);
++  result.externalModelCalls++;
++  result.checks.push('生成修改时内容保持原样，显式保存只改变选区');
++
++  const reading = await stream('reading',{kind:'explain',goal:'解释 total 的计算，引用 fixture.ts 第二行。',locale:'zh',file,buffers:[]});
++  const section = reading.find(event => event.kind === 'section')?.section;
++  assert(reading.at(-1)?.kind === 'done' && section?.text,'阅读解释没有完整结束');
++  assert(section.refs.some(ref => ref.file === file && ref.fromLine <= 2 && ref.toLine >= 2 && ref.quote.includes('export const total')),'阅读解释未引用实际文件第二行');
++  result.externalModelCalls++;
++  result.checks.push('阅读解释返回实际文件第二行的引用');
++}
++
++try { await run(); } finally { clearInterval(watch); }
+diff --git a/drivers/workbench-live-model-account.py b/drivers/workbench-live-model-account.py
+new file mode 100644
+--- /dev/null
++++ b/drivers/workbench-live-model-account.py
+@@ -0,0 +1,28 @@
++"""Hold the same account and model slot used by the original model test."""
++
++import signal
++import sys
++from pathlib import Path
++
++
++def interrupt(_signal, _frame):
++    raise KeyboardInterrupt
++
++
++signal.signal(signal.SIGTERM, interrupt)
++project, candidate = sys.argv[1:]
++project = Path(project)
++sys.path.insert(0, str(project / "dsh-super-code/.development/v0.3.0"))
++from eval_scheduler import AccountUnavailable, account_admission, model_slot
++
++locks = project / "dsh-super-code/.development/tasks/stop-and-rerun-20261017/model-slots"
++try:
++    with model_slot(locks, {"kind": "unified-workbench-acceptance", "candidate": candidate}):
++        with account_admission(locks):
++            print("admitted", flush=True)
++            if sys.stdin.readline().strip() != "passed":
++                raise SystemExit(1)
++except AccountUnavailable:
++    raise SystemExit(78) from None
++except KeyboardInterrupt:
++    raise SystemExit(1) from None

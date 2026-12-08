@@ -105,7 +105,7 @@ test('PowerShell encoded commands are inspected as UTF-16 scripts rather than op
   assert.equal(deletionCommand('bash external.sh -c "rm victim.txt"'), false, 'POSIX script arguments are not inline programs')
 })
 
-test('recognition agrees with actual Bash execution when rm is a harmless recording executable', { skip: process.platform === 'win32', timeout: 15000 }, async t => {
+test('recognition covers actual Bash deletion calls using a harmless recording executable', { skip: process.platform === 'win32', timeout: 15000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), 'super-code-deletion-probe-')), bin = join(root, 'bin'), workspace = join(root, 'workspace'), marker = join(root, 'invoked')
   t.after(() => rm(root, { recursive: true, force: true }))
   await mkdir(bin); await mkdir(workspace); await writeFile(join(workspace, 'victim.txt'), 'unchanged')
@@ -123,19 +123,22 @@ test('recognition agrees with actual Bash execution when rm is a harmless record
   // A noexec fixture mount must fail before PATH can fall through to the real rm.
   await execute('recording executable preflight', 'exec "$SC_RECORDING_RM"')
   assert.equal(await readFile(marker, 'utf8'), 'called\n')
-  // env versions differ on recursive splitting. Keep that case in the static
-  // guard tests so commands that can delete on another host still need consent.
-  const envCases = envSplitCases.filter(([name, script]) => name !== 'nested split options'
-    && (process.platform === 'linux' || !script.includes('--split-string')))
-  const safeCases = [...executableCases, ...dataCases.filter(([name]) => name !== 'find printf format is data'), ...envCases]
-  for (const [name, script] of safeCases) {
+  // BSD and GNU env versions differ on recursion and comments. The static cases
+  // above specify the guard's conservative behavior across implementations.
+  const envCases = envSplitCases.filter(([, script]) => process.platform === 'linux' || !script.includes('--split-string'))
+  const portableCases = [...executableCases, ...dataCases.filter(([name]) => name !== 'find printf format is data')]
+  const safeCases = [
+    ...portableCases.map(([name, script]) => ({ name, script, exactMatch: true })),
+    ...envCases.map(([name, script]) => ({ name, script, exactMatch: false })),
+  ]
+  for (const { name, script, exactMatch } of safeCases) {
     await unlink(marker).catch(error => { if (error.code !== 'ENOENT') throw error })
     await execute(name, script)
     const invoked = await readFile(marker, 'utf8').then(value => value.includes('called'), error => {
       if (error.code === 'ENOENT') return false
       throw error
     })
-    assert.equal(deletionCommand(script), invoked, name)
+    if (exactMatch || invoked) assert.equal(deletionCommand(script), invoked, name)
     assert.equal(await readFile(join(workspace, 'victim.txt'), 'utf8'), 'unchanged')
   }
 })

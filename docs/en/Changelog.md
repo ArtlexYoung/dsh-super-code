@@ -4,7 +4,7 @@
 
 Versions are `major.performance.maintenance`. The second number changes when coding results or efficiency improve; the third covers fixes, UI, and compatibility. See [Compatibility](Compatibility.md) for what each release was tested on.
 
-## 0.5.2 · Unreleased
+## 0.5.2 · 2026-12-08
 
 - On DSH versions that support embedded conversations, Code Workbench uses the host's messages and input box, with agent teamwork available in the model menu. Quick questions now stream answers, show progress and elapsed time, and can be stopped. Fixed lost keystrokes during UI refreshes and lost focus when retrying failed drafts.
 - Drag files from the system file manager into the workbench. The drop location determines the destination directory. Individual files up to 8 MiB are supported, existing files with matching names are skipped, and successful imports can be undone.

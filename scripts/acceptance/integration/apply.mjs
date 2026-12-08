@@ -13,9 +13,10 @@ const manifests = {
   'single-linux-skill': 'Single-linux-skill-manifest.json',
   'batch-session': 'Batch-session-manifest.json',
   throughput: 'Throughput-manifest.json',
+  'reuse-scope': 'Reuse-scope-manifest.json',
 };
 if (!values.root || !Object.hasOwn(manifests, values.bundle)) {
-  throw new Error('Specify --root and --bundle acceptance|skill|single-linux|single-linux-skill|batch-session|throughput; --apply is optional');
+  throw new Error('Specify --root and --bundle acceptance|skill|single-linux|single-linux-skill|batch-session|throughput|reuse-scope; --apply is optional');
 }
 const directory = fileURLToPath(new URL('.', import.meta.url)), root = resolve(values.root);
 const manifest = JSON.parse(await readFile(join(directory, manifests[values.bundle]), 'utf8'));

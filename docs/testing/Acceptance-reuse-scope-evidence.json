@@ -1,0 +1,127 @@
+{
+  "passed": true,
+  "freshCases": 6,
+  "inheritedCases": 2,
+  "freshAssertions": 120,
+  "freshExits": 24,
+  "savedRepeatSeconds": 74.83855529199354,
+  "fourRequestSeconds": 232.427182540996,
+  "caseEvidence": [
+    {
+      "request": 0,
+      "id": "linux-web-0.2.2-rc.4",
+      "evidenceSha256": "19e95477ac49933fee9446e80e2b800835e7696be416d1097d8e32c126e30fa5",
+      "checks": 20,
+      "exits": 4,
+      "inherited": false
+    },
+    {
+      "request": 0,
+      "id": "linux-web-0.2.2-rc.5",
+      "evidenceSha256": "25c008c14ef01fdbc20525ef7d8c2f53404310d138d5d984e4392a5682469645",
+      "checks": 20,
+      "exits": 4,
+      "inherited": false
+    },
+    {
+      "request": 1,
+      "id": "linux-web-0.2.2-rc.4",
+      "evidenceSha256": "9976f5404f2e35a739556b30088d48832ac832192679eea668adb4d4d63484e6",
+      "checks": 20,
+      "exits": 4,
+      "inherited": false
+    },
+    {
+      "request": 1,
+      "id": "linux-web-0.2.2-rc.5",
+      "evidenceSha256": "b8e7b7cc4818f352f5f50668679e3b5f6b507056fc62d7ca261c2ebc025147bc",
+      "checks": 20,
+      "exits": 4,
+      "inherited": false
+    },
+    {
+      "request": 2,
+      "id": "linux-web-0.2.2-rc.4",
+      "evidenceSha256": "77023f6ea12a8a598e10dca9d9ec1201d5d0a40dbbd3140b5d64f5a085f7d7ed",
+      "checks": 20,
+      "exits": 4,
+      "inherited": false
+    },
+    {
+      "request": 2,
+      "id": "linux-web-0.2.2-rc.5",
+      "evidenceSha256": "cf2827c940d161a0f20f860dce98c506346f35778cead58997d1870579aa9e6a",
+      "checks": 20,
+      "exits": 4,
+      "inherited": false
+    },
+    {
+      "request": 3,
+      "id": "linux-web-0.2.2-rc.4",
+      "evidenceSha256": "77023f6ea12a8a598e10dca9d9ec1201d5d0a40dbbd3140b5d64f5a085f7d7ed",
+      "checks": 20,
+      "exits": 4,
+      "inherited": true
+    },
+    {
+      "request": 3,
+      "id": "linux-web-0.2.2-rc.5",
+      "evidenceSha256": "cf2827c940d161a0f20f860dce98c506346f35778cead58997d1870579aa9e6a",
+      "checks": 20,
+      "exits": 4,
+      "inherited": true
+    }
+  ],
+  "reports": [
+    {
+      "name": "before-baseline",
+      "sha256": "3f2fe0d1a82ad2caf90f4d822db8b483b4d72687a7ea2745893eb0a72e1c90e0",
+      "wallSeconds": 80.04885416699108,
+      "inherited": 0
+    },
+    {
+      "name": "before-foreign-jobs",
+      "sha256": "e7bb7c56b717dd0a3f53bf2876930ebcd01f6022f729e2ce1a3c7bec3c4011f9",
+      "wallSeconds": 76.81849233299727,
+      "inherited": 0
+    },
+    {
+      "name": "after-baseline",
+      "sha256": "b54f2da871084074b7324bc26a45553040542e088761cc88a7ce8a75ef237148",
+      "wallSeconds": 73.57989900000393,
+      "inherited": 0
+    },
+    {
+      "name": "after-foreign-jobs",
+      "sha256": "2d312161a543b2a21840cd715c3e3fb5f72967ab59d5cddc2d708916da46b2bd",
+      "wallSeconds": 1.9799370410037227,
+      "inherited": 2
+    }
+  ],
+  "testLogSha256": "329d9ee48a575bf2714c0c72fd2e0754096a78b767f32a1799d5c63565bc5913",
+  "patchSha256": "fe6381dc8a33a480c6167ae17c8c92da169f912bb0cca3e6cce9494a3b7c40dc",
+  "scope": "Acceptance-runner verification; not full product release acceptance",
+  "candidateVersion": "0.5.1",
+  "candidateSha256": "c6fc8699f9d798be9debeea6f660369395423c100de183722f3de215a4eb076a",
+  "resources": {
+    "linuxJobs": 2,
+    "cpu": 2,
+    "memoryGiB": 16,
+    "startup": 2
+  },
+  "targetedTests": 18,
+  "syntaxFiles": 5,
+  "repeat": {
+    "code": 0,
+    "wallSeconds": 2.0888837090169545,
+    "files": 7,
+    "unchanged": true
+  },
+  "code": {
+    "before": 909,
+    "after": 921,
+    "warningsBefore": 8,
+    "warningsAfter": 8
+  },
+  "patchFiles": 4
+}

@@ -6,6 +6,8 @@
 
 第二轮优化使用 `throughput` 增量，必须在 `batch-session` 之后应用：`node scripts/acceptance/integration/apply.mjs --bundle throughput --root /实际的/acceptance`。核对后加 `--apply`。它包含保存结果核对、Unix 逐用例取锁、依赖与等待记录，以及启动和睡眠计时；实测范围见 [吞吐优化说明](../../../docs/testing/Acceptance-throughput.md)。
 
+后续 `reuse-scope` 增量在 `throughput` 之后应用：`node scripts/acceptance/integration/apply.mjs --bundle reuse-scope --root /实际的/acceptance`。它按当前平台计算已登记生命周期用例的环境身份，减少其他平台配置变化引起的重复验收；未知输入和原证据校验继续保留。实测与使用方式见[按平台复用验收结果](../../../docs/testing/Acceptance-reuse-scope.md)。
+
 ```sh
 node scripts/acceptance/integration/apply.mjs --bundle acceptance --root /外层/source/compatibility_package/dsh-super-code/acceptance
 node scripts/acceptance/integration/apply.mjs --bundle skill --root /技能目录/dsh-super-code-test

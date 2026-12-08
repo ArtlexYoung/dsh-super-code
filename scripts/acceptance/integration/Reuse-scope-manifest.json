@@ -1,0 +1,33 @@
+{
+  "description": "Platform-scoped lifecycle evidence reuse; apply after throughput",
+  "files": [
+    {
+      "path": "environment-identity.test.mjs",
+      "before": null,
+      "after": "7d9ee3bc20c8849e3bfbc9c7271aa5dc99d678c39b0f5a788c4b270c8563adc4",
+      "beforeLines": 0,
+      "afterLines": 52
+    },
+    {
+      "path": "run.mjs",
+      "before": "a76a9c2bca2e8e386fe8a37510d19b8ceb6a70b640ec9afd70e394b717de8870",
+      "after": "a986e44c46926f1130a44c6976cb950b64e03674d2f0a4e5c11f8c2f10f1bfbc",
+      "beforeLines": 734,
+      "afterLines": 734
+    },
+    {
+      "path": "unified.test.mjs",
+      "before": "eee3c5c0be7b46c93173b5b33880fe9314530670ec1c8a7172291ea2375e61b3",
+      "after": "f7053a37735300a77fdb3c1e8f888883ab93bfb123255a5b088bf8719e6752c1",
+      "beforeLines": 1153,
+      "afterLines": 1200
+    },
+    {
+      "path": "workflow.mjs",
+      "before": "cfd3cc4afcd34f19d949257276627f4a22bca3234bcac04ad0022a7d8b005f0d",
+      "after": "69928f7e62444487e788e86d8159daab31bfa9a1fe9e2e93f46287803b009af0",
+      "beforeLines": 193,
+      "afterLines": 207
+    }
+  ]
+}

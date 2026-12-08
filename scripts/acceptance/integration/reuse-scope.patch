@@ -1,0 +1,142 @@
+diff --git a/environment-identity.test.mjs b/environment-identity.test.mjs
+new file mode 100644
+--- /dev/null
++++ b/environment-identity.test.mjs
+@@ -0,0 +1,52 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {caseEnvironment} from './workflow.mjs';
++
++const platforms = ['linux', 'darwin', 'win32'];
++const drivers = {linux:'drivers/web-unix.mjs',darwin:'drivers/desktop-macos.mjs',win32:'drivers/desktop-windows.mjs'};
++function fixture() {
++ return {
++  resources:{product:'/product',cache:'/cache',pnpm:'/pnpm',futureShared:{enabled:true},
++   linuxImage:'image',linuxTag:'tag',linuxHosts:'receipt',docker:'/docker',linuxJobs:4,darwinJobs:3,
++   windows:{system:'system',work:'work',node:'node',pnpm:'pnpm'},macos:{installation:'mac'},
++   webNodeOverrides:Object.fromEntries(platforms.map(platform=>[platform,{v1:platform+'-node'}])),
++   browsers:Object.fromEntries(platforms.map(platform=>[platform,platform+'-browser']))},
++  maps:Object.fromEntries(platforms.map(platform=>[platform,{v1:platform+'-host'}])),
++  windowsJobs:2,linuxJobs:2,darwinJobs:2,linuxStorage:'volume',node:'v24',
++ };
++}
++const jobKeys={linux:'linuxJobs',darwin:'darwinJobs',win32:'windowsJobs'};
++const resourceKeys={linux:['linuxImage','linuxTag','linuxHosts','docker'],darwin:['macos'],win32:['windows']};
++for(const platform of platforms){
++ test(platform+' lifecycle identity excludes foreign platform inputs and preserves its own inputs',()=>{
++  const row={execution:'lifecycle',platform,channel:'web',driver:drivers[platform]},context=fixture();
++  const unchanged=structuredClone(context),identity=caseEnvironment(row,context);
++  const foreign=structuredClone(context);
++  for(const other of platforms.filter(value=>value!==platform)){
++   foreign[jobKeys[other]]=1;foreign.maps[other].v1='changed';
++   for(const key of resourceKeys[other])foreign.resources[key]='changed';
++   foreign.resources.webNodeOverrides[other].v1='changed';foreign.resources.browsers[other]='changed';
++  }
++  if(platform!=='linux')foreign.linuxStorage='bind';
++  assert.deepEqual(caseEnvironment(row,foreign),identity);
++  const changes=[
++   value=>{value[jobKeys[platform]]=1;},
++   value=>{value.maps[platform].v1='changed';},
++   value=>{value.resources.webNodeOverrides[platform].v1='changed';},
++   value=>{value.resources.browsers[platform]='changed';},
++   value=>{value.resources.futureShared.enabled=false;},
++   value=>{value.resources.futureNew='changed';},
++   value=>{value.node='changed';},
++   ...resourceKeys[platform].map(key=>value=>{value.resources[key]='changed';}),
++  ];
++  if(platform==='linux')changes.push(value=>{value.linuxStorage='bind';});
++  for(const change of changes){const current=structuredClone(context);change(current);assert.notDeepEqual(caseEnvironment(row,current),identity);}
++  assert.deepEqual(context,unchanged,'Identity calculation must not rewrite shared resources');
++ });
++}
++test('unknown drivers, platforms and other execution types keep the full environment',()=>{
++ const context=fixture(),row={execution:'lifecycle',platform:'linux',driver:'drivers/web-unix.mjs'};
++ for(const changed of [{driver:'drivers/new.mjs'},{platform:'unknown'},{group:'performance'},{execution:'performance'},{execution:'remote'},{execution:'checks'}]){
++  assert.equal(caseEnvironment({...row,...changed},context),context);
++ }
++});
+diff --git a/run.mjs b/run.mjs
+--- a/run.mjs
++++ b/run.mjs
+@@ -13 +13 @@
+-import {executionFiles,caseBudget,createWorkflowExecution,dependencyOrder,expandSessionSelection} from './workflow.mjs';
++import {executionFiles,caseBudget,caseEnvironment,createWorkflowExecution,dependencyOrder,expandSessionSelection} from './workflow.mjs';
+@@ -439 +439 @@
+- const inputs={...(row.execution==='performance'?{performanceInputs}:{}),...(row.execution==='checks'?{sourceEvidence,...(row.browserRequirements?{browserEvidence}:{}),...(row.upstreamRequirements?{upstreamEvidence}:{}),...(row.componentsRequirements?{componentsEvidence}:{}),...(row.queueRequirements?{queueEvidence}:{})}:{}),...((row.group==='settings'||row.browser)?{browser:browserInputs[row.platform]}:{}),...(row.platform==='win32'&&windowsDesktopReleases[row.version]?{desktopExecutable:windowsDesktopReleases[row.version]}:{}),...(row.platform==='darwin'&&macDesktopReleases[row.version]?{desktopRelease:macDesktopReleases[row.version]}:{}),...(row.platform==='win32'||row.channel==='next'?{windowsExecution}:{}),...(row.platform==='linux'&&row.execution==='lifecycle'&&linuxHostLayer?{linuxHostLayer:{image:linuxHostLayer.image,volume:linuxHostLayer.volume,volumeIdentity:linuxHostLayer.volumeIdentity,host:linuxHostLayer.hosts[row.version]}}:{}),budget:caseBudget(row,budget),candidate:identity.sha256,version:candidateVersion,definition,files,environment:row.execution==='mobile'?mobileIdentity[row.channel??'go-ssh']:row.execution==='remote'?{resources,maps,remoteIdentity,node:process.version}:{resources,maps,windowsJobs,linuxJobs,darwinJobs,linuxStorage,node:process.version}};
++ const inputs={...(row.execution==='performance'?{performanceInputs}:{}),...(row.execution==='checks'?{sourceEvidence,...(row.browserRequirements?{browserEvidence}:{}),...(row.upstreamRequirements?{upstreamEvidence}:{}),...(row.componentsRequirements?{componentsEvidence}:{}),...(row.queueRequirements?{queueEvidence}:{})}:{}),...((row.group==='settings'||row.browser)?{browser:browserInputs[row.platform]}:{}),...(row.platform==='win32'&&windowsDesktopReleases[row.version]?{desktopExecutable:windowsDesktopReleases[row.version]}:{}),...(row.platform==='darwin'&&macDesktopReleases[row.version]?{desktopRelease:macDesktopReleases[row.version]}:{}),...(row.platform==='win32'||row.channel==='next'?{windowsExecution}:{}),...(row.platform==='linux'&&row.execution==='lifecycle'&&linuxHostLayer?{linuxHostLayer:{image:linuxHostLayer.image,volume:linuxHostLayer.volume,volumeIdentity:linuxHostLayer.volumeIdentity,host:linuxHostLayer.hosts[row.version]}}:{}),budget:caseBudget(row,budget),candidate:identity.sha256,version:candidateVersion,definition,files,environment:row.execution==='mobile'?mobileIdentity[row.channel??'go-ssh']:row.execution==='remote'?{resources,maps,remoteIdentity,node:process.version}:caseEnvironment(row,{resources,maps,windowsJobs,linuxJobs,darwinJobs,linuxStorage,node:process.version})};
+diff --git a/unified.test.mjs b/unified.test.mjs
+--- a/unified.test.mjs
++++ b/unified.test.mjs
+@@ -313,0 +314,42 @@
++test('lifecycle reuse ignores foreign platform configuration but retains current jobs and shared budget',{skip:process.platform!=='darwin'},async()=>{
++ const f=fixture();try{
++  f.suite.cases=[{...f.suite.cases[0],driver:'drivers/web-unix.mjs'}];
++  writeFileSync(join(f.root,'Suite.json'),JSON.stringify(f.suite));
++  cpSync(join(f.root,'drivers/probe.mjs'),join(f.root,'drivers/web-unix.mjs'));
++  const options=['--only=life','--darwin-jobs=1','--linux-jobs=1','--windows-jobs=1','--cpu-jobs=2','--memory-gib=16'];
++  assert.equal((await f.launch('run',...options)).code,0);
++  const original=read(join(f.output,'Report.json')),receipt=original.cases[0],bytes=readFileSync(receipt.evidence);
++  const resourcePath=join(f.root,'Resources.json'),resources=read(resourcePath);
++  Object.assign(resources,{windows:{root:'foreign-windows'},linuxImage:'foreign-image',linuxTag:'foreign-tag',linuxHosts:'foreign-receipt',linuxJobs:8,
++   webNodeOverrides:{linux:{'0.0.0-test':'foreign-node'}},browsers:{linux:'foreign-browser'}});
++  writeFileSync(resourcePath,JSON.stringify(resources));
++  writeFileSync(join(f.root,'Linux-hosts.json'),JSON.stringify({'0.0.0-test':'foreign-linux-host'}));
++  writeFileSync(join(f.root,'Windows-hosts.json'),JSON.stringify({'0.0.0-test':'foreign-windows-host'}));
++  const changed=join(f.directory,'foreign');
++  const foreignOptions=['--only=life','--darwin-jobs=1','--linux-jobs=2','--windows-jobs=2','--linux-storage=bind','--cpu-jobs=2','--memory-gib=16'];
++  const result=await f.launch('run',...foreignOptions,'--output='+changed,'--inherit-from='+f.output);
++  assert.equal(result.code,0,result.stderr);
++  assert.equal(f.calls().length,1,'Unrelated platform settings must not dispatch the host again');
++  const report=read(join(changed,'Report.json'));
++  assert.notEqual(report.fingerprint,original.fingerprint);
++  assert.equal(report.cases[0].caseFingerprint,receipt.caseFingerprint);
++  assert.equal(report.cases[0].inheritedFrom,f.output);
++  assert.equal(report.cases[0].evidence,receipt.evidence);
++  assert.equal(report.cases[0].evidenceSha256,receipt.evidenceSha256);
++  assert(bytes.equals(readFileSync(receipt.evidence)));
++  assert.equal((await f.launch('run',...foreignOptions,'--output='+changed)).code,0);
++  assert.equal(f.calls().length,1);
++  for(const [name,override] of [['own-jobs','--darwin-jobs=2'],['budget','--startup-jobs=3']]){
++   const next=join(f.directory,name);
++   const current=await f.launch('run',override,...foreignOptions,'--output='+next,'--inherit-from='+changed);
++   assert.equal(current.code,0,current.stderr);
++   assert(!read(join(next,'Report.json')).cases[0].inheritedFrom);
++  }
++  assert.equal(f.calls().length,3);
++  resources.futureSharedSetting='changed';writeFileSync(resourcePath,JSON.stringify(resources));
++  const unknown=join(f.directory,'unknown-resource');
++  assert.equal((await f.launch('run',...foreignOptions,'--output='+unknown,'--inherit-from='+changed)).code,0);
++  assert.equal(f.calls().length,4,'Unknown resources must remain part of the identity');
++ }finally{f.dispose()}
++});
++
+@@ -327,2 +369,5 @@
+-for(const defect of ['receipt-fingerprint','receipt-result','candidate','unfinished-source','active-source','missing-finish'])test('inheritance rejects inconsistent '+defect+' before dispatch',async()=>{
+- const f=fixture();try{
++for(const defect of ['receipt-fingerprint','receipt-result','candidate','unfinished-source','active-source','missing-finish','evidence-bytes'])test('inheritance rejects inconsistent '+defect+' before dispatch',async()=>{
++ const f=fixture();try{
++  f.suite.cases=[{...f.suite.cases[0],driver:'drivers/web-unix.mjs'}];
++  writeFileSync(join(f.root,'Suite.json'),JSON.stringify(f.suite));
++  cpSync(join(f.root,'drivers/probe.mjs'),join(f.root,'drivers/web-unix.mjs'));
+@@ -337,0 +383 @@
++   'evidence-bytes':/Inherited evidence changed/,
+@@ -344,0 +391 @@
++  if(defect==='evidence-bytes')writeFileSync(receipt.evidence,'changed evidence');
+diff --git a/workflow.mjs b/workflow.mjs
+--- a/workflow.mjs
++++ b/workflow.mjs
+@@ -178,0 +179,14 @@
++// Only known lifecycle drivers have audited platform boundaries. Unknown fields stay shared.
++export function caseEnvironment(row, context) {
++  if (row.execution !== 'lifecycle' || row.group === 'performance' || !['linux', 'darwin', 'win32'].includes(row.platform)) return context;
++  if (!lifecycleDrivers.has(row.driver) && !uiDependencies.has(row.driver)) return context;
++  const {resources, maps, windowsJobs, linuxJobs, darwinJobs, linuxStorage, ...shared} = context;
++  const {windows, macos, linuxImage, linuxTag, linuxHosts, docker, linuxJobs: configuredLinuxJobs,
++    darwinJobs: configuredDarwinJobs, webNodeOverrides, browsers, ...common} = resources;
++  const platformResources = {linux: {linuxImage, linuxTag, linuxHosts, docker}, darwin: {macos}, win32: {windows}};
++  return {...shared, resources: {...common, ...platformResources[row.platform],
++    webNodeOverrides: {[row.platform]: webNodeOverrides?.[row.platform]}, browsers: {[row.platform]: browsers?.[row.platform]}},
++    maps: {[row.platform]: maps[row.platform]}, jobs: {linux: linuxJobs, darwin: darwinJobs, win32: windowsJobs}[row.platform],
++    ...(row.platform === 'linux' ? {linuxStorage} : {})};
++}
++

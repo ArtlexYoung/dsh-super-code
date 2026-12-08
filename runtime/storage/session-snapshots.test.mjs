@@ -1,14 +1,31 @@
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
-import { appendFile, lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { constants } from 'node:fs'
+import { appendFile, copyFile, lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { archiveRuntimeSessions, copySessionSnapshot, createRuntimeHome } from './session-snapshots.mjs'
 
-test('cumulative snapshots keep original bytes and independent write semantics', async () => {
+async function supportsNativeClones(base, t) {
+  // On macOS the snapshot implementation can also use the system clonefile API.
+  if (process.platform === 'darwin') return true
+  const source = join(base, 'clone-probe-source')
+  await writeFile(source, 'clone probe')
+  try {
+    await copyFile(source, join(base, 'clone-probe-target'), constants.COPYFILE_FICLONE_FORCE)
+    return true
+  } catch (error) {
+    if (!['ENOSYS', 'ENOTSUP', 'EOPNOTSUPP'].includes(error.code)) throw error
+    t.skip('temporary filesystem does not support native file cloning')
+    return false
+  }
+}
+
+test('cumulative snapshots keep original bytes and independent write semantics', async t => {
   const base = await mkdtemp(join(tmpdir(), 'dsh-native-snapshot-'))
   try {
+    if (!await supportsNativeClones(base, t)) return
     const source = join(base, 'source.zstd'), old = join(base, 'old.zstd'), latest = join(base, 'latest.zstd')
     const original = randomBytes(300000), added = randomBytes(10000)
     await writeFile(source, original)
@@ -26,9 +43,10 @@ test('cumulative snapshots keep original bytes and independent write semantics',
   } finally { await rm(base, { recursive: true, force: true }) }
 })
 
-test('same-task recovery, changed sessions and cross-task isolation retain receipt semantics', async () => {
+test('same-task recovery, changed sessions and cross-task isolation retain receipt semantics', async t => {
   const base = await mkdtemp(join(tmpdir(), 'dsh-native-homes-'))
   try {
+    if (!await supportsNativeClones(base, t)) return
     const run = join(base, 'task-a/attempt-1')
     await mkdir(run, { recursive: true })
     const home = await createRuntimeHome(join(base, 'task-a/runtime-homes'), run)

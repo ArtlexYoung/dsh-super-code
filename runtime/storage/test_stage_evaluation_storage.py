@@ -64,6 +64,7 @@ class StagingTests(unittest.TestCase):
         (root / 'driver/runtime-storage.mjs').write_text('export const oldTemplate = true\n')
         (root / 'accounting.py').write_text(ACCOUNTING)
 
+    @unittest.skipUnless(sys.platform == 'darwin', 'requires macOS native file cloning')
     def test_new_template_covers_archive_and_final_collection(self):
         with tempfile.TemporaryDirectory(prefix='dsh-storage-staging-') as name:
             root = Path(name).resolve()
@@ -108,6 +109,7 @@ class StagingTests(unittest.TestCase):
                 MODULE.stage(root)
             self.assertFalse((root / 'storage-before-clone-policy').exists())
 
+    @unittest.skipUnless(sys.platform == 'darwin', 'requires macOS native file cloning')
     def test_workspace_handoff_keeps_identity_and_independent_git_evidence(self):
         with tempfile.TemporaryDirectory(prefix='dsh-workspace-staging-') as name:
             root = Path(name).resolve()

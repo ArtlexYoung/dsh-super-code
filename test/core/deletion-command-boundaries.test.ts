@@ -123,8 +123,10 @@ test('recognition agrees with actual Bash execution when rm is a harmless record
   // A noexec fixture mount must fail before PATH can fall through to the real rm.
   await execute('recording executable preflight', 'exec "$SC_RECORDING_RM"')
   assert.equal(await readFile(marker, 'utf8'), 'called\n')
-  // macOS env supports -S; GNU long options are covered by the Linux process probe.
-  const envCases = envSplitCases.filter(([, script]) => process.platform === 'linux' || !script.includes('--split-string'))
+  // env versions differ on recursive splitting. Keep that case in the static
+  // guard tests so commands that can delete on another host still need consent.
+  const envCases = envSplitCases.filter(([name, script]) => name !== 'nested split options'
+    && (process.platform === 'linux' || !script.includes('--split-string')))
   const safeCases = [...executableCases, ...dataCases.filter(([name]) => name !== 'find printf format is data'), ...envCases]
   for (const [name, script] of safeCases) {
     await unlink(marker).catch(error => { if (error.code !== 'ENOENT') throw error })

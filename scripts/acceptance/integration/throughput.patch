@@ -1,0 +1,613 @@
+diff --git a/README.md b/README.md
+--- a/README.md
++++ b/README.md
+@@ -70 +70,5 @@
+-重叠模式仍用于诊断：12 月 8 日真实试验中的 Web 通过，但 rc.5 原生桌面的正常退出断言失败，尚不能作为日常默认模式。失败记录保留，不能用强制结束进程代替通过。批次内复用 VM 不依赖此选项。
++macOS 和 Linux 也按可运行用例取得对应版本锁，不再为整组排队任务提前占住所有版本。一项依赖只约束需要它的用例，独立版本继续派发；原生桌面仍独占前台。`Host-schedule.ndjson` 记录逐项入队、等待原因、开始及完成，`Lanes.json` 保留用例与独立结果目录的映射。普通断言失败且清理已确认时，可以继续同版本的独立用例；清理未知时保留版本锁并阻断后续使用。
++
++`batch-status` 的 `windowsStartup` 显示虚拟机启动、SSH 就绪、来宾注册或失败阶段，以及当前阶段已等待多久；最终时间继续保存在 `Boot-timing.json`。新批次收尾后同时在批次与每条已执行请求上记录 `power.suspendedMs` 和 `performanceComparable`。暂停时长从 Sleep 算到完整 Wake，DarkWake 不视为交互测试恢复；发生睡眠的运行不能靠减去暂停时长就当作有效性能样本。
++
++12 月 8 日旧重叠试验中的 Desktop 正常退出失败保留。第二轮持续处理迟到欢迎窗口，并等待真实 Application 菜单后，rc.4 Web 与 rc.5 Desktop 完整重叠复验通过：Desktop 22 项断言、6 次原生 Exit 正常退出、保存及端口释放全部通过。该模式已验证这一组合可用，仍默认关闭，因为没有同条件证据证明桌面重叠稳定提速；批次内复用 VM 不依赖此选项。
+diff --git a/batch-client.mjs b/batch-client.mjs
+--- a/batch-client.mjs
++++ b/batch-client.mjs
+@@ -3 +3 @@
+-import {readFileSync} from 'node:fs';
++import {existsSync,readFileSync} from 'node:fs';
+@@ -26 +26,9 @@
+-  if (mode === 'batch-status') return JSON.parse(readFileSync(join(directory, 'Batch.json')));
++  if (mode === 'batch-status') {
++    const report=JSON.parse(readFileSync(join(directory,'Batch.json'))),progress=join(directory,'windows/Boot-progress.json');
++    if(existsSync(progress)){
++      report.windowsStartup=JSON.parse(readFileSync(progress));
++      if(!['ready','failed'].includes(report.windowsStartup.stage))
++        report.windowsStartup.waitingMs=Date.now()-Date.parse(report.windowsStartup.updatedAt);
++    }
++    return report;
++  }
+diff --git a/batch-owner.mjs b/batch-owner.mjs
+--- a/batch-owner.mjs
++++ b/batch-owner.mjs
+@@ -12 +12 @@
+-import {keepBatchAwake,batchPowerEvidence} from './batch-power.mjs';
++import {keepBatchAwake,batchPowerEvidence,scopePowerEvents} from './batch-power.mjs';
+@@ -108,0 +109,2 @@
++    if(report.power.available)for(const request of report.requests.filter(row=>row.startedAt&&row.finishedAt))
++      request.power=scopePowerEvents(report.power.events,request.startedAt,request.finishedAt);
+diff --git a/batch-owner.test.mjs b/batch-owner.test.mjs
+--- a/batch-owner.test.mjs
++++ b/batch-owner.test.mjs
+@@ -7 +7 @@
+-import {batchCall} from './batch-client.mjs';
++import {batchCall,batchCommand} from './batch-client.mjs';
+@@ -40,0 +41 @@
++    if(result.power.available)assert(result.requests.every(row=>row.power.available&&typeof row.power.suspendedMs==='number'));
+@@ -41,0 +43,13 @@
++});
++
++test('read-only batch status exposes current startup wait without changing the owner report',async()=>{
++ const directory=mkdtempSync(join(tmpdir(),'batch-progress-'));
++ try{
++  mkdirSync(join(directory,'windows'));const report=join(directory,'Batch.json');
++  writeFileSync(report,JSON.stringify({state:'accepting'}));
++  const before=readFileSync(report);
++  writeFileSync(join(directory,'windows/Boot-progress.json'),JSON.stringify({stage:'guest-registration',updatedAt:new Date(Date.now()-2000).toISOString()}));
++  const value=await batchCommand('batch-status',[],directory);
++  assert.equal(value.windowsStartup.stage,'guest-registration');assert(value.windowsStartup.waitingMs>=2000);
++  assert(readFileSync(report).equals(before));
++ }finally{rmSync(directory,{recursive:true});}
+diff --git a/batch-power.mjs b/batch-power.mjs
+--- a/batch-power.mjs
++++ b/batch-power.mjs
+@@ -18 +18 @@
+-  const start=Date.parse(startedAt),end=Date.parse(finishedAt),events=[];
++  const events=[];
+@@ -22,2 +22 @@
+-    const at=match[1]+'T'+match[2]+match[3]+':'+match[4],time=Date.parse(at);
+-    if(time<start||time>end)continue;
++    const at=match[1]+'T'+match[2]+match[3]+':'+match[4];
+@@ -26 +25,19 @@
+-  return {available:true,events,performanceComparable:!events.some(row=>row.kind==='Sleep'),
++  return scopePowerEvents(events,startedAt,finishedAt);
++}
++
++/** DarkWake does not resume interactive acceptance; count until the full Wake. */
++export function scopePowerEvents(events,startedAt,finishedAt){
++  const start=Date.parse(startedAt),end=Date.parse(finishedAt),intervals=[];
++  let asleep;
++  for(const event of events){
++    const time=Date.parse(event.at);if(time>end)break;
++    if(event.kind==='Sleep')asleep??=time;
++    if(event.kind!=='Wake')continue;
++    if(asleep!==undefined&&time>start)intervals.push({from:Math.max(start,asleep),to:time});
++    asleep=undefined;
++  }
++  if(asleep!==undefined)intervals.push({from:Math.max(start,asleep),to:end});
++  const inWindow=events.filter(event=>Date.parse(event.at)>=start&&Date.parse(event.at)<=end);
++  const suspendedMs=intervals.reduce((sum,row)=>sum+row.to-row.from,0);
++  return {available:true,events:inWindow,suspendedMs,intervals:intervals.map(row=>({startedAt:new Date(row.from).toISOString(),finishedAt:new Date(row.to).toISOString(),elapsedMs:row.to-row.from})),
++    performanceComparable:suspendedMs===0&&!inWindow.some(row=>row.kind==='Sleep'||row.kind==='Wake'),
+diff --git a/batch-power.test.mjs b/batch-power.test.mjs
+--- a/batch-power.test.mjs
++++ b/batch-power.test.mjs
+@@ -3 +3 @@
+-import {keepBatchAwake,parsePowerEvents} from './batch-power.mjs';
++import {keepBatchAwake,parsePowerEvents,scopePowerEvents} from './batch-power.mjs';
+@@ -15,0 +16 @@
++  assert.equal(result.suspendedMs,1270000); // No full Wake separates the earlier Sleep from this window.
+@@ -16,0 +18,15 @@
++});
++
++test('per-request sleep windows include sleep begun before dispatch and ignore partial wakes',()=>{
++  const events=[
++    {at:'2026-12-08T10:00:00Z',kind:'Sleep'},
++    {at:'2026-12-08T10:01:00Z',kind:'DarkWake'},
++    {at:'2026-12-08T10:05:00Z',kind:'Wake'},
++  ];
++  const interrupted=scopePowerEvents(events,'2026-12-08T10:02:00Z','2026-12-08T10:04:00Z');
++  assert.equal(interrupted.suspendedMs,120000);assert.equal(interrupted.performanceComparable,false);
++  assert.deepEqual(interrupted.events,[]);
++  const resumed=scopePowerEvents(events,'2026-12-08T10:04:00Z','2026-12-08T10:07:00Z');
++  assert.equal(resumed.suspendedMs,60000);assert.equal(resumed.performanceComparable,false);
++  const later=scopePowerEvents(events,'2026-12-08T10:06:00Z','2026-12-08T10:07:00Z');
++  assert.equal(later.suspendedMs,0);assert.equal(later.performanceComparable,true);
+diff --git a/desktop-directory.test.mjs b/desktop-directory.test.mjs
+--- a/desktop-directory.test.mjs
++++ b/desktop-directory.test.mjs
+@@ -5 +5,2 @@
+-import {quitDesktop,quitWindowsDesktop} from './drivers/desktop-quit.mjs';
++import {quitDesktop,quitWindowsDesktop,enterDesktop} from './drivers/desktop-quit.mjs';
++import {EventEmitter,once} from 'node:events';
+@@ -8,0 +10,16 @@
++test('Desktop onboarding remains observed when its window arrives after initial startup polling',async()=>{
++ const main=new EventEmitter();Object.assign(main,{url:()=> 'dsh-app://shell/index.html',bringToFront:async()=>{}});
++ const context=new EventEmitter();context.pages=()=>[main];
++ const connection=new EventEmitter();connection.contexts=()=>[context];
++ const result={errors:[]};
++ assert.equal(await enterDesktop(connection,result),main);
++ const welcome=new EventEmitter();let laterVisible=false,closed=false;
++ Object.assign(welcome,{url:()=> 'dsh-app://shell/welcome.html',setDefaultTimeout(){},
++  waitForEvent:event=>once(welcome,event),getByRole:()=>({click:async()=>{laterVisible=true;}}),
++  locator:()=>({isVisible:async()=>laterVisible,click:async()=>{closed=true;welcome.emit('close');}})});
++ context.emit('page',welcome);
++ await new Promise(resolve=>setImmediate(resolve));
++ assert(closed);assert.equal(result.desktopWelcome[0].closed,true);assert.deepEqual(result.errors,[]);
++ connection.emit('disconnected');
++});
++
+diff --git a/drivers/desktop-macos.mjs b/drivers/desktop-macos.mjs
+--- a/drivers/desktop-macos.mjs
++++ b/drivers/desktop-macos.mjs
+@@ -311 +311,2 @@
+- await page.locator('.sc-wb-file-list button').filter({hasText:'example.ts'}).first().click();
++ const {openWorkbenchFile,saveWorkbenchFile}=await import(pathToFileURL(join(root,'workbench-release.mjs')).href);
++ await openWorkbenchFile(page,'example.ts');
+@@ -313,3 +314,3 @@
+- await content.focus();await page.keyboard.press('Meta+a');await page.keyboard.insertText('export const saved = true;\n');await page.locator('[data-toolbar-action=save]').click();
+- await page.waitForFunction(()=>/^(已保存|Saved)/.test(document.querySelector('.sc-wb-status')?.textContent||''));
+- assert.equal(await readFile(join(task,'workspace','example.ts'),'utf8'),'export const saved = true;\n');
++ const edited='export const saved = true;\n';
++ await content.focus();await page.keyboard.press('Meta+a');await page.keyboard.insertText(edited);
++ result.workbenchSave={};await saveWorkbenchFile(page,join(task,'workspace','example.ts'),edited,result.workbenchSave);
+diff --git a/drivers/desktop-windows.mjs b/drivers/desktop-windows.mjs
+--- a/drivers/desktop-windows.mjs
++++ b/drivers/desktop-windows.mjs
+@@ -131,13 +131,6 @@
+-  // 官方新版在后端就绪后另建欢迎窗口；主工作台此时仍隐藏。
+-  // 通过宿主提供的“稍后配置”入口进入工作区，再做可见界面验收。
+-  let entered=false;for(let attempt=0;attempt<30;attempt++){
+-   const welcome=browser.contexts().flatMap(c=>c.pages()).find(p=>p.url().includes('welcome.html'));
+-   if(welcome){
+-    const later=welcome.locator('#skip-key');
+-    if(!await later.isVisible())await welcome.getByRole('button',{name:/^(Add API Key|添加 API Key|添加 API 密钥)$/}).click();
+-    await Promise.all([welcome.waitForEvent('close'),later.click()]);entered=true;break;
+-   }
+-   await new Promise(r=>setTimeout(r,100));
+-  }
+-  // 旧版没有独立欢迎页；实际可见界面仍由后面的原生截图断言核对。
+-  await page.bringToFront();
++  // The welcome window can arrive after the HTTP backend. Keep observing it
++  // until disconnect, and require the actual workbench before a lifecycle exit.
++  const {enterDesktop}=await import('./drivers/desktop-quit.mjs');
++  page=await enterDesktop(browser,result);
++  await page.getByRole('menuitem',{name:/^(Application|应用|应用程序)$/,exact:true}).waitFor({state:'visible'});
++  startup.workbenchReadyMs=Date.now()-started;
+@@ -379 +372 @@
+- const {openWorkbenchFile}=await import(pathToFileURL(join(root,'workbench-release.mjs')).href);
++ const {openWorkbenchFile,saveWorkbenchFile}=await import(pathToFileURL(join(root,'workbench-release.mjs')).href);
+@@ -383,2 +375,0 @@
+- const saveButton=page.locator('[data-toolbar-action=save]');
+- const saveStatus=page.locator('.sc-wb-status > span').first();
+@@ -386,17 +377,4 @@
+- try{
+-  await content.selectText();
+-  await page.keyboard.insertText(edited);
+-  await content.locator('.cm-line').filter({hasText:/^export const saved = true;$/}).waitFor();
+-  await page.locator('[data-toolbar-action=save][data-emphasis=true]').waitFor();
+-  result.workbenchSave.editor=await content.innerText();
+-  assert.equal(result.workbenchSave.editor.trimEnd(),edited);
+-  await saveButton.click();
+-  await saveStatus.filter({hasText:/^(已保存|Saved)/}).waitFor();
+- }finally{
+-  const observed=await Promise.allSettled([saveStatus.textContent({timeout:2000}),saveButton.getAttribute('data-emphasis',{timeout:2000}),readFile(diskFile,'utf8')]);
+-  for(const [index,key] of ['status','dirty','disk'].entries()){
+-   const entry=observed[index];
+-   result.workbenchSave[key]=entry.status==='fulfilled'?entry.value:null;
+-  }
+- }
+- assert.equal(result.workbenchSave.disk,edited);
++ await content.selectText();
++ await page.keyboard.insertText(edited);
++ await content.locator('.cm-line').filter({hasText:/^export const saved = true;$/}).waitFor();
++ await saveWorkbenchFile(page,diskFile,edited,result.workbenchSave);
+diff --git a/host-case-queue.mjs b/host-case-queue.mjs
+new file mode 100644
+--- /dev/null
++++ b/host-case-queue.mjs
+@@ -0,0 +1,50 @@
++import assert from 'node:assert/strict';
++
++/** Each canonical version and the native desktop have one active case. */
++export async function runHostCases(rows, concurrency, execute, {stopped=()=>false, overlapDesktop=false, blocked=()=>{}, event=()=>{}, completed=[]}={}) {
++  assert(Number.isSafeInteger(concurrency)&&concurrency>0,'Host concurrency must be a positive integer');
++  const pending=[...rows],active=new Map(),states=new Map(completed.map(row=>[row.id,row.passed===true?'passed':'failed'])),poisoned=new Set(),failures=[];
++  const ids=new Set(rows.map(row=>row.id)),queued=performance.now();
++  const dependencies=row=>(row.dependsOn??[]).filter(id=>ids.has(id)||states.has(id));
++  const ready=row=>dependencies(row).every(id=>states.get(id)==='passed');
++  const resources=row=>[row.version,...(row.channel==='web'?[]:['native-desktop'])];
++  const record=(row,state,extra={})=>event({id:row.id,version:row.version,state,elapsedMs:performance.now()-queued,...extra});
++  function blocker(row){
++    if(resources(row).some(key=>poisoned.has(key)))return 'Earlier case requires recovery for this host version or native desktop';
++    if(dependencies(row).some(id=>states.get(id)==='failed'))return 'Host dependency did not pass';
++  }
++  function waitingFor(row){
++    if(!ready(row))return 'dependency';
++    const running=[...active.values()].map(value=>value.row);
++    if(running.some(value=>resources(value).some(key=>resources(row).includes(key))))return 'version-or-foreground';
++    if(active.size>=concurrency)return 'worker-slots';
++    if(overlapDesktop||row.channel==='web')return;
++    if([...pending,...running].some(value=>value.channel==='web'&&ready(value)))return 'web-first';
++  }
++  function launch(row){
++    const lane=Array.from({length:concurrency},(_,index)=>index).find(index=>!active.has(index));
++    pending.splice(pending.indexOf(row),1);record(row,'started',{lane});
++    const promise=Promise.resolve().then(()=>execute(row,lane)).then(
++      passed=>states.set(row.id,passed===false?'failed':'passed'),
++      error=>{states.set(row.id,'failed');resources(row).forEach(key=>poisoned.add(key));failures.push(error);},
++    ).finally(()=>{record(row,states.get(row.id),{lane});active.delete(lane);});
++    active.set(lane,{row,promise});
++  }
++  for(const row of rows)record(row,'queued');
++  while(pending.length||active.size){
++    let progressed=false;
++    for(const row of [...pending]){
++      const reason=blocker(row);
++      if(reason){pending.splice(pending.indexOf(row),1);states.set(row.id,'failed');blocked(row,reason);record(row,'blocked',{reason});progressed=true;continue;}
++      if(stopped())continue;
++      const wait=waitingFor(row);
++      if(wait){record(row,'waiting',{reason:wait});continue;}
++      launch(row);
++    }
++    if(active.size){await Promise.race([...active.values()].map(value=>value.promise));continue;}
++    if(stopped())break;
++    if(progressed)continue;
++    assert(!pending.length,'Host dependencies cannot make progress');
++  }
++  if(failures.length)throw new AggregateError(failures,failures.map(error=>error.message).join('; '));
++}
+diff --git a/host-case-queue.test.mjs b/host-case-queue.test.mjs
+new file mode 100644
+--- /dev/null
++++ b/host-case-queue.test.mjs
+@@ -0,0 +1,46 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {runHostCases} from './host-case-queue.mjs';
++
++test('failed dependencies propagate through unordered descendants without running them',async()=>{
++  const started=[],blocked=[];
++  const rows=[
++    {id:'last',version:'c',channel:'web',dependsOn:['middle']},
++    {id:'middle',version:'b',channel:'web',dependsOn:['first']},
++    {id:'first',version:'a',channel:'web'},
++    {id:'later-same-version',version:'a',channel:'web'},
++  ];
++  await runHostCases(rows,2,async row=>{started.push(row.id);return row.id!=='first';},
++    {blocked:row=>blocked.push(row.id)});
++  assert.deepEqual(started,['first','later-same-version']);
++  assert.deepEqual(blocked,['middle','last']);
++});
++
++test('schedule events distinguish dependency, worker and version waits and retain their order',async()=>{
++  const events=[];
++  await runHostCases([
++    {id:'first',version:'a',channel:'web'},
++    {id:'same',version:'a',channel:'web'},
++    {id:'dependent',version:'b',channel:'web',dependsOn:['first']},
++    {id:'independent',version:'c',channel:'web'},
++  ],1,async()=>{}, {event:row=>events.push(row)});
++  for(const [id,reason] of [['same','version-or-foreground'],['dependent','dependency'],['independent','worker-slots']])
++    assert(events.some(row=>row.id===id&&row.state==='waiting'&&row.reason===reason));
++  for(const id of ['first','same','dependent','independent']){
++    const rows=events.filter(row=>row.id===id);
++    assert.equal(rows[0].state,'queued');assert.equal(rows.at(-1).state,'passed');
++    assert.equal(rows.filter(row=>row.state==='started').length,1);
++    assert(rows.every((row,index)=>index===0||row.elapsedMs>=rows[index-1].elapsedMs));
++  }
++});
++
++test('unconfirmed native cleanup blocks other desktops while independent web work continues',async()=>{
++ const started=[],blocked=[];
++ await assert.rejects(runHostCases([
++  {id:'desktop-a',version:'a',channel:'desktop'},
++  {id:'desktop-b',version:'b',channel:'desktop'},
++  {id:'web-c',version:'c',channel:'web'},
++ ],2,async row=>{started.push(row.id);if(row.id==='desktop-a')throw Error('Owned desktop still running');},
++ {overlapDesktop:true,blocked:row=>blocked.push(row.id)}),/Owned desktop still running/);
++ assert.deepEqual(started,['desktop-a','web-c']);assert.deepEqual(blocked,['desktop-b']);
++});
+diff --git a/maintainability.test.mjs b/maintainability.test.mjs
+--- a/maintainability.test.mjs
++++ b/maintainability.test.mjs
+@@ -148,11 +147,0 @@
+-test('Mac foreground cases share one worker, their Web cases keep the same version lock',async()=>{
+- const {unixCaseLanes}=await import('./workflow.mjs');
+- const cases=[{version:'a',channel:'web'},{version:'b',channel:'web'},{version:'c',channel:'web'},{version:'a',channel:'desktop-old'},{version:'b',channel:'desktop-latest'}];
+- const lanes=unixCaseLanes('darwin',cases,4);
+- assert.deepEqual(lanes,[[cases[0],cases[1],cases[3],cases[4]],[cases[2]]]);
+- const dependent=[...cases,{version:'d',dependsOn:['other']}];
+- assert.deepEqual(unixCaseLanes('darwin',dependent,4),[dependent]);
+- assert.deepEqual(unixCaseLanes('linux',cases,1),[cases]);
+-});
+-
+-
+diff --git a/run.mjs b/run.mjs
+--- a/run.mjs
++++ b/run.mjs
+@@ -13 +13 @@
+-import {unixCaseLanes,executionFiles,caseBudget,createWorkflowExecution,dependencyOrder,expandSessionSelection} from './workflow.mjs';
++import {executionFiles,caseBudget,createWorkflowExecution,dependencyOrder,expandSessionSelection} from './workflow.mjs';
+@@ -24,0 +25 @@
++import {runHostCases} from './host-case-queue.mjs';
+@@ -583 +584,2 @@
+-  const runUnix = ({lane,directory,cases,report}) => unix(lane,directory,cases,report);
++  const completedReceipts=rows=>rows.map(row=>read(receiptFor(row)));
++  const runUnix = ({lane,directory,cases,retained,report}) => unix(lane,directory,cases,report,completedReceipts(retained));
+@@ -613 +615 @@
+-   win32:({directory,cases,report,persist},{taskIds,executeTask})=>runWindows({root,windowsDesktopReleases,resources,suite,candidate,candidateVersion,fingerprint,mode,read,save,hash,stopped:()=>cancelled,persist,windowsJobs,windowsOverlapDesktop,scheduler,session:sessionFor('win32'),leaseVersion:(version,operation)=>leaseHosts('win32',[version],operation),prepareWindows:operation=>leaseHosts('win32',cases.map(row=>row.version),()=>taskIds.includes('windows/prepare')?executeTask('windows/prepare',operation):operation())},directory,cases,report),
++   win32:({directory,cases,retained,report,persist},{taskIds,executeTask})=>runWindows({root,windowsDesktopReleases,resources,suite,candidate,candidateVersion,fingerprint,mode,read,save,hash,stopped:()=>cancelled,persist,windowsJobs,windowsOverlapDesktop,scheduler,completed:completedReceipts(retained),session:sessionFor('win32'),leaseVersion:(version,operation)=>leaseHosts('win32',[version],operation),prepareWindows:operation=>leaseHosts('win32',cases.map(row=>row.version),()=>taskIds.includes('windows/prepare')?executeTask('windows/prepare',operation):operation())},directory,cases,report),
+@@ -682 +684 @@
+-async function unix(platform,out,selected,report){
++async function unix(platform,out,selected,report,completed){
+@@ -683,0 +686 @@
++ if(mode==='probe')return leaseHosts(platform,selected.map(row=>row.version),()=>unixWorker(platform,out,selected,report,undefined,undefined,pool));
+@@ -685,10 +688,11 @@
+- const lanes=unixCaseLanes(platform,selected,mode==='run'?jobs:1);
+- if(lanes.length===1)return leaseHosts(platform,selected.map(row=>row.version),()=>unixWorker(platform,out,selected,report,undefined,undefined,pool));
+- const ports=await allocateLocalPorts(lanes.length);
+- const folders=lanes.map((_,index)=>join(out,'lane-'+(index+1)));
+- save(join(out,'Lanes.json'),Object.fromEntries(lanes.flatMap((rows,index)=>rows.map(row=>[row.id,folders[index]]))));
+- const settled=await Promise.allSettled(lanes.map((rows,index)=>{
+-  const directory=folders[index];mkdirSync(directory,{recursive:true});
+-  return leaseHosts(platform,rows.map(row=>row.version),()=>unixWorker(platform,directory,rows,report,undefined,ports[index],pool));
+- }));
+- const failure=settled.find(result=>result.status==='rejected');if(failure)throw failure.reason;
++ const ports=await allocateLocalPorts(Math.min(jobs,selected.length));
++ const folders=new Map(selected.map((row,index)=>[row.id,selected.length===1?out:join(out,'case-'+(index+1))]));
++ save(join(out,'Lanes.json'),Object.fromEntries(folders));
++ await runHostCases(selected,ports.length,async(row,lane)=>{
++  const directory=folders.get(row.id);mkdirSync(directory,{recursive:true});
++  return leaseHosts(platform,[row.version],async()=>{
++   await unixWorker(platform,directory,[row],report,undefined,ports[lane],pool);
++   return report.rows.find(value=>value.id===row.id)?.passed===true;
++  });
++ },{completed,stopped:()=>cancelled,overlapDesktop:true,event:event=>appendFileSync(join(out,'Host-schedule.ndjson'),JSON.stringify(event)+'\n'),
++ blocked:(row,reason)=>{const directory=folders.get(row.id);mkdirSync(directory,{recursive:true});const receipt={id:row.id,passed:false,blocked:true,reason};save(join(directory,row.id+'.json'),receipt);report.rows.push(receipt);}});
+diff --git a/unified.test.mjs b/unified.test.mjs
+--- a/unified.test.mjs
++++ b/unified.test.mjs
+@@ -39,0 +40 @@
++ cpSync(new URL('./host-case-queue.mjs',import.meta.url),join(root,'host-case-queue.mjs'));
+@@ -853,0 +855,45 @@
++test('Unix dependencies leave unrelated versions running and acquire leases only for active cases',{skip:process.platform!=='darwin'},async()=>{
++ const f=fixture(),release=join(f.directory,'Release');
++ try{
++  const resources=read(join(f.root,'Resources.json'));resources.darwinJobs=2;
++  writeFileSync(join(f.root,'Resources.json'),JSON.stringify(resources));
++  const hosts=read(join(f.root,'Mac-hosts.json')),first=hosts['0.0.0-test'];
++  for(const version of ['0.0.1-test','0.0.2-test']){
++   const host=join(f.directory,'host-'+version);cpSync(first,host,{recursive:true});
++   for(const name of ['dsh-session','dsh-llm','dsh']){const file=join(host,'node_modules/@deepseek-ai',name,'package.json'),pkg=read(file);pkg.version=version;writeFileSync(file,JSON.stringify(pkg));}
++   hosts[version]=host;
++  }
++  for(const system of ['Mac','Linux','Windows'])writeFileSync(join(f.root,system+'-hosts.json'),JSON.stringify(hosts));
++  f.suite.versions=Object.keys(hosts);
++  f.suite.cases=f.suite.versions.map((version,index)=>({id:'case-'+index,group:'lifecycle',execution:'lifecycle',platform:'darwin',channel:'web',version,driver:'drivers/lease-probe.mjs',...(index===2?{dependsOn:['case-0']}: {})}));
++  writeFileSync(join(f.root,'Suite.json'),JSON.stringify(f.suite));
++  writeFileSync(join(f.root,'drivers/lease-probe.mjs'),`import {mkdirSync,writeFileSync,existsSync} from 'node:fs';const output=process.env.SC_OUTPUT;mkdirSync(output);writeFileSync(output+'/Running','yes');const until=Date.now()+10000;while(!existsSync(${JSON.stringify(release)})){if(Date.now()>until)throw Error('Release missing');await new Promise(r=>setTimeout(r,20));}writeFileSync(output+'/Result.json',JSON.stringify({passed:true,archiveSha256:${JSON.stringify(f.suite.candidate.sha256)}}));`);
++  const running=f.launch('run');
++  try{
++   const until=Date.now()+8000,base=join(f.output,'darwin');
++   while(!existsSync(join(base,'case-1/case-0/Running'))||!existsSync(join(base,'case-2/case-1/Running'))){assert(Date.now()<until,'Independent versions must run together');await new Promise(r=>setTimeout(r,30));}
++   const locks=join(f.root,'host-leases');
++   const owners=readdirSync(locks).map(name=>read(join(locks,name,'Owner.json')).key).sort();
++   assert.deepEqual(owners,['darwin/0.0.0-test','darwin/0.0.1-test']);
++   assert(!existsSync(join(base,'case-3/case-2/Running')));
++  }finally{writeFileSync(release,'released');const result=await running;assert.equal(result.code,0,result.stderr);}
++  assert.deepEqual(readdirSync(join(f.root,'host-leases')),[]);
++  assert.equal(read(join(f.output,'Report.json')).counts.passed,3);
++ }finally{f.dispose();}
++});
++
++test('retrying a dependent case cannot bypass a retained failed prerequisite',async()=>{
++ const f=fixture();
++ try{
++  const parent={...f.suite.cases[0],id:'parent'},child={...parent,id:'child',dependsOn:['parent']};
++  f.suite.cases=[parent,child];writeFileSync(join(f.root,'Suite.json'),JSON.stringify(f.suite));
++  writeFileSync(join(f.root,'drivers/probe.mjs'),`import {mkdirSync,writeFileSync,appendFileSync} from 'node:fs';import {join,basename} from 'node:path';const output=process.env.SC_OUTPUT,id=basename(output);mkdirSync(output);appendFileSync(${JSON.stringify(join(f.directory,'Calls.ndjson'))},JSON.stringify({id})+'\\n');const passed=id!=='parent';writeFileSync(join(output,'Result.json'),JSON.stringify({passed,archiveSha256:${JSON.stringify(f.suite.candidate.sha256)}}));process.exitCode=passed?0:1;`);
++  assert.equal((await f.launch('run')).code,1);
++  assert.deepEqual(f.calls().map(row=>row.id),['parent']);
++  assert.equal((await f.launch('run','--retry=child')).code,1);
++  assert.deepEqual(f.calls().map(row=>row.id),['parent'],'A failed retained prerequisite must still block its descendant');
++  const receipt=read(join(f.output,process.platform,'child.json'));
++  assert.equal(receipt.blocked,true);assert.match(receipt.reason,/dependency/i);
++ }finally{f.dispose();}
++});
++
+diff --git a/windows-case-queue.mjs b/windows-case-queue.mjs
+--- a/windows-case-queue.mjs
++++ b/windows-case-queue.mjs
+@@ -1,45 +1 @@
+-import assert from 'node:assert/strict';
+-
+-/** A lane owns its ports; a version and the native desktop each have one user. */
+-export async function runWindowsCases(rows, concurrency, execute, {stopped = () => false, overlapDesktop = false, blocked = () => {}} = {}) {
+-  const pending = [...rows], active = new Map(), states = new Map(), poisoned = new Set();
+-  const ids = new Set(rows.map(row => row.id));
+-  const failures = [];
+-  const dependencies=row=>(row.dependsOn??[]).filter(id=>ids.has(id));
+-  const ready=row=>dependencies(row).every(id=>states.get(id)==='passed');
+-  const resources=row=>[row.version,...(row.channel==='web'?[]:['native-desktop'])];
+-  function blocker(row){
+-    if(poisoned.has(row.version))return 'Earlier case requires recovery for this Windows version';
+-    if(dependencies(row).some(id=>states.get(id)==='failed'))return 'Windows dependency did not pass';
+-  }
+-  function runnable(row){
+-    if(stopped()||active.size>=concurrency||!ready(row))return false;
+-    const running=[...active.values()].map(value=>value.row);
+-    if(running.some(value=>resources(value).some(key=>resources(row).includes(key))))return false;
+-    if(overlapDesktop||row.channel==='web')return true;
+-    return ![...pending,...running].some(value=>value.channel==='web'&&ready(value));
+-  }
+-  function launch(row){
+-    const lane=Array.from({length:concurrency},(_,index)=>index).find(index=>!active.has(index));
+-    pending.splice(pending.indexOf(row),1);
+-    const promise=Promise.resolve().then(()=>execute(row,lane)).then(
+-      ()=>states.set(row.id,'passed'),
+-      error=>{states.set(row.id,'failed');poisoned.add(row.version);failures.push(error);},
+-    ).finally(()=>active.delete(lane));
+-    active.set(lane,{row,promise});
+-  }
+-  while (pending.length || active.size) {
+-    for (const row of [...pending]) {
+-      const reason=blocker(row);
+-      if (reason) {
+-        pending.splice(pending.indexOf(row), 1); states.set(row.id, 'failed'); blocked(row, reason); continue;
+-      }
+-      if(!runnable(row))continue;
+-      launch(row);
+-    }
+-    if (active.size) { await Promise.race([...active.values()].map(value => value.promise)); continue; }
+-    if (stopped()) break;
+-    assert(!pending.length, 'Windows dependencies cannot make progress');
+-  }
+-  if (failures.length) throw new AggregateError(failures, failures.map(error => error.message).join('; '));
+-}
++export {runHostCases as runWindowsCases} from './host-case-queue.mjs';
+diff --git a/windows-inputs.test.mjs b/windows-inputs.test.mjs
+--- a/windows-inputs.test.mjs
++++ b/windows-inputs.test.mjs
+@@ -109,0 +110,23 @@
++
++test('a missing Windows host blocks its dependents while an independent version still runs',async t=>{
++ const {mkdtempSync,mkdirSync,writeFileSync,readFileSync,rmSync}=await import('node:fs');
++ const {tmpdir}=await import('node:os');const {join}=await import('node:path');
++ const {runWindows}=await import('./windows-queue.mjs');
++ const out=mkdtempSync(join(tmpdir(),'windows-dependency-')),vmOut=join(out,'vm');mkdirSync(vmOut);
++ t.after(()=>rmSync(out,{recursive:true}));
++ const rows=['missing','dependent','independent'].map((id,index)=>({id,platform:'win32',channel:'web',version:String(index),driver:'drivers/web-windows.mjs',...(index===1?{dependsOn:['missing']}: {})}));
++ const jobs=[],sha=digest('candidate'),save=(file,value)=>writeFileSync(file,JSON.stringify(value));
++ const session={directory:vmOut,start:async()=>({concurrency:2}),upload:(source,path)=>({source,path}),dispatch:async job=>{
++  jobs.push(job.id);
++  if(job.id==='environment')save(join(vmOut,'environment.Probe.json'),{requestId:job.argv[4],rows:rows.map((row,index)=>({version:row.version,path:'C:/Hosts/'+row.version,missing:index===0}))});
++  if(rows.some(row=>row.id===job.id))save(join(vmOut,job.id+'.artifact-Result.json'),{passed:true,archiveSha256:sha});
++  return {code:0};
++ }};
++ const report={candidate:{sha256:sha},environment:[],rows:[],cleanup:[]};
++ await runWindows({root:'/runner',resources:{windows:{root:'T:/Runs',node:'C:/node.exe',pnpm:'C:/pnpm.cjs'}},candidate:'candidate.tgz',candidateVersion:'0.5.1',mode:'run',session,windowsJobs:2,stopped:()=>false,
++  scheduler:{run:(_id,_budget,operation)=>operation()},hash:digest,save,persist:()=>{},
++  read:file=>file.endsWith('Windows-hosts.json')?Object.fromEntries(rows.map(row=>[row.version,'C:/Hosts/'+row.version])):JSON.parse(readFileSync(file)),
++ },out,rows,report);
++ assert(jobs.includes('independent'));assert(!jobs.includes('dependent'),'Missing prerequisite must not disappear when selected hosts are filtered');
++ assert(report.rows.find(row=>row.id==='dependent').blocked);
++});
+diff --git a/windows-queue.mjs b/windows-queue.mjs
+--- a/windows-queue.mjs
++++ b/windows-queue.mjs
+@@ -3 +3 @@
+-import {existsSync} from 'node:fs';
++import {existsSync,appendFileSync} from 'node:fs';
+@@ -26 +26,2 @@
+-  await runWindowsCases(selected, windowsJobs, execute, {stopped, overlapDesktop:context.windowsOverlapDesktop,
++  await runWindowsCases(selected, windowsJobs, execute, {stopped, completed:[...(context.completed??[]),...report.rows],overlapDesktop:context.windowsOverlapDesktop,
++    event:event=>appendFileSync(join(out,'Host-schedule.ndjson'),JSON.stringify(event)+'\n'),
+diff --git a/windows/session.mjs b/windows/session.mjs
+--- a/windows/session.mjs
++++ b/windows/session.mjs
+@@ -51,0 +52,2 @@
++    const progress=(stage,extra={})=>save(join(output,'Boot-progress.json'),{directory,stage,startedAt:new Date(start).toISOString(),updatedAt:new Date().toISOString(),elapsedMs:Date.now()-start,...extra});
++    progress('vm-startup');
+@@ -59,0 +62 @@
++        progress('ssh-ready');
+@@ -70,0 +74 @@
++      progress('guest-registration',{limitMs:registrationSeconds*1000});
+@@ -73,0 +78 @@
++        progress('ready');
+@@ -75,0 +81,2 @@
++    } catch(error){
++      progress('failed',{reason:error.message});throw error;
+@@ -123,0 +131,2 @@
++    const progress=join(output,'Boot-progress.json'),previous=read(progress);
++    save(progress,{...previous,stage:'ready',recovered:true,updatedAt:new Date().toISOString(),elapsedMs:Date.now()-Date.parse(previous.startedAt)});
+diff --git a/windows/session.test.mjs b/windows/session.test.mjs
+--- a/windows/session.test.mjs
++++ b/windows/session.test.mjs
+@@ -27,0 +28,4 @@
++    const progress=join(output,'Boot-progress.json');
++    assert.equal(JSON.parse(readFileSync(progress)).stage,'failed');
++    const timing=JSON.parse(readFileSync(join(session.directory,'Boot-timing.json')));
++    assert.equal(timing.guestRegistered,false);assert(timing.guestRegistrationMs>=1000);
+@@ -33,0 +38,2 @@
++    assert.equal(JSON.parse(readFileSync(progress)).stage,'ready');
++    assert.equal(JSON.parse(readFileSync(progress)).recovered,true);
+diff --git a/workbench-release.mjs b/workbench-release.mjs
+--- a/workbench-release.mjs
++++ b/workbench-release.mjs
+@@ -14,0 +15,19 @@
++}
++
++/** Indexing can replace the short Saved message. Verify the persistent UI state and real file. */
++export async function saveWorkbenchFile(page, diskFile, edited, observation) {
++  const content=page.locator('.sc-wb-editor .cm-content');
++  const button=page.locator('[data-toolbar-action=save]');
++  const status=page.locator('.sc-wb-status > span').first();
++  await page.locator('[data-toolbar-action=save][data-emphasis=true]').waitFor();
++  observation.editor=await content.innerText();
++  assert.equal(observation.editor.trimEnd(),edited.trimEnd());
++  try{
++    await button.click();
++    await page.locator('[data-toolbar-action=save][data-emphasis=false]').waitFor();
++  }finally{
++    const values=await Promise.allSettled([status.textContent({timeout:2000}),button.getAttribute('data-emphasis',{timeout:2000}),readFile(diskFile,'utf8')]);
++    for(const [index,key] of ['status','dirty','disk'].entries())observation[key]=values[index].status==='fulfilled'?values[index].value:null;
++  }
++  assert.equal(observation.dirty,'false','Workbench still has unsaved edits');
++  assert.equal(observation.disk,edited,'Workbench save did not persist the editor contents');
+diff --git a/workbench-save.test.mjs b/workbench-save.test.mjs
+new file mode 100644
+--- /dev/null
++++ b/workbench-save.test.mjs
+@@ -0,0 +1,29 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {mkdtempSync,writeFileSync,readFileSync,rmSync} from 'node:fs';
++import {tmpdir} from 'node:os';
++import {join} from 'node:path';
++import {saveWorkbenchFile} from './workbench-release.mjs';
++
++test('save verification accepts later index status but rejects stale disk content and dirty UI',async()=>{
++  const directory=mkdtempSync(join(tmpdir(),'workbench-save-')),file=join(directory,'example.ts'),edited='export const saved = true;';
++  try{
++    for(const scenario of ['indexed','stale-disk','still-dirty']){
++      writeFileSync(file,'before');let dirty='true';let clicks=0;
++      const page={locator:selector=>{
++        if(selector==='.sc-wb-editor .cm-content')return {innerText:async()=>edited};
++        if(selector==='.sc-wb-status > span')return {first:()=>({textContent:async()=>'5 files indexed'})};
++        if(selector==='[data-toolbar-action=save]')return {getAttribute:async()=>dirty,click:async()=>{
++          clicks++;if(scenario!=='still-dirty')dirty='false';if(scenario!=='stale-disk')writeFileSync(file,edited);
++        }};
++        return {waitFor:async()=>{assert.equal(dirty,selector.includes('=true]')?'true':'false','Dirty indicator did not clear');}};
++      }};
++      const observation={};
++      const operation=saveWorkbenchFile(page,file,edited,observation);
++      if(scenario==='indexed'){await operation;assert.equal(observation.status,'5 files indexed');assert.equal(readFileSync(file,'utf8'),edited);}
++      if(scenario==='stale-disk')await assert.rejects(operation,/did not persist/);
++      if(scenario==='still-dirty')await assert.rejects(operation,/Dirty indicator did not clear/);
++      assert.equal(clicks,1);assert.equal(observation.disk,readFileSync(file,'utf8'));
++    }
++  }finally{rmSync(directory,{recursive:true,force:true});}
++});
+diff --git a/workflow.mjs b/workflow.mjs
+--- a/workflow.mjs
++++ b/workflow.mjs
+@@ -118,18 +117,0 @@
+-/** Keep a version on one worker. Native macOS cases also share one foreground desktop. */
+-export function unixCaseLanes(platform, cases, jobs) {
+-  if (jobs === 1 || cases.some(row => row.dependsOn?.length)) return [cases];
+-  const foreground = new Set(cases.filter(row => platform === 'darwin' && row.channel !== 'web').map(row => row.version));
+-  const groups = new Map();
+-  for (const row of cases) {
+-    const key = foreground.has(row.version) ? 'foreground' : row.version;
+-    if (!groups.has(key)) groups.set(key, []);
+-    groups.get(key).push(row);
+-  }
+-  const lanes = Array.from({length: Math.min(jobs, groups.size)}, () => []);
+-  for (const group of [...groups.values()].sort((a,b) => b.length - a.length)) {
+-    const lane = lanes.reduce((least, next) => next.length < least.length ? next : least);
+-    lane.push(...group);
+-  }
+-  return lanes;
+-}
+-
+@@ -157,0 +140 @@
++    if(name==='host-case-queue.mjs')return row.execution==='lifecycle';

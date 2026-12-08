@@ -23,7 +23,7 @@ node scripts/acceptance/integration/apply.mjs --bundle batch-session --root /实
 
 批次中每条请求的通过只覆盖该请求。Windows 的会话交还不等于整机已经关机；最终验收须同时核对 `Batch.json.cleanup`。批次关机前，Windows 结果不允许向其他目录继承。原单命令入口保留，省略 `--batch` 即可使用。
 
-本轮只实现上述调度与会话管理。尚未实现 Windows 三路并发、Unix 逐版本取锁、来宾代理自动重连、登录与计划任务的完整阶段诊断、浏览器双进程、手机准备改造及全矩阵性能对照。批次接收冻结候选，源码构建与预热尚未自动编排。不把这些设计项写成已完成，也不据此承诺全量验收缩短到某个分钟数。本轮不使用子代理，不进行破解、逆向或 APK 解析。
+本文记录第一轮实现；第二轮的 Desktop 修复、Unix 逐版本取锁和计时增强见 [吞吐优化说明](Acceptance-throughput.md)。第一轮尚未实现 Windows 三路并发、Unix 逐版本取锁、来宾代理自动重连、登录与计划任务的完整阶段诊断、浏览器双进程、手机准备改造及全矩阵性能对照。批次接收冻结候选，源码构建与预热尚未自动编排。不把这些设计项写成已完成，也不据此承诺全量验收缩短到某个分钟数。本轮不使用子代理，不进行破解、逆向或 APK 解析。
 
 验证记录在外层 `source/validation/dsh-super-code/acceptance-throughput-20261207/implementation-20261208/Report.md`；真实批次在 `source/validation/dsh-super-code/unified-acceptance-runs/batch-session-20261208/`。
 

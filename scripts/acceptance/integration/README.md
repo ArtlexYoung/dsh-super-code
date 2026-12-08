@@ -4,6 +4,8 @@
 
 批次常开与请求队列使用单独的 `batch-session` 补丁包。先应用原来的 `acceptance` 补丁，再执行 `node scripts/acceptance/integration/apply.mjs --bundle batch-session --root /实际的/acceptance` 核对，准备写入时加 `--apply`。独立补丁保留此前的大补丁及其他会话差异；前摘要不匹配时拒绝覆盖。实现范围、使用方式和实测限制见 [批次会话说明](../../../docs/testing/Acceptance-batch-session.md)。
 
+第二轮优化使用 `throughput` 增量，必须在 `batch-session` 之后应用：`node scripts/acceptance/integration/apply.mjs --bundle throughput --root /实际的/acceptance`。核对后加 `--apply`。它包含保存结果核对、Unix 逐用例取锁、依赖与等待记录，以及启动和睡眠计时；实测范围见 [吞吐优化说明](../../../docs/testing/Acceptance-throughput.md)。
+
 ```sh
 node scripts/acceptance/integration/apply.mjs --bundle acceptance --root /外层/source/compatibility_package/dsh-super-code/acceptance
 node scripts/acceptance/integration/apply.mjs --bundle skill --root /技能目录/dsh-super-code-test
@@ -43,7 +45,7 @@ node scripts/acceptance/integration/support-scope.mjs --root /外层/source/comp
 
 Windows 来宾控制程序需要更久才能注册时，可在验收命令上设置 `DSH_ACCEPTANCE_WINDOWS_REGISTRATION_SECONDS`。默认等待 420 秒。`Boot-timing.json` 分别记录等待上限与实际耗时。Windows 来宾核对官方桌面应用内置的 Harness 时，每个应用的启动探测最多等待 90 秒，以容纳 ARM64 虚拟机运行 x64 桌面应用的冷启动。
 
-Windows 预检最多等待 90 秒查询正在运行的桌面应用，并核对预装列表由本次探测生成。官方桌面启动后，另行记录主窗口出现的时间，最多等待 180 秒。工作台保存检查分别核对编辑器内容、待保存状态、保存提示和磁盘内容。
+Windows 预检最多等待 90 秒查询正在运行的桌面应用，并核对预装列表由本次探测生成。官方桌面启动后，另行记录主窗口出现的时间，最多等待 180 秒。工作台保存检查核对编辑器内容、待保存状态清除及真实磁盘内容；状态文字只记录，不等待容易被异步索引覆盖的短暂“已保存”提示。
 
 Windows 官方桌面在页面显示“应用”菜单时，从原生菜单执行“退出”。如果点击“稍后设置”时欢迎窗口关闭，验收器确认原应用连接仍有效，再查找主窗口。菜单打开后找不到“退出”项时，验收器重新聚焦窗口并再打开一次菜单。页面没有“应用”菜单时，验收器核对本轮应用的 PID 和可执行文件路径，再请求 Windows 关闭主窗口。验收仍要求应用进程以状态码 0 正常退出并释放端口。
 

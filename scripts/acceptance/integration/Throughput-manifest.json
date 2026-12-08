@@ -1,0 +1,159 @@
+{
+  "description": "Desktop save verification, ready-case scheduling and startup/sleep evidence; apply after batch-session",
+  "files": [
+    {
+      "path": "README.md",
+      "before": "42bef1e8947351ad87b4a227e707331b5d731713a2cb15c654f5f29ab84bbd25",
+      "after": "536d573a01618f04fb0dab5c632e07f2617907b49b0d170be3306667a54d7af9",
+      "beforeLines": 127,
+      "afterLines": 131
+    },
+    {
+      "path": "batch-client.mjs",
+      "before": "a5b532fb248b82567d2a6c20abf890da170210220a2cee68df11c0fcd39e1168",
+      "after": "0ae93f4739b2e4aabab0b3cc65b4c4b03b62f2ce637ed2f4de8aaeaf5058f54e",
+      "beforeLines": 78,
+      "afterLines": 86
+    },
+    {
+      "path": "batch-owner.mjs",
+      "before": "932f0c9e23aa28cb21333fd92bf1c41e0f1167a8456b08c3dca23cdbc1397b2f",
+      "after": "5a2169552f3e9535650c05daf6e02efc406ed5dd00d949b144949e4f6697d58e",
+      "beforeLines": 202,
+      "afterLines": 204
+    },
+    {
+      "path": "batch-owner.test.mjs",
+      "before": "cb7367a48ed105aab722c775d39728d2e7f3a8679fd5359c5fa2ed1647750d68",
+      "after": "f100bb9925c8f244fb4cb3e37012069129c2d1b1c811c14944483ed370728ab2",
+      "beforeLines": 95,
+      "afterLines": 109
+    },
+    {
+      "path": "batch-power.mjs",
+      "before": "11ae66de8b3ccd4a49a0f0d24fa6ca142d760e4116a041b14d47b18685ec0fd4",
+      "after": "7e1c216c6272d69f03195f40a93cbb2216a024f9fb3f3a05a32a8f806867c04e",
+      "beforeLines": 36,
+      "afterLines": 53
+    },
+    {
+      "path": "batch-power.test.mjs",
+      "before": "8082326e25e3c4b6634751321f640732c1ac47498b3099750041dbc3d68b652b",
+      "after": "3795b1eece598a1479c1d893c0e6f0f49b403a6815b4bd7b0978c92468e363b5",
+      "beforeLines": 25,
+      "afterLines": 41
+    },
+    {
+      "path": "desktop-directory.test.mjs",
+      "before": "31bf0f2ac096b0a9654b22450a0d3934754aa8492e0a8c4648a8cc0ea0fcfc34",
+      "after": "26d1c6c9c8f5fc1138f76d624bd9d096215a7d033cbbe8143045e1097b82fb5d",
+      "beforeLines": 102,
+      "afterLines": 119
+    },
+    {
+      "path": "drivers/desktop-macos.mjs",
+      "before": "d18b71a1be7e545b2c1328132719fe27440d283772607d2ddb0d495954387bb3",
+      "after": "eff5eeec54749aadba00b360c5ae71a9e3cf3ca9b5539d8608f74ec38fbda1a9",
+      "beforeLines": 344,
+      "afterLines": 345
+    },
+    {
+      "path": "drivers/desktop-windows.mjs",
+      "before": "b5135b3adfa6c175255ba9badc893bf8928010c51e4ae2c9045dd48faa452c9a",
+      "after": "d3a44dd0da28a6ce55969ae8937f57c14c709c3778b22b5c00059c73e4fa51da",
+      "beforeLines": 436,
+      "afterLines": 414
+    },
+    {
+      "path": "host-case-queue.mjs",
+      "before": null,
+      "after": "79b4671e6aaafcda3ea7823e648df2734b2164d2117c92db864fe7195476b413",
+      "beforeLines": 0,
+      "afterLines": 50
+    },
+    {
+      "path": "host-case-queue.test.mjs",
+      "before": null,
+      "after": "c8628d1313f740c25a0583dade4fc00b8269db1b4f9b5aa3c43aeed19e26ac36",
+      "beforeLines": 0,
+      "afterLines": 46
+    },
+    {
+      "path": "maintainability.test.mjs",
+      "before": "2684f74942fe9dd61f6098e3283dcd190ef8860ac9364a52d9bd3caf8f095d8f",
+      "after": "5ca46f583791b5b80a1dc0075dd87c67bdc96f7cc7e43ab2d1ed5ab102ca5a75",
+      "beforeLines": 234,
+      "afterLines": 223
+    },
+    {
+      "path": "run.mjs",
+      "before": "0850b12ea5fd06148386e5178c60633969b8d84c04e5ca83115b16c5edaa4cb0",
+      "after": "a76a9c2bca2e8e386fe8a37510d19b8ceb6a70b640ec9afd70e394b717de8870",
+      "beforeLines": 730,
+      "afterLines": 734
+    },
+    {
+      "path": "unified.test.mjs",
+      "before": "a1f6987c6f16da43ad7720ad3aed050a2d8e661d9727925875a2a598ec62540a",
+      "after": "eee3c5c0be7b46c93173b5b33880fe9314530670ec1c8a7172291ea2375e61b3",
+      "beforeLines": 1107,
+      "afterLines": 1153
+    },
+    {
+      "path": "windows-case-queue.mjs",
+      "before": "fef323af09f635f2a96f96682d4d34e71e8f0bb5651b0464331987c2f5ef80af",
+      "after": "5c283df13711638637b5ef16c6396da4713117bacb02d2bfae55345ba7a9e99f",
+      "beforeLines": 45,
+      "afterLines": 1
+    },
+    {
+      "path": "windows-inputs.test.mjs",
+      "before": "df1f56601ee388d9cc78a3ccbe6a4c8712d80c0f2335bc0c9eb10495ebdf7f12",
+      "after": "6f05c4db712df4f19eb06b666251e5575d527b2f34aaa594c0d45528e8f6a996",
+      "beforeLines": 109,
+      "afterLines": 132
+    },
+    {
+      "path": "windows-queue.mjs",
+      "before": "61d32bf0371405fe0aa18f04e7c5e68639934926e5981bb7f58042bbae315db1",
+      "after": "3a159a3de9bc7b9c14238a1a3786a47bc7cfc86fb3936895c1a2bbe141b9195b",
+      "beforeLines": 150,
+      "afterLines": 151
+    },
+    {
+      "path": "windows/session.mjs",
+      "before": "62d0cf1f69824ab4ed00b39c1ff915fe51568b559da15bc5e7acbfc5ec333b0b",
+      "after": "e4219ee192fea5943e75d0c2033e4c169657b688475ede0e2e511bfc324facdf",
+      "beforeLines": 142,
+      "afterLines": 151
+    },
+    {
+      "path": "windows/session.test.mjs",
+      "before": "5037ae820210dabf0e0b8f5ae402466c44392fad7b9898092a867276bec6a0b2",
+      "after": "bdc95874c4ef71cb6141def1121986bba2c13e01f744a705aab9d9a0689d4050",
+      "beforeLines": 43,
+      "afterLines": 49
+    },
+    {
+      "path": "workbench-release.mjs",
+      "before": "f80a8a85065fc312c48bf157f855112beeaacb232edcd004e8a646296dc70491",
+      "after": "048461255760047f97440746968f400ee33de781a471e9bc764e834000b7a160",
+      "beforeLines": 96,
+      "afterLines": 115
+    },
+    {
+      "path": "workbench-save.test.mjs",
+      "before": null,
+      "after": "7de623cf8419e30e18c1d5fac47efadfb83bd155e7f3d0d100fd54307f66288b",
+      "beforeLines": 0,
+      "afterLines": 29
+    },
+    {
+      "path": "workflow.mjs",
+      "before": "0c5544637fc47a5ae22dbc7946e1b46245501edead449ded47c57cbf8879733b",
+      "after": "cfd3cc4afcd34f19d949257276627f4a22bca3234bcac04ad0022a7d8b005f0d",
+      "beforeLines": 210,
+      "afterLines": 193
+    }
+  ]
+}

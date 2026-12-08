@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {readFileSync,writeFileSync,mkdirSync,openSync,closeSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+import {join,dirname,resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+const [runnerArg,batchArg,outputArg,candidateArg,sourceArg]=process.argv.slice(2);
+assert(sourceArg,'Usage: node scripts/acceptance/measure-throughput.mjs <run.mjs> <batch> <new-output> <candidate> <source-evidence>');
+const [runner,batch,output,candidate,sourceEvidence]=[runnerArg,batchArg,outputArg,candidateArg,sourceArg].map(value=>resolve(value));
+const root=dirname(runner),read=file=>JSON.parse(readFileSync(file));
+const hash=file=>createHash('sha256').update(readFileSync(file)).digest('hex');
+const {batchPowerEvidence}=await import(pathToFileURL(join(root,'batch-power.mjs')));
+const files=['run.mjs','run-batch.mjs','workflow.mjs','windows-queue.mjs','host-case-queue.mjs','windows-case-queue.mjs','windows-inputs.mjs','drivers/web-windows.mjs','workbench-release.mjs'];
+const scripts=()=>Object.fromEntries(files.map(name=>[name,hash(join(root,name))]));
+const report={startedAt:new Date().toISOString(),candidate:{path:candidate,sha256:hash(candidate)},sourceEvidence:{path:sourceEvidence,sha256:hash(sourceEvidence)},batch,implementation:scripts(),coverage:['win32-web-0.2.2-rc.4','win32-web-0.2.2-rc.5'],budget:{cpu:2,memoryGiB:16,startup:2},order:[1,2,2,1,1,2],warmup:'One complete serial run of both versions before measured trials; its time and results remain visible',trials:[]};
+mkdirSync(output);const save=()=>writeFileSync(join(output,'Benchmark.json'),JSON.stringify(report,null,2)+'\n');save();
+for(const [index,jobs] of [1,...report.order].entries()){
+  assert.deepEqual(scripts(),report.implementation,'Benchmark code changed');
+  assert.equal(hash(candidate),report.candidate.sha256);assert.equal(hash(sourceEvidence),report.sourceEvidence.sha256);
+  const name=index===0?'warmup':`trial-${index}-jobs-${jobs}`,directory=join(output,name),log=join(output,name+'.log');
+  const args=[runner,'run','--batch='+batch,'--candidate='+candidate,'--source-evidence='+sourceEvidence,'--scope=current','--only='+report.coverage.join(','),'--windows-jobs='+jobs,'--cpu-jobs=2','--memory-gib=16','--startup-jobs=2','--output='+directory];
+  const trial={name,jobs,warmup:index===0,startedAt:new Date().toISOString(),args,log,directory};report.trials.push(trial);save();
+  const fd=openSync(log,'wx',0o600),started=performance.now();
+  const child=spawn(process.execPath,args,{stdio:['ignore',fd,fd]});closeSync(fd);
+  const exit=await new Promise((resolve,reject)=>{child.once('error',reject);child.once('exit',(code,signal)=>resolve({code,signal}));});
+  Object.assign(trial,{finishedAt:new Date().toISOString(),wallMs:performance.now()-started,exit});
+  trial.power=await batchPowerEvidence(trial.startedAt,trial.finishedAt);
+  const actual=read(join(directory,'Report.json'));
+  trial.counts=actual.counts;trial.executionContext=actual.executionContext;trial.report=join(directory,'Report.json');
+  trial.cases=actual.cases.map(row=>({id:row.id,status:row.status,timing:row.timing,evidence:row.evidence}));
+  trial.passed=exit.code===0&&actual.cases.length===report.coverage.length&&actual.cases.every(row=>row.status==='passed');
+  save();console.log(JSON.stringify({name,jobs,wallMs:trial.wallMs,passed:trial.passed,performanceComparable:trial.power.performanceComparable}));
+  assert(trial.passed,'A trial failed; preserve its evidence and inspect before continuing');
+  assert(trial.power.available&&trial.power.performanceComparable,'Sleep or unavailable power evidence invalidates this timing comparison');
+}
+report.finishedAt=new Date().toISOString();save();

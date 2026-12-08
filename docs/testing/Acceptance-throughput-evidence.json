@@ -1,0 +1,123 @@
+{
+  "candidateSha256": "c6fc8699f9d798be9debeea6f660369395423c100de183722f3de215a4eb076a",
+  "candidateVersion": "0.5.1",
+  "scope": "验收器优化专项，不是 0.5.2 完整发布验收",
+  "realResults": {
+    "desktopSerialAssertions": 22,
+    "desktopOverlapAssertions": 22,
+    "desktopNormalExitsEachRun": 6,
+    "linuxVersions": 2,
+    "linuxAssertionsEachVersion": 20,
+    "windowsWebMeasuredRuns": 6,
+    "windowsWebCasesEachRun": 2,
+    "vmBoots": 1,
+    "normalVmShutdowns": 1,
+    "batchRequests": 12,
+    "historicalFailurePreserved": true
+  },
+  "comparison": {
+    "1": {
+      "n": 3,
+      "medianSeconds": 254.869,
+      "minSeconds": 232.451,
+      "maxSeconds": 405.873
+    },
+    "2": {
+      "n": 3,
+      "medianSeconds": 226.67,
+      "minSeconds": 173.825,
+      "maxSeconds": 347.96
+    }
+  },
+  "observedMedianReductionPercent": 11.064115290600274,
+  "performanceLimit": "主机负载变化，区间重叠，不能承诺稳定提速或外推全矩阵",
+  "patchFiles": 22,
+  "manifestSha256": "63144e6af932afa79264a24899dba95b0e7dabb4e9daa8002f446298c3148dac",
+  "evidence": [
+    {
+      "gate": "desktop-save-fixed",
+      "path": "source/validation/dsh-super-code/unified-acceptance-runs/throughput-goal-20261208/desktop-save-fixed/Report.json",
+      "sha256": "630306e8f6c991630440d87b52fd552611e703c2152efc89c866592fca510a6b"
+    },
+    {
+      "gate": "desktop-save-fixed/win32-desktop-latest",
+      "path": "source/validation/dsh-super-code/unified-acceptance-runs/throughput-goal-20261208/owner/requests/422454fb-2b3d-4b7b-a2cd-d0be82076488/windows/win32-desktop-latest.artifact-Result.json",
+      "sha256": "37b363d6c055d6f678c129871e7f2eb6b04ece170f6a776f99d1331d47e57a95"
+    },
+    {
+      "gate": "linux-dynamic",
+      "path": "source/validation/dsh-super-code/unified-acceptance-runs/throughput-goal-20261208/linux-dynamic/Report.json",
+      "sha256": "d2ebad67a381c6c7e58aed7b123b1e317076ceee75f67b1f6b084826620c4229"
+    },
+    {
+      "gate": "linux-dynamic/linux-web-0.2.2-rc.4",
+      "path": "source/validation/dsh-super-code/unified-acceptance-runs/throughput-goal-20261208/linux-dynamic/linux/case-1/linux-web-0.2.2-rc.4/Result.json",
+      "sha256": "af6ba9ce798e5cc2e11e7b9d372e14d4da02432fdbc6b4f12556d269697fa2ea"
+    },
+    {
+      "gate": "linux-dynamic/linux-web-0.2.2-rc.5",
+      "path": "source/validation/dsh-super-code/unified-acceptance-runs/throughput-goal-20261208/linux-dynamic/linux/case-2/linux-web-0.2.2-rc.5/Result.json",
+      "sha256": "7668debab0b23d67cce1ab591ab148829ae30cc8abd00d953f732465a409c24d"
+    },
+    {
+      "gate": "desktop-menu-ready-overlap",
+      "path": "source/validation/dsh-super-code/unified-acceptance-runs/throughput-goal-20261208/desktop-menu-ready-overlap/Report.json",
+      "sha256": "c54b33bdd27c8abd02a7a52235dc5083a211228c262582f53c45151639b3b472"
+    },
+    {
+      "gate": "desktop-menu-ready-overlap/win32-web-0.2.2-rc.4",
+      "path": "source/validation/dsh-super-code/unified-acceptance-runs/throughput-goal-20261208/owner/requests/dd1f800b-f92c-4d68-9921-b626f9139d2f/windows/win32-web-0.2.2-rc.4.artifact-Result.json",
+      "sha256": "878c46bb02448f697322ce74ef2107367b4864c35fd3ee427f415bf67872b431"
+    },
+    {
+      "gate": "desktop-menu-ready-overlap/win32-desktop-latest",
+      "path": "source/validation/dsh-super-code/unified-acceptance-runs/throughput-goal-20261208/owner/requests/dd1f800b-f92c-4d68-9921-b626f9139d2f/windows/win32-desktop-latest.artifact-Result.json",
+      "sha256": "f5d7d2d8a628486bbb85cc687a3d15e73dee034be12fdc332731634780343c52"
+    },
+    {
+      "gate": "fixed-budget-comparison",
+      "path": "source/validation/dsh-super-code/unified-acceptance-runs/throughput-goal-20261208/web-comparison/Comparison.json",
+      "sha256": "d38ee8f690f632381e2336adae0b50938bb4bdddad7123fa781c34d33c7750df"
+    },
+    {
+      "gate": "retained-failure",
+      "path": "source/validation/dsh-super-code/unified-acceptance-runs/throughput-goal-20261208/desktop-ready-overlap/Report.json",
+      "sha256": "592e5fbd95dc023037bb0d8f01d12fc3950553fe6e5daee835d53aa015206e49"
+    },
+    {
+      "gate": "recovery",
+      "path": "source/validation/dsh-super-code/unified-acceptance-runs/throughput-goal-20261208/desktop-ready-overlap/Recovery.json",
+      "sha256": "17d599093e0aab140a721809d06c3ba1e01b1b7070f858bb3b89dcce3fafc8b8"
+    },
+    {
+      "gate": "one-boot-one-normal-shutdown",
+      "path": "source/validation/dsh-super-code/unified-acceptance-runs/throughput-goal-20261208/owner/Batch.json",
+      "sha256": "57e4d8d4102ad071ebe93cad5e87be22bca3b351f5789f0bcc37b797cb7ccabe"
+    },
+    {
+      "gate": "regression/Final-regression.txt",
+      "path": "source/validation/dsh-super-code/acceptance-throughput-20261207/optimization-20261208/Final-regression.txt",
+      "sha256": "69c1f3f8c68b64d4f1c15b7111dbc09aad939cbd5e9310da831d3a4306f81de2"
+    },
+    {
+      "gate": "regression/Driver-final-tests.txt",
+      "path": "source/validation/dsh-super-code/acceptance-throughput-20261207/optimization-20261208/Driver-final-tests.txt",
+      "sha256": "f9ae1eb00f5c950522e350e24e1fce2e21d0ff9e44ac0ddadabfc175c0eec473"
+    },
+    {
+      "gate": "regression/Power-tests-final.txt",
+      "path": "source/validation/dsh-super-code/acceptance-throughput-20261207/optimization-20261208/Power-tests-final.txt",
+      "sha256": "622f72382b8600192c5d1e5717f86b89daf06e2983944431dbe49a3376107d5d"
+    },
+    {
+      "gate": "regression/Batch-status-tests.txt",
+      "path": "source/validation/dsh-super-code/acceptance-throughput-20261207/optimization-20261208/Batch-status-tests.txt",
+      "sha256": "4d6a16849e12474357ba1c64365ea29c3843c1857383a4bc536bc803fd820a95"
+    },
+    {
+      "gate": "replay-manifest",
+      "path": "dsh-super-code/scripts/acceptance/integration/Throughput-manifest.json",
+      "sha256": "63144e6af932afa79264a24899dba95b0e7dabb4e9daa8002f446298c3148dac"
+    }
+  ]
+}

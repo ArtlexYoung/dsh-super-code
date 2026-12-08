@@ -2,6 +2,8 @@
 
 外层 acceptance 和本机 skill 不属于插件仓库 Git。本目录保存本轮补丁、逐文件前后 SHA 以及保守应用入口，避免只有本机修改而无法交付。
 
+批次常开与请求队列使用单独的 `batch-session` 补丁包。先应用原来的 `acceptance` 补丁，再执行 `node scripts/acceptance/integration/apply.mjs --bundle batch-session --root /实际的/acceptance` 核对，准备写入时加 `--apply`。独立补丁保留此前的大补丁及其他会话差异；前摘要不匹配时拒绝覆盖。实现范围、使用方式和实测限制见 [批次会话说明](../../../docs/testing/Acceptance-batch-session.md)。
+
 ```sh
 node scripts/acceptance/integration/apply.mjs --bundle acceptance --root /外层/source/compatibility_package/dsh-super-code/acceptance
 node scripts/acceptance/integration/apply.mjs --bundle skill --root /技能目录/dsh-super-code-test

@@ -1,0 +1,180 @@
+{
+  "description": "Windows batch ownership, bounded requests and version scheduling",
+  "files": [
+    {
+      "path": "README.md",
+      "before": "404ebacf01c83ba61faea8fa0c7547f380e3bcccea38a910bed254dcc2e16bd5",
+      "after": "42bef1e8947351ad87b4a227e707331b5d731713a2cb15c654f5f29ab84bbd25",
+      "beforeLines": 91,
+      "afterLines": 127
+    },
+    {
+      "path": "batch-client.mjs",
+      "before": null,
+      "after": "a5b532fb248b82567d2a6c20abf890da170210220a2cee68df11c0fcd39e1168",
+      "beforeLines": 0,
+      "afterLines": 78
+    },
+    {
+      "path": "batch-owner.mjs",
+      "before": null,
+      "after": "932f0c9e23aa28cb21333fd92bf1c41e0f1167a8456b08c3dca23cdbc1397b2f",
+      "beforeLines": 0,
+      "afterLines": 202
+    },
+    {
+      "path": "batch-owner.test.mjs",
+      "before": null,
+      "after": "cb7367a48ed105aab722c775d39728d2e7f3a8679fd5359c5fa2ed1647750d68",
+      "beforeLines": 0,
+      "afterLines": 95
+    },
+    {
+      "path": "batch-power.mjs",
+      "before": null,
+      "after": "11ae66de8b3ccd4a49a0f0d24fa6ca142d760e4116a041b14d47b18685ec0fd4",
+      "beforeLines": 0,
+      "afterLines": 36
+    },
+    {
+      "path": "batch-power.test.mjs",
+      "before": null,
+      "after": "8082326e25e3c4b6634751321f640732c1ac47498b3099750041dbc3d68b652b",
+      "beforeLines": 0,
+      "afterLines": 25
+    },
+    {
+      "path": "batch-requests.mjs",
+      "before": null,
+      "after": "aba1a9847b7dcef7bfdaffc6b1629af37b54002efe47816e253653d83698efe1",
+      "beforeLines": 0,
+      "afterLines": 83
+    },
+    {
+      "path": "batch-windows.mjs",
+      "before": null,
+      "after": "2c2931e51c989e1cf7ced068461bf6f5adba24bf6e96ef834ee6dea081ef7876",
+      "beforeLines": 0,
+      "afterLines": 55
+    },
+    {
+      "path": "batch-windows.test.mjs",
+      "before": null,
+      "after": "bfd2e2716c1dbae83afdf201ce92c39da627421d0deb154e2341c5eb1df31560",
+      "beforeLines": 0,
+      "afterLines": 52
+    },
+    {
+      "path": "preflight.mjs",
+      "before": "2eaf6e1fcc75c1f924ff12b7abfdb7a407927e8f3e3f6a9a73303a6130d7d0d5",
+      "after": "90cc76a25adcd69d7b710d28c37ed4d83ffc6f840b3741fbc82b8336c7a3c38f",
+      "beforeLines": 53,
+      "afterLines": 57
+    },
+    {
+      "path": "reports.mjs",
+      "before": "94ec4fcb4c4b7bb4e29040cbcc7666dad5133ad4d6f5fa5c2b889d02405e2a5c",
+      "after": "993cb9b891ec8a3051fba59abd211c0808defd86791de963ac2a99925a932d34",
+      "beforeLines": 124,
+      "afterLines": 130
+    },
+    {
+      "path": "run.mjs",
+      "before": "6d5810eb150f41a71c9ddd0014163d73bd2afc7e5a2d3b918384fc644c5455f2",
+      "after": "0850b12ea5fd06148386e5178c60633969b8d84c04e5ca83115b16c5edaa4cb0",
+      "beforeLines": 718,
+      "afterLines": 730
+    },
+    {
+      "path": "runtime-inputs.test.mjs",
+      "before": "a9a8b2b402ebf6dbee3e2de8ea8e7df785ac6d82ce93f3576b203afd077bc297",
+      "after": "3696ef1540a924a0d5ad2c01a1385539f7fd4e94d7b9a4e3c79cb6984da7c852",
+      "beforeLines": 42,
+      "afterLines": 55
+    },
+    {
+      "path": "summary.mjs",
+      "before": "ffaec5ac1faddda49f7bc61b27da66391e486e0a531aa7c3424f66bbe9588a2a",
+      "after": "fd5948bf8714cde3e29520a6fb7921ef74911e22da488aba72ea32bd9822fafe",
+      "beforeLines": 96,
+      "afterLines": 96
+    },
+    {
+      "path": "unified.test.mjs",
+      "before": "d659d2cea669b947d1410d59664e7c79f0cbe5a2aa2537905a585114b5898904",
+      "after": "a1f6987c6f16da43ad7720ad3aed050a2d8e661d9727925875a2a598ec62540a",
+      "beforeLines": 1106,
+      "afterLines": 1107
+    },
+    {
+      "path": "windows-case-queue.mjs",
+      "before": null,
+      "after": "fef323af09f635f2a96f96682d4d34e71e8f0bb5651b0464331987c2f5ef80af",
+      "beforeLines": 0,
+      "afterLines": 45
+    },
+    {
+      "path": "windows-case-queue.test.mjs",
+      "before": null,
+      "after": "d94519ea941a399d22f51b8ffe5e66bce6085788d3310f86bd2bcc7abd68d63f",
+      "beforeLines": 0,
+      "afterLines": 43
+    },
+    {
+      "path": "windows-inputs.test.mjs",
+      "before": "a1aecb6d93fa054021e02b23c2d62559dff3ea72bf2a94265807813944b01167",
+      "after": "df1f56601ee388d9cc78a3ccbe6a4c8712d80c0f2335bc0c9eb10495ebdf7f12",
+      "beforeLines": 99,
+      "afterLines": 109
+    },
+    {
+      "path": "windows-queue.mjs",
+      "before": "ddb146add4acb1db0f2f74848b93a8e34066eadb0d1aefdfda25a9990ce645b7",
+      "after": "61d32bf0371405fe0aa18f04e7c5e68639934926e5981bb7f58042bbae315db1",
+      "beforeLines": 153,
+      "afterLines": 150
+    },
+    {
+      "path": "windows/probe.mjs",
+      "before": "762b92115d4812592fcb8d5fcdf2da6ede4166ed335bf97fc575b4d7d89b26ab",
+      "after": "587174d26d16dd1cc7a056beb934c5acb8db95556ad7a4c327341e077bc876aa",
+      "beforeLines": 58,
+      "afterLines": 60
+    },
+    {
+      "path": "windows/session.mjs",
+      "before": "6b8bebadb6e6de9a1aa2613056769c64f0db9b09bb4ae1fc5baf111e25c83fa1",
+      "after": "62d0cf1f69824ab4ed00b39c1ff915fe51568b559da15bc5e7acbfc5ec333b0b",
+      "beforeLines": 129,
+      "afterLines": 142
+    },
+    {
+      "path": "windows/session.test.mjs",
+      "before": null,
+      "after": "5037ae820210dabf0e0b8f5ae402466c44392fad7b9898092a867276bec6a0b2",
+      "beforeLines": 0,
+      "afterLines": 43
+    },
+    {
+      "path": "windows/vm.py",
+      "before": "d8433f8c65c6f023a3f9ef2b482af620a6d6d75a832428cfb08fa540de892baf",
+      "after": "e4ca91c6e405ffc404bf89f5b19a6c80761e0f64b619bd596ebeaadcaa1445f9",
+      "beforeLines": 243,
+      "afterLines": 258
+    },
+    {
+      "path": "workflow.mjs",
+      "before": "d730f5e53d9963de677fda150b8995c1251cadc96dac3ad0a60fffe30d765df3",
+      "after": "0c5544637fc47a5ae22dbc7946e1b46245501edead449ded47c57cbf8879733b",
+      "beforeLines": 208,
+      "afterLines": 210
+    },
+    {
+      "path": "workflow.test.mjs",
+      "before": "5b4d072ba78fe3dc0fbcf8da8bdf193d13082894baefb8d8488a13c2fb2b4504",
+      "after": "d5fc5dfc97a4bf7574f8acb0fc59a5062d4075dead052ba018bbca72642c2d57",
+      "beforeLines": 502,
+      "afterLines": 502
+    }
+  ]
+}

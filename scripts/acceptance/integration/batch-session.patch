@@ -1,0 +1,1078 @@
+diff --git a/README.md b/README.md
+--- a/README.md
++++ b/README.md
+@@ -32 +32 @@
+-- Windows 在规范 VM 内核对全部版本并关机。需要补装缺失的官方 CLI 时，可在准备命令加 `--windows-host-archives=<清单>`。清单按 DSH 版本登记归档 `file` 和 `sha256`，归档路径相对清单。Desktop 需事先在规范来宾安装。未更新的来宾控制程序也在准备阶段处理。
++- Windows 在规范 VM 内核对全部版本。单独执行准备命令时会关机；传入下文的 `--batch` 时由批次保留 VM，整批结束后才关机。需要补装缺失的官方 CLI 时，可在准备命令加 `--windows-host-archives=<清单>`。清单按 DSH 版本登记归档 `file` 和 `sha256`，归档路径相对清单。Desktop 需事先在规范来宾安装。未更新的来宾控制程序也在准备阶段处理。
+@@ -40,0 +41,36 @@
++
++连续准备、验收和补测可以交给同一个批次。先启动一个所有者进程，并保留它的运行句柄：
++
++```sh
++runner='source/unified-acceptance/dsh-super-code/acceptance/run.mjs'
++batch='/本轮结果/owner'
++node "$runner" batch --output="$batch" --request-jobs=2 --cpu-jobs=6 --memory-gib=48 --startup-jobs=4
++```
++
++在另一个终端或执行句柄提交请求。请求可以同时递交，入口等待自己的结果，所有者按预算和共享环境派发。准备过的环境不需要每轮重复清点：
++
++```sh
++node "$runner" prepare-windows-hosts --batch="$batch" --output='/本轮结果/prepare'
++node "$runner" run --batch="$batch" --candidate="$candidate" --source-evidence="$source_report" \
++  --scope=current --only=win32-web-0.2.2-rc.4,win32-desktop-latest \
++  --windows-jobs=2 --windows-overlap-desktop --output='/本轮结果/windows'
++# 后续补测换一个结果目录，同一个 VM 继续工作。
++node "$runner" batch-status --batch="$batch"
++node "$runner" batch-close --batch="$batch"
++```
++
++`batch-close` 停止接单，等待已接收的请求结束，再正常关闭 Windows。`batch-cancel --batch=... --request=<Batch.json 中的 ID>` 取消指定请求；排队项不再启动，执行中的请求沿原驱动收尾。终端断开不等于取消已递交的请求。所有者收到 SIGINT/SIGTERM 时停止派发、取消排队项并收尾；进程被强制结束或无法确认资源退出时保留锁和证据，不能自动删锁或重复任务。
++
++macOS 上的批次默认使用本轮 `caffeinate -i` 进程防止空闲睡眠，批次结束后退出，不修改系统设置；需要允许空闲睡眠时给 `batch` 加 `--allow-sleep`。合盖和显式睡眠仍可能暂停 VM。批次结束会读取该时间段的系统睡眠/唤醒事件，报告的 `power.performanceComparable=false` 表示发生了睡眠，不能将墙钟时间直接用于性能对照。12 月 8 日真实串行 Desktop 复核期间记录到合盖和约 19 分钟后完整唤醒，实际驱动时间与外层墙钟明显不同。
++
++首版跨请求采用保守的环境占用：Windows、Linux 容器、macOS 前台、手机各有一个所有者；性能请求独占批次。Windows 可以与独立的 Linux 请求并行，两条 Windows 请求顺序使用同一 VM。每条请求内部继续按版本并发。`--request-jobs=1..4` 控制同时执行的请求数；默认每条请求预留 2 个 CPU、16 GiB 内存、2 个启动名额，批次另预留 8 GiB 给常驻 Windows。整批预算是准入估计，不能视为操作系统限制。较大的混合矩阵可为那条请求显式传入 `--cpu-jobs=6 --memory-gib=32`；其他请求等待剩余额度，不会各自获得一套整机预算。
++
++Windows 用例按当前版本取锁与释放，有依赖的用例等待前置项，其余版本继续工作。`--windows-overlap-desktop` 允许一个 Desktop 与不同版本的 Web 重叠，同版本和两个原生桌面仍互斥；省略时沿用先 Web 后 Desktop。并发上限仍为 2，三路需要另行实测。发生无法确认退出的失败时保留受影响版本锁；丢失来宾回执时暂停 Windows，避免重复副作用。
++
++重叠模式仍用于诊断：12 月 8 日真实试验中的 Web 通过，但 rc.5 原生桌面的正常退出断言失败，尚不能作为日常默认模式。失败记录保留，不能用强制结束进程代替通过。批次内复用 VM 不依赖此选项。
++
++每条请求使用独立任务编号和结果目录。相同输出、相同参数的活动请求订阅同一结果；同一输出的不同参数被拒绝。排队时保存候选及源码证据摘要，派发前检查是否被修改。批次只接收冻结候选，不在同一可写源码树里并行打包。单次命令不传 `--batch` 就沿用原来的启动与收尾方式。
++
++单次请求的 Windows 清理记录包含 `releasedToOwner`、`shutdownPending` 和 `batchReport`：它证明本次已交还会话，最终关机须看批次的 `Batch.json.cleanup`。批次尚未正常结束时，其 Windows 结果不能向其他运行目录继承。用例里的 DSH 冷重启照常执行，不要求重新启动 Windows。`Boot-timing.json` 和 `Guest-contact-timing.json` 分别记录宿主启动、来宾注册及首次 HTTP 联系的时间；这些记录尚不能单独区分 Windows 登录与计划任务等待。
++
++注册超时后不自动重启 VM。原 VM 仍在运行且随后收到注册时，新请求可以继续使用这一代系统，记录 `Late-registration.json`；尚未注册时立即说明条件未变，不重新开机或反复等待。Windows 登录慢的环境可在启动批次时设置 `DSH_ACCEPTANCE_WINDOWS_REGISTRATION_SECONDS=1080`，这只调整等待上限，不表示启动变快。已经派发但缺结果的来宾任务不适用这个恢复分支。
+diff --git a/batch-client.mjs b/batch-client.mjs
+new file mode 100644
+--- /dev/null
++++ b/batch-client.mjs
+@@ -0,0 +1,78 @@
++import assert from 'node:assert/strict';
++import {connect} from 'node:net';
++import {readFileSync} from 'node:fs';
++import {join} from 'node:path';
++
++export function batchCall(directory, action, value = {}) {
++  const owner = JSON.parse(readFileSync(join(directory, 'Owner.json')));
++  return new Promise((resolve, reject) => {
++    const socket = connect(owner.socket);
++    let received = '';
++    socket.on('error', reject);
++    socket.on('connect', () => socket.write(JSON.stringify({action, ...value}) + '\n'));
++    socket.on('data', data => { received += data; });
++    socket.on('end', () => {
++      try {
++        const result = JSON.parse(received);
++        if (result.error) throw Error(result.error);
++        resolve(result);
++      } catch (error) { reject(error); }
++    });
++  });
++}
++
++export async function batchCommand(mode, args, directory) {
++  const option = name => args.find(value => value.startsWith('--' + name + '='))?.split('=').slice(1).join('=');
++  if (mode === 'batch-status') return JSON.parse(readFileSync(join(directory, 'Batch.json')));
++  if (mode === 'batch-close') {
++    const report=JSON.parse(readFileSync(join(directory,'Batch.json')));
++    if(['finished','recovery-required'].includes(report.state))return report;
++    return batchCall(directory, 'close');
++  }
++  if (mode === 'batch-cancel') {
++    assert(option('request'), 'batch-cancel requires --request=<ID>');
++    return batchCall(directory, 'cancel', {id: option('request')});
++  }
++  const request = await batchCall(directory, 'submit', {mode, cwd: process.cwd(), args: args.filter(arg => !arg.startsWith('--batch='))});
++  return batchCall(directory, 'wait', {id: request.id});
++}
++
++/** IPC is inherited only by a worker launched by the owner, never by its drivers. */
++export function createBatchWorker() {
++  if (!process.env.DSH_ACCEPTANCE_BATCH) return;
++  const descriptor = JSON.parse(process.env.DSH_ACCEPTANCE_BATCH);
++  const owner = JSON.parse(readFileSync(join(descriptor.directory, 'Owner.json')));
++  assert(process.send && process.ppid === owner.pid, 'Batch worker must be launched by its live owner');
++  const pending = new Map();
++  let serial = 0;
++  process.on('message', message => {
++    if (message.type !== 'batch-reply') return;
++    const callback = pending.get(message.id);
++    if (!callback) return;
++    pending.delete(message.id);
++    if (!pending.size) process.channel?.unref();
++    if (message.error) callback.reject(Error(message.error));
++    else callback.resolve(message.value);
++  });
++  process.channel?.unref();
++  process.once('disconnect', () => {
++    for (const callback of pending.values()) callback.reject(Error('Batch owner disconnected; inspect retained resources'));
++    pending.clear();
++    process.emit('SIGTERM');
++  });
++  const call = (method, value = {}) => new Promise((resolve, reject) => {
++    const id = ++serial;
++    process.channel?.ref();
++    pending.set(id, {resolve, reject});
++    process.send({type: 'batch-call', id, method, value}, error => {
++      if (error) { pending.delete(id); if(!pending.size)process.channel?.unref();reject(error); }
++    });
++  });
++  return {...descriptor, call, session: () => ({
++    start: () => call('windows-start'),
++    upload: (source, path, name, sha256) => ({source, path, name, sha256}),
++    dispatch: (job, seconds) => call('windows-dispatch', {job, seconds}),
++    close: () => call('windows-release'),
++    get directory() { return descriptor.windows; },
++  })};
++}
+diff --git a/batch-owner.mjs b/batch-owner.mjs
+new file mode 100644
+--- /dev/null
++++ b/batch-owner.mjs
+@@ -0,0 +1,202 @@
++import assert from 'node:assert/strict';
++import {createServer} from 'node:net';
++import {spawn} from 'node:child_process';
++import {createHash} from 'node:crypto';
++import {tmpdir, totalmem, availableParallelism} from 'node:os';
++import {chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync} from 'node:fs';
++import {join, resolve} from 'node:path';
++import {createScheduler} from './scheduler.mjs';
++import {publishJson as save} from './reports.mjs';
++import {createBatchWindows} from './batch-windows.mjs';
++import {requestDefinition, requestsConflict, verifyRequestInputs} from './batch-requests.mjs';
++import {keepBatchAwake,batchPowerEvidence} from './batch-power.mjs';
++
++const read = file => JSON.parse(readFileSync(file));
++const terminal = row => ['finished', 'cancelled', 'blocked'].includes(row.state);
++
++export async function startBatch(root, args) {
++  const option = (name, fallback) => args.find(arg => arg.startsWith('--' + name + '='))?.slice(name.length + 3) ?? fallback;
++  assert(option('output'), 'batch requires --output=<new directory>');
++  const directory = resolve(option('output'));
++  assert(!existsSync(join(directory, 'Owner.json')), 'Batch directory already has an owner; preserve its evidence');
++  const jobs = Number(option('request-jobs', '2'));
++  const capacity = {cpu: Number(option('cpu-jobs', '6')), memory: Number(option('memory-gib', String(Math.min(48, Math.floor(totalmem() / 2**30) - 8)))), startup: Number(option('startup-jobs', '4'))};
++  const limits={cpu:[2,availableParallelism()],memory:[24,totalmem()/2**30],startup:[2,4],jobs:[1,4]};
++  for(const [name,value] of Object.entries({...capacity,jobs})){
++    const [minimum,maximum]=limits[name];
++    assert(Number.isInteger(value)&&value>=minimum&&value<=maximum,'Invalid batch budget: '+name);
++  }
++  const lock = join(root, 'acceptance.lock');
++  const fd = openSync(lock, 'wx', 0o600);
++  writeFileSync(fd, JSON.stringify({pid: process.pid, output: directory, mode: 'batch'}));
++  closeSync(fd);
++  try { return await serveBatch({root, directory, jobs, capacity,allowSleep:args.includes('--allow-sleep')}); }
++  finally {
++    // On crash or unknown VM shutdown leave the ownership record for inspection.
++    if (existsSync(join(directory, 'Batch.json')) && read(join(directory, 'Batch.json')).cleanup?.passed) unlinkSync(lock);
++  }
++}
++
++async function serveBatch({root, directory, jobs, capacity,allowSleep}) {
++  mkdirSync(directory, {recursive: true});
++  assert(!existsSync(join(directory, 'Owner.json')), 'Batch directory already has an owner; preserve its evidence');
++  const socket = join(tmpdir(), 'dsh-batch-' + createHash('sha256').update(directory).digest('hex').slice(0, 24) + '.sock');
++  const report = {state: 'accepting', pid: process.pid, startedAt: new Date().toISOString(), directory, jobs, capacity,
++    reservedWindowsMemoryGiB: 8, requests: [], implementation:Object.fromEntries(
++      ['batch-owner.mjs','batch-client.mjs','batch-windows.mjs','batch-requests.mjs','batch-power.mjs','windows/session.mjs','windows/vm.py']
++        .filter(name=>existsSync(join(root,name))).map(name=>[name,createHash('sha256').update(readFileSync(join(root,name))).digest('hex')]))};
++  const scheduler = createScheduler(capacity, join(directory, 'Schedule.ndjson'));
++  const resident = await scheduler.acquire('windows-reserved', {memory: 8});
++  const windows = createBatchWindows(root, directory);
++  const sleepGuard=await keepBatchAwake(!allowSleep);report.sleepGuard=sleepGuard.receipt;
++  const children = new Map(), completions = new Map(), quarantined = new Set();
++  let finish, closing;
++  const done = new Promise(resolve => { finish = resolve; });
++  const persist = () => save(join(directory, 'Batch.json'), {...report, scheduling: scheduler.snapshot()});
++
++  function complete(request, state, extra = {}) {
++    Object.assign(request, {state, finishedAt: new Date().toISOString(), ...extra});
++    persist();
++    completions.get(request.id)?.resolve(request);
++  }
++  async function run(request) {
++    const release = await scheduler.acquire(request.id, request.needs);
++    let retain = false;
++    try {
++      verifyRequestInputs(request);
++      const result = await launchRequest({root, directory, request, windows, children, persist});
++      if (result.signal || result.uncertain) {
++        retain = true; request.retainedReservation = request.needs;
++        request.domains.forEach(domain => quarantined.add(domain));
++        if (request.domains.includes('win32')) windows.poison('Worker exited without confirmed cleanup: ' + request.id);
++      }
++      complete(request, 'finished', result);
++    } catch (error) { complete(request, 'blocked', {code: 1, reason: error.message}); }
++    finally { if(!retain)release(); pump(); }
++  }
++  function pump() {
++    const active = report.requests.filter(row => row.state === 'running');
++    for (const request of report.requests.filter(row => row.state === 'queued')) {
++      if(report.state==='cancelling'){complete(request,'cancelled',{code:1});continue;}
++      if (requiresRecovery(request)) {
++        complete(request, 'blocked', {code: 1, reason: 'Earlier request requires resource recovery'});
++        continue;
++      }
++      request.waitingFor=admissionWait(request,active);
++      if(request.waitingFor)continue;
++      request.state = 'running'; request.startedAt = new Date().toISOString();
++      request.queueWaitMs = Date.now() - Date.parse(request.queuedAt);
++      active.push(request); persist(); void run(request);
++    }
++    if(!active.length&&quarantined.size)for(const request of report.requests.filter(row=>row.state==='queued'))
++      complete(request,'blocked',{code:1,reason:'Resource budget retained by an unconfirmed worker; inspect recovery before continuing'});
++    persist();
++    if (['draining','cancelling'].includes(report.state) && report.requests.every(terminal)) closing ??= closeBatch();
++  }
++  function requiresRecovery(request){return quarantined.has('exclusive')||request.domains.some(domain=>quarantined.has(domain));}
++  function admissionWait(request,active){
++    if(active.some(row=>requestsConflict(row,request)))return 'shared-environment';
++    if(active.length>=jobs)return 'request-slots';
++    const {used}=scheduler.snapshot();
++    if(Object.entries(request.needs).some(([key,amount])=>used[key]+amount>capacity[key]))return 'resource-budget';
++  }
++  async function closeBatch() {
++    try { report.cleanup = await windows.close(); }
++    catch (error) { report.cleanup = {passed: false, reason: error.message}; }
++    if(quarantined.size)report.cleanup={...report.cleanup,windowsShutdownPassed:report.cleanup.passed,passed:false,
++      unresolvedDomains:[...quarantined],reason:'Worker cleanup is unconfirmed; retain ownership and inspect its processes'};
++    report.power=await batchPowerEvidence(report.startedAt,new Date().toISOString());
++    report.sleepGuardCleanup=await sleepGuard.close();
++    if(!report.sleepGuardCleanup.passed)report.cleanup={...report.cleanup,passed:false,reason:'Batch sleep guard has not exited'};
++    resident();
++    report.state = report.cleanup.passed ? 'finished' : 'recovery-required';
++    report.finishedAt = new Date().toISOString();
++    report.passed = report.cleanup.passed && report.requests.every(row => row.state === 'finished' && row.code === 0);
++    persist(); finish({...report, scheduling:scheduler.snapshot()});
++  }
++  function cancel(request) {
++    assert(request, 'Unknown request');
++    if (request.state === 'queued') complete(request, 'cancelled', {code: 1});
++    if (request.state === 'running') {
++      request.cancelRequested = true;
++      children.get(request.id)?.kill('SIGTERM');
++    }
++    persist(); pump(); return request;
++  }
++  async function action(message) {
++    if (message.action === 'status') return {...report, scheduling: scheduler.snapshot()};
++    if (message.action === 'close') { if(report.state==='accepting')report.state = 'draining'; persist(); pump(); return done; }
++    if (message.action === 'wait') {
++      const completion = completions.get(message.id); assert(completion, 'Unknown request'); return completion.promise;
++    }
++    if (message.action === 'cancel') return cancel(report.requests.find(row => row.id === message.id));
++    assert.equal(message.action, 'submit', 'Unknown batch action');
++    assert.equal(report.state, 'accepting', 'Batch is no longer accepting requests');
++    const request = requestDefinition(root, directory, message, capacity);
++    const previous = report.requests.find(row => !terminal(row) && row.output === request.output);
++    if (previous) {
++      assert(previous.mode === request.mode && JSON.stringify([...previous.args].sort()) === JSON.stringify([...request.args].sort()), 'Output already belongs to a different request');
++      return {id: previous.id, subscribed: true};
++    }
++    assert(!report.requests.some(row=>!terminal(row)&&(request.output.startsWith(row.output+'/')||row.output.startsWith(request.output+'/'))),'Request output overlaps an active request');
++    let resolve;
++    const promise = new Promise(done => { resolve = done; });
++    completions.set(request.id, {promise, resolve});
++    report.requests.push(request); persist(); pump(); return {id: request.id};
++  }
++  const server = createServer(connection => {
++    let contents = '';
++    connection.on('error', () => {}); // A disconnected subscriber does not cancel its owned request.
++    connection.on('data', data => {
++      contents += data;
++      if (contents.length > 1024 * 1024) return connection.destroy();
++      if (!contents.includes('\n')) return;
++      connection.removeAllListeners('data');
++      Promise.resolve().then(() => action(JSON.parse(contents))).then(
++        value => connection.end(JSON.stringify(value) + '\n'),
++        error => connection.end(JSON.stringify({error: error.message}) + '\n'));
++    });
++  });
++  await new Promise((resolve, reject) => { server.once('error', reject); server.listen(socket, resolve); });
++  chmodSync(socket, 0o600);
++  save(join(directory, 'Owner.json'), {pid: process.pid, socket, root, directory}); persist();
++  const stop = () => {
++    report.state = 'cancelling';
++    for (const request of report.requests.filter(row => !terminal(row))) cancel(request);
++    pump();
++  };
++  process.on('SIGINT', stop); process.on('SIGTERM', stop);
++  console.log(JSON.stringify({state: 'accepting', directory, jobs, capacity}));
++  const result = await done;
++  await new Promise(resolve => server.close(resolve));
++  process.off('SIGINT', stop); process.off('SIGTERM', stop);
++  return result;
++}
++
++async function launchRequest({root, directory, request, windows, children, persist}) {
++  const folder = join(directory, 'requests', request.id); mkdirSync(folder, {recursive: true});
++  const fd = openSync(join(folder, 'Command.log'), 'wx', 0o600);
++  const child = spawn(process.execPath, [join(root, 'run.mjs'), request.mode, ...request.args], {
++    cwd: root, stdio: ['ignore', fd, fd, 'ipc'],
++    env: {...process.env, DSH_ACCEPTANCE_BATCH: JSON.stringify({directory, id: request.id, windows: request.windows})},
++  });
++  closeSync(fd); children.set(request.id, child); request.pid = child.pid; persist();
++  const calls = new Set();
++  child.on('message', message => {
++    if (message.type !== 'batch-call') return;
++    const operation = Promise.resolve().then(() => message.method === 'windows-ownership' ? windows.ownership() : windows.handle(request, message.method, message.value));
++    calls.add(operation);
++    operation.then(value => reply({value}), error => reply({error: error.message})).finally(() => calls.delete(operation));
++    function reply(value) { if (child.connected) child.send({type: 'batch-reply', id: message.id, ...value}, () => {}); }
++  });
++  if (request.cancelRequested) child.kill('SIGTERM');
++  const result = await new Promise(resolve => {
++    child.once('error', error => resolve({code: 1, reason: error.message, uncertain: true}));
++    child.once('exit', (code, signal) => resolve({code, signal}));
++  });
++  await Promise.allSettled(calls); children.delete(request.id);
++  const reportFile = join(request.output, {run: 'Report.json', probe: 'Environment-report.json', 'prepare-windows-hosts': 'Windows-prepared-hosts.json', 'prepare-linux-hosts': 'Linux-prepared-hosts.json', 'prepare-macos-hosts': 'MacOS-prepared-hosts.json'}[request.mode]);
++  if (result.code !== 0 && existsSync(reportFile)) result.uncertain = read(reportFile).cleanup?.some(row => !row.passed) ?? true;
++  if (result.code !== 0 && !existsSync(reportFile)) result.uncertain = true;
++  return {...result, report: reportFile, log: join(folder, 'Command.log')};
++}
+diff --git a/batch-owner.test.mjs b/batch-owner.test.mjs
+new file mode 100644
+--- /dev/null
++++ b/batch-owner.test.mjs
+@@ -0,0 +1,95 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync} from 'node:fs';
++import {tmpdir} from 'node:os';
++import {join} from 'node:path';
++import {startBatch} from './batch-owner.mjs';
++import {batchCall} from './batch-client.mjs';
++
++const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
++async function fixture() {
++  const root = mkdtempSync(join(tmpdir(), 'batch-owner-')), directory = join(root, 'batch');
++  writeFileSync(join(root, 'Resources.json'), JSON.stringify({windows:{}}));
++  writeFileSync(join(root, 'Suite.json'), JSON.stringify({versions:['0.0.0-test'],cases:['win32','linux','darwin'].map(platform=>({id:platform,platform,version:'0.0.0-test',execution:'lifecycle',channel:'web'}))}));
++  const candidate=join(root,'candidate.tgz');writeFileSync(candidate,'frozen input');
++  const client=new URL('./batch-client.mjs',import.meta.url).href;
++  writeFileSync(join(root,'run.mjs'), `import {mkdirSync,writeFileSync} from 'node:fs';import {join} from 'node:path';import {createBatchWorker} from ${JSON.stringify(client)};
++    const worker=createBatchWorker();if(!worker)throw Error('Missing owner');const args=process.argv.slice(2),option=name=>args.find(arg=>arg.startsWith('--'+name+'='))?.slice(name.length+3);const out=option('output');mkdirSync(out,{recursive:true});
++    writeFileSync(join(out,'Started.json'),JSON.stringify({pid:process.pid,at:Date.now()}));
++    await new Promise(resolve=>setTimeout(resolve,Number(option('delay')??120)));if(option('crash'))process.exit(7);
++    writeFileSync(join(out,'Report.json'),JSON.stringify({cleanup:[{passed:true}],at:Date.now()}));`);
++  const running=startBatch(root,['--output='+directory,'--request-jobs=2','--cpu-jobs=4','--memory-gib=48','--startup-jobs=4']);
++  for(let tries=0;!existsSync(join(directory,'Owner.json'));tries++){assert(tries<100);await wait(10);}
++  const submit=(name,platform,extra=[])=>batchCall(directory,'submit',{mode:'run',args:['--candidate='+candidate,'--output='+join(root,name),'--only='+platform,...extra]});
++  const finish=async()=>{const report=JSON.parse(readFileSync(join(directory,'Batch.json')));if(['accepting','draining','cancelling'].includes(report.state))await batchCall(directory,'close');await running;rmSync(root,{recursive:true,force:true});};
++  return {root,directory,running,submit,candidate,finish};
++}
++
++test('batch admits independent requests, queues conflicts, subscribes duplicates and closes once', async () => {
++  const f=await fixture();
++  try {
++    const first=await f.submit('one','win32',['--delay=180']);
++    const duplicate=await f.submit('one','win32',['--delay=180']);assert.equal(duplicate.id,first.id);assert(duplicate.subscribed);
++    const second=await f.submit('two','win32'), independent=await f.submit('three','linux');
++    const result=await batchCall(f.directory,'close');await f.running;
++    const a=result.requests.find(row=>row.id===first.id),b=result.requests.find(row=>row.id===second.id),c=result.requests.find(row=>row.id===independent.id);
++    assert(result.passed);assert.equal(result.requests.length,3);
++    assert(Date.parse(c.startedAt)<Date.parse(a.finishedAt),'Independent work must overlap');
++    assert(Date.parse(b.startedAt)>=Date.parse(a.finishedAt),'Windows requests must be serialized');
++    assert(result.scheduling.peak.cpu<=4);assert(result.scheduling.peak.memory<=48);assert.equal(result.cleanup.notStarted,true);
++    assert(!existsSync(join(f.root,'acceptance.lock')));
++  }finally{await f.finish();}
++});
++
++test('cancelled queued requests do not run, and queued changed input is rejected', async () => {
++  const f=await fixture();
++  try {
++    await f.submit('one','win32',['--delay=200']);
++    const cancelled=await f.submit('two','win32'),changed=await f.submit('three','win32');
++    await batchCall(f.directory,'cancel',{id:cancelled.id});
++    writeFileSync(f.candidate,'changed after submission');
++    const result=await batchCall(f.directory,'close');await f.running;
++    assert(!existsSync(join(f.root,'two','Started.json')));assert(!existsSync(join(f.root,'three','Started.json')));
++    assert.equal(result.requests.find(row=>row.id===cancelled.id).state,'cancelled');
++    assert.match(result.requests.find(row=>row.id===changed.id).reason,/Queued input changed/);
++    assert(result.cleanup.passed);assert(!result.passed);
++  }finally{await f.finish();}
++});
++
++test('worker crash quarantines its environment while independent requests finish', async () => {
++  const f=await fixture();
++  try {
++    await f.submit('one','win32',['--crash=true']);
++    const blocked=await f.submit('two','win32');await f.submit('three','linux');
++    const result=await batchCall(f.directory,'close');await f.running;
++    assert.equal(result.requests.find(row=>row.id===blocked.id).state,'blocked');
++    assert(existsSync(join(f.root,'three','Report.json')));assert(!existsSync(join(f.root,'two')));
++    assert.equal(result.requests[0].code,7);assert(result.requests[0].uncertain);
++    assert.equal(result.state,'recovery-required');assert(existsSync(join(f.root,'acceptance.lock')));
++    assert(result.requests[0].retainedReservation);assert.equal(result.scheduling.used.memory,16);
++  }finally{await f.finish();}
++});
++
++test('retained budget blocks queued work instead of hanging batch close', async()=>{
++  const f=await fixture();
++  try{
++    await f.submit('one','win32',['--crash=true','--cpu-jobs=4']);
++    const blocked=await f.submit('two','linux');
++    const result=await batchCall(f.directory,'close');await f.running;
++    assert.equal(result.requests.find(row=>row.id===blocked.id).state,'blocked');
++    assert.match(result.requests.find(row=>row.id===blocked.id).reason,/budget retained/);
++    assert.equal(result.state,'recovery-required');
++  }finally{await f.finish();}
++});
++
++test('owner cancellation never starts queued requests while draining active children',async()=>{
++  const f=await fixture();
++  try{
++    await f.submit('one','win32',['--delay=1000','--cpu-jobs=4']);
++    const queued=await f.submit('two','linux');
++    process.emit('SIGTERM');
++    const result=await f.running;
++    assert.equal(result.requests.find(row=>row.id===queued.id).state,'cancelled');
++    assert(!existsSync(join(f.root,'two','Started.json')));
++  }finally{await f.finish();}
++});
+diff --git a/batch-power.mjs b/batch-power.mjs
+new file mode 100644
+--- /dev/null
++++ b/batch-power.mjs
+@@ -0,0 +1,36 @@
++import {spawn,execFile} from 'node:child_process';
++import {promisify} from 'node:util';
++import {waitForExit} from './timing.mjs';
++
++export async function keepBatchAwake(enabled=true){
++  if(!enabled||process.platform!=='darwin')return {receipt:{enabled:false},close:async()=>({passed:true,notStarted:true})};
++  const child=spawn('/usr/bin/caffeinate',['-i','-w',String(process.pid)],{stdio:'ignore'});
++  await new Promise((resolve,reject)=>{child.once('spawn',resolve);child.once('error',reject);});
++  return {receipt:{enabled:true,pid:child.pid,scope:'Prevent idle system sleep while the batch owner lives; lid closure and explicit sleep may still suspend it'},
++    close:async()=>{
++      if(child.exitCode===null&&child.signalCode===null)child.kill('SIGTERM');
++      await waitForExit(child,5000);
++      return {passed:child.exitCode!==null||child.signalCode!==null,pid:child.pid,code:child.exitCode,signal:child.signalCode};
++    }};
++}
++
++export function parsePowerEvents(log,startedAt,finishedAt){
++  const start=Date.parse(startedAt),end=Date.parse(finishedAt),events=[];
++  for(const line of log.split('\n')){
++    const match=/^(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d) ([+-]\d\d)(\d\d)\s+(Sleep|Wake|DarkWake)\s+(?:Entering Sleep state|(?:DarkWake|Wake) from)\b/.exec(line);
++    if(!match)continue;
++    const at=match[1]+'T'+match[2]+match[3]+':'+match[4],time=Date.parse(at);
++    if(time<start||time>end)continue;
++    events.push({at,kind:match[5],...(match[5]==='Sleep'?{reason:/due to '([^']+)'/.exec(line)?.[1]}:{})});
++  }
++  return {available:true,events,performanceComparable:!events.some(row=>row.kind==='Sleep'),
++    scope:'Host power transitions; guest and host absolute clocks are not subtracted'};
++}
++
++export async function batchPowerEvidence(startedAt,finishedAt){
++  if(process.platform!=='darwin')return {available:false,reason:'Host power log is only collected on macOS'};
++  try{
++    const {stdout}=await promisify(execFile)('/usr/bin/pmset',['-g','log'],{timeout:15000,maxBuffer:32*1024*1024});
++    return parsePowerEvents(stdout,startedAt,finishedAt);
++  }catch(error){return {available:false,reason:'Host power history could not be read',code:error.code};}
++}
+diff --git a/batch-power.test.mjs b/batch-power.test.mjs
+new file mode 100644
+--- /dev/null
++++ b/batch-power.test.mjs
+@@ -0,0 +1,25 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {keepBatchAwake,parsePowerEvents} from './batch-power.mjs';
++
++test('power evidence includes in-window sleep and omits machine and battery identifiers',()=>{
++  const log=[
++    "2026-12-08 17:00:00 +0800 Sleep Entering Sleep state due to 'Idle Sleep': private detail",
++    "2026-12-08 17:32:17 +0800 Sleep Entering Sleep state due to 'Clamshell Sleep': private detail",
++    '2026-12-08 17:32:20 +0800 Wake Requests scheduled wake request with private detail',
++    '2026-12-08 17:33:04 +0800 DarkWake DarkWake from Deep Idle due to private-device Using BATT (Charge:60%)',
++    '2026-12-08 17:51:10 +0800 Wake Wake from Deep Idle due to private-device',
++  ].join('\n');
++  const result=parsePowerEvents(log,'2026-12-08T09:30:00Z','2026-12-08T10:00:00Z');
++  assert.equal(result.events.length,3);assert.equal(result.events[0].reason,'Clamshell Sleep');
++  assert.equal(result.performanceComparable,false);assert(!JSON.stringify(result).includes('private'));assert(!JSON.stringify(result).includes('Charge'));
++  assert(parsePowerEvents(log,'2026-12-08T10:00:00Z','2026-12-08T10:01:00Z').performanceComparable);
++});
++
++test('the idle sleep guard is limited to its owned process and releases at batch close',async()=>{
++  const guard=await keepBatchAwake();
++  if(process.platform==='darwin'){assert(guard.receipt.enabled);process.kill(guard.receipt.pid,0);}
++  const result=await guard.close();assert(result.passed);
++  if(guard.receipt.pid)assert.throws(()=>process.kill(guard.receipt.pid,0),{code:'ESRCH'});
++  const disabled=await keepBatchAwake(false);assert.equal(disabled.receipt.enabled,false);assert((await disabled.close()).passed);
++});
+diff --git a/batch-requests.mjs b/batch-requests.mjs
+new file mode 100644
+--- /dev/null
++++ b/batch-requests.mjs
+@@ -0,0 +1,83 @@
++import assert from 'node:assert/strict';
++import {createHash, randomUUID} from 'node:crypto';
++import {readFileSync, realpathSync, existsSync} from 'node:fs';
++import {join, resolve, dirname, basename} from 'node:path';
++import {catalogFor} from './catalog.mjs';
++import {expandSessionSelection} from './workflow.mjs';
++
++const hash = path => createHash('sha256').update(readFileSync(path)).digest('hex');
++const preparation = {'prepare-windows-hosts': ['win32'], 'prepare-linux-hosts': ['linux'], 'prepare-macos-hosts': ['darwin']};
++const canonicalOutput = path => existsSync(path) ? realpathSync(path) : join(canonicalOutput(dirname(path)),basename(path));
++
++function normalizeArguments(input,root){
++  assert(Array.isArray(input.args) && input.args.every(arg => typeof arg === 'string' && arg.startsWith('--')), 'Expected command options');
++  const paths = new Set(['output','candidate','source-evidence','browser-evidence','components-evidence','upstream-evidence','queue-evidence','resume-condition','cold-load-from','windows-host-archives','linux-hosts']);
++  const args = input.args.map(arg => {
++    const [key, ...parts] = arg.split('=');
++    const name = key.slice(2), value = parts.join('=');
++    if (paths.has(name)) return key + '=' + resolve(input.cwd ?? root, value);
++    if (name === 'inherit-from') return key + '=' + value.split(',').map(path => resolve(input.cwd ?? root, path)).join(',');
++    return arg;
++  });
++  assert.equal(new Set(args.map(arg => arg.split('=')[0])).size, args.length, 'Duplicate request option');
++  return args;
++}
++function requestDomains(root,mode,option){
++  if(preparation[mode])return preparation[mode];
++  const suite = JSON.parse(readFileSync(join(root, 'Suite.json')));
++  const catalog = catalogFor(suite);
++  const filters=[['only','id'],['platform','platform'],['group','group']].map(([optionName,field])=>({field,values:option(optionName)?.split(',')}));
++  const current = new Set(suite.cases.map(row => row.id));
++  const scoped=option('scope')==='current'?catalog.filter(row=>current.has(row.id)):catalog;
++  const selected=expandSessionSelection(catalog,scoped.filter(row=>filters.every(({field,values})=>!values||values.includes(row[field]))));
++  assert(selected.length,'No cases selected');
++  assert((filters[0].values??[]).every(id=>selected.some(row=>row.id===id)),'Unknown/excluded case ID');
++  return selectedDomains(selected);
++}
++function selectedDomains(selected){
++  const domains=new Set();
++  for (const row of selected) {
++    if (row.execution === 'mobile') { domains.add('phone'); domains.add('linux'); }
++    if (row.execution === 'remote' || row.execution === 'sshfs') domains.add('linux');
++    if (['win32', 'linux', 'darwin'].includes(row.platform)) domains.add(row.platform);
++    if (row.execution === 'performance') domains.add('exclusive');
++  }
++  return [...domains];
++}
++function requestBudget(args,option,capacity){
++  const needs = {};
++  for (const [resource, optionName, fallback] of [['cpu', 'cpu-jobs', 2], ['memory', 'memory-gib', 16], ['startup', 'startup-jobs', 2]]) {
++    const amount = Number(option(optionName) ?? fallback);
++    assert(Number.isSafeInteger(amount) && amount > 0 && amount <= capacity[resource], 'Request exceeds batch ' + resource + ' budget');
++    needs[resource] = amount;
++    if (!option(optionName)) args.push('--' + optionName + '=' + amount);
++  }
++  assert(needs.memory >= 16 && needs.cpu >= 2 && [2, 3, 4].includes(needs.startup), 'Invalid request budget');
++  assert(needs.memory + 8 <= capacity.memory, 'Batch budget must include 8 GiB for resident Windows');
++  return needs;
++}
++
++export function requestDefinition(root, directory, input, capacity) {
++  assert(input && ['run', 'probe', ...Object.keys(preparation)].includes(input.mode), 'Unsupported batch operation');
++  const args=normalizeArguments(input,root);
++  const option = name => args.find(arg => arg.startsWith('--' + name + '='))?.slice(name.length + 3);
++  assert(option('output'), 'Batch requests require --output');
++  assert(!option('batch') && !option('build-workspace'), 'Freeze the candidate before submitting a batch request');
++  const output = canonicalOutput(resolve(option('output'))), batchDirectory=canonicalOutput(directory);
++  args[args.findIndex(arg=>arg.startsWith('--output='))]='--output='+output;
++  assert(output !== batchDirectory && !batchDirectory.startsWith(output + '/') && !output.startsWith(batchDirectory+'/'), 'Request output must be separate from the batch directory');
++  const domains=requestDomains(root,input.mode,option),needs=requestBudget(args,option,capacity);
++  const inputs = ['candidate', 'source-evidence', 'windows-host-archives'].flatMap(name => option(name) ? [{path: realpathSync(resolve(option(name))), sha256: hash(resolve(option(name)))}] : []);
++  if (!preparation[input.mode]) assert(option('candidate'), 'Batch run/probe requires a frozen --candidate');
++  const id = randomUUID();
++  return {id, mode: input.mode, args, output, domains, needs, inputs, state: 'queued',
++    windows: join(directory, 'requests', id, 'windows'), queuedAt: new Date().toISOString()};
++}
++
++export function verifyRequestInputs(request) {
++  for (const input of request.inputs) assert.equal(hash(input.path), input.sha256, 'Queued input changed: ' + input.path);
++}
++
++export function requestsConflict(left, right) {
++  return left.domains.includes('exclusive') || right.domains.includes('exclusive') || left.domains.some(domain => right.domains.includes(domain));
++}
+diff --git a/batch-windows.mjs b/batch-windows.mjs
+new file mode 100644
+--- /dev/null
++++ b/batch-windows.mjs
+@@ -0,0 +1,55 @@
++import assert from 'node:assert/strict';
++import {existsSync, linkSync, mkdirSync, readFileSync} from 'node:fs';
++import {join} from 'node:path';
++import {createWindowsSession} from './windows/session.mjs';
++
++/** The owner alone writes the VM queue. Every request has separate receipt names. */
++export function createBatchWindows(root, output, scheduler, factory = createWindowsSession) {
++  let session, fault;
++  const resources = JSON.parse(readFileSync(join(root, 'Resources.json')));
++  const report = join(output, 'Batch.json');
++  async function handle(request, method, value) {
++    assert(request.domains.includes('win32'), 'Request did not reserve Windows');
++    assert(!fault, 'Windows requires recovery: ' + fault);
++    if (method === 'windows-start') {
++      request.windowsAttempted = true;
++      session ??= factory(root, join(output, 'windows'), {scheduler, node: resources.windows.node,
++        updateController: request.mode === 'prepare-windows-hosts'});
++      const registration = await session.start();
++      request.windowsStarted = true;
++      mkdirSync(request.windows, {recursive: true});
++      const launch = join(request.windows, 'launch.json');
++      if (!existsSync(launch)) linkSync(join(session.directory, 'launch.json'), launch);
++      return registration;
++    }
++    if (method === 'windows-release') return request.windowsAttempted ? {passed: true, releasedToOwner: true, shutdownPending: true,
++      batchReport: report, directory: session.directory, request: request.id} : {passed:true,notStarted:true};
++    assert(session, 'Windows session has not started');
++    assert.equal(method, 'windows-dispatch', 'Unknown Windows operation');
++    return dispatch(request,value);
++  }
++  async function dispatch(request,value){
++    const {job, seconds} = value;
++    assert.match(job.id, /^[\w.-]+$/);
++    const id = request.id + '--' + job.id;
++    const files = (job.files ?? []).map((file, index) => ({...session.upload(file.source, file.path,
++      id + '-file-' + index, file.sha256), group: file.group}));
++    try {
++      const result = await session.dispatch({...job, id, files}, seconds);
++      for (const suffix of ['started.json', 'stdout.log', 'stderr.log', 'result.json', ...(job.artifacts ?? []).map(row => row.name)]) {
++        const source = join(session.directory, id + '.' + suffix);
++        if (existsSync(source)) linkSync(source, join(request.windows, job.id + '.' + suffix));
++      }
++      return result;
++    } catch (error) {
++      fault = error.message; // A missing receipt never authorizes replay of a side effect.
++      throw error;
++    }
++  }
++  return {
++    handle,
++    poison: reason => { fault ??= reason; },
++    ownership: () => session ? {directory: session.directory, controller: JSON.parse(readFileSync(join(session.directory, 'launch.json'))).controller} : undefined,
++    close: () => session?.close({retain: Boolean(fault)}) ?? {passed: true, notStarted: true},
++  };
++}
+diff --git a/batch-windows.test.mjs b/batch-windows.test.mjs
+new file mode 100644
+--- /dev/null
++++ b/batch-windows.test.mjs
+@@ -0,0 +1,52 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync} from 'node:fs';
++import {join} from 'node:path';
++import {tmpdir} from 'node:os';
++import {createBatchWindows} from './batch-windows.mjs';
++import {healthyWindowsEvidence} from './reports.mjs';
++
++test('requests share one VM but keep dispatch and artifact identities separate until final shutdown', async () => {
++  const root = mkdtempSync(join(tmpdir(), 'batch-windows-')); let boots = 0, shutdowns = 0;
++  const generation = join(root, 'generation'); mkdirSync(generation);
++  writeFileSync(join(root, 'Resources.json'), JSON.stringify({windows: {node: 'node'}}));
++  writeFileSync(join(generation, 'launch.json'), JSON.stringify({controller: process.pid}));
++  const ids = new Set();
++  const factory = () => {
++    boots++;
++    return {directory:generation, start:async()=>({concurrency:2}), upload:(source,path,id)=>({source,path,id}),
++      dispatch:async job=>{assert(!ids.has(job.id));ids.add(job.id);writeFileSync(join(generation,job.id+'.Probe.json'),job.id);writeFileSync(join(generation,job.id+'.result.json'),'{}');return {code:0};},
++      close:async()=>{shutdowns++;return {passed:true,launches:[{directory:generation}]};}};
++  };
++  try {
++    const windows = createBatchWindows(root, root, undefined, factory);
++    const requests = ['first', 'second'].map(id=>({id,domains:['win32'],mode:'run',windows:join(root,id)}));
++    for (const request of requests) {
++      await windows.handle(request,'windows-start');
++      await windows.handle(request,'windows-dispatch',{job:{id:'environment',artifacts:[{name:'Probe.json'}]}});
++      const receipt=await windows.handle(request,'windows-release');
++      const report={cleanup:[{resource:'windows-vm',...receipt}]};
++      assert.equal(healthyWindowsEvidence(report,{platform:'win32'}),false);
++      assert.equal(readFileSync(join(request.windows,'environment.Probe.json'),'utf8'),request.id+'--environment');
++    }
++    assert.equal(boots,1);assert.equal(shutdowns,0);
++    const cleanup=await windows.close(); assert.equal(shutdowns,1);
++    writeFileSync(join(root,'Batch.json'),JSON.stringify({state:'finished',cleanup,requests:requests.map(row=>({...row,state:'finished',code:0}))}));
++    const receipt=await windows.handle(requests[0],'windows-release');
++    assert(healthyWindowsEvidence({cleanup:[{resource:'windows-vm',...receipt}]},{platform:'win32'}));
++  } finally {rmSync(root,{recursive:true,force:true});}
++});
++
++test('a lost dispatch receipt blocks subsequent Windows work without replay', async () => {
++  const root=mkdtempSync(join(tmpdir(),'batch-lost-'));let dispatches=0;
++  writeFileSync(join(root,'Resources.json'),JSON.stringify({windows:{}}));
++  writeFileSync(join(root,'launch.json'),'{}');
++  try {
++    const windows=createBatchWindows(root,root,undefined,()=>({directory:root,start:async()=>({}),upload:()=>({}),dispatch:async()=>{dispatches++;throw Error('receipt timeout');},close:async()=>({passed:true})}));
++    const request={id:'lost',domains:['win32'],mode:'run',windows:join(root,'client')};
++    await windows.handle(request,'windows-start');
++    await assert.rejects(windows.handle(request,'windows-dispatch',{job:{id:'install'}}),/receipt timeout/);
++    await assert.rejects(windows.handle(request,'windows-dispatch',{job:{id:'install'}}),/requires recovery/);
++    assert.equal(dispatches,1);
++  }finally{rmSync(root,{recursive:true,force:true});}
++});
+diff --git a/preflight.mjs b/preflight.mjs
+--- a/preflight.mjs
++++ b/preflight.mjs
+@@ -2 +2 @@
+-import {existsSync, statSync} from 'node:fs';
++import {existsSync, statSync, readFileSync, realpathSync} from 'node:fs';
+@@ -28 +28 @@
+-export async function preflight(root, resources, cases, {windowsBase} = {}) {
++export async function preflight(root, resources, cases, {windowsBase, windowsOwner} = {}) {
+@@ -37 +37,5 @@
+-    if(!windowsBase)assert(!existsSync(join(root,'windows/running.lock')),'Windows VM already owned; inspect running.lock');
++    if(!windowsBase&&existsSync(join(root,'windows/running.lock'))){
++      const owner=JSON.parse(readFileSync(join(root,'windows/running.lock')));
++      assert(windowsOwner&&owner.controller===windowsOwner.controller&&realpathSync(owner.output)===realpathSync(windowsOwner.directory),'Windows VM already owned; inspect running.lock');
++      process.kill(owner.controller,0);
++    }
+diff --git a/reports.mjs b/reports.mjs
+--- a/reports.mjs
++++ b/reports.mjs
+@@ -123 +123,7 @@
+-  return report.cleanup.filter(value=>value.resource==='windows-vm'&&(!value.owner||value.owner==='shared'||value.owner===owner)).every(value=>value.passed);
++  return report.cleanup.filter(value=>value.resource==='windows-vm'&&(!value.owner||value.owner==='shared'||value.owner===owner)).every(value=>{
++    if(!value.passed)return false;
++    if(!value.shutdownPending)return true;
++    if(!value.batchReport||!existsSync(value.batchReport))return false;
++    const batch=JSON.parse(readFileSync(value.batchReport));
++    return batch.state==='finished'&&batch.cleanup?.passed===true&&batch.cleanup.launches?.some(launch=>launch.directory===value.directory)&&batch.requests?.some(request=>request.id===value.request&&request.state==='finished'&&request.code===0);
++  });
+diff --git a/run.mjs b/run.mjs
+--- a/run.mjs
++++ b/run.mjs
+@@ -40,0 +41,11 @@
++if(mode==='batch'){
++ const {startBatch}=await import('./batch-owner.mjs');
++ const result=await startBatch(root,args);console.log(JSON.stringify(result));process.exit(result.passed?0:1);
++}
++if(mode.startsWith('batch-'))assert(option('batch'),'Batch operation requires --batch=<directory>');
++if(option('batch')){
++ const {batchCommand}=await import('./batch-client.mjs');
++ const result=await batchCommand(mode,args,resolve(option('batch')));console.log(JSON.stringify(result));
++ process.exit(result.code??(result.passed===false?1:0));
++}
++const batchWorker=process.env.DSH_ACCEPTANCE_BATCH?(await import('./batch-client.mjs')).createBatchWorker():undefined;
+@@ -94,0 +106 @@
++const windowsOverlapDesktop=args.includes('--windows-overlap-desktop');
+@@ -152 +164 @@
+-if(['run','probe','prepare-windows','prepare-android','prepare-linux-hosts','prepare-macos-hosts','prepare-windows-hosts'].includes(mode)){
++if(!batchWorker&&['run','probe','prepare-windows','prepare-android','prepare-linux-hosts','prepare-macos-hosts','prepare-windows-hosts'].includes(mode)){
+@@ -194 +206 @@
+-  await preflight(root,resources,selected);
++  await preflight(root,resources,selected,{windowsOwner:await batchWorker?.call('windows-ownership')});
+@@ -196 +208 @@
+-  const session=createWindowsSession(root,join(explicitOutput,'windows-'+randomUUID()),{node:resources.windows.node});
++  const session=batchWorker?.session()??createWindowsSession(root,join(explicitOutput,'windows-'+randomUUID()),{node:resources.windows.node});
+@@ -326 +338 @@
+-const windowsExecution=needsWindows?{mode:windowsMode,base:windowsBase?.disks,...(windowsBase?.resume?{resume:windowsBase.resume,agent:windowsBase.agent}:{} )}:undefined;
++const windowsExecution=needsWindows?{mode:windowsMode,lifecycle:batchWorker?'batch':'command',overlapDesktop:windowsOverlapDesktop,base:windowsBase?.disks,...(windowsBase?.resume?{resume:windowsBase.resume,agent:windowsBase.agent}:{} )}:undefined;
+@@ -517 +529 @@
+-   sessions.set(owner,createWindowsSession(root,join(output,attemptRecord.id+'-windows'+suffix),{scheduler,node:resources.windows.node,base:windowsBase,label,controlTimeout:windowsBase?.resume?300_000:undefined,updateController:false}));
++   sessions.set(owner,batchWorker?.session()??createWindowsSession(root,join(output,attemptRecord.id+'-windows'+suffix),{scheduler,node:resources.windows.node,base:windowsBase,label,controlTimeout:windowsBase?.resume?300_000:undefined,updateController:false}));
+@@ -560 +572 @@
+-    result=await preflight(root,resources,pending,{windowsBase});
++    result=await preflight(root,resources,pending,{windowsBase,windowsOwner:await batchWorker?.call('windows-ownership')});
+@@ -601 +613 @@
+-   win32:({directory,cases,report,persist},{taskIds,executeTask})=>leaseHosts('win32',cases.map(row=>row.version),()=>runWindows({root,windowsDesktopReleases,resources,suite,candidate,candidateVersion,fingerprint,mode,read,save,hash,stopped:()=>cancelled,persist,windowsJobs,scheduler,session:sessionFor('win32'),prepareWindows:taskIds.includes('windows/prepare')?operation=>executeTask('windows/prepare',operation):operation=>operation()},directory,cases,report)),
++   win32:({directory,cases,report,persist},{taskIds,executeTask})=>runWindows({root,windowsDesktopReleases,resources,suite,candidate,candidateVersion,fingerprint,mode,read,save,hash,stopped:()=>cancelled,persist,windowsJobs,windowsOverlapDesktop,scheduler,session:sessionFor('win32'),leaseVersion:(version,operation)=>leaseHosts('win32',[version],operation),prepareWindows:operation=>leaseHosts('win32',cases.map(row=>row.version),()=>taskIds.includes('windows/prepare')?executeTask('windows/prepare',operation):operation())},directory,cases,report),
+diff --git a/runtime-inputs.test.mjs b/runtime-inputs.test.mjs
+--- a/runtime-inputs.test.mjs
++++ b/runtime-inputs.test.mjs
+@@ -42,0 +43,13 @@
++
++test('Windows preflight accepts only the live batch controller and its exact generation',async t=>{
++  const f=await runtimeFixture(t);await writeFile(f.qemu,'fixture runtime');
++  const directory=join(f.root,'generation');await mkdir(directory);
++  const owner={controller:process.pid,output:directory};
++  await writeFile(join(f.root,'windows/running.lock'),JSON.stringify(owner));
++  const cases=[{platform:'win32'}];
++  await assert.rejects(preflight(f.root,f.resources,cases),/already owned/);
++  await assert.rejects(preflight(f.root,f.resources,cases,{windowsOwner:{controller:1,directory}}),/already owned/);
++  await assert.rejects(preflight(f.root,f.resources,cases,{windowsOwner:{controller:process.pid,directory:f.root}}),/already owned/);
++  assert((await preflight(f.root,f.resources,cases,{windowsOwner:{controller:process.pid,directory}})).passed);
++  assert.deepEqual(JSON.parse(await readFile(join(f.root,'windows/running.lock'))),owner);
++});
+diff --git a/summary.mjs b/summary.mjs
+--- a/summary.mjs
++++ b/summary.mjs
+@@ -35 +35 @@
+- const summary={...outcome,report:path,snapshot:reportSnapshot(report),candidate:report.candidate?{sha256:report.candidate.sha256,version:report.candidate.version}:undefined,selectionScope:report.selectionScope,selected:rows.length,counts,execution:{fresh:passed.filter(row=>!row.inheritedFrom&&row.execution!=='checks').length,verified:passed.filter(row=>!row.inheritedFrom&&row.execution==='checks').length,reused:passed.filter(row=>row.inheritedFrom).length},complete:report.complete===true,source:report.workflow?.source?.status??'unverified',durationMs:report.durationMs,environment:receiptCounts(report.environment),cleanup:receiptCounts(report.cleanup),problems:problems.map(({reason,details,log,...row})=>({...row,reason:reason.slice(0,600),occurrences:details.length})),totalProblems:problems.length,omittedProblems:0};
++ const summary={...outcome,report:path,snapshot:reportSnapshot(report),candidate:report.candidate?{sha256:report.candidate.sha256,version:report.candidate.version}:undefined,selectionScope:report.selectionScope,selected:rows.length,counts,execution:{fresh:passed.filter(row=>!row.inheritedFrom&&row.execution!=='checks').length,verified:passed.filter(row=>!row.inheritedFrom&&row.execution==='checks').length,reused:passed.filter(row=>row.inheritedFrom).length},complete:report.complete===true,source:report.workflow?.source?.status??'unverified',durationMs:report.durationMs,environment:receiptCounts(report.environment),cleanup:receiptCounts(report.cleanup),batchShutdown:(report.cleanup??[]).filter(row=>row.shutdownPending).map(row=>({report:row.batchReport,scope:'Request released to batch owner; consult batch report for final shutdown'})),problems:problems.map(({reason,details,log,...row})=>({...row,reason:reason.slice(0,600),occurrences:details.length})),totalProblems:problems.length,omittedProblems:0};
+diff --git a/unified.test.mjs b/unified.test.mjs
+--- a/unified.test.mjs
++++ b/unified.test.mjs
+@@ -38,0 +39 @@
++ cpSync(new URL('./windows-case-queue.mjs',import.meta.url),join(root,'windows-case-queue.mjs'));
+diff --git a/windows-case-queue.mjs b/windows-case-queue.mjs
+new file mode 100644
+--- /dev/null
++++ b/windows-case-queue.mjs
+@@ -0,0 +1,45 @@
++import assert from 'node:assert/strict';
++
++/** A lane owns its ports; a version and the native desktop each have one user. */
++export async function runWindowsCases(rows, concurrency, execute, {stopped = () => false, overlapDesktop = false, blocked = () => {}} = {}) {
++  const pending = [...rows], active = new Map(), states = new Map(), poisoned = new Set();
++  const ids = new Set(rows.map(row => row.id));
++  const failures = [];
++  const dependencies=row=>(row.dependsOn??[]).filter(id=>ids.has(id));
++  const ready=row=>dependencies(row).every(id=>states.get(id)==='passed');
++  const resources=row=>[row.version,...(row.channel==='web'?[]:['native-desktop'])];
++  function blocker(row){
++    if(poisoned.has(row.version))return 'Earlier case requires recovery for this Windows version';
++    if(dependencies(row).some(id=>states.get(id)==='failed'))return 'Windows dependency did not pass';
++  }
++  function runnable(row){
++    if(stopped()||active.size>=concurrency||!ready(row))return false;
++    const running=[...active.values()].map(value=>value.row);
++    if(running.some(value=>resources(value).some(key=>resources(row).includes(key))))return false;
++    if(overlapDesktop||row.channel==='web')return true;
++    return ![...pending,...running].some(value=>value.channel==='web'&&ready(value));
++  }
++  function launch(row){
++    const lane=Array.from({length:concurrency},(_,index)=>index).find(index=>!active.has(index));
++    pending.splice(pending.indexOf(row),1);
++    const promise=Promise.resolve().then(()=>execute(row,lane)).then(
++      ()=>states.set(row.id,'passed'),
++      error=>{states.set(row.id,'failed');poisoned.add(row.version);failures.push(error);},
++    ).finally(()=>active.delete(lane));
++    active.set(lane,{row,promise});
++  }
++  while (pending.length || active.size) {
++    for (const row of [...pending]) {
++      const reason=blocker(row);
++      if (reason) {
++        pending.splice(pending.indexOf(row), 1); states.set(row.id, 'failed'); blocked(row, reason); continue;
++      }
++      if(!runnable(row))continue;
++      launch(row);
++    }
++    if (active.size) { await Promise.race([...active.values()].map(value => value.promise)); continue; }
++    if (stopped()) break;
++    assert(!pending.length, 'Windows dependencies cannot make progress');
++  }
++  if (failures.length) throw new AggregateError(failures, failures.map(error => error.message).join('; '));
++}
+diff --git a/windows-case-queue.test.mjs b/windows-case-queue.test.mjs
+new file mode 100644
+--- /dev/null
++++ b/windows-case-queue.test.mjs
+@@ -0,0 +1,43 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {runWindowsCases} from './windows-case-queue.mjs';
++
++const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
++const row = (id, version, channel = 'web', dependsOn = []) => ({id, version, channel, dependsOn});
++
++test('desktop overlaps another version, while versions, lanes and foreground stay exclusive', async () => {
++  const active = new Map(), versions = new Set(); let desktop = 0, overlap = false;
++  await runWindowsCases([row('web-a', 'a'), row('desktop-a', 'a', 'desktop'), row('desktop-b', 'b', 'desktop'), row('web-c', 'c')], 2, async (item, lane) => {
++    assert(!active.has(lane)); assert(!versions.has(item.version));
++    active.set(lane, item); versions.add(item.version);
++    if (item.channel !== 'web') assert.equal(++desktop, 1);
++    if (desktop && [...active.values()].some(item => item.channel === 'web')) overlap = true;
++    await wait(20);
++    active.delete(lane); versions.delete(item.version); if (item.channel !== 'web') desktop--;
++  }, {overlapDesktop: true});
++  assert(overlap);
++});
++
++test('one dependency does not serialize unrelated versions, and failures isolate affected work', async () => {
++  const started = [], blocked = []; let aActive = false, overlap = false;
++  await assert.rejects(runWindowsCases([row('a', 'a'), row('dependent', 'b', 'web', ['a']), row('independent', 'c'), row('same', 'a')], 2, async item => {
++    started.push(item.id);
++    if (item.id === 'a') { aActive = true; await wait(30); aActive = false; throw Error('expected failure'); }
++    overlap ||= aActive;
++  }, {blocked: item => blocked.push(item.id)}), /expected failure/);
++  assert(overlap); assert.deepEqual(started, ['a', 'independent']); assert.deepEqual(blocked.sort(), ['dependent', 'same']);
++});
++
++test('cancellation drains running work and does not dispatch another case', async () => {
++  let stopped = false; const started = [];
++  await runWindowsCases([row('first', 'a'), row('second', 'a')], 2, async item => {
++    started.push(item.id); stopped = true; await wait(10);
++  }, {stopped: () => stopped});
++  assert.deepEqual(started, ['first']);
++});
++
++test('a desktop prerequisite can unlock web work in the default order', async()=>{
++  const started=[];
++  await runWindowsCases([row('web','b','web',['desktop']),row('desktop','a','desktop')],2,async item=>{started.push(item.id);});
++  assert.deepEqual(started,['desktop','web']);
++});
+diff --git a/windows-inputs.test.mjs b/windows-inputs.test.mjs
+--- a/windows-inputs.test.mjs
++++ b/windows-inputs.test.mjs
+@@ -68 +68,4 @@
+-   if(job.id==='environment')await writeFile(join(vmOut,'environment.Probe.json'),JSON.stringify({requestId:staleReceipt?'previous-request':job.argv.at(-1),rows:[{version,path:'C:/Hosts/'+version}]}));
++   if(job.id==='environment'){
++    assert.equal(job.artifacts[0].path,job.argv[5]);assert(job.argv[5].includes(job.argv[4]));
++    await writeFile(join(vmOut,'environment.Probe.json'),JSON.stringify({requestId:staleReceipt?'previous-request':job.argv[4],rows:[{version,path:'C:/Hosts/'+version}]}));
++   }
+@@ -99,0 +103,7 @@
++
++test('a guest registration failure does not acquire canonical version leases',async()=>{
++ const {runWindows}=await import('./windows-queue.mjs');let leases=0;
++ await assert.rejects(runWindows({session:{start:async()=>{throw Error('guest registration timeout');}},
++  windowsJobs:2,prepareWindows:()=>{leases++;}},'/unused',[{version:'0.2.2-rc.5'}],{}),/guest registration timeout/);
++ assert.equal(leases,0);
++});
+diff --git a/windows-queue.mjs b/windows-queue.mjs
+--- a/windows-queue.mjs
++++ b/windows-queue.mjs
+@@ -5 +5 @@
+-import {runQueue} from './queue.mjs';
++import {runWindowsCases} from './windows-case-queue.mjs';
+@@ -13,0 +14,2 @@
++  const registration = await session.start();
++  assert(registration.concurrency >= windowsJobs, 'Guest controller does not support requested concurrency');
+@@ -15,2 +16,0 @@
+-    const registration = await session.start();
+-    assert(registration.concurrency >= windowsJobs, 'Guest controller does not support requested concurrency');
+@@ -24,8 +24,4 @@
+-  const execute = (row, lane) => scheduler.run('windows/' + row.id, {cpu: 1}, () => runCase(row, lane, {context, out, vmOut, winRoot, inputs, host: hosts.get(row.version), dispatch, report}), context.resources.mobile?.nextPipeline ? 1 : 0);
+-  if(selected.some(row=>row.dependsOn?.length)){
+-    for(const row of selected){if(stopped())break;for(const id of row.dependsOn??[])if(selected.some(value=>value.id===id))assert(report.rows.some(value=>value.id===id&&value.passed),'Dependency did not pass: '+id);await execute(row,0);}
+-    return;
+-  }
+-  const web=selected.filter(row=>row.channel==='web');
+-  await runQueue([...new Set(web.map(row=>row.version))],windowsJobs,async(version,lane)=>{for(const row of web.filter(row=>row.version===version)){if(stopped())break;await execute(row,lane);}},stopped);
+-  await runQueue(selected.filter(row => row.channel !== 'web'), 1, execute, stopped);
++  const execute = (row, lane) => (context.leaseVersion ?? ((_version, operation) => operation()))(row.version,
++    () => scheduler.run('windows/' + row.id, {cpu: 1}, () => runCase(row, lane, {context, out, vmOut, winRoot, inputs, host: hosts.get(row.version), dispatch, report}), context.resources.mobile?.nextPipeline ? 1 : 0));
++  await runWindowsCases(selected, windowsJobs, execute, {stopped, overlapDesktop:context.windowsOverlapDesktop,
++    blocked:(row,reason)=>{const result={id:row.id,passed:false,blocked:true,reason};context.save(join(out,row.id+'.json'),result);report.rows.push(result);context.persist();}});
+@@ -46 +42,2 @@
+-    const result = await dispatch({id, cwd: 'C:/DSHAcceptance', argv: [resources.windows.node, 'C:/DSHAcceptance/probe.mjs',JSON.stringify(versions),JSON.stringify(desktops),requestId], files: probeFiles, artifacts: [{name: 'Probe.json', path: 'C:/DSHAcceptance/Probe.json'}]});
++    const probePath = 'C:/DSHAcceptance/probes/' + requestId + '.json';
++    const result = await dispatch({id, cwd: 'C:/DSHAcceptance', argv: [resources.windows.node, 'C:/DSHAcceptance/probe.mjs',JSON.stringify(versions),JSON.stringify(desktops),requestId,probePath], files: probeFiles, artifacts: [{name: 'Probe.json', path: probePath}]});
+diff --git a/windows/probe.mjs b/windows/probe.mjs
+--- a/windows/probe.mjs
++++ b/windows/probe.mjs
+@@ -2 +2 @@
+-import {readFile, readdir, statfs, stat, writeFile} from 'node:fs/promises';
++import {readFile, readdir, statfs, stat, writeFile, mkdir} from 'node:fs/promises';
+@@ -56 +56,3 @@
+-await writeFile('C:/DSHAcceptance/Probe.json', JSON.stringify(result, null, 2));
++const output = process.argv[5] ?? 'C:/DSHAcceptance/Probe.json';
++await mkdir(dirname(output), {recursive:true});
++await writeFile(output, JSON.stringify(result, null, 2));
+diff --git a/windows/session.mjs b/windows/session.mjs
+--- a/windows/session.mjs
++++ b/windows/session.mjs
+@@ -78 +78,3 @@
+-      if (existsSync(directory)) save(join(directory, 'Boot-timing.json'), {...phases, totalMs: Date.now() - start});
++      const contact = join(directory,'Guest-contact-timing.json');
++      if (existsSync(directory)) save(join(directory, 'Boot-timing.json'), {...phases, totalMs: Date.now() - start,
++        ...(existsSync(contact)?{guestContact:read(contact),guestContactClock:'Monotonic host controller time since VM controller start'}:{})});
+@@ -95,7 +97,4 @@
+-    if (scheduler) memory = await scheduler.acquire(label + '/resident', {memory: 8});
+-    if (disks) {
+-      const started = performance.now();
+-      await execute('python3', [join(root,'windows/vm.py'),'overlays',disks,base.directory]);
+-      save(join(output,'Disks.json'), {owner:label, base:base.directory, disks, durationMs:performance.now()-started});
+-    }
+-    let current = await boot();
++    await reserveResources();
++    // A late registration is a changed condition. Reuse that live boot, never
++    // launch another writer or replay guest work after a failed start promise.
++    let current=child?recoverRegistration():await boot();
+@@ -111,0 +111,14 @@
++  }
++  async function reserveResources(){
++    if(scheduler&&!memory)memory=await scheduler.acquire(label+'/resident',{memory:8});
++    if(!disks||child)return;
++    const started=performance.now();
++    await execute('python3',[join(root,'windows/vm.py'),'overlays',disks,base.directory]);
++    save(join(output,'Disks.json'),{owner:label,base:base.directory,disks,durationMs:performance.now()-started});
++  }
++  function recoverRegistration(){
++    assert(child.exitCode===null&&child.signalCode===null&&existsSync(join(directory,'boot-ready.json')),'Inspect the previous Windows startup before recovery');
++    const current=registration();
++    assert(current,'Windows guest is still unregistered; keep the VM and inspect its login/controller');
++    save(join(output,'Late-registration.json'),{directory,observedAt:new Date().toISOString(),registration:current});
++    return current;
+@@ -125 +138 @@
+-  return {start: () => starting ??= prepare(), upload, enqueue, receipt, dispatch, close,
++  return {start: () => starting ??= prepare().catch(error=>{starting=undefined;throw error;}), upload, enqueue, receipt, dispatch, close,
+diff --git a/windows/session.test.mjs b/windows/session.test.mjs
+new file mode 100644
+--- /dev/null
++++ b/windows/session.test.mjs
+@@ -0,0 +1,43 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,readdirSync,existsSync,rmSync} from 'node:fs';
++import {join} from 'node:path';
++import {tmpdir} from 'node:os';
++import {createWindowsSession} from './session.mjs';
++
++test('late registration resumes the same live generation after timeout without a second boot', {timeout:15000}, async () => {
++  const root=mkdtempSync(join(tmpdir(),'windows-late-')),output=join(root,'session');mkdirSync(join(root,'windows'));
++  const previous=process.env.DSH_ACCEPTANCE_WINDOWS_REGISTRATION_SECONDS;
++  process.env.DSH_ACCEPTANCE_WINDOWS_REGISTRATION_SECONDS='1';
++  writeFileSync(join(root,'windows/vm.py'),`import sys,json,time,os
++from pathlib import Path
++p=Path(sys.argv[2]);p.mkdir(parents=True)
++(p/'launch.json').write_text(json.dumps({'controller':os.getpid()}))
++(p/'boot-ready.json').write_text('{}')
++start=time.monotonic()
++while not (p/'shutdown.request').exists():
++    if (p.parent/'allow-registration').exists() and not (p/'registered-one.json').exists():
++        (p/'registered-one.json').write_text(json.dumps({'pid':123,'concurrency':2}))
++    time.sleep(.01)
++(p/'shutdown-request.json').write_text('{}')
++(p/'exit.json').write_text(json.dumps({'code':0}))
++`);
++  const session=createWindowsSession(root,output);
++  try {
++    await assert.rejects(session.start(),/guest registration timeout/);
++    await assert.rejects(session.start(),/still unregistered/);
++    writeFileSync(join(output,'allow-registration'),'now ready');
++    for(let tries=0;!existsSync(join(session.directory,'registered-one.json'));tries++){
++      assert(tries<100);await new Promise(resolve=>setTimeout(resolve,20));
++    }
++    assert.equal((await session.start()).pid,123);
++    assert.equal(readdirSync(output).filter(name=>name.startsWith('generation-')).length,1);
++    assert.equal(JSON.parse(readFileSync(join(output,'Late-registration.json'))).directory,session.directory);
++    const cleanup=await session.close();assert(cleanup.passed);assert.equal(cleanup.launches.length,1);
++  }finally{
++    await session.close();
++    if(previous===undefined)delete process.env.DSH_ACCEPTANCE_WINDOWS_REGISTRATION_SECONDS;
++    else process.env.DSH_ACCEPTANCE_WINDOWS_REGISTRATION_SECONDS=previous;
++    rmSync(root,{recursive:true,force:true});
++  }
++});
+diff --git a/windows/vm.py b/windows/vm.py
+--- a/windows/vm.py
++++ b/windows/vm.py
+@@ -99,0 +100,3 @@
++    started_at = time.monotonic()
++    contacts = {}
++    contact_lock = threading.Lock()
+@@ -101,0 +105,6 @@
++        def record_contact(self, stage):
++            with contact_lock:
++                if stage not in contacts:
++                    contacts[stage] = round((time.monotonic() - started_at) * 1000)
++                    atomic(output / 'Guest-contact-timing.json', contacts)
++
+@@ -105,0 +115,3 @@
++            self.record_contact('firstRequestMs')
++            if self.path == '/job':
++                self.record_contact('firstJobPollMs')
+@@ -133,0 +146,3 @@
++            self.record_contact('firstRequestMs')
++            if name.startswith('registered-'):
++                self.record_contact('registrationRequestMs')
+diff --git a/workflow.mjs b/workflow.mjs
+--- a/workflow.mjs
++++ b/workflow.mjs
+@@ -155,0 +156,2 @@
++    if(['batch-owner.mjs','batch-client.mjs','batch-requests.mjs','batch-windows.mjs','batch-power.mjs'].includes(name))return true;
++    if(name==='windows-case-queue.mjs')return row.platform==='win32';
+diff --git a/workflow.test.mjs b/workflow.test.mjs
+--- a/workflow.test.mjs
++++ b/workflow.test.mjs
+@@ -116 +116 @@
+-        writeFileSync(join(root,job.id+'.Probe.json'),JSON.stringify({rows:selected}));
++        writeFileSync(join(root,job.id+'.Probe.json'),JSON.stringify({requestId:job.argv[4],rows:selected}));

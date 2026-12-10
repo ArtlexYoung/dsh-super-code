@@ -1,0 +1,362 @@
+diff --git a/README.md b/README.md
+--- a/README.md
++++ b/README.md
+@@ -85,7 +85,7 @@
+
+ 每条请求使用独立任务编号和结果目录。相同输出、相同参数的活动请求订阅同一结果；同一输出的不同参数被拒绝。排队时保存候选及源码证据摘要，派发前检查是否被修改。批次只接收冻结候选，不在同一可写源码树里并行打包。单次命令不传 `--batch` 就沿用原来的启动与收尾方式。
+
+-单次请求的 Windows 清理记录包含 `releasedToOwner`、`shutdownPending` 和 `batchReport`：它证明本次已交还会话，最终关机须看批次的 `Batch.json.cleanup`。批次尚未正常结束时，其 Windows 结果不能向其他运行目录继承。用例里的 DSH 冷重启照常执行，不要求重新启动 Windows。`Boot-timing.json` 和 `Guest-contact-timing.json` 分别记录宿主启动、来宾注册及首次 HTTP 联系的时间；这些记录尚不能单独区分 Windows 登录与计划任务等待。
++单次请求把 Windows 会话交回批次所有者后，清理记录标为 `shutdownPending`。活跃批次里的后续请求可以用 `--inherit-from=<来源结果目录>` 沿用同候选、同用例身份且证据完整的 Windows 生命周期结果。所有者确认来源请求已经成功退出、交回会话，并且当前仍是原来的启动实例。沿用结果携带原请求的关机记录引用，最终关机看 `Batch.json.cleanup`。从其他批次继承前，须核对原批次正常收尾。用例里的 DSH 冷重启仍属于生命周期测试。`Boot-timing.json` 和 `Guest-contact-timing.json` 分别记录宿主启动、来宾注册及首次 HTTP 联系的时间。
+
+ 注册超时后不自动重启 VM。原 VM 仍在运行且随后收到注册时，新请求可以继续使用这一代系统，记录 `Late-registration.json`；尚未注册时立即说明条件未变，不重新开机或反复等待。Windows 登录慢的环境可在启动批次时设置 `DSH_ACCEPTANCE_WINDOWS_REGISTRATION_SECONDS=1080`，这只调整等待上限，不表示启动变快。已经派发但缺结果的来宾任务不适用这个恢复分支。
+
+diff --git a/batch-owner.mjs b/batch-owner.mjs
+--- a/batch-owner.mjs
++++ b/batch-owner.mjs
+@@ -50,6 +50,14 @@
+   const windows = createBatchWindows(root, directory);
+   const sleepGuard=await keepBatchAwake(!allowSleep);report.sleepGuard=sleepGuard.receipt;
+   const children = new Map(), completions = new Map(), quarantined = new Set();
++  function windowsReuse(request) {
++    assert(request.domains.includes('win32'), 'Request did not reserve Windows');
++    const generation = windows.activeDirectory();
++    if (!generation || quarantined.has('win32') || !['accepting','draining'].includes(report.state)) return;
++    const requests = report.requests.filter(row => row.state === 'finished' && row.code === 0 && row.windowsReleased && !row.uncertain)
++      .map(({id,report}) => ({id,report}));
++    return {batchReport:join(directory,'Batch.json'),directory:generation,requests};
++  }
+   let finish, closing;
+   const done = new Promise(resolve => { finish = resolve; });
+   const persist = () => save(join(directory, 'Batch.json'), {...report, scheduling: scheduler.snapshot()});
+@@ -64,7 +72,7 @@
+     let retain = false;
+     try {
+       verifyRequestInputs(request);
+-      const result = await launchRequest({root, directory, request, windows, children, persist});
++      const result = await launchRequest({root, directory, request, windows, windowsReuse, children, persist});
+       if (result.signal || result.uncertain) {
+         retain = true; request.retainedReservation = request.needs;
+         request.domains.forEach(domain => quarantined.add(domain));
+@@ -175,7 +183,7 @@
+   return result;
+ }
+
+-async function launchRequest({root, directory, request, windows, children, persist}) {
++async function launchRequest({root, directory, request, windows, windowsReuse, children, persist}) {
+   const folder = join(directory, 'requests', request.id); mkdirSync(folder, {recursive: true});
+   const fd = openSync(join(folder, 'Command.log'), 'wx', 0o600);
+   const child = spawn(process.execPath, [join(root, 'run.mjs'), request.mode, ...request.args], {
+@@ -186,7 +194,11 @@
+   const calls = new Set();
+   child.on('message', message => {
+     if (message.type !== 'batch-call') return;
+-    const operation = Promise.resolve().then(() => message.method === 'windows-ownership' ? windows.ownership() : windows.handle(request, message.method, message.value));
++    const operation = Promise.resolve().then(() => {
++      if (message.method === 'windows-ownership') return windows.ownership();
++      if (message.method === 'windows-reuse-evidence') return windowsReuse(request);
++      return windows.handle(request, message.method, message.value);
++    });
+     calls.add(operation);
+     operation.then(value => reply({value}), error => reply({error: error.message})).finally(() => calls.delete(operation));
+     function reply(value) { if (child.connected) child.send({type: 'batch-reply', id: message.id, ...value}, () => {}); }
+diff --git a/batch-windows.mjs b/batch-windows.mjs
+--- a/batch-windows.mjs
++++ b/batch-windows.mjs
+@@ -22,8 +22,11 @@
+       if (!existsSync(launch)) linkSync(join(session.directory, 'launch.json'), launch);
+       return registration;
+     }
+-    if (method === 'windows-release') return request.windowsAttempted ? {passed: true, releasedToOwner: true, shutdownPending: true,
+-      batchReport: report, directory: session.directory, request: request.id} : {passed:true,notStarted:true};
++    if (method === 'windows-release') {
++      if (!request.windowsAttempted) return {passed:true,notStarted:true};
++      request.windowsReleased = request.windowsStarted === true;
++      return {passed:true,releasedToOwner:true,shutdownPending:true,batchReport:report,directory:session.directory,request:request.id};
++    }
+     assert(session, 'Windows session has not started');
+     assert.equal(method, 'windows-dispatch', 'Unknown Windows operation');
+     return dispatch(request,value);
+@@ -48,6 +51,7 @@
+   }
+   return {
+     handle,
++    activeDirectory: () => !fault && session?.isRunning() ? session.directory : undefined,
+     poison: reason => { fault ??= reason; },
+     ownership: () => session ? {directory: session.directory, controller: JSON.parse(readFileSync(join(session.directory, 'launch.json'))).controller} : undefined,
+     close: () => session?.close({retain: Boolean(fault)}) ?? {passed: true, notStarted: true},
+diff --git a/receipt-reuse.mjs b/receipt-reuse.mjs
+--- a/receipt-reuse.mjs
++++ b/receipt-reuse.mjs
+@@ -1,9 +1,9 @@
+ import assert from 'node:assert/strict';
+-import {existsSync,readFileSync,mkdirSync} from 'node:fs';
+-import {join,resolve} from 'node:path';
++import {existsSync,readFileSync,mkdirSync,realpathSync} from 'node:fs';
++import {join} from 'node:path';
+ import {createHash} from 'node:crypto';
+ import {execFileSync} from 'node:child_process';
+-import {assertPreviousAttemptClosed,healthyEvidence,healthyWindowsEvidence} from './reports.mjs';
++import {assertPreviousAttemptClosed,healthyEvidence,healthyWindowsEvidence,windowsCleanupFor} from './reports.mjs';
+ import {readSourceEvidence} from './workflow.mjs';
+
+ const read=file=>JSON.parse(readFileSync(file));
+@@ -16,12 +16,13 @@
+  assert(!report.activeAttempt&&report.finishedAt,'Inherited source has not finished');
+  return report;
+ }
+-function successfulReceipt(report,row,fingerprint,directory){
++function successfulReceipt(report,row,fingerprint,directory,active){
+  const receipt=report.cases.find(value=>value.id===row.id&&value.status==='passed');
+  if(!receipt)return;
+  assert.equal(receipt.passed,true,'Inherited receipt is not passed: '+row.id);
+  assert.equal(receipt.caseFingerprint,fingerprint,'Inherited receipt fingerprint differs: '+row.id);
+- if(!healthyEvidence(read(join(directory,laneFor(row),'Platform-report.json')),row)||!healthyWindowsEvidence(report,row))return;
++ if(!healthyEvidence(read(join(directory,laneFor(row),'Platform-report.json')),row)||
++    !healthyWindowsEvidence(report,{...row,windowsReuse:receipt.windowsReuse},{active,originReport:join(directory,'Report.json')}))return;
+  assert(receipt.evidenceSha256&&hash(receipt.evidence)===receipt.evidenceSha256,'Inherited evidence changed: '+row.id);
+  verifyReuseProof(receipt);
+  return receipt;
+@@ -71,7 +72,7 @@
+  const {output,cases,identity,caseFingerprints,caseBehaviorFingerprints,receiptFor,save,sourceEvidence,coldLoadFrom,shadow}=context;
+  const decisions=[],comparisons=new Map();
+  for(const previousOutput of context.previousOutputs){
+-  const directory=resolve(previousOutput);assert(directory!==output,'Cannot inherit the current output');
++  const directory=realpathSync(previousOutput);assert(directory!==realpathSync(output),'Cannot inherit the current output');
+   const previous=closedReport(directory);
+   for(const row of cases){
+    if(existsSync(receiptFor(row)))continue;
+@@ -79,7 +80,7 @@
+    const cross=!exact&&previous.candidate?.sha256!==identity.sha256;
+    const eligible=cross&&row.execution==='lifecycle'&&row.platform==='linux'&&row.channel==='web'&&row.group==='settings'&&row.driver==='drivers/settings-unix.mjs';
+    if(!exact&&(!eligible||previous.caseBehaviorFingerprints?.[row.id]!==caseBehaviorFingerprints[row.id]))continue;
+-   const receipt=successfulReceipt(previous,row,previous.caseFingerprints[row.id],directory);if(!receipt)continue;
++   const receipt=successfulReceipt(previous,row,previous.caseFingerprints[row.id],directory,context.activeWindows);if(!receipt)continue;
+    let proof;
+    if(exact)assert.equal(previous.candidate?.sha256,identity.sha256,'Inherited candidate differs: '+row.id);
+    if(cross){
+@@ -103,8 +104,11 @@
+    if(shadow)continue;
+    mkdirSync(join(output,laneFor(row)),{recursive:true});
+    const {history,...evidence}=receipt;
++   const windowsReuse=row.platform==='win32'&&row.execution==='lifecycle' ?
++    receipt.windowsReuse??windowsCleanupFor(previous,row).filter(value=>value.shutdownPending).map(value=>({...value,originReport:join(directory,'Report.json')})) : [];
+    save(receiptFor(row),{...evidence,caseFingerprint:caseFingerprints[row.id],behaviorFingerprint:caseBehaviorFingerprints[row.id],
+-    currentCandidate:identity.sha256,testedCandidate:receipt.testedCandidate??previous.candidate.sha256,inheritedFrom:directory,...(proof?{reuseProof:proof}:{})});
++    currentCandidate:identity.sha256,testedCandidate:receipt.testedCandidate??previous.candidate.sha256,inheritedFrom:directory,
++    ...(proof?{reuseProof:proof}:{}),...(windowsReuse.length?{windowsReuse}:{})});
+   }
+  }
+  return decisions;
+diff --git a/reports.mjs b/reports.mjs
+--- a/reports.mjs
++++ b/reports.mjs
+@@ -117,14 +117,30 @@
+   assert(receipt.finishedAt, 'Previous command has no completion time: ' + file);
+ }
+
+-export function healthyWindowsEvidence(report, row) {
++export function windowsCleanupFor(report, row) {
+   const owner=row.platform==='win32'?'win32':row.channel==='next'?'mobile':undefined;
+-  if(!owner)return true;
+-  return report.cleanup.filter(value=>value.resource==='windows-vm'&&(!value.owner||value.owner==='shared'||value.owner===owner)).every(value=>{
+-    if(!value.passed)return false;
+-    if(!value.shutdownPending)return true;
+-    if(!value.batchReport||!existsSync(value.batchReport))return false;
+-    const batch=JSON.parse(readFileSync(value.batchReport));
+-    return batch.state==='finished'&&batch.cleanup?.passed===true&&batch.cleanup.launches?.some(launch=>launch.directory===value.directory)&&batch.requests?.some(request=>request.id===value.request&&request.state==='finished'&&request.code===0);
+-  });
++  if(!owner)return [];
++  return report.cleanup.filter(value=>value.resource==='windows-vm'&&(!value.owner||value.owner==='shared'||value.owner===owner));
+ }
++
++export function liveWindowsCleanup(value, active) {
++  return Boolean(value.passed && value.originReport && active && value.batchReport===active.batchReport && value.directory===active.directory &&
++    active.requests.some(request=>request.id===value.request&&request.report===value.originReport));
++}
++
++export function confirmedWindowsCleanup(value, active) {
++  if(!value.passed)return false;
++  if(!value.shutdownPending||liveWindowsCleanup(value,active))return true;
++  if(!value.batchReport||!existsSync(value.batchReport))return false;
++  const batch=JSON.parse(readFileSync(value.batchReport));
++  const request=batch.requests?.find(item=>item.id===value.request);
++  return batch.state==='finished'&&batch.cleanup?.passed===true&&batch.cleanup.launches?.some(launch=>launch.directory===value.directory)&&
++    request?.state==='finished'&&request.code===0&&(!value.originReport||request.report===value.originReport);
++}
++
++export function healthyWindowsEvidence(report, row, {active,originReport}={}) {
++  const lifecycle=row.platform==='win32'&&row.execution==='lifecycle';
++  const own=windowsCleanupFor(report,row);
++  return own.every(value=>confirmedWindowsCleanup(lifecycle ? {...value,originReport} : value,active))&&
++    (row.windowsReuse??[]).every(value=>confirmedWindowsCleanup(value,active));
++}
+diff --git a/run.mjs b/run.mjs
+--- a/run.mjs
++++ b/run.mjs
+@@ -23,7 +23,7 @@
+ import {hostCapacity,mobileAdmission} from './mobile/phases.mjs';
+ import {runWindows} from './windows-queue.mjs';
+ import {runHostCases} from './host-case-queue.mjs';
+-import {beginAttempt,finishAttempt,publishJson as save,assertPreviousAttemptClosed,measuredCriticalPath} from './reports.mjs';
++import {beginAttempt,finishAttempt,publishJson as save,assertPreviousAttemptClosed,measuredCriticalPath,confirmedWindowsCleanup,liveWindowsCleanup} from './reports.mjs';
+ import {catalogFor,summarize} from './catalog.mjs';
+ import {createHash,randomUUID} from 'node:crypto';
+ import {spawn,execFileSync} from 'node:child_process';
+@@ -468,6 +468,14 @@
+  })}
+ function update(report){report.cases=currentCases();report.counts=summarize(report.cases);report.rows=report.cases.filter(row=>['passed','failed'].includes(row.status)).map(({history,...row})=>row);report.updatedAt=new Date().toISOString();save(reportFile,report)}
+ const prior=existsSync(reportFile)?read(reportFile):undefined;
++const activeWindows=mode==='run'&&windowsLifecycle&&(prior||option('inherit-from')) ? await batchWorker?.call('windows-reuse-evidence') : undefined;
++function verifyRetainedWindows(receipt){
++ if(!receipt.windowsReuse?.length)return;
++ assert(receipt.passed&&receipt.evidenceSha256&&hash(receipt.evidence)===receipt.evidenceSha256,
++  'Inherited Windows evidence changed: '+receipt.id);
++ assert(receipt.windowsReuse.every(value=>confirmedWindowsCleanup(value,activeWindows)),
++  'Inherited Windows cleanup unconfirmed; inspect its batch and use a new output directory: '+receipt.id);
++}
+ if(mode==='workspace'){
+  const [id,action='test']=args,row=suite.workspaces.find(workspace=>workspace.id===id);
+  assert(row&&existsSync(join(row.path,'package.json')),'Workspace missing; retired validations are not rebuilt');
+@@ -489,6 +497,7 @@
+   const receipt=read(receiptFor(row));
+   assert(receipt.passed&&receipt.caseFingerprint===caseFingerprints[row.id]&&receipt.evidenceSha256&&hash(receipt.evidence)===receipt.evidenceSha256,'Completed evidence changed: '+row.id);
+   verifyReuseProof(receipt);
++  verifyRetainedWindows(receipt);
+  }
+  console.log(JSON.stringify(compactSummary(prior,reportFile)));process.exitCode=prior.outcome==='passed'?0:1;
+ }else{
+@@ -499,6 +508,10 @@
+  else save(join(output,'Inputs.json'),{fingerprint,caseFingerprints,caseBehaviorFingerprints,cases:selected,candidate:identity,browserInputs,sshfsExecution,explicitGoApk});
+  assertPreviousAttemptClosed(prior);
+  assert(!prior?.cleanup?.some(row=>row.resource==='windows-vm'&&!row.passed),'Previous Windows VM cleanup failed; inspect owned resources');
++ if(mode==='run')for(const row of cases){
++  const file=receiptFor(row);
++  if(existsSync(file))verifyRetainedWindows(read(file));
++ }
+  const condition=option('resume-condition')?hash(resolve(option('resume-condition'))):undefined;
+  if(condition&&prior)assert.notEqual(condition,prior.resumeCondition,'Resume condition has not changed; inspect the previous blocker');
+  const attemptRecord=earlyAttempt??beginAttempt(output,prior,mode,commandStartedAt);
+@@ -527,7 +540,7 @@
+  let interval;
+  try{
+   if(existsSync(join(output,'Cancel.request')))unlinkSync(join(output,'Cancel.request'));
+-  if(mode==='run')report.reuseDecisions=inheritPassed({output,cases,identity,caseFingerprints,caseBehaviorFingerprints,receiptFor,save,sourceEvidence,coldLoadFrom,shadow,caseIdentity,attemptId:attemptRecord.id,previousOutputs:list('inherit-from'),coldCase:row=>{
++  if(mode==='run')report.reuseDecisions=inheritPassed({output,cases,identity,caseFingerprints,caseBehaviorFingerprints,receiptFor,save,sourceEvidence,coldLoadFrom,shadow,caseIdentity,activeWindows,attemptId:attemptRecord.id,previousOutputs:list('inherit-from'),coldCase:row=>{
+    const found=catalog.find(value=>value.id==='linux-web-'+row.version&&value.driver==='drivers/web-unix.mjs'&&value.group==='lifecycle');
+    return found?{...found,dependsOn:[...(found.dependsOn??[]),...(found.sessionPrerequisites??[])]}:undefined;
+   }});
+@@ -625,6 +638,10 @@
+   report.workflow.criticalPath=measuredCriticalPath(report.workflow.modules);
+   report.finishedAt=new Date().toISOString();
+   clearInterval(interval);refreshReport();
++  const liveReuse=new Map(report.cases.flatMap(row=>row.windowsReuse??[])
++   .filter(value=>liveWindowsCleanup(value,activeWindows)).map(value=>[value.request,value]));
++  for(const value of liveReuse.values())report.cleanup.push({platform:'win32',passed:true,inherited:true,
++   shutdownPending:true,batchReport:value.batchReport,directory:value.directory,request:value.request});
+   const healthy=report.environment.every(row=>row.passed)&&report.cleanup.every(row=>row.passed);
+   report.executionComplete=!cancelled&&healthy&&(mode==='probe'||cases.every(row=>existsSync(receiptFor(row))&&read(receiptFor(row)).passed));
+   report.complete=report.executionComplete&&(mode==='probe'||!unavailable.length);
+diff --git a/unified.test.mjs b/unified.test.mjs
+--- a/unified.test.mjs
++++ b/unified.test.mjs
+@@ -1,6 +1,6 @@
+ import test from 'node:test';
+ import assert from 'node:assert/strict';
+-import {readdirSync,mkdtempSync,mkdirSync,cpSync,writeFileSync,readFileSync,existsSync,rmSync,realpathSync} from 'node:fs';
++import {readdirSync,mkdtempSync,mkdirSync,cpSync,writeFileSync,readFileSync,existsSync,rmSync,realpathSync,symlinkSync} from 'node:fs';
+ import {tmpdir} from 'node:os';
+ import {join} from 'node:path';
+ import {execFile,execFileSync} from 'node:child_process';
+@@ -1210,3 +1210,81 @@
+   assert.equal(f.calls().length,0);assert(!existsSync(join(f.root,'acceptance.lock')));assert(!existsSync(join(f.root,'host-leases')));assert(readFileSync(path).equals(before));assert(readFileSync(evidence).equals(originalEvidence));
+  }finally{f.dispose()}
+ });
++
++async function liveWindowsFixture(t, shutdownPassed=true){
++ const f=fixture(),directory=join(f.directory,'owner');
++ const {batchCall}=await import('./batch-client.mjs');
++ for(const name of ['batch-client.mjs','batch-owner.mjs','batch-requests.mjs','batch-windows.mjs','batch-power.mjs'])cpSync(new URL('./'+name,import.meta.url),join(f.root,name));
++ mkdirSync(join(f.root,'windows'));
++ writeFileSync(join(f.root,'windows/session.mjs'),`import {mkdirSync,writeFileSync} from 'node:fs';
++  export function createWindowsSession(root,out){const directory=out+'/generation-0';let running=false;return {directory,
++   isRunning:()=>running,start:async()=>{if(!running){mkdirSync(directory,{recursive:true});writeFileSync(directory+'/launch.json',JSON.stringify({controller:process.pid}));running=true;}return {concurrency:2};},
++   close:async()=>{running=false;return {passed:${shutdownPassed},launches:[{directory}]};}};}`);
++ writeFileSync(join(f.root,'windows-queue.mjs'),`import {appendFileSync} from 'node:fs';
++  export async function runWindows(context,out,selected,report){await context.session.start();report.environment.push({platform:'win32',passed:true});
++   for(const row of selected){appendFileSync(${JSON.stringify(join(f.directory,'Calls.ndjson'))},JSON.stringify({kind:'windows',id:row.id})+'\\n');
++    const evidence=out+'/'+row.id+'-evidence.json';context.save(evidence,{passed:true});report.rows.push({id:row.id,passed:true,evidence});report.cleanup.push({id:row.id,passed:true});}}`);
++ const resources=read(join(f.root,'Resources.json'));resources.windows={};writeFileSync(join(f.root,'Resources.json'),JSON.stringify(resources));
++ f.suite.cases=[{...f.suite.cases[0],id:'windows',platform:'win32'}];writeFileSync(join(f.root,'Suite.json'),JSON.stringify(f.suite));
++ // Launch the owner in the fixture so its Windows session uses the fixture's controller.
++ const owner=execFile(process.execPath,[join(f.root,'run.mjs'),'batch','--output='+directory,'--cpu-jobs=2','--memory-gib=24','--startup-jobs=2'],()=>{});
++ const exited=new Promise(resolve=>owner.once('exit',resolve));
++ async function close(){if(owner.exitCode===null&&owner.signalCode===null)await batchCall(directory,'close');await exited;return read(join(directory,'Batch.json'));}
++ t.after(async()=>{try{await close();}finally{f.dispose();}});
++ for(let i=0;!existsSync(join(directory,'Owner.json'));i++){
++  assert(i<300&&owner.exitCode===null,'Fixture batch owner did not start');await new Promise(resolve=>setTimeout(resolve,10));
++ }
++ async function run(name,...args){
++  const options=['run','--batch='+directory,'--only=windows','--candidate='+f.suite.candidate.path,'--source-evidence='+f.sourceEvidence,'--output='+join(f.directory,name),...args];
++  try{return {code:0,...await execute(process.execPath,[join(f.root,'run.mjs'),...options])};}
++  catch(error){return {code:error.code,stdout:error.stdout,stderr:error.stderr};}
++ }
++ return {...f,run,close,report:name=>read(join(f.directory,name,'Report.json')),inherit:name=>'--inherit-from='+join(f.directory,name)};
++}
++
++test('Windows passes are reused inside the live batch and after its normal shutdown',async t=>{
++ const f=await liveWindowsFixture(t);
++ const firstResult=await f.run('first');
++ if(firstResult.code!==0){
++  assert(firstResult.stdout,firstResult.stderr);
++  const request=JSON.parse(firstResult.stdout);
++  assert.fail(readFileSync(request.log,'utf8'));
++ }
++ symlinkSync(join(f.directory,'first'),join(f.directory,'alias'),'dir');
++ assert.equal((await f.run('second',f.inherit('alias'))).code,0);
++ assert.equal(f.calls().length,1,'An intact Windows pass must not dispatch again in the same live batch');
++ assert.equal((await f.run('third',f.inherit('second'))).code,0);
++ assert.equal(f.calls().length,1);
++ const [first,second,third]=['first','second','third'].map(f.report);
++ assert(first.cleanup.some(row=>row.shutdownPending));
++ for(const report of [second,third]){
++  assert.equal(report.cases[0].evidence,first.cases[0].evidence);
++  assert(report.cases[0].inheritedFrom);
++  assert(report.cleanup.some(row=>row.shutdownPending),'Inherited report must carry final shutdown obligation');
++ }
++ const before=readFileSync(join(f.directory,'third','Report.json'));
++ assert.equal((await f.run('third',f.inherit('second'))).code,0);
++ assert(before.equals(readFileSync(join(f.directory,'third','Report.json'))));
++ assert.equal(f.calls().length,1);
++ const final=await f.close();assert(final.cleanup.passed);assert.equal(final.cleanup.launches.length,1);
++ // Replay the receipt verifier after the live owner exits, using the final close receipt.
++ const {healthyWindowsEvidence}=await import('./reports.mjs');
++ assert(healthyWindowsEvidence(third,third.cases[0]));
++});
++
++test('a Windows inheritance chain requires the original shutdown if its owner stops being healthy',async t=>{
++ const f=await liveWindowsFixture(t,false);
++ assert.equal((await f.run('first')).code,0);
++ assert.equal((await f.run('second',f.inherit('first'))).code,0);
++ const inherited=f.report('second'),row=inherited.cases[0],proof=row.windowsReuse[0];
++ assert(row.inheritedFrom);
++ const {healthyWindowsEvidence,liveWindowsCleanup}=await import('./reports.mjs');
++ const active={batchReport:proof.batchReport,directory:proof.directory,requests:[{id:proof.request,report:proof.originReport}]};
++ assert(liveWindowsCleanup(proof,active));
++ for(const changed of [{batchReport:'different-batch'},{directory:'different-boot'},{requests:[]},{requests:[{id:proof.request,report:'different-origin'}]}])
++  assert.equal(liveWindowsCleanup(proof,{...active,...changed}),false);
++ assert.equal(healthyWindowsEvidence(inherited,row),false);
++ const closed=await f.close();assert.equal(closed.state,'recovery-required');
++ assert.equal(healthyWindowsEvidence(inherited,row),false);
++ assert.equal(f.calls().length,1);
++});
+diff --git a/windows/session.mjs b/windows/session.mjs
+--- a/windows/session.mjs
++++ b/windows/session.mjs
+@@ -145,6 +145,7 @@
+     } finally {memory?.();memory=undefined;}
+   }
+   return {start: () => starting ??= prepare().catch(error=>{starting=undefined;throw error;}), upload, enqueue, receipt, dispatch, close,
++    isRunning: () => Boolean(child && child.exitCode === null && child.signalCode === null),
+     restart: async nextControl => {const exit = await shutdown();assert(exit.passed, 'Windows restart shutdown failed');control = nextControl;return boot();},
+     command: script => {assert(command, 'Windows SSH is not ready');return command(script);},
+     get directory() {return directory;}};

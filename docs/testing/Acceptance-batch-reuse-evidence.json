@@ -1,0 +1,64 @@
+{
+  "passed": true,
+  "candidateSha256": "a57cc8df1a6986e1128692c9d84d3d121611487e3ff308e6573d0dd71365e916",
+  "case": "win32-web-0.2.2-rc.4",
+  "freshCases": 2,
+  "inheritedCases": 1,
+  "freshAssertions": 40,
+  "normalExits": 8,
+  "windowsLaunches": 1,
+  "requests": [
+    {
+      "name": "warm-probe",
+      "seconds": 45.62914295900555,
+      "code": 0
+    },
+    {
+      "name": "first",
+      "seconds": 192.94249412498903,
+      "code": 0
+    },
+    {
+      "name": "reuse",
+      "seconds": 0.2510726250038715,
+      "code": 0
+    },
+    {
+      "name": "repeat",
+      "seconds": 0.24358333299460355,
+      "code": 0
+    },
+    {
+      "name": "shadow",
+      "seconds": 66.89599745799205,
+      "code": 0
+    },
+    {
+      "name": "close",
+      "seconds": 10.423426458000904,
+      "code": 0
+    }
+  ],
+  "savedSeconds": 66.64492483298818,
+  "reportHashes": {
+    "first": "3f4d2639f7ac6aecde02482e2c21a1ad201aa17dece0d62d0463fdb3b4cbeff6",
+    "reuse": "5d89bb398f23c7751b8ef981a0e5a0f0faa688224fbca2ced007f1a3c4f7aff2",
+    "shadow": "bf8f26d39f15e91e4f1d4d2cef6bab9a7df8a7cff5d01151ec8b869497d1bd01"
+  },
+  "batchReportSha256": "ee98010f028daa53a9567fbd3d6cbaeb411458fd0608fee0654a9b559b0ed531",
+  "patchSha256": "e7cec754b19a42b43fa604e3413a37498d92f0beead5608259007fe1ff1e10e5",
+  "candidateVersion": "0.5.2",
+  "releaseAcceptanceScope": "Windows ARM64 Web rc.4 lifecycle and acceptance runner regression",
+  "windowsShutdowns": 1,
+  "bootSeconds": 44.712,
+  "sourceGroupCount": 9,
+  "targetedTestCount": 53,
+  "syntaxFileCount": 8,
+  "replayFileCount": 8,
+  "code": {
+    "before": 1339,
+    "after": 1390,
+    "complexityWarningsBefore": 9,
+    "complexityWarningsAfter": 10
+  }
+}

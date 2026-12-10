@@ -8,6 +8,8 @@
 
 后续 `reuse-scope` 增量在 `throughput` 之后应用：`node scripts/acceptance/integration/apply.mjs --bundle reuse-scope --root /实际的/acceptance`。它按当前平台计算已登记生命周期用例的环境身份，减少其他平台配置变化引起的重复验收；未知输入和原证据校验继续保留。实测与使用方式见[按平台复用验收结果](../../../docs/testing/Acceptance-reuse-scope.md)。
 
+在 `reuse-scope` 之后应用 `batch-reuse`，可在同一活跃批次内沿用已成功退出的 Windows 生命周期用例。使用 `node scripts/acceptance/integration/apply.mjs --bundle batch-reuse --root /实际的/acceptance` 核对，准备写入时加 `--apply`。清单同时登记上一版补丁及已知本地维护版本的前后摘要，两种状态都已重放。用法见[Windows 开机期间复用验收结果](../../../docs/testing/Acceptance-batch-reuse.md)。
+
 ```sh
 node scripts/acceptance/integration/apply.mjs --bundle acceptance --root /外层/source/compatibility_package/dsh-super-code/acceptance
 node scripts/acceptance/integration/apply.mjs --bundle skill --root /技能目录/dsh-super-code-test

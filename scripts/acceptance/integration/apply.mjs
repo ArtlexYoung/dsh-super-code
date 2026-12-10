@@ -14,9 +14,10 @@ const manifests = {
   'batch-session': 'Batch-session-manifest.json',
   throughput: 'Throughput-manifest.json',
   'reuse-scope': 'Reuse-scope-manifest.json',
+  'batch-reuse': 'Batch-reuse-manifest.json',
 };
 if (!values.root || !Object.hasOwn(manifests, values.bundle)) {
-  throw new Error('Specify --root and --bundle acceptance|skill|single-linux|single-linux-skill|batch-session|throughput|reuse-scope; --apply is optional');
+  throw new Error('Specify --root and --bundle acceptance|skill|single-linux|single-linux-skill|batch-session|throughput|reuse-scope|batch-reuse; --apply is optional');
 }
 const directory = fileURLToPath(new URL('.', import.meta.url)), root = resolve(values.root);
 const manifest = JSON.parse(await readFile(join(directory, manifests[values.bundle]), 'utf8'));
@@ -27,7 +28,8 @@ for (const row of manifest.files) {
   let digest = null;
   try { await access(path); digest = createHash('sha256').update(await readFile(path)).digest('hex'); }
   catch (error) { if (error.code !== 'ENOENT') throw error; }
-  rows.push({ ...row, digest });
+  const baseline = [row, ...(row.variants ?? [])].find(({before, after}) => digest === before || digest === after);
+  rows.push({ ...row, ...baseline, digest });
 }
 if (rows.every(row => row.digest === row.after)) {
   console.log(JSON.stringify({ status: 'already-applied', files: rows.length }));

@@ -1,0 +1,63 @@
+{
+  "description": "Live same-owner Windows evidence reuse; apply after reuse-scope. Known variants include local December 9 maintenance edits.",
+  "files": [
+    {
+      "path": "README.md",
+      "before": "536d573a01618f04fb0dab5c632e07f2617907b49b0d170be3306667a54d7af9",
+      "after": "1835dbccaaa690eab7493f7031f5413a2c40b9ace12d4b88c09e2cee87044faf",
+      "variants": [
+        {
+          "before": "c507ed376859525b7d9171cc05acbdb83b8f44921e0698a8fc7847c15c05c197",
+          "after": "94c00c5a7d883cdabc78949397f31584c05973090d518ffb06b0133388994762"
+        }
+      ]
+    },
+    {
+      "path": "batch-owner.mjs",
+      "before": "5a2169552f3e9535650c05daf6e02efc406ed5dd00d949b144949e4f6697d58e",
+      "after": "91d9ab8e27e3e1e14cc99fabc66c30f0311c7f6ecc87933d2b364321c00f583d"
+    },
+    {
+      "path": "batch-windows.mjs",
+      "before": "2c2931e51c989e1cf7ced068461bf6f5adba24bf6e96ef834ee6dea081ef7876",
+      "after": "bb3951d7a4eb1b257be60f2233dfa2b4e7b2f967a682fea70dc9528ac59bd861"
+    },
+    {
+      "path": "receipt-reuse.mjs",
+      "before": "66a017b4ec77f91fae97cc8ca4d81c552c825c8a80024b4c2b811ac8d1b0e686",
+      "after": "021274b03a6a28a0ce3a4bb98b0750bc5c4f60e085447f94e7b26aab941c20c6"
+    },
+    {
+      "path": "reports.mjs",
+      "before": "993cb9b891ec8a3051fba59abd211c0808defd86791de963ac2a99925a932d34",
+      "after": "9dc0360bd28f85aac44819c6de159f31d3f565b3bcadd7f81e0cfb2d1b2d1c2a"
+    },
+    {
+      "path": "run.mjs",
+      "before": "a986e44c46926f1130a44c6976cb950b64e03674d2f0a4e5c11f8c2f10f1bfbc",
+      "after": "f8d22dd910a3a113c4aa1a0ec70fb3bfe930871a83d5143bb17e5140a15eb75a",
+      "variants": [
+        {
+          "before": "16d5e46c9f4c06fcf618fd973cf06b16835ccd0c648bdd135646f0a4271c1233",
+          "after": "4ef90be8d832710444c4666fb0d94a31370df0dee989e16d09578b3566c2650e"
+        }
+      ]
+    },
+    {
+      "path": "unified.test.mjs",
+      "before": "f7053a37735300a77fdb3c1e8f888883ab93bfb123255a5b088bf8719e6752c1",
+      "after": "7df3faa7ec094be9b5ef89d0562990b47cbe26ac14f381af11226fbca992df1f",
+      "variants": [
+        {
+          "before": "3138ddd4f33c8a7209b62b73c9446c88673ba0f817c3174b87d52f5945c82834",
+          "after": "f68786a675f26bf035e9a94d96f759b59110aca9bc4729591921be5ff2423606"
+        }
+      ]
+    },
+    {
+      "path": "windows/session.mjs",
+      "before": "e4219ee192fea5943e75d0c2033e4c169657b688475ede0e2e511bfc324facdf",
+      "after": "2c18d08258203b2bceb00e89522ba195208853972d5795b31b3833b195af4a78"
+    }
+  ]
+}

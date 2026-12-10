@@ -16,7 +16,7 @@ test('isolated provider services activate before mounting tools and all release 
   const ctx = new Context(), registered = new Map<string, ToolDefinition>()
   t.after(async () => { await ctx.fiber.dispose(); await rm(directory, { recursive: true, force: true }) })
   ctx.baseUrl = pathToFileURL(directory + '/').href
-  for (const [module, name] of [['dsh-tool-bash', 'bash'], ['dsh-tool-bash-persistent', 'bash'], ['dsh-tool-fs', 'read'], ['dsh-tool-ask-user', 'ask_user_question'], ['dsh-terminal', ''], ['dsh-terminal-bash', '']]) {
+  for (const [module, name] of [['dsh-tool-bash', 'bash'], ['dsh-tool-bash-persistent', 'bash'], ['dsh-tool-fs', 'read'], ['dsh-tool-ask-user', 'ask_user_question'], ['dsh-terminal', ''], ['dsh-terminal-bash', ''], ['dsh-plan-mode', '']]) {
     const location = join(directory, 'node_modules', '@deepseek-ai', module!)
     await mkdir(location, { recursive: true })
     await writeFile(join(location, 'package.json'), JSON.stringify({ type: 'module', main: 'index.js' }))
@@ -25,6 +25,7 @@ test('isolated provider services activate before mounting tools and all release 
     await writeFile(join(location, 'index.js'), `export const inject = ['tools'${dependency ? ', ' + JSON.stringify(dependency) : ''}];
       ${isTerminalBackend ? 'export let mountedConfig;' : ''}
       export function apply(ctx, config) { ${isTerminalBackend ? 'mountedConfig = config;' : ''} ${module === 'dsh-tool-fs' ? `ctx.inject(['attachments'], nested => nested.tools.register({ name: 'read_image', parameters: {}, output: { schema: {} } }));` : ''}
+        ${module === 'dsh-plan-mode' ? `ctx.provide('planMode', {});` : ''}
         ${name ? `ctx.tools.register({ name: ${JSON.stringify(name)},
         parameters: { type: 'object', properties: { command: { type: 'string' }, ${module === 'dsh-tool-bash' ? "description: { type: 'string' }" : ''} },
           required: ['command'${module === 'dsh-tool-bash' ? ", 'description'" : ''}], additionalProperties: true },
@@ -70,6 +71,8 @@ test('isolated provider services activate before mounting tools and all release 
     assert(registered.has(name), `${name} must already be registered when mounting finishes: ${ctx.logger.buffer.flatMap(message => message.args.map(String)).join('\n')}`)
     assert(providers.catalog().find(tool => tool.name === name)!.available)
   }
+  assert.equal(registered.has('exit_plan_mode'), false)
+  assert.equal(providers.catalog().find(tool => tool.name === 'exit_plan_mode')!.available, true)
   const unrelated = await ctx.plugin({ apply() {} })
   assert.equal('tools' in unrelated.inject, false, 'provider dependencies must stay inside their own tool scope')
   assert.equal(ctx.logger.buffer.some(message => message.type === 'error'), false)

@@ -95,12 +95,17 @@ export async function mountToolProviders(ctx: Context, runtime: ToolRuntime): Pr
     await mount(persistent, process.platform === 'win32' ? 'dsh-tool-pwsh-persistent' : 'dsh-tool-bash-persistent', { timeoutMs: 300000 })
   } catch (error) { reasons.set('persistent', String(error)) }
   const delegation = (await capture()).isolate('workflowEngine')
+  let planContext: Context | undefined
   for (const group of toolGroups.filter(group => group.module && group.id !== 'workflow')) {
     if (['plugins', 'market'].includes(group.id) && !ctx.get('profileContext')) {
       reasons.set(group.id, 'profileContext is unavailable'); continue
     }
     const owner = await capture()
-    try { await mount(group.id === 'plan' ? owner.isolate('planMode') : owner, group.module!, group.config) }
+    try {
+      const target = group.id === 'plan' ? owner.isolate('planMode') : owner
+      await mount(target, group.module!, group.config)
+      if (group.id === 'plan') planContext = target
+    }
     catch (error) { reasons.set(group.id, error instanceof Error ? error.message : String(error)) }
   }
   for (const [moduleName, config] of [
@@ -112,7 +117,9 @@ export async function mountToolProviders(ctx: Context, runtime: ToolRuntime): Pr
     try { await mount(delegation, moduleName, config) }
     catch (error) { reasons.set('subagent', error instanceof Error ? error.message : String(error)) }
   }
-  const available = (name: string): boolean => registered.has(name) && (!shellVariants.has(name) || shellVariants.get(name)!.size > 0)
+  // New hosts offer exit_plan_mode per agent after entering plan mode.
+  const available = (name: string): boolean => name === 'exit_plan_mode' && !!planContext?.get('planMode')
+    || registered.has(name) && (!shellVariants.has(name) || shellVariants.get(name)!.size > 0)
   return { shellAvailable: kind => [...shellVariants.values()].some(variants => variants.has(kind)),
     catalog: () => [...toolGroups.flatMap(group => group.tools.map(name => ({ name, group: group.id,
     available: available(name) || group.id === 'super-code' && !!registeredTool(ctx, name, scopeOf(ctx)),

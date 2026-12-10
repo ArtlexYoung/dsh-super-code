@@ -15,7 +15,7 @@ test('five builtin modes include original Super Code with questions and preserve
   assert.equal(original.id, 'builtin:super-code')
   assert.deepEqual([...original.tools].sort(), ['bash', 'pwsh', 'read', 'read_image', 'write', 'edit', 'glob', 'grep',
     'job_list', 'job_output', 'job_kill', 'web_search', 'web_fetch', 'subagent', 'list_agents', 'wait_agent',
-    'send_message', 'interrupt_agent', 'skill', 'super_code_method', 'super_code_task', 'super_code_memory', 'ask_user_question'].sort())
+    'send_message', 'interrupt_agent', 'skill', 'super_code_method', 'super_code_task', 'super_code_memory', 'ask_user_question', 'todo_write'].sort())
 })
 test('at most 25 custom profiles leave five builtin slots, with stable unique ids', () => {
   const profiles = Array.from({ length: 25 }, custom)

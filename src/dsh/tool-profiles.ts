@@ -47,8 +47,9 @@ const standard = toolGroups.filter(group => !['cordis', 'market'].includes(group
   .filter(name => name !== 'apply_patch')
 export const builtinToolProfiles: readonly ToolProfile[] = [
   { id: 'builtin:super-code', name: 'super-code', execution: 'ptc', shell: 'standard', tools: [
-    ...toolGroups.filter(group => ['shell', 'files', 'search', 'jobs', 'web', 'agents', 'skills', 'super-code', 'questions', 'todo'].includes(group.id))
-      .flatMap(group => group.tools).filter(name => name !== 'apply_patch'), 'subagent',
+    ...toolGroups.filter(group => ['shell', 'files', 'search', 'jobs', 'schedule', 'skills', 'goal', 'plan', 'todo',
+      'subagent', 'agents', 'questions', 'web', 'present', 'super-code'].includes(group.id))
+      .flatMap(group => group.tools).filter(name => name !== 'apply_patch'),
   ] },
   { id: 'builtin:standard', name: 'standard', execution: 'native', shell: 'standard', tools: standard },
   { id: 'builtin:ptc', name: 'ptc', execution: 'ptc', shell: 'standard', tools: standard.filter(name =>

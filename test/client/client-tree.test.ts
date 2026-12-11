@@ -1086,6 +1086,56 @@ test('task feedback degrades for unknown tools, missing records and new host pro
   assert.equal(plugin.feedbackStatus({ node: { running: true }, facts: { phase: 'waiting' } }).label, '等待确认')
 })
 
+test('task sidebar shows recorded progress and individual actions without a todo checklist', () => {
+  let state = taskFeedbackProjection.init({ cwd: '/project' } as Parameters<typeof taskFeedbackProjection.init>[0], 0 as Parameters<typeof taskFeedbackProjection.init>[1])
+  const append = (type: string, data: object) => {
+    const seq = state.cursor + 1
+    state = taskFeedbackProjection.apply(state, { seq, time: seq * 1000, type, data } as Parameters<typeof taskFeedbackProjection.apply>[1])
+  }
+  const items = () => {
+    const view = plugin.buildAgentView({ current: 'root', byId: { root: { id: 'root',
+      projectionValues: { superCodeFeedback: taskFeedbackProjection.wire.view(state) } } } })
+    return plugin.feedbackListItems(plugin.taskFeedbackRows(view), view.root, false)
+  }
+  const summarize = (rows: ReturnType<typeof items>) => rows.filter(row => row.kind === 'activity')
+    .map(row => `${row.activity.tool}:${row.activity.status}`).join(',')
+  append('turn/start', { turn: 1 })
+  append('tool/call', { callId: 'previous', name: 'read', arguments: { path: 'previous.ts' } })
+  append('turn/end', { reason: { kind: 'completed' } })
+  append('turn/start', { turn: 2 })
+  append('user/message', { source: { kind: 'user' }, content: [{ type: 'text', text: 'Update the export' }] })
+  append('assistant/message', { turn: 2, message: { content: [{ type: 'text', text: 'I’m checking the export rules.' }, { type: 'tool-call' }] } })
+  append('tool/call', { callId: 'wrapper', name: 'run_code', arguments: { description: 'Check the export' } })
+  append('tool/ptc-dispatch', { subCallId: 'read', parentCallId: 'wrapper', name: 'read', arguments: { path: 'export.ts' }, isError: false })
+  append('tool/ptc-dispatch-start', { subCallId: 'edit', parentCallId: 'wrapper', name: 'edit', arguments: { path: 'export.ts' } })
+  const active = items()
+  assert.equal(active.find(row => row.kind === 'progress')?.content, 'I’m checking the export rules.')
+  assert.equal(summarize(active), 'read:succeeded,edit:running')
+  assert.equal(active.find(row => row.kind === 'task')?.row.total, 0)
+  assert.equal(active.some(row => row.kind === 'step'), false)
+  assert.equal(active.some(row => row.kind === 'result'), false)
+  assert.equal(active.some(row => row.label === 'feedback.noSteps'), false)
+  append('tool/ptc-dispatch', { subCallId: 'edit', parentCallId: 'wrapper', name: 'edit', isError: true })
+  append('tool/call', { callId: 'check', name: 'bash', arguments: { command: 'npm test' } })
+  append('turn/end', { reason: { kind: 'interrupted' } })
+  const interrupted = items()
+  assert.equal(summarize(interrupted), 'read:succeeded,edit:failed,bash:interrupted')
+  const activeEdit = active.find(row => row.activity?.tool === 'edit')
+  const interruptedEdit = interrupted.find(row => row.activity?.tool === 'edit')
+  assert.equal(interruptedEdit.key, activeEdit.key)
+  assert.notEqual(interruptedEdit.signature, activeEdit.signature)
+  append('turn/start', { turn: 3 })
+  assert.equal(items().some(row => row.kind === 'progress' || row.kind === 'activity'), false)
+  for (let index = 0; index < 8; index++) append('tool/call', { callId: `verify-${index}`, name: 'read', arguments: { path: `export-${index}.ts` } })
+  const recent = items().filter(row => row.kind === 'activity')
+  assert.equal(recent.length, 6)
+  assert.equal(recent[0].activity.callId, 'verify-2')
+  append('todo/write', { todos: [{ content: 'Verify export', status: 'in_progress' }] })
+  const withChecklist = items()
+  assert.equal(withChecklist.find(row => row.kind === 'step')?.todo.content, 'Verify export')
+  assert.equal(withChecklist.some(row => row.kind === 'activity'), false)
+})
+
 test('a journal output-token cutoff is visible as an error in the task sidebar and a completed continuation clears it', () => {
   let state = taskFeedbackProjection.init({ cwd: '/project' } as any, 0 as any)
   const update = (seq: number, type: string, data: any) => { state = taskFeedbackProjection.apply(state, { seq, time: seq * 1000, type, data } as any) }

@@ -417,6 +417,11 @@
 .dsh-super-code-feedback-step[data-step-state=completed]>span:last-child{text-decoration:line-through;text-decoration-color:color-mix(in srgb,var(--sc-muted) 40%,transparent)}
 .dsh-super-code-feedback-step[data-step-state=pending]{color:var(--sc-muted)}
 .dsh-super-code-feedback-step[data-step-state=in_progress]:not([data-step-history]){background:color-mix(in srgb,var(--sc-accent) 7%,transparent);box-shadow:inset 2px 0 color-mix(in srgb,var(--sc-accent) 55%,transparent);color:var(--sc-text)}
+.dsh-super-code-feedback-activity-heading{font-size:11px;font-weight:600;line-height:18px;margin:3px 0}
+.dsh-super-code-feedback-activity>span:nth-child(2){flex:1;min-width:0;overflow-wrap:anywhere}
+.dsh-super-code-feedback-activity>small{flex:none}
+.dsh-super-code-feedback-activity[data-activity-state=running]>small{color:var(--sc-accent)}
+.dsh-super-code-feedback-activity[data-activity-state=failed]>small{color:var(--sc-error)}
 .dsh-super-code-feedback-mark{position:relative;display:inline-flex;align-items:center;justify-content:center;flex:none;width:14px;height:14px;margin-top:3px;color:var(--sc-muted);font-size:11px;line-height:14px}
 .dsh-super-code-feedback-mark>svg{width:14px;height:14px}
 .dsh-super-code-feedback-mark.pending:before,.dsh-super-code-feedback-mark.idle:before,.dsh-super-code-feedback-mark.unavailable:before{content:"";width:7px;height:7px;border:1px solid var(--sc-faint);border-radius:50%}

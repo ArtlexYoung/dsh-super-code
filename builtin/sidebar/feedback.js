@@ -53,7 +53,7 @@ function FeedbackMark({ tone, label }) {
       React.createElement('path', { d: 'm3.5 8 3 3 6-6', strokeLinecap: 'round', strokeLinejoin: 'round' })),
     tone === 'error' && React.createElement('span', { 'aria-hidden': true }, '!'))
 }
-/** Per-tool settled counts in first-use order; single calls stay in the execution log. */
+/** Per-tool settled counts in first-use order. */
 function feedbackToolSummary(activities = []) {
   const tools = new Map()
   for (const { tool, status } of activities) {
@@ -77,11 +77,11 @@ function FeedbackTools({ tools, t }) {
         row.failed > 0 && React.createElement('b', { className: 'dsh-super-code-tool-badge', 'data-tone': 'warning', 'aria-hidden': true }, row.failed))
     }))
 }
-/** Flatten presentation rows only; tool calls fold into one per-task summary row. */
+/** Flatten the checklist, or recent recorded actions when there is no checklist. */
 function feedbackListItems(model, root, partial) {
   const items = []
   const add = (kind, key, data = {}, row) => items.push({ kind, key: JSON.stringify(key), row, ...data,
-    signature: JSON.stringify([kind, data.content, data.todo, data.historical, data.tools, data.label, data.count,
+    signature: JSON.stringify([kind, data.content, data.todo, data.historical, data.tools, data.activity, data.label, data.count,
       data.file && [data.file.name, data.file.directory, [...data.file.operations]], kind === 'task' &&
       [row.title, row.owner, row.done, row.total, row.complete, row.taskStatus, row.facts?.phase, row.node.running]]) })
   for (const row of model.tasks) {
@@ -90,11 +90,20 @@ function feedbackListItems(model, root, partial) {
     add('open', [row.id, 'open'], { focusable: !row.node.unavailable }, row)
     if (row.goal && row.goal !== row.title && row.goal !== row.requirement) add('text', [row.id, 'goal'], { content: row.goal }, row)
     if (row.requirement) add('request', [row.id, 'request'], { content: row.requirement }, row)
-    if (row.requirement || row.result) add('result', [row.id, 'result'], { content: row.result }, row)
+    const progress = !row.total && facts?.phase !== 'idle' ? facts?.progress?.message?.text : ''
+    if (progress) add('progress', [row.id, 'progress'], { content: progress }, row)
+    if (row.result || row.requirement && !progress) add('result', [row.id, 'result'], { content: row.result }, row)
     row.todos.forEach((todo, index) => add('step', [row.id, 'step', index], { todo }, row))
+    if (!row.total && facts?.progress) {
+      const actions = (facts.activities || []).filter(action => action.seq >= facts.progress.seq)
+      const wrapped = new Set(actions.map(action => action.parent).filter(Boolean))
+      const recent = actions.filter(action => action.tool !== 'run_code' || !wrapped.has(action.callId)).slice(-6)
+      if (recent.length) add('activity-heading', [row.id, 'activity-heading'], {}, row)
+      for (const activity of recent) add('activity', [row.id, 'activity', activity.seq], { activity }, row)
+    }
     const tools = feedbackToolSummary(facts?.activities)
     if (tools.length) add('tools', [row.id, 'tools'], { tools }, row)
-    if (!row.total && !tools.length) add('note', [row.id, 'empty'], { label: facts ? 'feedback.noSteps' : 'feedback.loading' }, row)
+    if (!row.total && !tools.length && !progress) add('note', [row.id, 'empty'], { label: facts ? 'feedback.noSteps' : 'feedback.loading' }, row)
     if (facts?.omittedActivities) add('note', [row.id, 'recent'], { label: 'feedback.recentOnly' }, row)
     for (const previous of [...(facts?.history || [])].reverse()) {
       add('request', [row.id, 'history', previous.seq], { content: previous.request, historical: true }, row)
@@ -113,7 +122,8 @@ function feedbackListItems(model, root, partial) {
 
 /** Prefix heights allow binary-search windows without mounting offscreen rows. */
 function feedbackListLayout(items, heights = new Map()) {
-  const estimates = { task: 70, text: 48, request: 70, result: 56, step: 28, tools: 32, open: 34, files: 40, file: 30, note: 26 }
+  const estimates = { task: 70, text: 48, request: 70, result: 56, step: 28, progress: 56, 'activity-heading': 24, activity: 28,
+    tools: 32, open: 34, files: 40, file: 30, note: 26 }
   const offsets = [0], byKey = new Map()
   items.forEach((item, index) => {
     const measured = heights.get(item.key)
@@ -163,6 +173,19 @@ function FeedbackRowContent({ item, root, openDetail, t }) {
     React.createElement(FeedbackMark, { tone: item.todo.status === 'completed' ? 'success' : !item.historical && item.todo.status === 'in_progress' ? 'active' : 'pending',
       label: item.historical ? text(t, 'feedback.historicalStatus', { status: text(t, 'feedback.todo.' + item.todo.status) }) : text(t, 'feedback.todo.' + item.todo.status) }),
     React.createElement('span', null, item.todo.content))
+  if (item.kind === 'progress') return React.createElement('p', { className: 'dsh-super-code-feedback-text' },
+    React.createElement('small', null, text(t, 'feedback.currentProgress')), item.content)
+  if (item.kind === 'activity-heading') return React.createElement('h4', { className: 'dsh-super-code-feedback-activity-heading' }, text(t, 'feedback.recentActions'))
+  if (item.kind === 'activity') {
+    const { status, tool, description } = item.activity
+    const tone = { running: 'active', succeeded: 'success', failed: 'error', interrupted: 'pending' }[status]
+    // Shell descriptions from older journals may be raw commands.
+    const detail = tool === 'bash' || tool === 'pwsh' ? '' : description
+    return React.createElement('div', { className: 'dsh-super-code-feedback-step dsh-super-code-feedback-activity', 'data-activity-state': status },
+      React.createElement(FeedbackMark, { tone, label: text(t, 'feedback.activity.' + status) }),
+      React.createElement('span', null, React.createElement('code', null, tool), detail && ' · ' + detail),
+      React.createElement('small', { 'aria-hidden': true }, text(t, 'feedback.activity.' + status)))
+  }
   if (item.kind === 'tools') return React.createElement(FeedbackTools, { tools: item.tools, t })
   if (item.kind === 'open' || item.kind === 'file') return React.createElement(FeedbackRecordButton, { item, openDetail, t })
   if (item.kind === 'files') return React.createElement('h3', { className: 'dsh-super-code-feedback-files-heading' }, text(t, 'feedback.files'), React.createElement('span', null, item.count))

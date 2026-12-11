@@ -161,6 +161,15 @@ if(workerFile)catalog.byId.worker={id:'worker',projectionValues:{superCodeFeedba
 const [feedbackConnected, setFeedbackConnected] = useState(true);
 window.setFeedbackConnected = setFeedbackConnected;
 if (!feedbackConnected) delete catalog.byId.demo.projectionValues.superCodeFeedback;
+const [actionStatus, setActionStatus] = useState('running');
+if (location.search === '?taskProgress') {
+  window.setActionStatus = setActionStatus;
+  catalog.byId.demo.running = true;
+  catalog.byId.demo.projectionValues.superCodeFeedback = { phase:'running', todos:[], files:[],
+    progress:{seq:2,message:{seq:3,text:'已核对导出规则，正在修改导出文件。'}},
+    activities:[{seq:4,callId:'read',tool:'read',description:'src/export.ts',status:'succeeded'},
+      {seq:5,callId:'edit',tool:'edit',description:'src/export.ts',status:actionStatus}] };
+}
 
 window.editFile=(child,seq)=>{const path='file-'+seq;changedFiles=[...changedFiles,{path,head:1,worktree:2}];const fact={path,operation:'edit',seq,tool:'edit'};if(child)setWorkerFile(fact);else setRecords([fact])};
 const sidebarValue=available?sidebarWorkbench:null;sidebarLanguage=language;window.test={locale:setLanguage,theme:dark=>document.body.toggleAttribute('data-ds-dark-theme',dark),configuration:()=>configuration,preference:()=>preferenceState,active:()=>workspaceStates.get(tab.signal)?.active,files:setRecords,workbench:setAvailable,sidebarVisible:setTabVisible};const t=key=>(language==='zh'?zh:en)[key]||key;
@@ -531,6 +540,25 @@ try {
       await sidebar.getByRole('status').filter({ hasText: '任务状态已刷新' }).waitFor();
       assert.deepEqual(await page.evaluate(() => window.taskRefresh.calls), ['demo', 'worker', 'demo']);
       assert.equal(await refresh.evaluate(node => node === document.activeElement), true);
+    } finally { await page.close(); }
+  });
+  await test('右侧面板在没有待办时逐项显示本轮进度，并实时更新动作状态', async () => {
+    const page = await browser.newPage({ viewport: { width: 360, height: 900 } });
+    try {
+      await page.goto('http://127.0.0.1:' + server.address().port + '/?taskProgress');
+      const panel = page.locator('[data-task-feedback]');
+      await panel.getByText('已核对导出规则，正在修改导出文件。', { exact: false }).waitFor();
+      await panel.getByRole('heading', { name: '最近执行' }).waitFor();
+      const actions = panel.locator('[data-feedback-kind=activity]');
+      await actions.nth(0).getByRole('img', { name: '执行成功' }).waitFor();
+      await actions.nth(1).getByRole('img', { name: '执行中' }).waitFor();
+      assert.equal(await actions.count(), 2);
+      assert.match(await actions.nth(1).textContent(), /edit.*src\/export\.ts/);
+      assert.equal(await panel.locator('progress').count(), 0);
+      assert.equal(await panel.locator('[data-feedback-kind=step]').count(), 0);
+      await page.evaluate(() => window.setActionStatus('failed'));
+      await actions.nth(1).getByRole('img', { name: '执行失败' }).waitFor();
+      assert.equal(await actions.nth(1).locator('[data-activity-state]').getAttribute('data-activity-state'), 'failed');
     } finally { await page.close(); }
   });
   await test('重连暂时缺少历史要求时，任务列表保留阅读位置', async () => {

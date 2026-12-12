@@ -150,9 +150,17 @@ const memoryApi = {
   async saveEntry(_session,_scope,topic,id,value){if(await memoryGate)return {ok:false};memories.push({topic,id,...JSON.parse(value)});return ok({kind:'saved'})},
   async deleteEntry(_session,_scope,_topic,id){if(await memoryGate)return {ok:false};memories.splice(memories.findIndex(item=>item.id===id),1);return ok({kind:'removed'})},
 };
-if(location.search==='?gitEvents')state.subagentsByParent.demo.entries=[{id:'worker',mode:'continuable',activity:'running'}];
+if (location.search === '?gitEvents') {
+  state.byId.demo.cwd = '/project';
+  state.subagentsByParent.demo.entries = [{id:'worker',mode:'continuable',activity:'running'}];
+}
 let changedFiles = [{path:'src/manual.ts',head:1,worktree:2},{path:'src/agent.ts',head:1,worktree:2}];
-const changes = createChanges(async input => input.action === 'stats' ? {kind:'stats',version:'one',stats:input.paths.map(path=>({path,added:2,removed:1}))} : {kind:'state',state:{version:'one',exists:true,changes:changedFiles},sources:[]}, error=>error.message);
+window.gitReads = 0;
+const changes = createChanges(async input => {
+  if (input.action === 'stats') return {kind:'stats',version:'one',stats:input.paths.map(path=>({path,added:2,removed:1}))};
+  window.gitReads++;
+  return {kind:'state',state:{version:'one',exists:true,changes:changedFiles},sources:[]};
+}, error => error.message);
 const fileState = {preferences:{palette:'idea-light'},panel:null};
 const fileWorkbench = {changes,subscribe:()=>()=>{},snapshot:()=>fileState};
 function FileButton({title,...props}){return <button {...props} title={title} aria-label={props['aria-label']||title}/>}
@@ -161,6 +169,13 @@ function Changes({revision,expanded,toggle}){return <FileChanges workbench={file
 const sidebarWorkbench = {ui:{Changes}};
 function App(){const [language,setLanguage]=useState('zh'),[records,setRecords]=useState([]),[available,setAvailable]=useState(true),[tabVisible,setTabVisible]=useState(true);const catalog={...state,byId:{...state.byId,demo:{...state.byId.demo,projectionValues:{...state.byId.demo.projectionValues,superCodeFeedback:{...state.byId.demo.projectionValues.superCodeFeedback,files:records}}}}};const [workerFile,setWorkerFile]=useState(null);
 if(workerFile)catalog.byId.worker={id:'worker',projectionValues:{superCodeFeedback:{files:[workerFile]}}};
+const [otherFiles, setOtherFiles] = useState([]);
+if (otherFiles.length) catalog.byId.other = { id:'other', cwd:'/project-other', projectionValues:{ superCodeFeedback:{ files:otherFiles } } };
+window.editElsewhere = (seq, paths) => {
+  setOtherFiles(files => [...files, ...paths.map(path => ({ path, seq, operation:'edit', tool:'edit' }))]);
+  for (const path of paths) if (path.startsWith('/project/')) changedFiles = [...changedFiles, {path,head:1,worktree:2}];
+};
+window.editManually = () => { changedFiles = [...changedFiles, {path:'local-' + changedFiles.length + '.ts',head:1,worktree:2}]; };
 const [feedbackConnected, setFeedbackConnected] = useState(true);
 window.setFeedbackConnected = setFeedbackConnected;
 if (!feedbackConnected) delete catalog.byId.demo.projectionValues.superCodeFeedback;
@@ -697,6 +712,32 @@ try {
         await page.waitForFunction(count=>document.querySelector('.sc-wb-changes[data-open="false"] .sc-wb-section small')?.textContent===String(count),count);
       }
     } finally {await page.close()}
+  });
+  await test('折叠的修改文件栏只响应本项目改动，聚焦和展开时仍读取手工修改', async () => {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(3500);
+    try {
+      await page.goto('http://127.0.0.1:' + server.address().port + '/?gitEvents');
+      const changes = page.locator('.sc-wb-changes .sc-wb-section');
+      await changes.getByText('2', { exact:true }).waitFor();
+      const reads = () => page.evaluate(() => window.gitReads);
+      const initial = await reads();
+      await page.evaluate(() => window.editElsewhere(3, ['/project-other/a.ts']));
+      // Let the actual Git store's 500 ms invalidation window expire.
+      await page.waitForTimeout(700);
+      assert.equal(await reads(), initial);
+      await page.evaluate(() => window.editElsewhere(4, ['/project/other.ts', '/project-other/b.ts']));
+      await changes.getByText('3', { exact:true }).waitFor();
+      await page.evaluate(() => window.editElsewhere(5, ['/project-other/c.ts']));
+      await page.waitForTimeout(700);
+      assert.equal(await reads(), initial + 1);
+      await page.evaluate(() => { window.editManually(); window.dispatchEvent(new Event('focus')); });
+      await changes.getByText('4', { exact:true }).waitFor();
+      await page.evaluate(() => window.editManually());
+      await changes.click();
+      await changes.getByText('5', { exact:true }).waitFor();
+      assert.equal(await reads(), initial + 3);
+    } finally { await page.close(); }
   });
   await test('单人协作显示当前动作，实际委派后自动切换为关系图，加载失败时不推断未委派', async () => {
     const page = await browser.newPage({ viewport: { width: 1180, height: 900 } });

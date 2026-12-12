@@ -4,6 +4,7 @@ import { useAmbientMotion } from '../ui/motion.js'
 import { text } from '../ui/locale.js'
 import React, { useMemo, useState, useRef, useLayoutEffect, useSyncExternalStore } from '../ui/react.js'
 import { MemoryLibrary, memoryLibraryTarget } from './memory.js'
+import { createFileActivitySelector } from './file-activity.js'
 import { TaskFeedback } from './feedback.js'
 import { AgentTree } from './agents.js'
 
@@ -90,34 +91,9 @@ function SuperCodeWorkspace(props) {
       showChanges && featureView(WorkspaceFileChanges, { ...props, key: props.sessionId, expanded: Boolean(expanded), toggle: toggleChanges, workbenchUi: workbench.ui })))
 }
 
-// File facts are appended in completion order, including repeat edits to the same path.
-function fileActivityRevision(state, sessionId) {
-  const pending = [sessionId || state.current], visited = new Set(), revision = []
-  while (pending.length) {
-    const id = pending.pop()
-    if (!id || visited.has(id)) continue
-    visited.add(id)
-    const node = state.byId?.[id]
-    const values = state.projectionsBySession?.[id]?.values ?? node?.projectionValues
-    const facts = values?.superCodeFeedback, latest = facts?.files?.at(-1)
-    const shell = facts?.activities?.findLast(activity => activity.tool === 'bash' && activity.status !== 'running')
-    revision.push([id, node?.running, facts?.phase, facts?.files?.length, latest?.seq, latest?.path, shell?.seq, shell?.status])
-    for (const child of state.subagentsByParent?.[id]?.entries ?? values?.subagentCatalog ?? []) {
-      revision.push([child.id, child.activity]); pending.push(child.id)
-    }
-  }
-  // The Git panel also lists changes made by other conversations in the project.
-  const sessions = state.subagentsByParent ? state.byId : state.projectionsBySession
-  for (const [id, session] of Object.entries(sessions ?? {})) {
-    if (visited.has(id)) continue
-    const latest = (session.values ?? session.projectionValues)?.superCodeFeedback?.files?.at(-1)
-    if (latest) revision.push([id, latest.seq, latest.path])
-  }
-  return JSON.stringify(revision)
-}
-
 function WorkspaceFileChanges({ useSessions, sessionId, workbenchUi, workbenchRemote, expanded, toggle }) {
-  const revision = useSessions(state => fileActivityRevision(state, sessionId))
+  const selectRevision = useMemo(() => createFileActivitySelector(sessionId), [sessionId])
+  const revision = useSessions(selectRevision)
   return React.createElement(workbenchUi.Changes, { remote: workbenchRemote, sessionId, revision, expanded, toggle })
 }
 

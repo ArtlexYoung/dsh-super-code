@@ -37,6 +37,8 @@ npm test
 
 仅构建候选用 `npm run candidate:build`，它不表示验收通过。复验已有候选时运行 `npm run check:package -- --candidate /绝对路径/Candidate.json`，要求使用与候选输入匹配的工作区。`pack:check` 是分发入口的兼容名称；`npm test` 已包含它的覆盖，不必紧接着重复执行。
 
+运行 `npm pack` 时，打包脚本在本次输出目录中创建独立的 `pack-cache-*`，避免把候选包再存进用户的 npm 缓存。写入 `Candidate.json` 后，脚本移除本次缓存和临时源码目录，保留候选包和 `Pack.log`。如果打包或校验失败，临时目录留在原处，方便排查。
+
 分发检查读取 tgz 实际展开的资源和依赖，确保全部运行依赖及其传递依赖随包携带，并排除 DSH 模块和开发工具。`offline-install.test.ts` 用该 tgz、空安装目录和空 npm 缓存执行离线安装，保留默认 peer 解析和安装脚本，防止 DSH peer 被自动补装。实际 DSH 管理器安装、加载和工具运行仍需在已安装 DSH 的隔离环境中验收。
 
 离线安装检查通过全部断言后，移除本轮 `安装 目录/node_modules` 和 `cache/_cacache`；候选 `.tgz`、`Candidate.json`、`Pack.log`、检查日志和摘要保存在运行目录。整组检查成功后回收临时安装与展开目录，任一检查失败时保留现场。复查旧包可在新的空目录用原 `.tgz` 执行 `npm install <tgz 的绝对路径> --offline --cache <空缓存目录> --no-audit --no-fund --legacy-peer-deps=false --force=false`，不覆盖历史结果。

@@ -60,7 +60,9 @@ export async function freezeCandidate(root, directory, { signal } = {}) {
   await unlink(join(stage, 'node_modules'));
   await copyRuntimeDependencies(root, stage);
   const packLog = join(directory, 'Pack.log');
-  await runCommand(npmCommand(['pack', '--ignore-scripts', '--json', '--pack-destination', directory]), { root: stage, log: packLog, signal });
+  // npm caches the tarball under the temporary source path, which will never be reused.
+  const packCache = await mkdtemp(join(directory, 'pack-cache-'));
+  await runCommand(npmCommand(['pack', '--cache', resolve(packCache), '--ignore-scripts', '--json', '--pack-destination', directory]), { root: stage, log: packLog, signal });
   const [packed] = JSON.parse(await readFile(packLog, 'utf8'));
   if (packed.name !== 'dsh-super-code' || packed.filename !== `dsh-super-code-${packed.version}.tgz`) throw new Error('Unexpected package identity');
   const path = join(directory, packed.filename);
@@ -69,6 +71,7 @@ export async function freezeCandidate(root, directory, { signal } = {}) {
     workspace: root, manifest: join(directory, 'Candidate.json'), frozenAt: new Date().toISOString() };
   if ((await buildIdentity(root, { distribution: true })).digest !== inputs.digest) throw new Error('Workspace changed during packaging');
   await saveJson(candidate.manifest, candidate);
+  await rm(packCache, { recursive: true });
   await rm(stage, { recursive: true });
   return candidate;
 }

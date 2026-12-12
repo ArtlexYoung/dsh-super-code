@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import Tools, { defineTool } from '@deepseek-ai/dsh-tools'
-import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
+import SystemPrompt, { PERSONA_PREFIX_SECTION } from '@deepseek-ai/dsh-system-prompt'
 import { createScope, scopeTarget, scopeOf, bindScopeParent } from '@deepseek-ai/dsh-scope'
 import { SessionStore, SessionId } from '@deepseek-ai/dsh-session'
 import Projections from '@deepseek-ai/dsh-session-projection'
@@ -13,6 +13,7 @@ import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import * as presentation from '../../src/dsh/tool-presentation.js'
 import superCode from '../../src/dsh/super-code.js'
+import { SUPER_CODE_INSTRUCTIONS } from '../../src/core/teams.js'
 import { installTaskMemory } from '../task-memory-fixture.js'
 import { installToolRuntime, selectToolPresentation } from '../../src/dsh/tool-access.js'
 import { ToolSelections } from '../../src/dsh/tool-runtime.js'
@@ -120,6 +121,55 @@ async function fixture(t: test.TestContext, existing = false, modern = false, br
     counts: () => ({ local: localCalls, remote: remoteCalls }),
     disconnect: (value: boolean) => { disconnected = value }, deny: (value: boolean) => { denied = value } }
 }
+
+test('persona follows native, program and remote tools without replacing another persona', async t => {
+  const f = await fixture(t), agent = f.make('persona')
+  const persona = async () => (await f.ctx.get('systemPrompt')!.assemble({ agent, scope: agent })).sections
+    .find(section => section.name === PERSONA_PREFIX_SECTION)!.text
+  assert.equal(await persona(), SUPER_CODE_INSTRUCTIONS)
+  const unbind = f.bind(agent)
+  const remote = await persona()
+  assert.doesNotMatch(remote, /run_code|scripts with write|Delegate only|timeoutMs/)
+  assert.match(remote, /super_code_task/)
+  unbind()
+  assert.equal(await persona(), SUPER_CODE_INSTRUCTIONS)
+  selectToolPresentation(f.preset.ctx, agent, 'native')
+  const native = await persona()
+  assert.doesNotMatch(native, /run_code/)
+  assert.match(native, /Delegate only/)
+  assert.match(native, /scripts with write/)
+  agent.ctx.get('systemPrompt')!.section({ name: PERSONA_PREFIX_SECTION, order: 1, text: 'Custom persona' })
+  assert.equal(await persona(), 'Custom persona')
+})
+
+test('a disabled remote command is not recommended when an old local write is rejected', async t => {
+  const f = await fixture(t), agent = f.make('remote-limited')
+  const profile = { ...builtinToolProfiles[0]!, disabledExternalTools: ['remote_bash'] }
+  const runtime = new ToolSelections(() => profile, () => {})
+  installToolRuntime(f.preset.ctx, runtime)
+  runtime.add(agent)
+  f.bind(agent)
+  const denied = await f.call(agent, 'write')
+  assert.equal(denied.isError, true)
+  assert.doesNotMatch(JSON.stringify(denied), /Use remote_bash/)
+  assert.deepEqual(f.counts(), { local: 0, remote: 0 })
+})
+
+test('per-step declarations control the persona when the host assembles tools separately', async t => {
+  const f = await fixture(t, false, true), agent = f.make('persona-step')
+  const persona = async (names: string[]) => {
+    const input = { sections: [{ name: PERSONA_PREFIX_SECTION, text: SUPER_CODE_INSTRUCTIONS }], contexts: [], variables: {} }
+    const context = { agent, scope: agent, toolStep: { agent, declarations: names.map(name => ({ name })) } }
+    const result = await f.ctx.waterfall(scopeTarget(agent, agent), 'system-prompt/assemble', input as never, context, async () => input as never)
+    return result.sections[0]!.text
+  }
+  assert.equal(await persona(['run_code']), SUPER_CODE_INSTRUCTIONS)
+  assert.doesNotMatch(await persona([]), /super_code_method|super_code_task|run_code|scripts with write|Delegate only/)
+  const fork = await persona(['subagent_fork', 'super_code_task'])
+  assert.match(fork, /Delegate only/)
+  assert.match(fork, /super_code_task/)
+  assert.doesNotMatch(fork, /super_code_method|run_code|scripts with write/)
+})
 
 test('late remote tool registration switches only that session and removal restores local PTC', async t => {
   const f = await fixture(t), local = f.make('local'), remote = f.make('remote')

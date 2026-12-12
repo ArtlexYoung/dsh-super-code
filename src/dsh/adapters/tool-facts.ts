@@ -1,9 +1,11 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
+import type { AssembleContext, PromptAssembly } from '@deepseek-ai/dsh-system-prompt'
+import type { InstructionTools } from '../../core/teams.js'
 import type { ToolModeDecision } from '../../core/tool-policy.js'
 import { toolModePolicy } from '../../core/tool-policy.js'
-import { toolAllowed, registeredTool } from '../tool-access.js'
+import { toolAllowed, registeredTool, toolRuntime } from '../tool-access.js'
 import { toolGroups } from '../tool-profiles.js'
 import { strengthStatusTool, usesEnhancedTurn } from '../preset-strength.js'
 
@@ -37,6 +39,24 @@ export function windowsLongDirectory(agent: Agent): boolean {
 export function toolExecution(ctx: Context, agent: Agent, requested: 'native' | 'ptc'): ToolModeDecision {
   return toolModePolicy({ requested, remote: !!registeredTool(ctx, 'remote_bash', agent),
     windowsLongDirectory: windowsLongDirectory(agent), enhanced: usesEnhancedTurn(agent) })
+}
+
+/** alpha.3+ supplies declarations on the step. Older executors may expose only SDK text. */
+export function instructionTools(ctx: Context, context: AssembleContext, prompt: PromptAssembly): InstructionTools {
+  const { agent } = context
+  const step: { agent: Agent; declarations: readonly { name: string }[] } | undefined = Reflect.get(context, 'toolStep')
+  const declarations = step && step.agent === context.scope ? step.declarations : prompt.tools
+  const program = declarations ? declarations.some(tool => tool.name === 'run_code')
+    : prompt.sections.some(section => section.name === 'tools:sdk' && section.text.trim().length > 0)
+  // PTC exposes only run_code directly. Its SDK bindings come from the applied profile.
+  const available = (name: string): boolean => toolAllowed(ctx, agent, name) && (program || !declarations
+    ? !!registeredTool(ctx, name, agent) : declarations.some(tool => tool.name === name))
+  const local = !registeredTool(ctx, 'remote_bash', agent)
+  return {
+    method: available('super_code_method'), task: available('super_code_task'), program: local && program,
+    shell: local && (available('bash') || available('pwsh')) ? toolRuntime(ctx, agent)?.profile(agent).shell ?? 'standard' : undefined,
+    write: local && available('write'), delegate: local && (available('subagent') || available('subagent_fork')),
+  }
 }
 
 export function visible<T extends { readonly name: string }>(ctx: Context, tools: readonly T[], agent?: Agent): T[] {

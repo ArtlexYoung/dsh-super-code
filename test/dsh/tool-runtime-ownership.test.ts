@@ -118,4 +118,12 @@ test('tool profile prompts describe effective remote execution and retain only l
   current = builtinToolProfiles.find(profile => profile.id === 'builtin:minimal')!
   assert.doesNotMatch(await prompt(remote), /persistent shell|Shell state persists/)
   assert.match(await prompt(local), /Shell state persists/)
+  current = { ...current, tools: ['read'], disabledExternalTools: ['remote_bash'] }
+  assert.doesNotMatch(await prompt(local), /shell/i)
+  const limited = make('remote-read-only')
+  await ctx.serial(scopeTarget(limited, limited), 'agent/created', { agent: limited, source: 'fresh' } as never)
+  const guidance = (await ctx.get('systemPrompt')!.assemble({ agent: limited, scope: limited })).sections
+    .filter(section => section.name.startsWith('super-code:')).map(section => section.text).join('\n')
+  assert.match(guidance, /lightweight remote project/)
+  assert.doesNotMatch(guidance, /Call remote_bash|use remote_bash|task and memory tools remain available|Shell state persists/)
 })

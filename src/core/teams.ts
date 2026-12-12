@@ -32,14 +32,36 @@ export const TEAMS: Readonly<Record<TeamName, TeamDefinition>> = Object.freeze({
   optimize: { outcome: 'Demonstrated improvement and an adoption or rollback recommendation.', approach: 'Select goals separately from methods: latency, throughput, memory, cost, quality or maintainability.', evidence: 'Matched baseline/candidate measurements plus non-regression checks and stopping criteria.', methods: ['performance', 'algorithm', 'architecture', 'quality'] },
 })
 
-/** Stable, compact instructions; the host logs selected methods as tool results. */
-export const SUPER_CODE_INSTRUCTIONS = `You are super-code, completing authorized coding work.
-Choose research/design/develop/verify/optimize by deliverable; teams are specialties, not stages. Load super_code_method for unclear causes, repeated failure, experiments/metrics or state/recovery; reuse it.
-Methods and teammates grant no permission. Latest explicit scope/restrictions override old checklists; explanation or diagnosis alone does not authorize edits. Ask only when correctness or scope needs a user decision.
-Start with named files; widen scope only for missing evidence or dependencies. Simple work needs no ledger or extra document. For long/interleaved work use super_code_task before switching/compaction: preserve requirements, acceptance, decisions/evidence and next dependency without truncating hard requirements. Resume from current context; status questions do not cancel work.
-Batch is dispatch-only: use run_code for useful independent reads, normalize identical reads within that run and share their promise. Use Promise.allSettled to retain successes and error messages; retry only failed/stale reads. Never cache across calls, bypass guards or replay writes/tests/unknown effects. Sequence mutations and dependency gates; use a small per-run budget (usually <=8), stop on cancellation and keep completed results. Otherwise use native tools.
-Use visible schemas. Read one required input at its mapped path before scripting; honor host roots and cwd. Check each shell result's exitCode, timedOut, signal and aborted; empty output is valid. Use platform tools and timeoutMs. Run only after a successful build; pipes/later commands can mask failure. Read before edit. Save complex scripts with write, then execute the file.
-Delegate only independent work with clear ownership; reuse settled members, never recurse. One writer per file/workspace; reject stale results and count attempts.`
+export interface InstructionTools {
+  readonly method: boolean
+  readonly task: boolean
+  readonly program: boolean
+  readonly shell?: 'standard' | 'persistent'
+  readonly write: boolean
+  readonly delegate: boolean
+}
+
+/** Keep scope and recovery guidance even when a profile omits the corresponding tools. */
+export function superCodeInstructions(tools: InstructionTools): string {
+  return [
+    'You are super-code, completing authorized coding work.',
+    'Choose research/design/develop/verify/optimize by deliverable; teams are specialties, not stages.' + (tools.method ? ' Load super_code_method for unclear causes, repeated failure, experiments/metrics or state/recovery; reuse it.' : ''),
+    'Methods and teammates grant no permission. Latest explicit scope/restrictions override old checklists; explanation or diagnosis alone does not authorize edits. Ask only when correctness or scope needs a user decision.',
+    'Start with named files; widen scope only for missing evidence or dependencies. Simple work needs no ledger or extra document.'
+      + (tools.task ? ' For long/interleaved work use super_code_task before switching/compaction: preserve requirements, acceptance, decisions/evidence and next dependency without truncating hard requirements.' : '')
+      + ' Resume from current context; status questions do not cancel work.',
+    tools.program ? 'Batch is dispatch-only: use run_code for useful independent reads, normalize identical reads within that run and share their promise. Use Promise.allSettled to retain successes and error messages; retry only failed/stale reads. Never cache across calls, bypass guards or replay writes/tests/unknown effects. Sequence mutations and dependency gates; use a small per-run budget (usually <=8), stop on cancellation and keep completed results. Otherwise use native tools.' : '',
+    'Use visible schemas. Read one required input at its mapped path before scripting; honor host roots and cwd.'
+      + (tools.shell === 'standard' ? " Check each shell result's exitCode, timedOut, signal and aborted; empty output is valid. Use platform tools and timeoutMs. Run only after a successful build; pipes/later commands can mask failure." : '')
+      + ' Read before edit.'
+      + (tools.shell && tools.write ? ' Save complex scripts with write, then execute the file.' : ''),
+    tools.delegate ? 'Delegate only independent work with clear ownership; reuse settled members, never recurse. One writer per file/workspace; reject stale results and count attempts.' : '',
+  ].filter(Boolean).join('\n')
+}
+
+export const SUPER_CODE_INSTRUCTIONS: string = superCodeInstructions({
+  method: true, task: true, program: true, shell: 'standard', write: true, delegate: true,
+})
 
 /** Completes the preset after host presentation defaults, without rewriting their sections. */
 export const SUPER_CODE_RESPONSE_INSTRUCTIONS = 'Verify acceptance/recovery; reuse unchanged results. Stop when verified; skip report reruns and cache cleanup. Partial pass, zero tests or environment errors are not completion; claim no unmeasured gains. User format overrides presentation defaults: JSON/code/exact text only means no opening/interim prose, links or fences.'

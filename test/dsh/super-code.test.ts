@@ -81,6 +81,25 @@ test('guidance follows the assembled model snapshot across switches without leak
   assert.ok(!persona(await assemble()).includes(GUIDED_INSTRUCTIONS))
 })
 
+test('minimal and custom profiles retain common and guided instructions without directing unavailable tools', async t => {
+  const minimal = builtinToolProfiles.find(profile => profile.id === 'builtin:minimal')!
+  for (const profile of [minimal, { ...minimal, tools: ['super_code_method'] }]) {
+    const h = await host({ guidedRoutes: [{ provider: 'fixture', model: 'guided' }] })
+    t.after(async () => { await h.scope.dispose(); await h.ctx.fiber.dispose() })
+    installModelSelection(h.scope.ctx, { current: { provider: 'fixture', model: 'guided' }, assembled: undefined })
+    const runtime = new ToolSelections(() => profile, () => {})
+    installToolRuntime(h.scope.ctx, runtime)
+    runtime.add(h.agent)
+    const assembly = await h.ctx.systemPrompt.assemble({ agent: h.agent, scope: h.agent })
+    const persona = assembly.sections.find(section => section.name === PERSONA_PREFIX_SECTION)!.text
+    assert.match(persona, /Start with named files/)
+    assert.match(persona, /status questions do not cancel work/)
+    assert.ok(persona.endsWith(GUIDED_INSTRUCTIONS))
+    assert.equal(persona.includes('super_code_method'), profile.tools.includes('super_code_method'))
+    assert.doesNotMatch(persona, /super_code_task|run_code|Delegate only|scripts with write|timeoutMs/)
+  }
+})
+
 test('requirement corrections preserve other constraints and invalidate old evidence', () => {
   const original = { ...task(), evidence: [{ summary: 'passed', ref: 'test.log', sourceVersion: 'abc123', requirementsRevision: 1, kind: 'test' as const }] }
   const revised = reviseTaskMemory(original, { source: { seq: 8, quote: 'Use Rust' }, requirements: [{ id: 'language', text: 'Rust', source: { seq: 8, quote: 'Use Rust' } }] }, 1)

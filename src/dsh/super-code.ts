@@ -8,7 +8,8 @@ import type { Session } from '@deepseek-ai/dsh-session'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { PERSONA_PREFIX_SECTION } from '@deepseek-ai/dsh-system-prompt'
 import type { PromptContext } from '@deepseek-ai/dsh-system-prompt'
-import { TEAM_NAMES, METHODS, SUPER_CODE_INSTRUCTIONS, SUPER_CODE_RESPONSE_INSTRUCTIONS, readTeamMethod } from '../core/teams.js'
+import { TEAM_NAMES, METHODS, SUPER_CODE_INSTRUCTIONS, SUPER_CODE_RESPONSE_INSTRUCTIONS, readTeamMethod, superCodeInstructions } from '../core/teams.js'
+import { instructionTools } from './adapters/tool-facts.js'
 import type { MethodName } from '../core/teams.js'
 import { EXPERIMENT_RECIPES, readExperimentRecipe } from '../core/experiment-recipes.js'
 import { taskMemoryProjection, taskMemoryView } from '../task-memory-projection.js'
@@ -87,17 +88,20 @@ export function apply(ctx: Context, config: Config = {}): void {
   }
   ctx.sessionProjections.register(taskMemoryProjection)
   ctx.systemPrompt.section({ name: PERSONA_PREFIX_SECTION, order: ctx.systemPrompt.getSectionOrder('DEPLOYMENT_PERSONA_PREFIX'),
-    text: ({ agent }) => SUPER_CODE_INSTRUCTIONS.split('\n').filter(line =>
-      ['super_code_method', 'super_code_task', 'super_code_memory'].every(name => !line.includes(name) || toolAllowed(ctx, agent, name))).join('\n') })
+    text: SUPER_CODE_INSTRUCTIONS })
   // Presentation defaults may request prose; clarify their precedence after those defaults.
   ctx.systemPrompt.section({ name: 'super-code:response-format', order: ctx.systemPrompt.getSectionOrder('DELIVERABLE_FILE_REFERENCES') + 1,
     text: SUPER_CODE_RESPONSE_INSTRUCTIONS })
-  // Wrap the host selection waterfall: providers run before its model snapshot is resolved.
-  ctx.on('system-prompt/assemble', async (_assembly, _context, next) => {
+  // Use the same step's model and tools, preserving any persona supplied by a narrower scope.
+  ctx.on('system-prompt/assemble', async (_assembly, context, next) => {
     const assembled = await next()
-    if (selectGuidance(assembled.variables.provider, assembled.variables.model) === 'standard') return assembled
-    return { ...assembled, sections: assembled.sections.map(section => section.name === PERSONA_PREFIX_SECTION && section.text === SUPER_CODE_INSTRUCTIONS
-      ? { ...section, text: `${section.text}\n${GUIDED_INSTRUCTIONS}` } : section) }
+    const persona = assembled.sections.find(section => section.name === PERSONA_PREFIX_SECTION)
+    if (persona?.text !== SUPER_CODE_INSTRUCTIONS) return assembled
+    const instructions = superCodeInstructions(instructionTools(ctx, context, assembled))
+    const guided = selectGuidance(assembled.variables.provider, assembled.variables.model) === 'guided'
+    const text = guided ? `${instructions}\n${GUIDED_INSTRUCTIONS}` : instructions
+    if (text === persona.text) return assembled
+    return { ...assembled, sections: assembled.sections.map(section => section === persona ? { ...section, text } : section) }
   }, { prepend: true })
   memoryContext({ name: 'super-code:tasks', order: 80, text: ({ agent }) => {
     if (agent === undefined) return ''

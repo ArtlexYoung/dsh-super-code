@@ -22,7 +22,7 @@ import { MemoryLibraryReader } from '../src/dsh/memory-library.js'
 import { PROJECT_RULES_TOPIC, projectRuleId } from '../src/core/project-rules.js'
 import { foldMemoryUsage, memoryUsageProjection } from '../src/memory-usage-projection.js'
 import type { SessionEvent, SessionLogOffset } from '@deepseek-ai/dsh-session'
-import { LongMemoryStore, longMemoryContext, memoryWorkspace, memoryGlobalNamespace, memoryEntryToken, GLOBAL_PREFERENCES_TOPIC } from '../src/long-memory.js'
+import { LongMemoryStore, longMemoryContext, projectMemoryContext, memoryWorkspace, memoryGlobalNamespace, memoryEntryToken, GLOBAL_PREFERENCES_TOPIC } from '../src/long-memory.js'
 import type { LongMemoryTopic } from '../src/long-memory.js'
 import type { TaskMemoryStore } from '../src/task-memory-store.js'
 import { waitFor } from './wait-for.js'
@@ -398,6 +398,9 @@ test('普通对话只带入手动指定的同项目约定，记录来源且不�
   assert.equal(await context(), undefined)
   const rules = Array.from({ length: 5 }, () => projectRuleId(randomUUID()))
   for (const [index, id] of rules.entries()) await note(id, 'Rule ' + (index + 1))
+  const listed = (await library.list(writer.session.id, 'project')).items
+  assert.deepEqual(listed.filter(item => item.projectRule).map(item => item.id), rules)
+  assert.equal(listed.find(item => item.id === 'manual-rule-build')?.projectRule, false)
   const before = reader.session.seq
   const section = await context()
   assert.ok(section)
@@ -429,8 +432,69 @@ test('普通对话只带入手动指定的同项目约定，记录来源且不�
   } }, 'super_code_task')
   assert.equal(created.isError, false)
   const focused = await context()
-  assert.match(focused!.text, /Other topic/)
-  assert.doesNotMatch(focused!.text, /Rule [1-5]/)
+  assert.match(focused!.text, /Rule 4/)
+  assert.doesNotMatch(focused!.text, /Other topic|Rule 5/, 'four user-selected rules fill all four slots')
+  const old = await library.read(writer.session.id, 'project', PROJECT_RULES_TOPIC, rules[0]!)
+  assert.equal(old.kind, 'found')
+  if (old.kind !== 'found') return
+  await library.remove(writer.session.id, 'project', PROJECT_RULES_TOPIC, old.entry.id, old.entry.token)
+  const mixed = (await context())!
+  assert.ok(Buffer.byteLength(mixed.text) <= 2048)
+  assert.doesNotMatch(mixed.text, /Only read this detail|Agent note|Ordinary historical note|Rule 1|Rule 5/)
+  const overview = JSON.parse(mixed.text)
+  assert.equal(overview.taskTopic.details.topic, 'notes')
+  assert.equal(overview.entries.length + overview.taskTopic.entries.length, 4)
+  const used = foldMemoryUsage(memoryUsageProjection.init(reader.session.header, 0 as SessionLogOffset), {
+    type: 'user/message', seq: 8, time: 1, data: { source: { kind: 'runtime-context', form: 'snapshot', sections: [mixed] }, content: [] },
+  } as SessionEvent)
+  assert.deepEqual(used.rows.map(row => [row.topic, row.summary]), [
+    [PROJECT_RULES_TOPIC, 'Rule 2'], [PROJECT_RULES_TOPIC, 'Rule 3'], [PROJECT_RULES_TOPIC, 'Rule 4'], ['notes', 'Other topic'],
+  ])
+  const noteDetail = await reader.call({ ...overview.taskTopic.details, id: overview.taskTopic.entries[0].id })
+  assert.equal(JSON.parse(noteDetail.value as string).entry.detail, 'Only read this detail on request.')
+  const complete = await reader.call({ action: 'update', taskId: 'focused', expectedRevision: 1, record: { status: 'completed' } }, 'super_code_task')
+  assert.equal(complete.isError, false, JSON.stringify(complete))
+  const after = (await context())!
+  assert.match(after.text, /Rule 2/)
+  assert.doesNotMatch(after.text, /Other topic/)
+  assert.equal(await context(other), undefined)
+})
+
+test('约定与任务分开记录同名条目，空主题、过期事实、过长的版本号都不能挤掉约定', async t => {
+  const f = await fixture()
+  t.after(async () => { await f.close(); await rm(f.root, { recursive: true, force: true }) })
+  const session = f.ctx.sessions.create(SessionId('boundaries'), { meta: { cwd: f.workA } })
+  const workspace = memoryWorkspace(session)
+  const id = projectRuleId(randomUUID())
+  const manual = { id, kind: 'constraint' as const, summary: '项目要求', detail: '不得自动带入的正文',
+    source: { kind: 'manual' as const, sessionId: 'editor' } }
+  await f.store.remember(workspace, PROJECT_RULES_TOPIC, 0, [manual])
+  const task = { status: 'active' as const, topic: 'build', sourceVersion: 'current' }
+  const read = (version = task.sourceVersion) => projectMemoryContext(f.store, workspace, { ...task, sourceVersion: version })
+  const rulesOnly = read()
+  assert.match(rulesOnly, /项目要求/)
+  assert.doesNotMatch(rulesOnly, /taskTopic|不得自动带入的正文/)
+  await f.store.remember(workspace, task.topic, 0, [{ ...manual, summary: '当前工作' }])
+  const tool = { id: 'old', kind: 'fact' as const, summary: '旧版本事实', detail: '旧版本正文',
+    sourceVersion: 'old', source: { kind: 'tool' as const, sessionId: 'tool', callSeq: 2, eventSeq: 3 } }
+  await f.store.remember(workspace, task.topic, 1, [tool])
+  const mixed = read()
+  assert.doesNotMatch(mixed, /旧版本|正文/)
+  const usage = foldMemoryUsage(memoryUsageProjection.init(session.header, 0 as SessionLogOffset), {
+    type: 'user/message', seq: 3, time: 1, data: { source: { kind: 'runtime-context', form: 'snapshot',
+      sections: [{ name: 'super-code:project-memory', text: mixed }] }, content: [] },
+  } as SessionEvent)
+  assert.deepEqual(usage.rows.map(row => [row.id, row.topic, row.revision, row.summary]),
+    [[id, PROJECT_RULES_TOPIC, 1, '项目要求'], [id, task.topic, 2, '当前工作']])
+  assert.equal(projectMemoryContext(f.store, workspace, { ...task, status: 'paused' }), rulesOnly)
+  await f.store.forget(workspace, task.topic, 2, id)
+  assert.equal(read(), rulesOnly)
+  await f.store.forget(workspace, task.topic, 3, tool.id)
+  assert.equal(read(), rulesOnly)
+  const huge = '长'.repeat(2000)
+  await f.store.remember(workspace, task.topic, 4, [{ ...tool, sourceVersion: huge }])
+  assert.equal(read(huge), rulesOnly)
+  assert.equal(projectMemoryContext(f.store, memoryWorkspace({ header: { cwd: f.workB } }), task), '')
 })
 
 test('explicit topic reads are independent, isolated and keep continuation bound to the requested topic', async t => {

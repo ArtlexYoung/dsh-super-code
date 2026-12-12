@@ -9,7 +9,7 @@ export interface TaskMemoryView {
   tasks: { id: string; title: string; status: string }[]
   current: { kind: 'none' } | { kind: 'task'; id: string; title: string; goal: string; status: string; next: string }
 }
-const viewSchema: z.ZodType<TaskMemoryView> = z.object({
+const viewSchema = z.object({
   tasks: z.array(z.object({ id: z.string(), title: z.string(), status: z.string() }).strict()),
   current: z.discriminatedUnion('kind', [z.object({ kind: z.literal('none') }).strict(),
     z.object({ kind: z.literal('task'), id: z.string(), title: z.string(), goal: z.string(), status: z.string(), next: z.string() }).strict()]),
@@ -44,9 +44,9 @@ export function taskMemoryEventOf(event: SessionEvent): { kind: 'record'; record
   if (content.length !== 1 || content[0]?.type !== 'text') throw new Error('Malformed task-memory record')
   return { kind: 'record', record: taskMemoryEventSchema.parse(JSON.parse(content[0].text)) }
 }
-export interface TaskProjectionState { legacy: TaskMemoryState; view: TaskMemoryView; calls: string[] }
+export interface TaskProjectionState { legacy: TaskMemoryState; view: TaskMemoryView; calls: string[]; previous?: boolean }
 const projectionSchema: z.ZodType<TaskProjectionState> = z.object({
-  legacy: taskMemoryStateSchema, view: viewSchema, calls: z.array(z.string()),
+  legacy: taskMemoryStateSchema, view: viewSchema, calls: z.array(z.string()), previous: z.boolean().optional(),
 }).strict()
 
 /** 只读取真实任务工具的回执；用户文字和其他工具输出不能成为任务状态。 */
@@ -72,7 +72,15 @@ export function taskMemoryToolResultOf(event: SessionEvent, calls: ReadonlySet<s
 
 declare module '@deepseek-ai/dsh-session-projection/types' {
   interface SessionProjectionStateMap { superCodeTasks: TaskProjectionState }
-  interface SessionProjectionMap { superCodeTasks: TaskMemoryView }
+  interface SessionProjectionMap { superCodeTasks: TaskMemoryView & { previous?: boolean } }
+}
+
+// Reading the ledger again must not associate an unchanged, finished task with a new request.
+function projectTask(state: TaskProjectionState, view: TaskMemoryView): TaskProjectionState {
+  const before = state.view.current, after = view.current
+  const previous = state.previous && before.kind === 'task' && after.kind === 'task'
+    && before.id === after.id && before.status === after.status && before.title === after.title && before.goal === after.goal
+  return { ...state, view, previous }
 }
 
 /** Host checkpoints restore the bounded working set without summarizing summaries. */
@@ -80,21 +88,25 @@ export const taskMemoryProjection: ProjectionDefinition<'superCodeTasks', TaskPr
   wire: NonNullable<ProjectionDefinition<'superCodeTasks', TaskProjectionState>['wire']>
 } = {
   // 任务完整数据由独立存储负责，投影只保留历史读取和界面摘要。
-  key: 'superCodeTasks', stateVersion: 3, stateSchema: projectionSchema,
+  key: 'superCodeTasks', stateVersion: 4, stateSchema: projectionSchema,
   init: () => ({ legacy: emptyTaskMemory(), view: taskMemoryView(emptyTaskMemory()), calls: [] }),
   apply: (state, event) => {
+    if (event.type === 'user/message' && event.data.source.kind === 'user' && state.view.current.kind === 'task')
+      return state.previous ? state : { ...state, previous: true }
     const record = taskMemoryEventOf(event)
     if (record.kind === 'record') {
       const legacy = foldTaskMemory(state.legacy, record.record)
-      return { ...state, legacy, view: taskMemoryView(legacy) }
+      return projectTask({ ...state, legacy }, taskMemoryView(legacy))
     }
     if (event.type === 'tool/call' && event.data.name === 'super_code_task') return { ...state, calls: [...state.calls, event.data.callId] }
     const receipt = taskMemoryToolResultOf(event, new Set(state.calls))
     const result = event.type === 'tool/result' ? recordedToolResult(event.data.message) : undefined
     const calls = result?.kind === 'record' && state.calls.includes(result.callId)
       ? state.calls.filter(id => id !== result.callId) : state.calls
-    if (receipt || calls !== state.calls) return { ...state, calls, view: receipt?.view ?? state.view }
+    if (receipt) return projectTask({ ...state, calls }, receipt.view)
+    if (calls !== state.calls) return { ...state, calls }
     return state
   },
-  wire: { viewSchema, view: state => state.view },
+  wire: { viewSchema: viewSchema.extend({ previous: z.boolean().optional() }),
+    view: state => state.previous ? { ...state.view, previous: true } : state.view },
 }

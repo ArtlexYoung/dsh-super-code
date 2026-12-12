@@ -46,7 +46,7 @@ function fileActivityRevision(state, sessionId, latestProjectFile) {
     const node = state.byId?.[id]
     const values = state.projectionsBySession?.[id]?.values ?? node?.projectionValues
     const facts = values?.superCodeFeedback, latest = facts?.files?.at(-1)
-    const shell = facts?.activities?.findLast(activity => activity.tool === 'bash' && activity.status !== 'running')
+    const shell = facts?.activities?.findLast(activity => (activity.tool === 'bash' || activity.tool === 'pwsh') && activity.status !== 'running')
     revision.push([id, node?.running, facts?.phase, facts?.files?.length, latest?.seq, latest?.path, shell?.seq, shell?.status])
     for (const child of state.subagentsByParent?.[id]?.entries ?? values?.subagentCatalog ?? []) {
       revision.push([child.id, child.activity]); pending.push(child.id)

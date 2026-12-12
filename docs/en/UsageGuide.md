@@ -149,13 +149,13 @@ In the right sidebar choose **Super Code**. Exactly one of the three sections st
 
 ### Tasks
 
-The Tasks panel opens with the current task and its status. The two-line heading uses the recorded task name or goal, falling back to your latest request. Expand **Latest request** to read the recorded text.
+The Tasks panel shows the current work and its status. When you make a new request, the two-line heading shows your request until the agent records a new task or updates the goal. A completed task stays in history without marking your next request complete. Expand **Latest request** to read the recorded text.
 
-- **Current progress** shows the agent’s public updates. After the turn ends, the panel keeps a summary of the closing reply. A stopped run or a successful tool call does not establish that the task is complete.
-- **Checklist** shows the steps and statuses the model recorded. A progress bar appears only when the full list is available. Public updates and tool activity remain visible even without a checklist.
-- **Shared tasks** shows each assignment, its owner, and its status. Active tasks and tasks ready to start appear first. Choose **More shared tasks** to see entries beyond the first three. Shared tasks can span turns and stay separate from the current checklist.
-- **Recent actions** shows up to six tool calls from the current turn, newest first. The status identifies running, successful, failed, and interrupted calls. Expand **Earlier request** to review past requests and steps separately from the current checklist.
-- **File operations in this conversation** lists successful changes confirmed by tool arguments or diffs, including nested calls. Changes made by terminal commands and external scripts may be missing. Open **Changed files** to see current uncommitted changes across the project.
+- **Current progress** shows the agent’s public updates. When a turn ends, the preview shows both ends of a long reply so you can spot failures or limitations mentioned at the end. Choose **Expand reply** to read the saved summary. The execution log has the full reply.
+- **Checklist** shows the steps the model recorded. For lists longer than five steps, the panel previews up to three active or pending steps. Expand the list for the rest. A progress bar appears only when the full list is available. Public updates and tool activity remain visible even when the model skips `todo_write`.
+- **Shared tasks** shows assignments, owners, and status. When DSH provides dependency information, waiting tasks list their unfinished prerequisites. Active tasks and tasks ready to start appear first. Choose **More shared tasks** to see entries beyond the first three. Shared tasks can span turns and stay separate from the current checklist.
+- **Recent actions** previews up to six operations, with running calls first and the rest in reverse chronological order. The expand button flags running calls or failures in the remaining entries. Select an action to jump to its execution record. A successful call confirms only that operation. Expand **Earlier request** to review past requests and steps.
+- **File operations in this conversation** lists successful changes confirmed by tool arguments or diffs, including nested calls. Select a file to jump to the recorded result. Changes made by terminal commands and external scripts may be missing. Open **Changed files** to see current uncommitted changes across the project.
 
 Choose **View execution log** for earlier entries, tool arguments, and output. This read-only panel leaves prompts and model context untouched and makes no model requests.
 
@@ -165,7 +165,9 @@ Choose **View execution log** for earlier entries, tool arguments, and output. T
 
 When only the main agent is present, this view shows its task, public progress, and tool activity. It also shows whether agent teamwork is on when DSH provides that setting.
 
-With teamwork on, DSH gives the model collaboration guidance and shared task tools. The main agent decides when to delegate. You can give it a specific assignment, such as “Update the export logic and have a subagent independently review the test cases.” Turning teamwork off hides shared tasks. Existing subagents remain visible in the tree.
+With teamwork on, DSH gives the model collaboration guidance and shared task tools. While the main agent is working alone, the panel tells you whether delegation tools are loaded, the current profile disables subagents, or the project uses lightweight remote mode. If the session cannot report its status, the panel says availability is unknown. Even with the tools loaded, the main agent decides when to delegate.
+
+You can give it a specific assignment, such as “Update the export logic and have a subagent independently review the test cases.” Turning teamwork off hides shared tasks. Existing subagents remain visible in the tree.
 
 Once a subagent appears, the tree shows each agent’s status, usage, and cache rate. Usage counts only calls made by that Agent; forked history is not charged again to the child or the tree total.
 
@@ -192,9 +194,9 @@ Memory has three layers:
 
 To share a rule with new conversations in the same project, open **Memory → This project → Add memory** and select **Include automatically as a project rule**. This option is off by default. Put the key instruction in the title, such as “Run type checks before commit”, and put the command in the content.
 
-- If the current task has a topic, Super Code includes summaries from that topic. Without a topic, it includes only the titles of up to four project rules you most recently added with the option selected. Other project memories remain available on demand.
+- With the memory tool enabled, Super Code gives the most recently added project rule titles priority. Any remaining space and entries go to summaries from the active task’s topic. Pausing, completing, or canceling the task stops automatic inclusion of its topic.
 - Each turn can include up to four project summaries totaling 2 KiB or less. Global preferences have a separate limit of four summaries totaling 1 KiB or less. The agent reads details as needed.
-- You can select automatic inclusion when adding an entry. After saving it, you can edit the title and content. Deleting a rule stops it from being included in future turns. Past records remain visible.
+- To reuse a note, open it in **This project**, choose **Save as project rule**, review the title and content, and save. This creates an independent copy and preserves the original note and its source. You can edit them separately. Deleting the rule stops automatic inclusion and preserves past conversation records.
 - You can also ask the agent to save a memory. It needs your exact words for project constraints, and an actual tool result and the corresponding code version for project facts or lessons. For global preferences, explicitly say that they apply across projects. Check the library to confirm the save.
 - DSH stores memories on the machine where it runs and leaves project files untouched. Projects at different paths, including Git worktrees, have separate project memories.
 - Memory can't override the current request, grant permissions, or prove code is unchanged since it was recorded.

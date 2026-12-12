@@ -48,10 +48,12 @@ test('工作区切换后重新判断已有文件，根目录不明时不能拿�
 
 test('主会话或子 Agent 的终端结束时仍会刷新，循环目录不会重复遍历', () => {
   const select = createFileActivitySelector('main')
-  const revision = (status: string) => select({
-    byId: { main:{ cwd:'/repo' }, child:{ projectionValues:{ superCodeFeedback:{ activities:[{ seq:2, tool:'bash', status }] } } } },
+  const revision = (status: string, tool = 'bash') => select({
+    byId: { main:{ cwd:'/repo' }, child:{ projectionValues:{ superCodeFeedback:{ activities:[{ seq:2, tool, status }] } } } },
     subagentsByParent: { main:{ entries:[{ id:'child' }] }, child:{ entries:[{ id:'main' }] } },
   })
   assert.notEqual(revision('running'), revision('succeeded'))
   assert.notEqual(revision('succeeded'), revision('failed'))
+  assert.notEqual(revision('running', 'pwsh'), revision('succeeded', 'pwsh'))
+  assert.equal(revision('running', 'remote_bash'), revision('succeeded', 'remote_bash'))
 })

@@ -22,7 +22,7 @@ function MemoryActivity({ usage, openMemory, sessionId, t, heading, summaryRef }
     usage?.omitted > 0 && React.createElement('p', { className: 'dsh-super-code-memory-muted' }, text(t, 'memory.omitted')))
 }
 
-function LibraryActivity({ sessionId, useSessions, openMemory, summaryRef, t }) {
+function LibraryActivity({ sessionId, useSessions, openMemory, summaryRef, noRules, t }) {
   const values = useSessions(state => state.projectionsBySession?.[sessionId]?.values ?? state.byId?.[sessionId]?.projectionValues)
   const usage = values?.superCodeMemoryUsage
   if (!usage) return null
@@ -30,7 +30,8 @@ function LibraryActivity({ sessionId, useSessions, openMemory, summaryRef, t }) 
   // Hosts without a turn boundary only support a conversation-wide attribution.
   const rows = start === undefined ? usage.rows : usage.rows.filter(row => row.seq >= start)
   if (!rows.length) return React.createElement('p', { className: 'dsh-super-code-memory-no-activity' },
-    text(t, start === undefined ? 'memory.usageEmpty' : 'memory.turnEmpty'))
+    React.createElement('span', null, text(t, start === undefined ? 'memory.usageEmpty' : 'memory.turnEmpty')),
+    noRules && React.createElement('span', null, text(t, 'memory.noRules')))
   return React.createElement(MemoryActivity, { sessionId, usage: { rows, omitted: usage.omitted }, openMemory, summaryRef, t,
     heading: text(t, start === undefined ? 'memory.sessionActivity' : 'memory.turnActivity') })
 }
@@ -131,6 +132,7 @@ function MemoryEditor({ store, state, t }) {
       React.createElement('input', { type: 'checkbox', checked: Boolean(draft.projectRule), disabled: state.busy,
         onChange: event => set('projectRule', event.target.checked) }), text(t, 'memory.asRule')),
     draft.projectRule && React.createElement('p', { className: 'dsh-super-code-memory-rule-hint' }, text(t, 'memory.ruleHint')),
+    draft.copy && React.createElement('p', { className: 'dsh-super-code-memory-rule-hint' }, text(t, 'memory.copyHint')),
     !draft.projectRule && React.createElement('label', null, text(t, 'memory.topic'),
       React.createElement('input', { value: draft.topic, 'aria-label': text(t, 'memory.topic'), required: true, maxLength: 96,
         disabled: state.busy || Boolean(draft.expected) || draft.scope === 'global', onChange: event => set('topic', event.target.value) }),
@@ -345,7 +347,9 @@ function MemoryLibrary({ useTabInfo, useSessions, sessionId: scopeSessionId, api
           if (event.key === 'Escape' && query) { event.preventDefault(); event.stopPropagation(); changeQuery('') }
           if (event.key === 'Enter' && query.trim() && visibleState.loaded && page.count === 1) { event.preventDefault(); openResult(page.rows[0], true) }
         } }))),
-    sessionId && !selected && !editing.draft && React.createElement(LibraryActivity, { key: sessionId, sessionId, useSessions, openMemory: openActivity, summaryRef: activitySummary, t }),
+    sessionId && !selected && !editing.draft && React.createElement(LibraryActivity, { key: sessionId, sessionId, useSessions, openMemory: openActivity, summaryRef: activitySummary, t,
+      noRules: scope === 'project' && visibleState.loaded && !visibleState.error && visibleState.items.length > 0
+        && !visibleState.items.some(item => item.projectRule || item.topic === PROJECT_RULES_TOPIC && item.projectRule === undefined) }),
     !sessionId ? React.createElement('p', { className: 'dsh-super-code-memory-empty' }, text(t, 'memory.selectSession')) : editing.draft ? React.createElement(MemoryEditor, { store: editor, state: editing, t }) : selected
       ? React.createElement('div', { ref: detailBody, onKeyDown: event => {
         if (event.key === 'Escape' && !editing.confirmation && !event.nativeEvent.isComposing) { event.preventDefault(); event.stopPropagation(); choose(null) }
@@ -372,6 +376,12 @@ function MemoryLibrary({ useTabInfo, useSessions, sessionId: scopeSessionId, api
             React.createElement('span', null, text(t, projectRule ? 'memory.rule' : `memory.${entry.kind}`))),
           projectRule && React.createElement('p', { className: 'dsh-super-code-memory-rule-hint' }, text(t, 'memory.ruleHint')),
           React.createElement('h3', null, entry.summary), React.createElement('p', { className: 'dsh-super-code-memory-detail' }, entry.detail),
+          scope === 'project' && !projectRule && React.createElement(ActionButton, {
+            type: 'button', className: 'dsh-super-code-view-button', onClick: () => editor.update({ error: '', notice: '', draft: {
+              sessionId, scope, projectRule: true, copy: true, topic: entry.topic, id: window.crypto.randomUUID(), expected: '',
+              kind: 'constraint', summary: entry.summary, detail: entry.detail,
+            } }),
+          }, text(t, 'memory.copyRule')),
           React.createElement('dl', null, React.createElement('dt', null, text(t, 'memory.source')),
             React.createElement('dd', null, `${text(t, `memory.${entry.source.kind}`)}${entry.source.eventSeq === undefined ? '' : ` · #${entry.source.eventSeq}`}`, React.createElement('br'), entry.source.sessionId)),
           related.length > 0 && React.createElement('section', { className: 'dsh-super-code-memory-related' },
@@ -399,7 +409,7 @@ function MemoryLibrary({ useTabInfo, useSessions, sessionId: scopeSessionId, api
               React.createElement(ActionButton, { type: 'button', className: 'dsh-super-code-memory-row', 'data-entry-id': item.id, 'data-topic': item.topic, 'data-kind': item.kind, onClick: () => openResult(item) },
                 React.createElement('strong', null, item.summary),
                 React.createElement('span', { className: 'dsh-super-code-memory-row-heading' }, React.createElement(Glyph, { type: 'folder' }), React.createElement('span', { className: 'dsh-super-code-memory-row-topic' }, item.topic),
-                  React.createElement('span', { className: 'dsh-super-code-memory-row-kind' }, text(t, `memory.${item.kind}`)))))),
+                  React.createElement('span', { className: 'dsh-super-code-memory-row-kind' }, text(t, item.projectRule ? 'memory.rule' : `memory.${item.kind}`)))))),
             React.createElement('div', { 'aria-hidden': true, style: { height: page.after } })))),
     editing.confirmation && React.createElement(MemoryDeleteConfirmation, { store: editor, state: editing, t }))
 }

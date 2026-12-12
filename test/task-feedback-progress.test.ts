@@ -84,3 +84,25 @@ test('v8 checkpoints rebuild progress from the original journal and survive a co
   const cold = ctx.sessionProjections.restore(restored.checkpoint, [], 3 as SessionLogOffset, header, 0 as SessionLogOffset)
   assert.deepEqual(cold.snapshot.values.superCodeFeedback?.progress, restored.snapshot.values.superCodeFeedback?.progress)
 })
+
+test('the final reply includes later paragraphs and preserves the ending of long public replies', () => {
+  const finish = (value: string) => {
+    const state = fold(fold(initial(), start(1)), message(2, [{ type: 'reasoning', text: 'hidden' }, { type: 'text', text: value }]))
+    return projection.wire.view(fold(state, event(3, 'turn/end', { reason: { kind: 'completed' } })))
+  }
+  const reply = '代码已修改。\n\n但测试没有通过，暂时不能发布。'
+  assert.equal(finish(reply).result, reply)
+  const long = finish('开始检查。' + '😀'.repeat(1400) + '\n\n验证失败。').result!
+  assert.ok(long.length <= 1600 && long.isWellFormed())
+  assert.match(long, /^开始检查。.*….*验证失败。$/s)
+  assert.doesNotMatch(long, /hidden/)
+})
+
+test('a new request ends the previous goal display without forgetting a goal updated in this turn', () => {
+  const request = event(3, 'user/message', { source: { kind: 'user' }, content: [{ type: 'text', text: '检查设置' }] })
+  const goal = (seq: number) => event(seq, 'goal/change', { goal: { objective: '导出 CSV', phase: 'completed' } })
+  const before = fold(fold(initial(), start(1)), goal(2))
+  const next = fold(before, request)
+  assert.deepEqual(next.goal, { kind: 'none' })
+  assert.equal(fold(next, goal(4)).goal.kind, 'recorded')
+})

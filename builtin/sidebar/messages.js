@@ -22,7 +22,7 @@ function AgentMessage({ record, saved, t, toolName, compact = false, fileMention
         action.run({ seq: item.seq, text: selectedReplyText(content, item.text) })
       },
     }, action.label))))
-  return React.createElement('article', { className: 'dsh-super-code-detail-entry ' + kind, 'data-event-type': eventType, 'data-message-seq': item.seq, tabIndex: compact ? -1 : undefined },
+  return React.createElement('article', { className: 'dsh-super-code-detail-entry ' + kind, 'data-event-type': eventType, 'data-message-seq': item.seq, tabIndex: -1 },
     React.createElement('span', { className: 'dsh-super-code-detail-avatar', 'aria-hidden': true }, React.createElement(Glyph, { type: kind })),
     React.createElement('div', { className: 'dsh-super-code-detail-message' },
       messageContent({ item, kind, compact, saved, label, body, t })))

@@ -1,11 +1,17 @@
 
-function agentDetailAddress(node) {
+function agentDetailAddress(node, seq) {
   const address = new URL('dsh-resource://super-agent/' + encodeURIComponent(node.id))
   if (node.parentId && node.mode) {
     address.searchParams.set('parent', node.parentId)
     address.searchParams.set('mode', node.mode)
   }
+  if (Number.isSafeInteger(seq) && seq >= 0) address.searchParams.set('seq', String(seq))
   return address.href
+}
+
+function detailSequence(address) {
+  const value = new URL(address).searchParams.get('seq')
+  if (value !== null && /^\d+$/.test(value) && Number.isSafeInteger(Number(value))) return Number(value)
 }
 
 function agentDetailTarget(address) {
@@ -29,4 +35,4 @@ function agentPath(view, id) {
   return path
 }
 
-export { agentDetailAddress, agentDetailTarget, agentPath }
+export { agentDetailAddress, agentDetailTarget, agentPath, detailSequence }

@@ -106,3 +106,25 @@ test('external exclusions wait for each turn, preserve unknown tools and never r
   selected = { ...selected, disabledExternalTools: [] }; runtime.refresh(); await runtime.settled()
   assert(runtime.allows(a.agent, 'third_party'))
 })
+
+test('协作能力遵循已应用的会话方案，区分远程、禁用、尚未注册与可委派', async () => {
+  const full = builtinToolProfiles.find(item => item.id === 'builtin:super-code')!
+  let current = full
+  const runtime = new ToolSelections(() => current, () => {}, (agent, profile) => ({
+    execution: profile.execution, reason: agent.id === 'remote' ? 'remote' : undefined,
+  }), (agent, tool) => agent.id === 'local' && tool === 'subagent_fork')
+  const agents = ['local', 'remote', 'empty'].map(waitingAgent)
+  for (const { agent } of agents) runtime.add(agent)
+  const statuses = () => runtime.status().map(row => row.delegation)
+  assert.deepEqual(statuses(), ['registered', 'remote', 'unavailable'])
+  current = { ...full, tools: full.tools.filter(name => name !== 'subagent_fork') }
+  runtime.refresh()
+  assert.deepEqual(statuses(), ['registered', 'remote', 'unavailable'])
+  for (const { finish } of agents) finish()
+  await runtime.settled()
+  assert.deepEqual(statuses(), ['unavailable', 'remote', 'unavailable'])
+  current = builtinToolProfiles.find(item => item.id === 'builtin:minimal')!
+  runtime.refresh()
+  await runtime.settled()
+  assert.deepEqual(statuses(), ['disabled', 'remote', 'disabled'])
+})

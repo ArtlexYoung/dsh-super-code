@@ -3,7 +3,7 @@ import { AgentDetailTitle, agentTabTitle } from './agents.js'
 import { AgentDetail, createAgentInspector } from './detail.js'
 import { memoryLibraryAddress } from './memory.js'
 import { SuperCodeWorkspace } from './workspace.js'
-import { memoryRemoteContribution } from '../settings/remote.js'
+import { memoryRemoteContribution, toolRemoteContribution } from '../settings/remote.js'
 import { LOCALE_NS, LocalizedTabTitle } from '../ui/locale.js'
 import { connectRemote } from '../ui/remote.js'
 import { watchAgentCatalog } from './catalog.js'
@@ -24,8 +24,21 @@ function applySidebar(ctx, t, state) {
   })
   ctx.effect(() => disposeMemoryType, 'super-code: memory library tab')
   const openMemory = (sessionId, row) => ctx.sidebarRight.openTab(treeKind, { params: { memory: memoryLibraryAddress(sessionId, row) } })
+  const tools = connectRemote(ctx, toolRemoteContribution)
   const treeActions = {
     treeStates,
+    readDelegation: async id => {
+      const result = await tools.status()
+      if (!result.ok) return
+      const status = result.value.find(item => item.sessionId === id)
+      if (!status || status.state === 'error') return
+      return status.reason === 'remote' ? 'remote' : status.delegation
+    },
+    watchDelegation: refresh => {
+      const off = ctx.remote.$on?.('settings/document-updated', refresh)
+      const reset = ctx.on('connection/reset', refresh)
+      return () => { off?.(); reset() }
+    },
     refresh: async id => {
       const sessions = ctx.sessions
       if (!sessions.refreshSubagents) return sessions.refreshProjections(id)
@@ -34,7 +47,7 @@ function applySidebar(ctx, t, state) {
       if (sessions.list.getSnapshot().subagentsByParent?.[id]?.state === 'error') throw new Error('Agent catalog could not be refreshed')
     },
     watchCatalog: (id, open) => watchAgentCatalog(ctx.sessions, id, open),
-    openDetail: child => ctx.sidebarRight.openResource(agentDetailAddress(child), { kind: 'super-agent-detail' }),
+    openDetail: (child, seq) => ctx.sidebarRight.openResource(agentDetailAddress(child, seq), { kind: 'super-agent-detail' }),
   }
   const disposeDetailType = ctx.sidebarRightTabs.register({
     id: 'dsh-super-code-detail', kind: 'super-agent-detail', patterns: ['dsh-resource://super-agent/**'],

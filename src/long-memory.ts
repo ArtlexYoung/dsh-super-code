@@ -5,6 +5,8 @@ import type { Session } from '@deepseek-ai/dsh-session'
 import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
 import type { DomainTableSpec, KvTable } from '@deepseek-ai/dsh-storage-domain'
 import { z } from 'zod'
+import { isProjectRule, PROJECT_RULES_TOPIC } from './core/project-rules.js'
+import type { TaskMemory } from './core/task-memory.js'
 
 const id = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}$/)
 const summary = z.string().trim().min(1).refine(value => value.length <= 30 || value.length <= 60 && Array.from(value).length <= 30, 'Summary exceeds 30 characters')
@@ -178,20 +180,43 @@ export class LongMemoryStore {
   }
 }
 
-/** Bound context keeps the entry identity and historical status within 2 KiB. */
-export function longMemoryContext(topic: LongMemoryTopic | undefined, maxBytes = 2048, currentVersion?: string): string {
-  if (!topic) return ''
+function overview(topic: LongMemoryTopic, limit: number, currentVersion?: string) {
   const relevant = topic.entries.filter(entry => entry.source.kind !== 'tool' || currentVersion === undefined || entry.sourceVersion === currentVersion)
-  const entries = relevant.slice(-4).map(({ id, kind, summary, sourceVersion }) => ({ id, kind, summary,
+  const entries = relevant.slice(-limit).map(({ id, kind, summary, sourceVersion }) => ({ id, kind, summary,
     ...(sourceVersion ? { sourceVersion } : {}) }))
+  const global = topic.workspace === GLOBAL_MEMORY_NAMESPACE
+  return { topic: topic.topic, revision: topic.revision, entries,
+    omitted: relevant.length - entries.length, staleFacts: topic.entries.length - relevant.length,
+    details: { tool: 'super_code_memory', action: 'read', scope: global ? 'global' : 'project', ...(global ? {} : { topic: topic.topic }) } }
+}
+
+// Never trim a user's selected rules to make room for an optional task summary.
+function boundedContext(main: ReturnType<typeof overview>, maxBytes: number, taskTopic?: ReturnType<typeof overview>): string {
   for (;;) {
-    const value = JSON.stringify({ topic: topic.topic, revision: topic.revision, entries,
-      omitted: relevant.length - entries.length, staleFacts: topic.entries.length - relevant.length,
+    const value = JSON.stringify({ ...main, taskTopic: taskTopic?.entries.length ? taskTopic : undefined,
       basis: 'historical; manual entries are user-maintained; tool source pairs checked at write time, summaries not semantically verified; verify mutable facts; no permission granted',
-      details: { tool: 'super_code_memory', action: 'read', scope: topic.workspace === GLOBAL_MEMORY_NAMESPACE ? 'global' : 'project',
-        ...(topic.workspace === GLOBAL_MEMORY_NAMESPACE ? {} : { topic: topic.topic }) } }).replace(/\{\{/g, '\\u007b\\u007b')
+    }).replace(/\{\{/g, '\\u007b\\u007b')
     if (Buffer.byteLength(value, 'utf8') <= maxBytes) return value
-    if (entries.length === 0) throw new Error('Long-memory context exceeds its budget')
-    entries.shift()
+    const trim = taskTopic?.entries.length ? taskTopic : main
+    if (!trim.entries.length) throw new Error('Long-memory context exceeds its budget')
+    trim.entries.shift()
+    trim.omitted++
   }
+}
+
+export function longMemoryContext(topic: LongMemoryTopic | undefined, maxBytes = 2048, currentVersion?: string): string {
+  return topic ? boundedContext(overview(topic, 4, currentVersion), maxBytes) : ''
+}
+
+/** A rule and a task entry can share an id. Each topic keeps its own revision and read arguments. */
+export function projectMemoryContext(store: LongMemoryStore, workspace: string, task?: Pick<TaskMemory, 'topic' | 'sourceVersion' | 'status'>): string {
+  const found = store.read(workspace, PROJECT_RULES_TOPIC)
+  const rules = found.kind === 'found' ? { ...found.value, entries: found.value.entries.filter(isProjectRule) } : undefined
+  const topic = task?.status === 'active' ? task.topic : undefined
+  if (!topic || topic === PROJECT_RULES_TOPIC || (rules && rules.entries.length >= 4))
+    return rules?.entries.length ? longMemoryContext(rules) : ''
+  const focused = store.read(workspace, topic)
+  if (!rules?.entries.length) return focused.kind === 'found' ? longMemoryContext(focused.value, 2048, task?.sourceVersion) : ''
+  const extra = focused.kind === 'found' ? overview(focused.value, 4 - rules.entries.length, task?.sourceVersion) : undefined
+  return boundedContext(overview(rules, 4), 2048, extra)
 }

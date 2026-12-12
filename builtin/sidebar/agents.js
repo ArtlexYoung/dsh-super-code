@@ -1,3 +1,4 @@
+import { agentSessionState, projectedAgent } from './session-catalog.js'
 import { agentExecutionStatus } from './status.js'
 import { SingleAgent } from './single-agent.js'
 import { TeamMode } from './team.js'
@@ -11,10 +12,14 @@ function agentTabTitle(state, address, t) {
   const target = agentDetailTarget(address), id = target.childSessionId || target.sessionId
   let node = state.byId?.[id]
   if (!state.subagentsByParent && state.projectionsBySession?.[id] && !node) node = { id }
-  const catalogs = state.subagentsByParent ? Object.values(state.subagentsByParent).map(value => value?.entries || [])
-    : Object.values(state.projectionsBySession || {}).map(value => value.values.subagentCatalog || [])
-  for (const entries of catalogs) for (const entry of entries) if (entry.id === id) {
-    node = { title: entry.label || node?.title || node?.displayTitle || entry.id }
+  if (!state.subagentsByParent) {
+    const entry = projectedAgent(state.projectionsBySession, id)
+    if (entry) return entry.label || node?.title || node?.displayTitle || id
+  }
+  for (const catalog of Object.values(state.subagentsByParent || {})) {
+    for (const entry of catalog?.entries || []) if (entry.id === id) {
+      node = { title: entry.label || node?.title || node?.displayTitle || entry.id }
+    }
   }
   return node?.title || node?.displayTitle || (node ? t('detail.title') : id || t('detail.title'))
 }
@@ -42,29 +47,6 @@ function TaskMemoryPanel({ state, t = key => zh[key] || key }) {
   )
 }
 
-/** Normalize the two published host catalog shapes, without opening Agents. */
-function agentSessionState(state, sessionId, statuses) {
-  const current = sessionId || state.current
-  if (state.subagentsByParent) return { ...state, current }
-  const snapshots = state.projectionsBySession || {}, byId = { ...state.byId }, catalogs = {}
-  for (const [id, snapshot] of Object.entries(snapshots)) {
-    byId[id] = { ...byId[id], id, projectionValues: snapshot.values,
-      running: statuses?.get(id)?.running ?? byId[id]?.running }
-  }
-  for (const [parentId, snapshot] of Object.entries(snapshots)) {
-    const entries = snapshot.values.subagentCatalog || []
-    catalogs[parentId] = { state: snapshot.state === 'idle' ? snapshot.values.subagentCatalog === undefined ? 'loading' : 'ready' : snapshot.state,
-      entries: entries.map(entry => {
-        const child = byId[entry.id], children = snapshots[entry.id]?.values.subagentCatalog
-        const running = statuses?.get(entry.id)?.running ?? child?.running
-        return { ...entry, hasChildren: children === undefined || children.length > 0,
-          kind: entry.mode === 'unknown' ? 'diagnostic' : 'child',
-          ...(typeof running === 'boolean' ? { activity: running ? 'running' : 'inactive' } : {}) }
-      }) }
-  }
-  return { ...state, current, byId, subagentsByParent: catalogs }
-}
-
 /** Join host catalogs without leaking agents from unrelated conversations. */
 function buildAgentView(state) {
   if (!state.current) return { root: '', nodes: new Map(), children: new Map(), ancestors: new Set() }
@@ -84,7 +66,7 @@ function buildAgentView(state) {
       materialized.add(entry.id)
     }
   }
-  if (state.currentAddress && !nodes.get(state.current)?.parentId) {
+  if (state.currentAddress?.childSessionId === state.current && !nodes.get(state.current)?.parentId) {
     nodes.set(state.current, { ...nodes.get(state.current), id: state.current,
       parentId: state.currentAddress.parentSessionId, mode: state.currentAddress.mode })
     materialized.add(state.current)
@@ -343,7 +325,7 @@ function AgentFinder({ view, open, close, t }) {
     (!matches.length || matches.length > 30) && React.createElement('small', { role: 'status' }, text(t, matches.length ? 'tree.findLimit' : 'tree.findEmpty')))
 }
 
-function AgentTree({ useSessions, useSessionStatus, sessionId, useTabInfo, treeStates, openDetail, refresh, watchCatalog, onToggle, t = key => zh[key] || key }) {
+function AgentTree({ useSessions, useSessionStatus, sessionId, useTabInfo, treeStates, openDetail, refresh, watchCatalog, readDelegation, watchDelegation, onToggle, t = key => zh[key] || key }) {
   const catalog = useSessions(s => s)
   const statuses = useSessionStatus ? useSessionStatus(s => s) : undefined
   const state = useMemo(() => agentSessionState(catalog, sessionId, statuses), [catalog, sessionId, statuses])
@@ -361,7 +343,8 @@ function AgentTree({ useSessions, useSessionStatus, sessionId, useTabInfo, treeS
   // Keep the root subscription alive when the first child replaces the single-agent view.
   return React.createElement(React.Fragment, null,
     view.root && React.createElement(AgentCatalogWatch, { id: view.root, watchCatalog }),
-    single ? React.createElement(SingleAgent, { key: view.root, node: view.nodes.get(view.root), openDetail, refresh, onToggle, t })
+    single ? React.createElement(SingleAgent, { key: view.root, node: view.nodes.get(view.root), openDetail, refresh, onToggle, t,
+      visible: tab.visible, readDelegation, watchDelegation })
       : React.createElement(AgentTreeBody, { key: view.root, state, view, saved, openDetail, refresh, watchCatalog, onToggle, t }))
 }
 

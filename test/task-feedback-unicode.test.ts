@@ -24,7 +24,7 @@ for (const [field, limit] of [['request', 4000], ['goal', 4000], ['goal-status',
         : field === 'goal' ? event(0, 'goal/change', { goal: { objective: raw, phase: 'active' } })
         : field === 'goal-status' ? event(0, 'goal/change', { goal: { objective: 'Goal', phase: raw } })
         : field === 'todo' ? event(0, 'todo/write', { todos: [{ content: raw, status: 'pending' }] })
-        : event(0, 'tool/call', { turn: 1, step: 1, callId: 'unicode', name: 'bash', arguments: JSON.stringify({ command: raw }) })
+        : event(0, 'tool/call', { turn: 1, step: 1, callId: 'unicode', name: 'bash', arguments: JSON.stringify({ description: raw }) })
       const before = structuredClone(input), state = fold(initial(), input)
       const text = field === 'request' ? state.latestRequest
         : field === 'goal' ? state.goal.kind === 'recorded' ? state.goal.text : ''

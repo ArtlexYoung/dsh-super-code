@@ -9,7 +9,7 @@ const LIMIT = { activities: 80, files: 160, pending: 64, todos: 200, history: 20
 const phaseSchema = z.enum(['idle', 'running', 'waiting', 'error', 'interrupted'])
 const fileSchema = z.object({ path: z.string(), operation: z.enum(['write', 'edit', 'create', 'patch']),
   seq: z.number(), tool: z.string(), callId: z.string() }).strict()
-const activitySchema = z.object({ callId: z.string(), tool: z.string(), description: z.string(), seq: z.number(),
+const activitySchema = z.object({ callId: z.string(), tool: z.string(), description: z.string(), described: z.literal(true).optional(), seq: z.number(),
   status: z.enum(['running', 'succeeded', 'failed', 'interrupted']), parent: z.string() }).strict()
 const pendingSchema = z.object({ callId: z.string(), tool: z.string(), turn: z.number(), step: z.number(), seq: z.number(),
   files: z.array(fileSchema.omit({ seq: true, tool: true, callId: true })),
@@ -31,7 +31,7 @@ const stateSchema = viewSchema.extend({ inherited: z.number(), cursor: z.number(
   finalReply: z.string().optional(), requestSeq: z.number(), lastTodos: z.array(todoSchema).max(LIMIT.todos), lastOmittedTodos: z.number(),
 }).strict()
 interface FileFact { path: string; operation: 'write' | 'edit' | 'create' | 'patch'; seq: number; tool: string; callId: string }
-interface Activity { callId: string; tool: string; description: string; seq: number;
+interface Activity { callId: string; tool: string; description: string; described?: true; seq: number;
   status: 'running' | 'succeeded' | 'failed' | 'interrupted'; parent: string }
 interface TaskProgress { turn: number; seq: number; startedAt: number; updatedAt: number; message: { seq: number; text: string } | null }
 export interface TaskFeedbackView {
@@ -108,16 +108,18 @@ function fileCandidates(name: string, args: Record<string, any>, cwd: string): T
   }
   return []
 }
-function description(name: string, args: Record<string, any>): string {
-  return text(args.description, 240) || (['bash', 'pwsh'].includes(name) ? text(args.command, 240)
-    : text(args.file_path ?? args.path, 240) || text(args.query, 240) || text(args.action, 240))
+function activityLabel(name: string, args: Record<string, unknown>): Pick<Activity, 'description' | 'described'> {
+  const description = text(args.description, 240)
+  if (['bash', 'pwsh', 'remote_bash'].includes(name))
+    return description && description !== text(args.command, 240) ? { description, described: true } : { description: '' }
+  return { description: description || text(args.file_path ?? args.path, 240) || text(args.query, 240) || text(args.action, 240) }
 }
 function begin(state: TaskFeedbackState, data: Record<string, any>, seq: number, nested: boolean): TaskFeedbackState {
   const callId = text(nested ? data.subCallId : data.callId, 512), name = text(data.name, 120)
   const turn = data.turn ?? -1, step = data.step ?? -1
   if (!callId || !name || state.pending.some(row => row.callId === callId && row.turn === turn && row.step === step)) return state
   const args = parse(data.arguments)
-  const activity: Activity = { callId, tool: name, description: description(name, args), seq, status: 'running',
+  const activity: Activity = { callId, tool: name, ...activityLabel(name, args), seq, status: 'running',
     parent: nested ? text(data.parentCallId, 512) : '' }
   const activities = [...state.activities, activity]
   return { ...state, activities: activities.slice(-LIMIT.activities),
@@ -185,6 +187,15 @@ function archiveRequest(state: TaskFeedbackState): Pick<TaskFeedbackView, 'histo
   return { history, omittedRequests: state.omittedRequests + all.length - history.length }
 }
 
+// Closing qualifications often follow a blank line. Keep both ends without splitting a surrogate pair.
+function replySummary(value: string): string {
+  const reply = value.trim()
+  if (reply.length <= 1600) return reply
+  const start = reply.length - 796
+  const tail = reply.charCodeAt(start) >= 0xDC00 && reply.charCodeAt(start) <= 0xDFFF ? start + 1 : start
+  return text(reply, 800) + '\n…\n' + reply.slice(tail)
+}
+
 /** Pure, bounded and idempotent for repeated event delivery. Fork history is not attributed to a child. */
 export function foldTaskFeedback(state: TaskFeedbackState, event: SessionEvent): TaskFeedbackState {
   if (event.seq < state.inherited || event.seq <= state.cursor) return state
@@ -196,6 +207,8 @@ export function foldTaskFeedback(state: TaskFeedbackState, event: SessionEvent):
     if (request) {
       next = { ...next, ...archiveRequest(state), request: state.request || request, latestRequest: request,
         requestSeq: event.seq, lastTodos: [], lastOmittedTodos: 0 }
+      if (state.goal.kind === 'recorded' && ['complete', 'completed', 'cancelled'].includes(state.goal.status))
+        next.goal = { kind: 'none' }
       delete next.result
       delete next.finalReply
     }
@@ -248,7 +261,7 @@ export function foldTaskFeedback(state: TaskFeedbackState, event: SessionEvent):
     if (summary && !summary.startsWith('```')) {
       next = { ...next, progress: { ...next.progress, message: { seq: event.seq, text: summary } } }
       if (blocks.map(object).some(block => ['tool-call', 'tool_use'].includes(block.type))) delete next.finalReply
-      else next.finalReply = summary
+      else next.finalReply = replySummary(visible)
     }
   }
   if (next !== state && next.progress && (['running', 'waiting'].includes(next.phase) || type === 'turn/end')) next = { ...next, progress: { ...next.progress, updatedAt: event.time } }
@@ -258,8 +271,8 @@ export function foldTaskFeedback(state: TaskFeedbackState, event: SessionEvent):
 export const taskFeedbackProjection: ProjectionDefinition<'superCodeFeedback', TaskFeedbackState> & {
   wire: NonNullable<ProjectionDefinition<'superCodeFeedback', TaskFeedbackState>['wire']>
 } = {
-  // Rebuild old checkpoints to recover current-turn timing and public progress text.
-  key: 'superCodeFeedback', stateVersion: 11, stateSchema,
+  // Replay to recover public descriptions and multi-paragraph replies from the original events.
+  key: 'superCodeFeedback', stateVersion: 12, stateSchema,
   init: (header, inherited) => ({ progress: null, request: '', latestRequest: '', goal: { kind: 'none' }, phase: 'idle', todos: [], activities: [], files: [],
     omittedActivities: 0, omittedFiles: 0, omittedTodos: 0, pending: [], approvals: [], history: [], omittedRequests: 0,
     requestSeq: -1, lastTodos: [], lastOmittedTodos: 0, inherited, cursor: -1, cwd: header.cwd ?? '' }),

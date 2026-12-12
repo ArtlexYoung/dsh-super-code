@@ -52,6 +52,7 @@ export class ToolSettings {
   watch(listener: () => void): () => void { this.listeners.add(listener); return () => { this.listeners.delete(listener) } }
   changed(): void { for (const listener of this.listeners) listener() }
   attach(runtime: RuntimeReader): () => void { this.runtimes.add(runtime); return () => { this.runtimes.delete(runtime) } }
+  status(): readonly ToolRuntimeStatus[] { return [...this.runtimes].flatMap(runtime => runtime.status()) }
   read(): ToolSettingsSnapshot {
     const descriptor = this.writer.describe({ redactSecrets: true }).find(row => row.ns === this.namespace)
     if (!descriptor) throw new Error('Tool settings are unavailable')
@@ -62,7 +63,7 @@ export class ToolSettings {
       if (!catalog.get(item.name)?.available) catalog.set(item.name, item)
     }
     return { configuration: this.get(), builtins: structuredClone(builtinToolProfiles), catalog: [...catalog.values()],
-      sessions: [...this.runtimes].flatMap(runtime => runtime.status()),
+      sessions: this.status(),
       revision: descriptor.revision, generation: this.generation, writable: this.writer.writable }
   }
   async save(content: string, expected: string): Promise<ToolSettingsResult> {
@@ -103,7 +104,7 @@ export class SuperCodeTools extends TypertRemoteService {
   @Remote
   copyProfile(sourceId: string, expected: string): Promise<ToolSettingsResult> { return this.source.copy(sourceId, expected) }
   @Remote
-  status(): readonly ToolRuntimeStatus[] { return this.source.read().sessions }
+  status(): readonly ToolRuntimeStatus[] { return this.source.status() }
 }
 
 /** 独立Loader入口使新旧宿主都能持久化工具配置，不扩大预算文档。 */

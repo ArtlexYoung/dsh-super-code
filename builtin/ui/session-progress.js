@@ -10,24 +10,33 @@ function visibleActions(activities, start) {
   }
   return actions.filter(action => !hidden.has(action)).map(action => {
     // Older journals use a raw command as the shell description.
-    if (['bash', 'pwsh', 'remote_bash'].includes(action.tool)) return { ...action, description: '' }
+    if (!action.described && ['bash', 'pwsh', 'remote_bash'].includes(action.tool)) return { ...action, description: '' }
     return action
   })
+}
+
+/** Keep late caveats visible, even when the reply is a long vertical list. */
+export function replyPreview(result) {
+  const compact = result.split('\n').length > 5 ? result.replace(/\s*\n\s*/g, ' ') : result
+  const points = Array.from(compact)
+  if (points.length <= 260) return compact
+  return points.slice(0, 120).join('') + ' … ' + points.slice(-100).join('')
 }
 
 /** Read the same public session facts for the sidebar and workflow. An explicit empty list clears native todos. */
 export function sessionProgress(values) {
   const facts = values.superCodeFeedback
   const current = values.superCodeTasks?.current
-  const task = current?.kind === 'task' ? current : undefined
+  const previous = values.superCodeTasks?.previous
+  const task = current?.kind === 'task' && !(previous && ['completed', 'cancelled'].includes(current.status)) ? current : undefined
   const recordedGoal = facts?.goal?.kind === 'recorded' ? facts.goal : undefined
   const goal = task?.goal || recordedGoal?.text || ''
   const requirement = facts?.latestRequest || facts?.request || ''
   const todos = facts?.todos ?? values.todos ?? []
   return {
-    facts, task, goal, requirement, title: task?.title || goal || requirement,
-    source: task || recordedGoal ? 'record' : requirement ? 'request' : 'none',
-    taskStatus: task?.status || recordedGoal?.status || '',
+    facts, task, goal, requirement, title: previous && requirement ? requirement : task?.title || goal || requirement,
+    source: previous && requirement ? 'request' : task || recordedGoal ? 'record' : requirement ? 'request' : 'none',
+    taskStatus: (previous ? '' : task?.status) || recordedGoal?.status || '',
     todos, done: todos.filter(item => item.status === 'completed').length,
     total: todos.length, complete: !facts?.omittedTodos,
     progress: facts?.progress ?? null, phase: facts?.phase || 'idle', result: facts?.result || '',

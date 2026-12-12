@@ -88,3 +88,15 @@ test('copying a maximum-length custom name leaves room for the copy suffix', asy
   assert(copied.name.endsWith(' (2)'))
   assert.notEqual(copied.id, original.id)
 })
+
+test('读取会话状态不会构建工具目录或读取全局配置', () => {
+  const source = new ToolSettings({
+    writable: true, describe: () => assert.fail('unexpected settings read'), replace: async () => {},
+  }, () => assert.fail('unexpected configuration read'))
+  const session = { sessionId: 'local', profileId: 'a', desiredProfileId: 'b', state: 'pending' as const,
+    execution: 'ptc' as const, delegation: 'registered' as const }
+  const release = source.attach({ status: () => [session], catalog: () => assert.fail('unexpected catalog scan') })
+  assert.deepEqual(source.status(), [session])
+  release()
+  assert.deepEqual(source.status(), [])
+})

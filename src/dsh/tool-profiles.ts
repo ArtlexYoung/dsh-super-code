@@ -4,6 +4,8 @@ export const maximumToolProfiles: number = 30
 export const maximumToolProfileNameLength: number = 60
 export const maximumToolConfigurationBytes: number = 128 * 1024
 
+export const delegationTools: readonly string[] = ['subagent', 'subagent_fork']
+
 /** 标识与插件依赖只在这里维护，界面使用服务端返回的目录。 */
 export const toolGroups: readonly { id: string; tools: readonly string[]; module?: string; config?: object }[] = [
   { id: 'shell', tools: ['bash', 'pwsh'] },
@@ -17,7 +19,7 @@ export const toolGroups: readonly { id: string; tools: readonly string[]; module
     section: 'You are in plan mode. Inspect the project using non-mutating tools and produce a complete implementation plan. Do not change files, configuration, or persistent state. Present the plan using exit_plan_mode and wait for explicit approval before implementing it. A conversational answer to another question does not approve the plan.',
   } },
   { id: 'todo', tools: ['todo_write'], module: 'dsh-tool-todo', config: { allowParallelInProgress: true } },
-  { id: 'subagent', tools: ['subagent', 'subagent_fork', 'list_subagent_models'] },
+  { id: 'subagent', tools: [...delegationTools, 'list_subagent_models'] },
   { id: 'agents', tools: ['list_agents', 'wait_agent', 'send_message', 'interrupt_agent'], module: 'dsh-tool-subagent-control' },
   { id: 'workflow', tools: ['workflow'], module: 'dsh-tool-workflow' },
   { id: 'questions', tools: ['ask_user_question'], module: 'dsh-tool-ask-user' },

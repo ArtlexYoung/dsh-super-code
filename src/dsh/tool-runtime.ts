@@ -1,10 +1,10 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { scopeChainOf, scopeOf } from '@deepseek-ai/dsh-scope'
-import { isManagedTool } from './tool-profiles.js'
+import { delegationTools, isManagedTool } from './tool-profiles.js'
 import type { ToolProfile } from './tool-profiles.js'
 import type { ToolRuntime, ToolRuntimeStatus } from './tool-access.js'
-import { installToolRuntime, selectToolPresentation } from './tool-access.js'
+import { installToolRuntime, registeredTool, selectToolPresentation } from './tool-access.js'
 import { mountToolProviders } from './tool-providers.js'
 import { creatorOf, applyShellLifecycle } from './windows-shell-lifecycle.js'
 import { toolExecution } from './tool-presentation.js'
@@ -28,7 +28,8 @@ export class ToolSelections implements ToolRuntime {
   private readonly selections = new Map<Agent, Selection>()
   constructor(private readonly current: () => ToolProfile,
     private readonly select: (agent: Agent, profile: ToolProfile) => void,
-    private readonly execution = (_agent: Agent, profile: ToolProfile): Pick<ToolRuntimeStatus, 'execution' | 'reason'> => ({ execution: profile.execution })) {}
+    private readonly execution = (_agent: Agent, profile: ToolProfile): Pick<ToolRuntimeStatus, 'execution' | 'reason'> => ({ execution: profile.execution }),
+    private readonly registered?: (agent: Agent, tool: string) => boolean) {}
   profile(agent?: Agent): ToolProfile { return agent ? this.selections.get(agent)?.profile ?? this.current() : this.current() }
   allows(agent: Agent | undefined, name: string): boolean {
     if (!agent) return true
@@ -60,9 +61,15 @@ export class ToolSelections implements ToolRuntime {
     }
   }
   status(): ToolRuntimeStatus[] {
-    return [...this.selections].map(([agent, selection]) => ({ sessionId: String(agent.id), profileId: selection.profile.id,
-      desiredProfileId: selection.desired.id, state: selection.state, ...this.execution(agent, selection.profile),
-      ...(selection.error ? { error: selection.error } : {}) }))
+    const registered = this.registered
+    return [...this.selections].map(([agent, selection]) => {
+      const mode = this.execution(agent, selection.profile)
+      const allowed = delegationTools.filter(tool => selection.profile.tools.includes(tool))
+      const delegation = mode.reason === 'remote' ? 'remote' : !allowed.length ? 'disabled'
+        : !registered ? undefined : allowed.some(tool => registered(agent, tool)) ? 'registered' : 'unavailable'
+      return { sessionId: String(agent.id), profileId: selection.profile.id, desiredProfileId: selection.desired.id,
+        state: selection.state, ...mode, delegation, ...(selection.error ? { error: selection.error } : {}) }
+    })
   }
   async settled(): Promise<void> { await Promise.all([...this.selections.values()].map(selection => selection.work)) }
   private schedule(agent: Agent, selection: Selection): void {
@@ -112,7 +119,8 @@ export async function apply(ctx: Context): Promise<void> {
       throw new Error('The selected host shell is unavailable')
     selectToolPresentation(ctx, agent, profile.execution)
     selectWindowsShell(ctx, agent, profile.shell)
-  }, (agent, profile) => toolExecution(ctx, agent, profile.execution))
+  }, (agent, profile) => toolExecution(ctx, agent, profile.execution),
+  (agent, tool) => Boolean(registeredTool(ctx, tool, agent)))
   ctx.effect(() => source.attach({ status: () => runtime.status(), catalog: () => providers?.catalog() ?? [] }))
   ctx.tools.guard(exec => !runtime.allows(exec.agent, exec.name) ? 'This tool is disabled by the applied Super Code tool profile. No tool was executed.' : undefined)
   const scope = scopeOf(ctx)

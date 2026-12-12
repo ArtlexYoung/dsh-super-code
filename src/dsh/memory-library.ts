@@ -5,9 +5,10 @@ import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { LongMemoryStore, memoryWorkspace, memoryGlobalNamespace, GLOBAL_PREFERENCES_TOPIC, memoryEntryToken } from '../long-memory.js'
 import type { LongMemoryEntry, MemoryLibraryChange } from '../long-memory.js'
 import { z } from 'zod'
+import { PROJECT_RULES_TOPIC, isProjectRule } from '../core/project-rules.js'
 
 export interface MemoryLibraryItem {
-  topic: string; revision: number; id: string; summary: string; kind: LongMemoryEntry['kind']
+  topic: string; revision: number; id: string; summary: string; kind: LongMemoryEntry['kind']; projectRule?: boolean
 }
 export type MemoryLibraryDetail = { kind: 'missing' } | { kind: 'found'; entry: MemoryLibraryItem & {
   token: string; detail: string; source: { kind: 'user' | 'tool' | 'manual'; sessionId: string; eventSeq?: number }; sourceVersion?: string
@@ -39,7 +40,8 @@ export class MemoryLibraryReader {
     return { items: topics.flatMap(({ topic }) => {
       const found = this.store.read(workspace, topic)
       if (found.kind === 'missing') return []
-      return found.value.entries.map(({ id, summary, kind }) => ({ topic, revision: found.value.revision, id, summary, kind }))
+      return found.value.entries.map(entry => ({ topic, revision: found.value.revision, id: entry.id, summary: entry.summary, kind: entry.kind,
+        ...(scope === 'project' && topic === PROJECT_RULES_TOPIC ? { projectRule: isProjectRule(entry) } : {}) }))
     }) }
   }
 

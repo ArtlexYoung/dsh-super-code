@@ -17,6 +17,8 @@ import { createBudgetEditors } from './builtin/settings/budgets.js';
 import { createConnectionAutosave } from './builtin/settings/connection.js';
 import { createSettingsEditors } from './builtin/settings/editors.js';
 import { SuperCodeWorkspace } from './builtin/sidebar/workspace.js';
+import { AgentDetail, createAgentInspector } from './builtin/sidebar/detail.js';
+import { agentDetailAddress } from './builtin/sidebar/address.js';
 import { zh, en } from './builtin/ui/locale.js';
 import style from './builtin/ui/style.css';
 import theme from './builtin/ui/theme.css';
@@ -113,7 +115,19 @@ async function refreshTask(id) {
   taskCalls.push(id);
   if (await window.taskRefresh.hold(id) === 'error') throw Error('Cannot refresh ' + id);
 }
-function openTask(node) {
+const detailStates = new Map();
+const record = seq => ({event:{seq,time:seq*1000,type:'tool/call',data:{callId:'action-'+seq,name:'read',arguments:JSON.stringify({path:'src/file-'+seq+'.ts'})}}});
+const createInspector = (address, initial) => createAgentInspector((_target, stream) => ({
+  open:async()=>stream.publish({type:'replace',entries:location.search === '?fileJump' ? Array.from({length:40}, (_,i)=>record(53+i)) : [record(90),record(92)],hasMore:true,page:{}}),
+  dispose:()=>{},
+}),address,async request=>{
+  window.detailPage = request;
+  (window.historyRequests ??= []).push(request.beforeSeq);
+  if (window.failHistory) return {ok:false};
+  return ok({records:[record(3),record(4)],hasMore:true});
+},initial);
+function openTask(node, seq) {
+  if (['?longChecklist','?fileJump'].includes(location.search)) window.openInspector(agentDetailAddress(node, seq));
   if (window.failTaskOpen) throw Error('Cannot open ' + node.id);
   window.lastAgent = node.id;
 }
@@ -176,6 +190,26 @@ function FileButton({title,...props}){return <button {...props} title={title} ar
 let sidebarLanguage='zh';
 function Changes({revision,expanded,toggle}){return <FileChanges workbench={fileWorkbench} Button={FileButton} Select={Select} t={key=>(sidebarLanguage==='zh'?workbenchZh:workbenchEn)[key]||key} revision={revision} expanded={expanded} toggle={toggle} standalone/>}
 const sidebarWorkbench = {ui:{Changes}};
+const delegationWatchers = new Set();
+window.delegationWatched = () => delegationWatchers.size > 0;
+let capability = 'disabled';
+window.delegationCalls = [];
+window.notifyDelegation = value => {
+  capability = value;
+  for (const refresh of delegationWatchers) refresh();
+};
+const delegationProps = location.search !== '?delegate' ? {} : {
+  readDelegation: async id => {
+    window.delegationCalls.push(id);
+    if (capability === 'lost') throw new Error('Disconnected');
+    if (capability === 'late') return new Promise(resolve => { window.finishDelegation = resolve; });
+    return capability;
+  },
+  watchDelegation: refresh => {
+    delegationWatchers.add(refresh);
+    return () => delegationWatchers.delete(refresh);
+  },
+};
 function App(){const [language,setLanguage]=useState('zh'),[records,setRecords]=useState([]),[available,setAvailable]=useState(true),[tabVisible,setTabVisible]=useState(true);const catalog={...state,byId:{...state.byId,demo:{...state.byId.demo,projectionValues:{...state.byId.demo.projectionValues,superCodeFeedback:{...state.byId.demo.projectionValues.superCodeFeedback,files:records}}}}};const [workerFile,setWorkerFile]=useState(null);
 if(workerFile)catalog.byId.worker={id:'worker',projectionValues:{superCodeFeedback:{files:[workerFile]}}};
 const [otherFiles, setOtherFiles] = useState([]);
@@ -188,6 +222,8 @@ window.editManually = () => { changedFiles = [...changedFiles, {path:'local-' + 
 const [feedbackConnected, setFeedbackConnected] = useState(true);
 window.setFeedbackConnected = setFeedbackConnected;
 if (!feedbackConnected) delete catalog.byId.demo.projectionValues.superCodeFeedback;
+const [address, openInspector] = useState('');
+window.openInspector = openInspector;
 const [actionStatus, setActionStatus] = useState('running');
 const [children, setChildren] = useState(null);
 window.setAgentCatalog = setChildren;
@@ -207,7 +243,7 @@ if (location.search === '?memoryActivity') {
   ], omitted:0 };
   catalog.byId.outside = { id:'outside', projectionValues:{superCodeMemoryUsage:{ rows:[{seq:20, action:'read', topic:'其他', scope:'project', id:'unknown', summary:'其他项目内容'}] }} };
 }
-if (['?taskProgress', '?taskChecklist'].includes(location.search)) {
+if (['?taskProgress', '?taskChecklist', '?delegate'].includes(location.search)) {
   window.setActionStatus = setActionStatus;
   catalog.byId.demo.running = true;
   const checklist = location.search === '?taskChecklist';
@@ -221,12 +257,27 @@ if (['?taskProgress', '?taskChecklist'].includes(location.search)) {
       {seq:5,callId:'edit',tool:'edit',description:'src/export.ts',status:actionStatus}] };
 }
 
+if (location.search === '?longReply') {
+  catalog.byId.demo.projectionValues = { superCodeFeedback: { phase:'idle', files:[], latestRequest:'检查导出结果',
+    result:['已完成导出。', ...Array.from({length:40}, (_,i)=>'已检查第 '+(i+1)+' 个文件。'), '但旧版兼容性验证失败。'].join('\\n') } };
+}
+if (location.search === '?longChecklist') {
+  const node = catalog.byId.demo;
+  node.running = true;
+  node.title = '主 Agent';
+  node.projectionValues = { superCodeFeedback: { phase:'running', progress:{seq:1,message:{seq:2,text:'导出功能已更新，正在核对旧版配置。'}},
+    latestRequest:'修复导出并检查兼容性', files:[],
+    todos:Array.from({length:20},(_,i)=>({content:i===19?'验证旧版配置':'核对第 '+(i+1)+' 项要求',status:i===19?'in_progress':'completed'})),
+    activities:['旧版配置测试','默认导出路径','src/export.ts','src/options.ts','test/export.ts','src/index.ts','docs/guide.md','README.md'].map((description,i)=>({
+      seq:i+4,tool:i?'read':'bash',callId:'action-'+(i+4),description,described:true,status:i===0?'running':i===1?'failed':'succeeded'}))
+  } };
+}
 window.editFile=(child,seq)=>{const path='file-'+seq;changedFiles=[...changedFiles,{path,head:1,worktree:2}];const fact={path,operation:'edit',seq,tool:'edit'};if(child)setWorkerFile(fact);else setRecords([fact])};
 const sidebarValue=available?sidebarWorkbench:null;sidebarLanguage=language;window.test={locale:setLanguage,theme:dark=>document.body.toggleAttribute('data-ds-dark-theme',dark),configuration:()=>configuration,preference:()=>preferenceState,active:()=>workspaceStates.get(tab.signal)?.active,files:setRecords,workbench:setAvailable,sidebarVisible:setTabVisible};const t=key=>(language==='zh'?zh:en)[key]||key;
-return <main style={{display:'grid',gridTemplateColumns:'minmax(0,1fr) 340px',gap:24,padding:24,minHeight:'100vh'}}><div className='settings-host' style={{height:'calc(100vh - 220px)',overflowY:'auto',padding:12,minWidth:0}}><PresetSettings {...strengthProps} workbenchState={workbenchState} api={api} budgetApi={budgetApi} connectionApi={connectionApi} connectionSettings={connectionSettings} t={t}/></div><aside style={{height:760,border:'1px solid var(--sc-line)',minWidth:0}}><SuperCodeWorkspace t={t} useTabInfo={()=>({tab:{...tab,visible:tabVisible}})} useSessions={selector=>selector(catalog)} sessionId='demo' workspaceStates={workspaceStates} treeStates={treeStates} memoryStates={memoryStates} api={memoryApi} openDetail={openTask} refresh={refreshTask} watchCatalog={()=>{}} workbenchState={{subscribe:()=>()=>{},snapshot:()=>sidebarValue}} workbenchRemote={{}}/></aside></main>}
+return <main style={{display:'grid',gridTemplateColumns:'minmax(0,1fr) 340px',gap:24,padding:24,minHeight:'100vh'}}><div className='settings-host' style={{height:'calc(100vh - 220px)',overflowY:'auto',padding:12,minWidth:0}}><PresetSettings {...strengthProps} workbenchState={workbenchState} api={api} budgetApi={budgetApi} connectionApi={connectionApi} connectionSettings={connectionSettings} t={t}/></div><aside style={{height:760,border:'1px solid var(--sc-line)',minWidth:0}}>{address ? <AgentDetail key={address} useTabInfo={()=>({tab:{...tab,contentId:address}})} useSessions={selector=>selector(catalog)} sessionId='demo' detailStates={detailStates} createInspector={createInspector} t={t}/> : <SuperCodeWorkspace {...delegationProps} t={t} useTabInfo={()=>({tab:{...tab,visible:tabVisible}})} useSessions={selector=>selector(catalog)} sessionId='demo' workspaceStates={workspaceStates} treeStates={treeStates} memoryStates={memoryStates} api={memoryApi} openDetail={openTask} refresh={refreshTask} watchCatalog={()=>{}} workbenchState={{subscribe:()=>()=>{},snapshot:()=>sidebarValue}} workbenchRemote={{}}/>}</aside></main>}
 createRoot(document.getElementById('root')).render(<App/>);
 `;
-const app = await build({ stdin: { contents: fixture, loader: 'jsx', resolveDir: repo }, bundle: true, write: false, format: 'esm', platform: 'browser', loader: { '.css': 'text' }, plugins: [{ name: 'host-icons', setup(b) { b.onResolve({ filter: /^@deepseek-ai\/dsh-client-ui-primitives$/ }, () => ({ path: 'icons', namespace: 'host-stub' })); b.onLoad({ filter: /.*/, namespace: 'host-stub' }, () => ({ contents: 'module.exports={}', loader: 'js' })); } }] });
+const app = await build({ stdin: { contents: fixture, loader: 'jsx', resolveDir: repo }, bundle: true, write: false, format: 'esm', platform: 'browser', loader: { '.css': 'text' }, plugins: [{ name: 'host-icons', setup(b) { b.onResolve({ filter: /^@deepseek-ai\/dsh-client-ui-primitives$/ }, () => ({ path: 'icons', namespace: 'host-stub' })); b.onLoad({ filter: /.*/, namespace: 'host-stub' }, () => ({ contents: 'module.exports={ CodeBlock: ({ code }) => code }', loader: 'js' })); } }] });
 const server = createServer((req, res) => { res.setHeader('content-type', req.url === '/app.js' ? 'text/javascript' : 'text/html'); res.end(req.url === '/app.js' ? app.outputFiles[0].contents : '<!doctype html><meta charset="utf-8"><style>html,body{margin:0}body{background:#fff}body[data-ds-dark-theme]{background:rgb(20,22,30)}*{box-sizing:border-box}@media(max-width:760px){main{display:block!important;padding:12px!important}main>aside{margin-top:24px}}</style><div id="root"></div><script type="module" src="/app.js"></script>'); });
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const browser = await chromium.launch({ headless: true, ...(process.env.SC_TEST_EXECUTABLE ? { executablePath: process.env.SC_TEST_EXECUTABLE } : {}) });
@@ -611,6 +662,86 @@ try {
       assert.equal(await actions.nth(0).locator('[data-activity-state]').getAttribute('data-activity-state'), 'failed');
     } finally { await page.close(); }
   });
+  await test('文件定位失败时保留目标供重试，返回最新后不重复翻页，找不到时提示用户', async () => {
+    const page = await browser.newPage({ viewport: { width: 1180, height: 900 }, reducedMotion: 'reduce' });
+    page.setDefaultTimeout(3000);
+    try {
+      const url = 'http://127.0.0.1:' + server.address().port + '/?fileJump';
+      await page.goto(url);
+      const sidebar = page.locator('main>aside');
+      await sidebar.locator('[data-task-feedback]').waitFor();
+      await page.evaluate(() => { window.editFile(false, 4); window.failHistory = true; });
+      await sidebar.getByRole('button', {name:'查看文件操作记录 file-4'}).click();
+      const retry = sidebar.getByRole('button', {name:'重试读取更早记录'});
+      await retry.waitFor();
+      assert.ok(await retry.evaluate(node => node.getBoundingClientRect().bottom <= node.parentElement.getBoundingClientRect().bottom));
+      await page.evaluate(() => { window.failHistory = false; });
+      await retry.click();
+      await sidebar.locator('[data-message-seq="4"]:focus details[open]').waitFor();
+      await sidebar.getByRole('button', {name:'回到最新'}).click();
+      await sidebar.locator('[data-message-seq="92"]').waitFor();
+      assert.deepEqual(await page.evaluate(() => window.historyRequests), [5,5]);
+      await page.reload();
+      await sidebar.locator('[data-task-feedback]').waitFor();
+      await page.evaluate(() => window.openInspector('dsh-resource://super-agent/demo?seq=77'));
+      await sidebar.locator('[data-message-seq="77"]:focus details[open]').waitFor();
+      assert.equal(await page.evaluate(() => window.historyRequests), undefined);
+      await page.evaluate(() => window.openInspector('dsh-resource://super-agent/demo?seq=97'));
+      const missing = sidebar.getByText('当前记录中找不到这次操作。');
+      await missing.waitFor();
+      assert.ok(await missing.evaluate(node => node.getBoundingClientRect().top >= node.parentElement.getBoundingClientRect().top));
+      assert.equal(await page.evaluate(() => window.historyRequests), undefined);
+    } finally { await page.close(); }
+  });
+  await test('长回复默认同时显示开头和结尾，键盘展开后能读到中间段落并收起', async () => {
+    const page = await browser.newPage({ viewport: { width: 360, height: 900 }, reducedMotion: 'reduce' });
+    page.setDefaultTimeout(3000);
+    try {
+      await page.goto('http://127.0.0.1:' + server.address().port + '/?longReply');
+      const panel = page.locator('[data-task-feedback]'), result = panel.locator('[data-feedback-kind=result]');
+      await panel.getByRole('button', { name: '展开回复' }).waitFor();
+      assert.match(await result.innerText(), /已完成导出。.*但旧版兼容性验证失败。/);
+      assert.doesNotMatch(await result.innerText(), /已检查第 21 个文件/);
+      await panel.getByRole('button', { name: '展开回复' }).press('Enter');
+      await panel.getByRole('button', { name: '收起回复' }).waitFor();
+      assert.match(await result.innerText(), /已检查第 21 个文件/);
+      await panel.getByRole('button', { name: '收起回复' }).press('Space');
+      await panel.getByRole('button', { name: '展开回复' }).waitFor();
+      assert.doesNotMatch(await result.innerText(), /已检查第 21 个文件/);
+    } finally { await page.close(); }
+  });
+  await test('长清单保留当前动作和步骤，键盘可展开，打开早期动作时直接定位到所属记录', async () => {
+    const page = await browser.newPage({ viewport: { width: 360, height: 900 }, reducedMotion: 'reduce' });
+    page.setDefaultTimeout(3500);
+    try {
+      await page.goto('http://127.0.0.1:' + server.address().port + '/?longChecklist');
+      const panel = page.locator('main>aside');
+      const active = panel.locator('button[data-activity-state=running]');
+      await active.getByText(/旧版配置测试/).waitFor();
+      const more = panel.getByRole('button', { name: '其余 19 个步骤' });
+      await more.waitFor();
+      assert.equal(await panel.locator('[data-feedback-kind=step]').count(),1);
+      assert.ok(await panel.evaluate(element => {
+        const scroll = element.querySelector('.dsh-super-code-feedback-scroll').getBoundingClientRect();
+        return ['[data-activity-state=running]','[data-step-state=in_progress]'].every(selector => {
+          const box = element.querySelector(selector).getBoundingClientRect();
+          return box.top >= scroll.top && box.bottom <= scroll.bottom;
+        });
+      }));
+      await capture(page, '长任务-正在执行', panel);
+      await more.press('Enter');
+      await panel.getByText('核对第 1 项要求',{exact:true}).waitFor();
+      await more.press('Space');
+      await panel.getByRole('button', { name:/含失败记录/ }).press('Enter');
+      await panel.locator('[data-activity-state=failed]').getByText(/默认导出路径/).waitFor();
+      await page.evaluate(()=>{ window.test.locale('en'); window.test.theme(true); });
+      await capture(page, '长任务-早期失败-en', panel);
+      await active.press('Enter');
+      await panel.locator('[data-message-seq="4"]:focus details[open]').waitFor();
+      assert.deepEqual(await page.evaluate(()=>window.detailPage), {address:{kind:'session',sessionId:'demo'},throughSeq:92,beforeSeq:5,maxMessages:40});
+      await panel.getByText(/src\/file-4\.ts/).waitFor();
+    } finally { await page.close(); }
+  });
   await test('窄栏长要求保留两行标题，进度、清单和最新动作同时可见，展开状态随标签保存', async () => {
     const page = await browser.newPage({ viewport: { width: 360, height: 900 }, reducedMotion: 'reduce' });
     page.setDefaultTimeout(3200);
@@ -780,6 +911,45 @@ try {
       await single.waitFor();
     } finally { await page.close(); }
   });
+  await test('单人协作按本会话委派能力给出提示，忽略迟到回复，隐藏和关闭后停止读取', async () => {
+    const page = await browser.newPage({ viewport:{width:1180,height:900}, reducedMotion:'reduce' });
+    page.setDefaultTimeout(3200);
+    try {
+      await page.goto('http://127.0.0.1:' + server.address().port + '/?delegate');
+      const panel = page.locator('main>aside'), hint = panel.locator('.dsh-super-code-single-hint');
+      await panel.locator('[data-workspace-section=tree]').click();
+      await hint.waitFor();
+      assert.deepEqual(await page.evaluate(() => window.delegationCalls), []);
+      await page.evaluate(() => window.setTeam({enabled:true, tasks:[]}));
+      await hint.getByText(/当前工具方案关闭了子 Agent/).waitFor();
+      await capture(page, '协作执行-方案禁用', panel);
+      await page.evaluate(() => window.notifyDelegation('remote'));
+      await hint.getByText(/轻量远程项目不提供子 Agent/).waitFor();
+      await page.evaluate(() => window.notifyDelegation('unavailable'));
+      await hint.getByText(/当前会话尚未加载委派工具/).waitFor();
+      await page.evaluate(() => { window.notifyDelegation('late'); window.notifyDelegation('registered'); });
+      await hint.getByText(/已加载委派工具，还没有子 Agent/).waitFor();
+      await page.evaluate(() => window.finishDelegation('disabled'));
+      await capture(page, '协作执行-可以委派', panel);
+      assert.match(await hint.innerText(), /已加载委派工具/);
+      await page.evaluate(() => { window.test.locale('en'); window.test.theme(true); });
+      await hint.getByText(/Delegation tools are loaded/).waitFor();
+      await capture(page, '协作执行-可以委派-en', panel);
+      await page.evaluate(() => window.notifyDelegation('lost'));
+      await hint.getByText(/availability is unknown/).waitFor();
+      await page.evaluate(() => window.test.sidebarVisible(false));
+      await page.waitForFunction(() => !window.delegationWatched());
+      await page.evaluate(() => window.notifyDelegation('remote'));
+      assert.deepEqual(await page.evaluate(() => window.delegationCalls), Array(6).fill('demo'));
+      await page.evaluate(() => window.test.sidebarVisible(true));
+      await hint.getByText(/Lightweight remote/).waitFor();
+      await page.evaluate(() => window.setTeam({enabled:false,tasks:[]}));
+      await hint.getByText(/Ask the main agent/).waitFor();
+      await page.waitForFunction(() => !window.delegationWatched());
+      await page.evaluate(() => window.notifyDelegation('registered'));
+      assert.deepEqual(await page.evaluate(() => window.delegationCalls), Array(7).fill('demo'));
+    } finally { await page.close(); }
+  });
   await test('团队开关与实际委派分开显示，共享任务保留分工、依赖和原有待办', async () => {
     const page = await browser.newPage({ viewport:{width:1180,height:900}, reducedMotion:'reduce' });
     page.setDefaultTimeout(2500);
@@ -810,7 +980,7 @@ try {
       assert.equal(await sidebar.locator('[data-feedback-kind=activity]').count(), 2);
       const more = sidebar.getByRole('button', { name:'其余共享任务' });
       await more.press('Enter');
-      await items.filter({ hasText:'核对导出结果' }).getByText(/等待前置任务/).waitFor();
+      await items.filter({ hasText:'核对导出结果' }).getByText(/等待前置任务「实现导出」/).waitFor();
       assert.equal(await items.count(), 5);
       await capture(page, '任务-共享任务与最近操作', sidebar);
       await page.evaluate(() => window.setAgentCatalog({ state:'ready', entries:[{id:'worker',label:'质量检查',activity:'running',mode:'continuable'}] }));
@@ -943,6 +1113,35 @@ try {
       assert.ok(await sidebar.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
     } finally { await page.close(); }
   });
+  await test('旧笔记可预览并另存为项目约定，取消时不写入，原始记录不变', async () => {
+    const page = await browser.newPage({ viewport:{ width: 1140,height: 914 } });
+    page.setDefaultTimeout(3000);
+    try {
+      await page.goto('http://127.0.0.1:' + server.address().port + '/?memories');
+      const panel = page.locator('main>aside');
+      await panel.locator('[data-workspace-section=memory]').click();
+      await panel.locator('[data-entry-id=build]').click();
+      const copy = panel.getByRole('button',{name:'另存为项目约定'});
+      await copy.press('Enter');
+      assert.ok(await panel.getByRole('checkbox').isChecked());
+      await panel.getByRole('button',{name:'取消',exact:true}).click();
+      assert.equal(await page.evaluate(()=>window.memorySaves.length),0);
+      await copy.click();
+      const title = panel.getByRole('textbox',{name:'标题',exact:true});
+      assert.match(await title.inputValue(), /提交之前先运行类型检查/);
+      await title.fill('提交前先运行 npm run typecheck');
+      await capture(page,'记忆-从已有笔记另存约定',panel);
+      await panel.getByRole('button',{name:'保存',exact:true}).click();
+      await panel.locator('article').getByText('项目约定',{exact:true}).waitFor();
+      const [saved] = await page.evaluate(()=>window.memorySaves);
+      assert.equal(saved.topic,'project-rules');
+      assert.equal(saved.expected,'');
+      assert.equal(saved.detail,'通过后再提交。');
+      assert.match(saved.id,/^manual-rule-/);
+      await panel.getByRole('button',{name:/返回/}).click();
+      await panel.locator('[data-entry-id=build]').getByText(/提交之前先运行类型检查/).waitFor();
+    } finally { await page.close(); }
+  });
   await test('只在新建项目记忆时主动选择自动带入，保存和编辑沿用同一条约定', async () => {
     const page = await browser.newPage({ viewport:{width:1140,height:914}, reducedMotion:'reduce' });
     page.setDefaultTimeout(3500);
@@ -959,7 +1158,7 @@ try {
       await topic.fill('build');
       await useRule.press('Space');
       assert.equal(await topic.count(), 0);
-      await form.getByText(/最多自动带入最近新增的 4 条约定标题/).waitFor();
+      await form.getByText(/优先带入最近新增的 4 条项目约定标题/).waitFor();
       await useRule.uncheck();
       assert.equal(await topic.inputValue(), 'build');
       await useRule.check();

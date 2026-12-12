@@ -1,7 +1,7 @@
 import { feedbackStatus } from './status.js'
 import { agentSessionState, buildAgentView, visibleAgentRows } from './agents.js'
 import React, { useRef, useState, useMemo, useLayoutEffect, useSyncExternalStore } from '../ui/react.js'
-import { sessionProgress } from '../ui/session-progress.js'
+import { replyPreview, sessionProgress } from '../ui/session-progress.js'
 import { sharedTasks } from './team.js'
 import { actionLabel, localeCode, text } from '../ui/locale.js'
 import { ActionButton, Glyph, IconRefreshOutline16 } from '../ui/controls.js'
@@ -70,6 +70,60 @@ function FeedbackTools({ tools, t }) {
         row.failed > 0 && React.createElement('b', { className: 'dsh-super-code-tool-badge', 'data-tone': 'warning', 'aria-hidden': true }, row.failed))
     }))
 }
+// Show ongoing operations even when later parallel calls have already returned.
+function actionRows(row, add, disclosure) {
+  const longList = row.todos.length > 5
+  if (!row.activities.length) {
+    if (longList) checklistRows(row, add, disclosure)
+    return
+  }
+  const actions = row.activities.map((activity, index) => ({ activity, index })).reverse()
+  const ordered = [...actions.filter(item => item.activity.status === 'running'),
+    ...actions.filter(item => item.activity.status !== 'running')]
+  const show = ({ activity, index }) => add('activity', [row.id, 'activity', activity.seq ?? index], {
+    activity, focusable: Number.isSafeInteger(activity.seq) && !row.node.unavailable,
+  }, row)
+  const earlier = ordered.slice(6)
+  const preview = ordered.slice(0, 6)
+  if (longList) {
+    const running = preview.filter(item => item.activity.status === 'running')
+    if (running.length) {
+      add('activity-heading', [row.id, 'running-heading'], { label: 'feedback.runningActions' }, row)
+      running.forEach(show)
+    }
+    checklistRows(row, add, disclosure)
+  }
+  const recent = longList ? preview.filter(item => item.activity.status !== 'running') : preview
+  if (recent.length || earlier.length) add('activity-heading', [row.id, 'activity-heading'], { label: 'feedback.recentActions' }, row)
+  recent.forEach(show)
+  if (!earlier.length) return
+  const label = earlier.some(item => item.activity.status === 'running') ? 'feedback.moreRunning'
+    : earlier.some(item => item.activity.status === 'failed') ? 'feedback.earlierFailed' : 'feedback.moreActions'
+  if (disclosure('actions', label, row.progress?.seq ?? true, earlier.length)) earlier.forEach(show)
+}
+
+function checklistRows(row, add, disclosure) {
+  const steps = row.todos.map((todo, index) => ({ todo, index }))
+  const show = ({ todo, index }) => add('step', [row.id, 'step', index], { todo }, row)
+  if (steps.length <= 5) return steps.forEach(show)
+  add('activity-heading', [row.id, 'steps-heading'], { label: 'feedback.checklist' }, row)
+  const current = steps.filter(item => item.todo.status === 'in_progress')
+  const preview = [...current, ...steps.filter(item => item.todo.status === 'pending')].slice(0, 3)
+  preview.forEach(show)
+  const remaining = steps.length - preview.length
+  if (disclosure('steps', 'feedback.moreSteps', row.progress?.seq ?? row.requirement, remaining))
+    steps.filter(item => !preview.includes(item)).forEach(show)
+}
+
+function replyRows(row, add, expanded) {
+  const preview = replyPreview(row.result)
+  const key = [row.id, 'reply'], version = row.progress?.seq ?? row.result
+  const open = expanded.get(JSON.stringify(key)) === version
+  add('result', [row.id, 'result'], { content: open ? row.result : preview }, row)
+  if (preview !== row.result) add('disclosure', key, { version, expanded: open, focusable: true,
+    label: open ? 'feedback.lessReply' : 'feedback.moreReply' }, row)
+}
+
 /** Keep request history outside the live checklist and the virtual window until opened. */
 function feedbackListItems(model, root, partial, expanded = new Map()) {
   const items = []
@@ -79,18 +133,20 @@ function feedbackListItems(model, root, partial, expanded = new Map()) {
       [row.title, row.owner, row.done, row.total, row.complete, row.taskStatus, row.facts?.phase, row.node.running]]) })
   for (const row of model.tasks) {
     const facts = row.facts
-    const disclosure = (section, label, version) => {
+    const disclosure = (section, label, version, count) => {
       const key = [row.id, section]
       const open = expanded.get(JSON.stringify(key)) === version
-      add('disclosure', key, { label, version, expanded: open, focusable: true }, row)
+      add('disclosure', key, { label, version, count, expanded: open, focusable: true }, row)
       return open
     }
     add('task', [row.id, 'task'], {}, row)
     const progress = row.phase !== 'idle' && row.progress?.message?.text
     if (progress) add('progress', [row.id, 'progress'], { content: progress }, row)
-    if (row.result) add('result', [row.id, 'result'], { content: row.result }, row)
-    row.todos.forEach((todo, index) => add('step', [row.id, 'step', index], { todo }, row))
+    if (row.result) replyRows(row, add, expanded)
     const board = row.id === root ? model.shared : undefined
+    const prioritize = row.todos.length > 5 || board?.tasks.length
+    if (prioritize) actionRows(row, add, disclosure)
+    if (row.todos.length <= 5) checklistRows(row, add, disclosure)
     if (board?.unavailable) add('note', [root, 'shared-error'], { label: 'feedback.sharedError' }, row)
     if (board?.tasks.length) {
       const show = shared => add('shared', [root, 'shared', shared.id], { shared }, row)
@@ -98,11 +154,7 @@ function feedbackListItems(model, root, partial, expanded = new Map()) {
       board.tasks.slice(0, 3).forEach(show)
       if (board.tasks.length > 3 && disclosure('shared-more', 'feedback.moreShared', true)) board.tasks.slice(3).forEach(show)
     }
-    const recent = row.activities.slice(-6).reverse()
-    if (recent.length) add('activity-heading', [row.id, 'activity-heading'], {}, row)
-    for (const [index, activity] of recent.entries()) {
-      add('activity', [row.id, 'activity', activity.seq ?? index], { activity }, row)
-    }
+    if (!prioritize) actionRows(row, add, disclosure)
     const tools = feedbackToolSummary(row.activities)
     if (tools.length) add('tools', [row.id, 'tools'], { tools }, row)
     if (!row.total && !tools.length && !progress && !row.result && !board?.tasks.length && !board?.unavailable) add('note', [row.id, 'empty'], { label: facts ? 'feedback.noSteps' : 'feedback.loading' }, row)
@@ -180,7 +232,7 @@ function FeedbackRowContent({ item, root, openDetail, toggle, t }) {
   }
   if (item.kind === 'disclosure') return React.createElement(ActionButton, { type: 'button', className: 'dsh-super-code-feedback-disclosure',
     'aria-expanded': item.expanded, onClick: () => toggle(item) },
-    React.createElement(Glyph, { type: 'chevron' }), text(t, item.label))
+    React.createElement(Glyph, { type: 'chevron' }), text(t, item.label, { count: item.count }))
   if (item.kind === 'step') return React.createElement('div', { className: 'dsh-super-code-feedback-step', 'data-step-state': item.todo.status, 'data-step-history': item.historical || undefined },
     React.createElement(FeedbackMark, { tone: item.todo.status === 'completed' ? 'success' : !item.historical && item.todo.status === 'in_progress' ? 'active' : 'pending',
       label: item.historical ? text(t, 'feedback.historicalStatus', { status: text(t, 'feedback.todo.' + item.todo.status) }) : text(t, 'feedback.todo.' + item.todo.status) }),
@@ -191,20 +243,14 @@ function FeedbackRowContent({ item, root, openDetail, toggle, t }) {
   if (item.kind === 'shared') {
     const task = item.shared
     const owner = task.ownerId === root ? text(t, 'main.agent') : task.ownerName || task.ownerId || text(t, 'feedback.unassigned')
-    const label = text(t, task.blocked ? 'feedback.blocked' : 'feedback.todo.' + task.status)
+    const label = task.waitingFor?.length ? text(t, 'feedback.waitingFor', { tasks: task.waitingFor.join(' · ') })
+      : text(t, task.blocked ? 'feedback.blocked' : 'feedback.todo.' + task.status)
     return React.createElement('div', { className: 'dsh-super-code-feedback-step dsh-super-code-shared', 'data-step-state': task.status },
       React.createElement(FeedbackMark, { tone: { completed: 'success', pending: 'pending', in_progress: 'active' }[task.status], label }),
       React.createElement('span', null, task.subject || task.id, React.createElement('small', null, owner, ' · ', label)))
   }
-  if (item.kind === 'activity-heading') return React.createElement('h4', { className: 'dsh-super-code-feedback-activity-heading' }, text(t, 'feedback.recentActions'))
-  if (item.kind === 'activity') {
-    const { status, tool, description } = item.activity
-    const tone = { running: 'active', succeeded: 'success', failed: 'error', interrupted: 'pending' }[status]
-    return React.createElement('div', { className: 'dsh-super-code-feedback-step dsh-super-code-feedback-activity', 'data-activity-state': status },
-      React.createElement(FeedbackMark, { tone, label: text(t, 'feedback.activity.' + status) }),
-      React.createElement('span', { title: tool }, actionLabel(t, tool), description && ' · ' + description),
-      React.createElement('small', { 'aria-hidden': true }, text(t, 'feedback.activity.' + status)))
-  }
+  if (item.kind === 'activity-heading') return React.createElement('h4', { className: 'dsh-super-code-feedback-activity-heading' }, text(t, item.label))
+  if (item.kind === 'activity') return React.createElement(FeedbackRecordButton, { item, openDetail, t })
   if (item.kind === 'tools') return React.createElement(FeedbackTools, { tools: item.tools, t })
   if (item.kind === 'open' || item.kind === 'file') return React.createElement(FeedbackRecordButton, { item, openDetail, t })
   if (item.kind === 'files') return React.createElement('h3', { className: 'dsh-super-code-feedback-files-heading' }, text(t, 'feedback.files'), React.createElement('span', null, item.count))
@@ -222,13 +268,23 @@ function FeedbackRecordButton({ item, openDetail, t }) {
   const [failed, setFailed] = useState(false)
   const file = item.file
   const label = text(t, failed ? 'feedback.retryOpen' : file ? 'feedback.openFileRecord' : 'feedback.open')
-  const open = () => {
+  const open = async () => {
     try {
-      openDetail(file ? file.sources[0].node : item.row.node)
+      await openDetail(file ? file.sources[0].node : item.row.node, item.activity?.seq ?? file?.sources[0].seq)
       setFailed(false)
     } catch {
       setFailed(true)
     }
+  }
+  if (item.activity) {
+    const { status, tool, description } = item.activity
+    const tone = { running: 'active', succeeded: 'success', failed: 'error', interrupted: 'pending' }[status]
+    return React.createElement(item.focusable ? ActionButton : 'div', {
+      className: 'dsh-super-code-feedback-step dsh-super-code-feedback-activity', 'data-activity-state': status,
+      ...(item.focusable ? { type: 'button', onClick: open, title: label } : {}),
+    }, React.createElement(FeedbackMark, { tone, label: text(t, 'feedback.activity.' + status) }),
+    React.createElement('span', { title: tool }, actionLabel(t, tool), description && ' · ' + description),
+    React.createElement('small', { 'aria-hidden': !failed }, failed ? label : text(t, 'feedback.activity.' + status)))
   }
   return React.createElement(React.Fragment, null,
     React.createElement(ActionButton, { type: 'button', className: file ? 'dsh-super-code-feedback-file' : 'dsh-super-code-feedback-open',

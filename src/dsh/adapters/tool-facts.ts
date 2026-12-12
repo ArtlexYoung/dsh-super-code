@@ -6,7 +6,7 @@ import type { InstructionTools } from '../../core/teams.js'
 import type { ToolModeDecision } from '../../core/tool-policy.js'
 import { toolModePolicy } from '../../core/tool-policy.js'
 import { toolAllowed, registeredTool, toolRuntime } from '../tool-access.js'
-import { toolGroups } from '../tool-profiles.js'
+import { delegationTools, toolGroups } from '../tool-profiles.js'
 import { strengthStatusTool, usesEnhancedTurn } from '../preset-strength.js'
 
 const localTools = new Set([
@@ -55,7 +55,7 @@ export function instructionTools(ctx: Context, context: AssembleContext, prompt:
   return {
     method: available('super_code_method'), task: available('super_code_task'), program: local && program,
     shell: local && (available('bash') || available('pwsh')) ? toolRuntime(ctx, agent)?.profile(agent).shell ?? 'standard' : undefined,
-    write: local && available('write'), delegate: local && (available('subagent') || available('subagent_fork')),
+    write: local && available('write'), delegate: local && delegationTools.some(available),
   }
 }
 

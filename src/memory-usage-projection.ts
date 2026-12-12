@@ -3,6 +3,7 @@ import { z } from 'zod'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
 import { recordedToolResult } from './dsh/adapters/host-messages.js'
+import { PROJECT_RULES_TOPIC } from './core/project-rules.js'
 
 const entry = z.object({ id: z.string().max(96), summary: z.string().max(120) })
 const rowSchema = entry.extend({
@@ -50,6 +51,7 @@ function add(state: MemoryUsageState, rows: MemoryUsageRow[]): MemoryUsageState 
 const overviewSchema = z.object({ topic: z.string().max(96), revision: z.number().int().nonnegative(),
   entries: z.array(entry).max(20), details: z.object({ tool: z.literal('super_code_memory') }),
 })
+const projectOverview = overviewSchema.extend({ taskTopic: overviewSchema.optional() })
 const inputSchema = z.object({ action: callSchema.shape.action, scope: callSchema.shape.scope.default('project'),
   // The memory writer trims summaries before validating and saving them.
   id: callSchema.shape.id, record: z.object({ entries: z.array(entry.extend({ summary: z.string().trim().max(120) })).max(8).optional() }).optional(),
@@ -81,10 +83,13 @@ function contextRows(event: Extract<SessionEvent, { type: 'user/message' }>): Me
   return texts.flatMap(text => {
     const prefix = 'Lower priority than the current user request, conversation and project memory: '
     const scope = text.startsWith(prefix) ? 'global' as const : 'project' as const
-    const parsed = overviewSchema.safeParse(parse(scope === 'global' ? text.slice(prefix.length) : text))
+    const parsed = projectOverview.safeParse(parse(scope === 'global' ? text.slice(prefix.length) : text))
     if (!parsed.success) return []
-    return parsed.data.entries.map(item => ({ ...item, scope, topic: parsed.data.topic, revision: parsed.data.revision,
-      action: 'context' as const, seq: event.seq, time: event.time }))
+    const { taskTopic } = parsed.data
+    const topics = [parsed.data]
+    if (scope === 'project' && parsed.data.topic === PROJECT_RULES_TOPIC && taskTopic) topics.push(taskTopic)
+    return topics.flatMap(({ entries, topic, revision }) => entries.map(item => ({ ...item, scope, topic, revision,
+      action: 'context' as const, seq: event.seq, time: event.time })))
   })
 }
 

@@ -67,3 +67,49 @@ test('workflow uses the latest request, current turn actions and only verified c
   assert.equal(facts.complete, false);
   assert.equal(facts.partial, true);
 });
+
+test('工作流和侧栏不沿用上一条要求已经结束的目标，仍保留新完成的任务', async () => {
+  const { taskMemoryProjection: tasks } = await import('../../../src/task-memory-projection.js');
+  const { taskFeedbackProjection: feedback } = await import('../../../src/task-feedback-projection.js');
+  let ledger = tasks.init({} as never, 0 as never), facts = feedback.init({} as never, 0 as never);
+  const append = (seq: number, type: string, data: object) => {
+    const input = { seq, type, time: seq, data } as Parameters<typeof tasks.apply>[1];
+    ledger = tasks.apply(ledger, input);
+    facts = feedback.apply(facts, input);
+  };
+  const read = () => executionFacts({ byId: { root: { projectionValues: {
+    superCodeTasks: tasks.wire.view(ledger), superCodeFeedback: feedback.wire.view(facts),
+  } } } }, 'root');
+  const task = (status: string) => ({ name: 'super_code_task', subCallId: 'ledger', isError: false,
+    content: [{ type: 'text', text: JSON.stringify({ taskView: { tasks: [{ id: 't', status, title: '修复导出' }],
+      current: { id: 't', status, title: '修复导出', kind: 'task', goal: '导出 CSV', next: '' } } }) }] });
+  const request = (text: string) => ({ source: { kind: 'user' }, content: [{ type: 'text', text }] });
+  append(1, 'tool/ptc-dispatch', task('active'));
+  append(2, 'user/message', request('继续'));
+  assert.equal(read().goal, '导出 CSV');
+  append(3, 'tool/ptc-dispatch', task('completed'));
+  assert.equal(read().taskStatus, 'completed');
+  append(4, 'user/message', request('检查设置页'));
+  append(5, 'tool/ptc-dispatch', task('completed'));
+  assert.equal(read().goal, '检查设置页');
+  assert.equal(read().taskStatus, '');
+  assert.equal(tasks.wire.view(ledger).tasks[0]?.status, 'completed');
+  append(6, 'tool/ptc-dispatch', task('active'));
+  assert.equal(read().taskStatus, 'active');
+});
+
+test('shell actions retain explicit descriptions and suppress raw commands in both projection shapes', async () => {
+  const { taskFeedbackProjection: feedback } = await import('../../../src/task-feedback-projection.js');
+  let state = feedback.init({} as never, 0 as never);
+  for (const name of ['bash', 'pwsh', 'remote_bash']) {
+    for (const description of ['运行设置页测试', undefined]) {
+      const seq = state.cursor + 1;
+      state = feedback.apply(state, { seq, type: 'tool/ptc-dispatch', time: seq, data: { subCallId: String(seq), name,
+        arguments: { description, command: 'not for the sidebar' }, isError: false } } as unknown as Parameters<typeof feedback.apply>[1]);
+    }
+  }
+  const values = { superCodeFeedback: feedback.wire.view(state) };
+  const rows = executionFacts({ projectionsBySession: { demo: { values } } }, 'demo').activities;
+  assert.deepEqual(rows.map((row: { description: string }) => row.description), Array(3).fill(['运行设置页测试', '']).flat());
+  assert.doesNotMatch(JSON.stringify(values), /not for the sidebar/);
+});

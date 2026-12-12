@@ -19,12 +19,12 @@ One preset for coding tasks.
 3. **Context budgets** use compression settings selected from previous evaluations by default.
 4. **Deletion protection** prompts agents to move files to the trash so they can be recovered.
 5. **Tool customization** lets you choose which tools the preset can use. Changes apply after the current turn.
-6. **Remote projects** use `dsh-ssh-workspaces` to run commands on a server. Full remote sessions run Super Code on the server. Lightweight sessions keep task and memory tools and use `remote_bash` for commands and file edits. [Remote project guide](docs/en/UsageGuide.md#remote-projects)
+6. **Remote projects** use `dsh-ssh-workspaces` to run commands on a server. Full remote sessions run Super Code on the server. Lightweight sessions keep task and memory tools and use `remote_bash` for commands and file edits. Subagents and the workflow tool are unavailable in that mode. [Remote project guide](docs/en/UsageGuide.md#remote-projects)
 7. **dsh-Go / NEXT** remote sessions can call tools and manage tasks and memory. [Remote control guide](docs/en/UsageGuide.md#dsh-go--dsh-next-remote-control)
 8. **MCP connection** lets MCP-compatible coding tools delegate tasks to DSH. It is off by default.
 9. **Preset strength** keeps 0.4.X behavior in Balanced mode. Enhanced mode uses token totals close to Official Standard while improving pass rates. Set a global default or override individual conversations; changes apply after the current turn finishes.
 
-**We use more demanding benchmarks with each release, for example by removing tasks that all configurations can solve. This can make measured gains smaller than in earlier rounds, even as performance continues to improve across releases.**
+**Task sets can change between releases. Removing tasks that every configuration solved can lower pass rates. For a fair comparison, use results from the same tasks, model, and settings.**
 
 > Earlier 100-task evaluations used SWE-bench Pro V1 Hard-100. The official V2 update revised the tasks and fixed issues in the grading code.
 >
@@ -187,11 +187,11 @@ If the preset is not listed, check its status in **Settings → Super Code**, or
 
 [View settings and tool profiles](docs/en/UsageGuide.md#settings)
 
-The **Super Code** right sidebar contains three sections:
+The **Super Code** right sidebar has three sections.
 
-- **Tasks**: goal, step progress, tool-call summaries, and changed files. Read-only.
-- **Collaborative execution**: the Agent execution tree. Click a node to view details.
-- **Memory**: view, add, edit, and delete project memory and global preferences.
+- **Tasks** shows public updates and actual operations, with individual steps when a checklist is available. Select an operation or file to jump to its execution record.
+- **Agents** shows the main agent’s work and the session’s delegation status. Once a subagent starts, select a node in the tree to see its details.
+- **Memory** shows what was included, read, or saved this turn. Manage global preferences or save a project note as a rule to give its title priority in new conversations in the same project.
 
 Only one section is open at a time, with Tasks open by default. Clicking the active heading does not collapse it.
 

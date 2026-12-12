@@ -1,4 +1,4 @@
-import { agentDetailTarget, agentPath } from './address.js'
+import { agentDetailTarget, agentPath, detailSequence } from './address.js'
 import { featureView } from '../ui/boundary.js'
 import { localeCode, text, zh } from '../ui/locale.js'
 import { AgentMessage, detailRecord } from './messages.js'
@@ -62,10 +62,11 @@ function createAgentInspector(createStream, address, readPage, initial, t = key 
     getSnapshot: () => snapshot,
     subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener) },
     start: () => { stream.open({ maxMessages: 40 }).catch(() => publish({ conversationLoading: false, conversationError: 'detail.loadError' })) },
-    older: async () => {
+    older: async seq => {
       if (disposed || paging || !snapshot.hasMore && !snapshot.historyRetry) return
       paging = true
-      const boundary = snapshot.historyRetry || { throughSeq: cursor, beforeSeq: snapshot.firstSeq }
+      const boundary = snapshot.historyRetry || { throughSeq: cursor,
+        beforeSeq: seq === undefined ? snapshot.firstSeq : Math.min(snapshot.firstSeq, seq + 1) }
       publish({ historyRetry: undefined })
       let page
       try {
@@ -115,13 +116,17 @@ function AgentDetail({ useTabInfo, useSessions, useSessionStatus, sessionId, cre
   const { tab } = useTabInfo()
   const catalog = useSessions(s => s)
   const statuses = useSessionStatus ? useSessionStatus(s => s) : undefined
-  const state = useMemo(() => agentSessionState(catalog, sessionId, statuses), [catalog, sessionId, statuses])
+  const target = agentDetailTarget(tab.contentId), id = target.childSessionId || target.sessionId
+  const selected = id || sessionId
+  const state = useMemo(() => agentSessionState(catalog, selected, statuses), [catalog, selected, statuses])
   const saved = useMemo(() => {
     if (!detailStates.has(tab.signal)) detailStates.set(tab.signal, { top: 0, following: true, open: new Set(), snapshot: undefined })
     return detailStates.get(tab.signal)
   }, [detailStates, tab.signal])
   const log = useRef(null), scrollFrame = useRef(0)
   const restored = useRef(false)
+  const requested = compact ? undefined : detailSequence(tab.contentId)
+  const [missing, setMissing] = useState(false)
   const previous = useRef(saved.snapshot)
   const [unread, setUnread] = useState(saved.unread || false)
   const markUnread = value => { saved.unread = value; setUnread(value) }
@@ -137,7 +142,7 @@ function AgentDetail({ useTabInfo, useSessions, useSessionStatus, sessionId, cre
   const jump = (seq, questionSeq) => {
     const element = log.current, target = element?.querySelector(`[data-message-seq="${seq}"]`)
     if (!target) return
-    const folded = target.querySelector('.sc-wb-question')
+    const folded = target.querySelector(compact ? '.sc-wb-question' : 'details')
     if (folded) { saved.open.add(seq); folded.open = true }
     saved.following = false
     element.scrollTop += target.getBoundingClientRect().top - element.getBoundingClientRect().top - 8
@@ -165,6 +170,7 @@ function AgentDetail({ useTabInfo, useSessions, useSessionStatus, sessionId, cre
   const latest = () => {
     if (loading) return
     saved.snapshot = undefined; saved.following = true; saved.top = 0
+    saved.requested = requested; setMissing(false)
     saved.navigation = undefined
     restored.current = false; previous.current = undefined; markUnread(false)
     setRevision(value => value + 1)
@@ -191,13 +197,29 @@ function AgentDetail({ useTabInfo, useSessions, useSessionStatus, sessionId, cre
     for (const row of rows) visible.add(row.key)
     for (const key of saved.open) if (key !== 'usage' && !visible.has(key)) saved.open.delete(key)
     if (compact) trackPosition()
+    if (requested !== undefined && saved.requested !== requested && snapshot.historyRetry) {
+      saved.following = false
+      saved.top = element.scrollTop = 0
+    }
+    if (requested !== undefined && saved.requested !== requested && snapshot.status === 'ready') {
+      if (visible.has(requested)) {
+        jump(requested)
+        saved.requested = requested
+      } else if (!snapshot.earlier && snapshot.hasMore && requested < snapshot.firstSeq) {
+        void inspector.older(requested)
+      } else {
+        saved.requested = requested
+        saved.following = false
+        saved.top = element.scrollTop = 0
+        setMissing(true)
+      }
+    }
     return () => { cancelAnimationFrame(scrollFrame.current); scrollFrame.current = 0 }
-  }, [snapshot, saved, compact, rows, tab.visible])
+  }, [snapshot, saved, compact, rows, tab.visible, requested, inspector])
   useEffect(() => {
     if (tab.visible) inspector.start()
     return () => inspector.dispose()
   }, [inspector, tab.visible])
-  const target = agentDetailTarget(tab.contentId), id = target.childSessionId || target.sessionId
   const view = useMemo(() => buildAgentView(state), [state.byId, state.subagentsByParent, state.current, state.currentAddress]), node = view.nodes.get(id)
   const path = agentPath(view, id)
   const projections = { ...snapshot.projections, ...state.byId[id]?.projectionValues }
@@ -245,6 +267,7 @@ function AgentDetail({ useTabInfo, useSessions, useSessionStatus, sessionId, cre
     React.createElement('div', { ref: log, className: 'dsh-super-code-detail-log', 'aria-label': text(t, 'tree.title'), tabIndex: -1, onScroll: handleScroll },
       snapshot.conversationError && React.createElement('p', { role: 'alert' }, text(t, snapshot.conversationError)),
       historyFailed && React.createElement('p', { role: 'alert' }, text(t, 'detail.historyError')),
+      missing && React.createElement('p', { role: 'status' }, text(t, 'detail.noRecord')),
       React.createElement('div', { role: 'status', className: loading ? 'dsh-super-code-detail-read-state' : 'sc-action-announcement' },
         loading ? React.createElement('span', { className: tab.visible ? 'sc-action-wait' : undefined }, text(t, 'detail.reading'))
           : readingHistory ? text(t, 'detail.readingHistory') : ''),

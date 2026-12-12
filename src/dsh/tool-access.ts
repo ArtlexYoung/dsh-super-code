@@ -13,6 +13,7 @@ export interface ToolRuntimeStatus {
   readonly state: 'applied' | 'pending' | 'applying' | 'error'
   readonly execution: 'native' | 'ptc'
   readonly reason?: string
+  readonly delegation?: 'disabled' | 'unavailable' | 'remote' | 'registered'
   readonly error?: string
 }
 export interface ToolRuntime {

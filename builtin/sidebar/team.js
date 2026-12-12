@@ -15,11 +15,15 @@ export function sharedTasks(view) {
   if (team?.enabled !== true) return { tasks: [] }
   if (team.failure || !Array.isArray(team.tasks)) return { tasks: [], unavailable: true }
   const active = [], ready = [], waiting = [], completed = []
+  const pending = new Map(team.tasks.filter(task => task.status === 'pending' || task.status === 'in_progress')
+    .map(task => [task.id, task.subject || task.id]))
   for (const task of team.tasks) {
     if (task.status === 'deleted') continue
     const owner = task.ownerId && view.nodes.get(task.ownerId)
     const entry = { id: task.id, subject: task.subject, status: task.status, ownerId: task.ownerId,
       ownerName: task.ownerName || owner?.title || owner?.displayTitle, blocked: task.status === 'pending' && task.ready === false }
+    if (entry.blocked && Array.isArray(task.blockedBy))
+      entry.waitingFor = task.blockedBy.map(id => pending.get(id)).filter(Boolean)
     if (task.status === 'in_progress') active.push(entry)
     if (task.status === 'pending') (entry.blocked ? waiting : ready).push(entry)
     if (task.status === 'completed') completed.push(entry)

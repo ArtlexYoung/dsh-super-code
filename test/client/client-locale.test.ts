@@ -198,6 +198,49 @@ test('published projection catalogs preserve scoped identity, child usage and mi
   assert.equal('current' in raw, false)
 })
 
+test('固定的会话不继承当前子会话的父级，缺少摘要时仍能沿目录查到祖先', () => {
+  const { plugin } = fixture()
+  const currentAddress = { childSessionId: 'active', parentSessionId: 'other', mode: 'continuable' }
+  const byId = { pinned: { id: 'pinned' }, other: { id: 'other' }, active: { id: 'active' } }
+  for (const catalog of [{ subagentsByParent: {} }, { projectionsBySession: {} }]) {
+    const raw = { ...catalog, current: 'active', byId, currentAddress }
+    assert.equal(plugin.buildAgentView(plugin.agentSessionState(raw, 'pinned')).root, 'pinned')
+    assert.equal(plugin.buildAgentView(plugin.agentSessionState(raw, 'active')).root, 'other')
+  }
+  const projectionsBySession = {
+    root: { state: 'idle', values: { subagentCatalog: [{ id: 'parent', mode: 'one-shot' }] } },
+    parent: { state: 'ready', values: { subagentCatalog: [{ id: 'leaf', mode: 'continuable' }] } },
+    leaf: { state: 'idle', values: {} },
+  }
+  const state = plugin.agentSessionState({ byId: { sibling: { id: 'sibling', parentId: 'root' } }, projectionsBySession }, 'leaf')
+  const view = plugin.buildAgentView(state)
+  assert.equal(view.root, 'root')
+  assert.deepEqual([...view.nodes.keys()].sort(), ['leaf', 'parent', 'root', 'sibling'])
+  assert.equal(state.subagentsByParent.leaf.state, 'loading')
+  assert.equal(state.subagentsByParent.root.state, 'ready')
+  const changed = { ...projectionsBySession, parent: { state: 'ready', values: { subagentCatalog: [] } } }
+  assert.equal(plugin.buildAgentView(plugin.agentSessionState({ projectionsBySession: changed }, 'leaf')).root, 'leaf')
+})
+
+test('五千会话的独立投影只在首次读取目录，运行状态更新不再读取其他会话内容', () => {
+  const { plugin } = fixture()
+  let reads = 0
+  const projectionsBySession = Object.fromEntries(Array.from({ length: 5000 }, (_, index) => [String(index), {
+    state: 'idle', get values() { reads++; return { subagentCatalog: [] } },
+  }]))
+  const raw = { projectionsBySession, byId: {} }
+  const select = (running: boolean) => plugin.buildAgentView(plugin.agentSessionState(raw, '0', new Map([['0', { running }]])))
+  const first = select(false)
+  assert.equal(first.nodes.size, 1)
+  assert.equal(first.nodes.get('0').running, false)
+  assert.equal(reads, 5000)
+  assert.equal(select(true).nodes.get('0').running, true)
+  assert.equal(reads, 5000)
+  const next = { ...raw, projectionsBySession: { ...projectionsBySession, '0': { state: 'ready', values: { subagentCatalog: [{ id: 'worker', mode: 'one-shot' }] } } } }
+  assert.equal(plugin.buildAgentView(plugin.agentSessionState(next, '0')).nodes.size, 2)
+  assert.equal(reads, 5000)
+})
+
 test('live execution switches from idle to running and back in both host catalog shapes', () => {
   const { plugin } = fixture()
   const root = { id: 'root' }, child = { id: 'child' }

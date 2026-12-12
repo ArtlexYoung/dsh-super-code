@@ -393,6 +393,7 @@
 .dsh-super-code-feedback-list>li{position:absolute;top:0;left:0;width:100%;display:flow-root;min-width:0;font-size:12px;line-height:20px;overflow-wrap:anywhere}
 .dsh-super-code-feedback-list>li[data-feedback-agent]:not([data-feedback-kind=task]):before{content:"";position:absolute;left:calc(var(--sc-feedback-indent) - 10px);top:0;bottom:0;border-left:1px solid var(--sc-line)}
 .dsh-super-code-feedback-task-heading{display:flex;flex-wrap:wrap;align-items:flex-start;gap:4px 8px;padding:8px;margin-block:4px 6px;border:1px solid var(--sc-line);border-radius:8px;background:var(--sc-bg)}
+.dsh-super-code-detail-entry:focus{outline:2px solid var(--sc-accent);outline-offset:-2px;border-radius:6px}
 .dsh-super-code-feedback-heading{flex:1;min-width:0}
 .dsh-super-code-feedback-heading h3{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;font-size:13px;line-height:20px;font-weight:600;margin:0}
 .dsh-super-code-feedback small{color:var(--sc-muted);font-size:11px;line-height:18px}
@@ -427,6 +428,9 @@
 .dsh-super-code-feedback-activity-heading{font-size:11px;font-weight:600;line-height:18px;margin:3px 0}
 .dsh-super-code-feedback-step.dsh-super-code-shared>span:last-child{text-decoration:none}
 .dsh-super-code-shared small{display:block;overflow-wrap:anywhere}
+button.dsh-super-code-feedback-activity{width:100%;border:0;background:transparent;font:inherit;color:inherit;text-align:start;cursor:pointer}
+button.dsh-super-code-feedback-activity:hover{background:var(--sc-hover)}
+.dsh-super-code-feedback-activity[data-activity-state=running]{background:color-mix(in srgb,var(--sc-accent) 7%,transparent);box-shadow:inset 2px 0 color-mix(in srgb,var(--sc-accent) 55%,transparent)}
 .dsh-super-code-feedback-activity>span:nth-child(2){flex:1;min-width:0;overflow-wrap:anywhere}
 .dsh-super-code-feedback-activity>small{flex:none}
 .dsh-super-code-feedback-activity[data-activity-state=running]>small{color:var(--sc-accent)}
@@ -569,6 +573,8 @@
 .dsh-super-code-memory-editor label>:is(input,textarea),.dsh-super-code-memory-editor label>small:last-child{grid-column:1/-1}
 .dsh-super-code-memory-editor label.dsh-super-code-memory-rule{display:flex;align-items:center;gap:8px;line-height:18px;cursor:pointer}
 .dsh-super-code-memory-editor .dsh-super-code-memory-rule input{width:15px;height:15px;flex:none;margin:0;padding:0;accent-color:var(--sc-accent)}
+.dsh-super-code-memory-no-activity>span{display:block}
+.dsh-super-code-memory-no-activity>span+span{margin-top:4px}
 .dsh-super-code-memory-rule-hint{margin:0;color:var(--sc-muted);font-size:12px;line-height:1.6}
 .dsh-super-code-memory-detail-meta+.dsh-super-code-memory-rule-hint{margin-top:8px}
 .dsh-super-code-memory-editor textarea{font:inherit;color:inherit;resize:vertical;min-height:100px;width:100%;padding:8px 12px;border:1px solid var(--sc-line);border-radius:8px;background:var(--sc-bg)}

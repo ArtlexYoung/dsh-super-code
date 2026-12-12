@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
 import { mkdtemp, mkdir, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -10,13 +11,17 @@ import * as StorageDomain from '@deepseek-ai/dsh-storage-domain'
 import type { KvTable } from '@deepseek-ai/dsh-storage-domain'
 import { SessionStore, SessionId } from '@deepseek-ai/dsh-session'
 import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
-import { SystemPrompt, renderContextSnapshot } from '@deepseek-ai/dsh-system-prompt'
+import { SystemPrompt, renderContextSections, renderContextSnapshot } from '@deepseek-ai/dsh-system-prompt'
 import { ToolRuntime } from '@deepseek-ai/dsh-tools'
 import { createScope, scopeOf } from '@deepseek-ai/dsh-scope'
 import { createUserMessage, createToolResultMessage, ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import harnessPlugin from '../src/index.js'
 import agentPlugin from '../src/dsh/super-code.js'
+import { MemoryLibraryReader } from '../src/dsh/memory-library.js'
+import { PROJECT_RULES_TOPIC, projectRuleId } from '../src/core/project-rules.js'
+import { foldMemoryUsage, memoryUsageProjection } from '../src/memory-usage-projection.js'
+import type { SessionEvent, SessionLogOffset } from '@deepseek-ai/dsh-session'
 import { LongMemoryStore, longMemoryContext, memoryWorkspace, memoryGlobalNamespace, memoryEntryToken, GLOBAL_PREFERENCES_TOPIC } from '../src/long-memory.js'
 import type { LongMemoryTopic } from '../src/long-memory.js'
 import type { TaskMemoryStore } from '../src/task-memory-store.js'
@@ -365,6 +370,68 @@ async function directReader(f: Awaited<ReturnType<typeof fixture>>, id: string, 
   const call = (args: object, name = 'super_code_memory', signal = new AbortController().signal) => f.ctx.tools.execute({ name, arguments: args, agent, signal, callId: ToolCallId(`${id}-${Math.random()}`) })
   return { agent, scope, session, user, call }
 }
+
+test('普通对话只带入手动指定的同项目约定，记录来源且不更改任务焦点', async t => {
+  const f = await fixture()
+  t.after(async () => { await f.close(); await rm(f.root, { recursive: true, force: true }) })
+  const library = new MemoryLibraryReader(f.ctx, f.store)
+  const writer = await directReader(f, 'writer', f.workA), reader = await directReader(f, 'reader', f.workA)
+  const other = await directReader(f, 'other', f.workB)
+  t.after(async () => { await Promise.all([writer, reader, other].map(item => item.scope.dispose())) })
+  const context = async (item = reader) => renderContextSections(await f.ctx.systemPrompt.assemble({
+    agent: item.agent, scope: scopeOf(item.scope.ctx),
+  })).find(section => section.name === 'super-code:project-memory')
+  const note = async (id: string, summary: string, kind = 'constraint', topic = PROJECT_RULES_TOPIC) => {
+    const result = await library.save(writer.session.id, 'project', topic, id, JSON.stringify({
+      expected: '', kind, summary, detail: 'Only read this detail on request.',
+    }))
+    assert.equal(result.kind, 'saved')
+  }
+  await note('manual-rule-build', 'Ordinary historical note')
+  await note(projectRuleId(randomUUID()), 'Do not assume old facts', 'fact')
+  await note(projectRuleId(randomUUID()), 'Other topic', 'constraint', 'notes')
+  const workspace = memoryWorkspace(writer.session)
+  await f.store.remember(workspace, PROJECT_RULES_TOPIC, 2, [{
+    id: projectRuleId(randomUUID()), kind: 'constraint', summary: 'Agent note', detail: 'Not manually selected.',
+    source: { kind: 'user', sessionId: writer.session.id, eventSeq: writer.user.seq, quote: 'Keep the focused task.' },
+  }])
+  assert.equal(await context(), undefined)
+  const rules = Array.from({ length: 5 }, () => projectRuleId(randomUUID()))
+  for (const [index, id] of rules.entries()) await note(id, 'Rule ' + (index + 1))
+  const before = reader.session.seq
+  const section = await context()
+  assert.ok(section)
+  assert.equal(reader.session.seq, before)
+  assert.deepEqual(f.taskMemory.current(reader.session).focus, { kind: 'none' })
+  assert.equal(await context(other), undefined)
+  const view = JSON.parse(section.text)
+  assert.ok(Buffer.byteLength(section.text) <= 2048)
+  assert.deepEqual(view.entries.map((row: { summary: string }) => row.summary), ['Rule 2', 'Rule 3', 'Rule 4', 'Rule 5'])
+  assert.equal(view.omitted, 1)
+  assert.doesNotMatch(section.text, /detail on request|Agent note|historical note|old facts|Other topic/)
+  const usage = foldMemoryUsage(memoryUsageProjection.init(reader.session.header, 0 as SessionLogOffset), {
+    type: 'user/message', seq: 5, time: 1, data: { source: { kind: 'runtime-context', form: 'snapshot', sections: [section] }, content: [] },
+  } as SessionEvent)
+  assert.deepEqual(usage.rows.map(row => [row.topic, row.action, row.summary]),
+    [2, 3, 4, 5].map(i => [PROJECT_RULES_TOPIC, 'context', 'Rule ' + i]))
+  const detail = await reader.call({ ...view.details, id: rules[4] })
+  assert.equal(JSON.parse(detail.value as string).entry.detail, 'Only read this detail on request.')
+  const entry = await library.read(writer.session.id, 'project', PROJECT_RULES_TOPIC, rules[4])
+  assert.equal(entry.kind, 'found')
+  if (entry.kind !== 'found') return
+  await library.remove(writer.session.id, 'project', entry.entry.topic, entry.entry.id, entry.entry.token)
+  assert.doesNotMatch((await context())!.text, /Rule 5/)
+  f.ctx.on('session/flush', () => {})
+  const created = await reader.call({ action: 'create', record: {
+    id: 'focused', title: 'Focus', team: 'develop', depth: 'complex', workspace: f.workA, sourceVersion: 'code-a',
+    goal: 'Keep the focused task', source: { seq: reader.user.seq, quote: 'Keep the focused task' },
+    requirements: [], acceptance: ['Kept'], topic: 'notes',
+  } }, 'super_code_task')
+  assert.equal(created.isError, false)
+  const focused = await context()
+  assert.match(focused!.text, /Other topic/)
+  assert.doesNotMatch(focused!.text, /Rule [1-5]/)
+})
 
 test('explicit topic reads are independent, isolated and keep continuation bound to the requested topic', async t => {
   const f = await fixture()

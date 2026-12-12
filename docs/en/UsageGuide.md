@@ -187,10 +187,13 @@ Memory has three layers:
 | Project memory | Sourced project facts, lessons, agreements | Same workspace path, by topic |
 | Global preferences | Preferences you explicitly want across projects | Same Harness storage root |
 
-- To keep an agreement long-term, just tell the Agent. It's saved when the tool reports success and it shows up in the library.
-- Project memory saved by an Agent must link to a real tool result; global preferences need your own words and a clear cross-project intent.
-- Projects at different paths, including Git worktrees, don't share project memory.
-- Memory lives on the machine running DSH, not in project files, and the whole library is never sent to the model. At most 4 summaries from the current topic (≤2 KiB) and 4 from global preferences (≤1 KiB) are included automatically; details require an explicit read.
+To share a rule with new conversations in the same project, open **Memory → This project → Add memory** and select **Include automatically as a project rule**. This option is off by default. Put the key instruction in the title, such as “Run type checks before commit”, and put the command in the content.
+
+- If the current task has a topic, Super Code includes summaries from that topic. Without a topic, it includes only the titles of up to four project rules you most recently added with the option selected. Other project memories remain available on demand.
+- Each turn can include up to four project summaries totaling 2 KiB or less. Global preferences have a separate limit of four summaries totaling 1 KiB or less. The agent reads details as needed.
+- You can select automatic inclusion when adding an entry. After saving it, you can edit the title and content. Deleting a rule stops it from being included in future turns. Past records remain visible.
+- You can also ask the agent to save a memory. It needs your exact words for project constraints, and an actual tool result and the corresponding code version for project facts or lessons. For global preferences, explicitly say that they apply across projects. Check the library to confirm the save.
+- DSH stores memories on the machine where it runs and leaves project files untouched. Projects at different paths, including Git worktrees, have separate project memories.
 - Memory can't override the current request, grant permissions, or prove code is unchanged since it was recorded.
 - You can browse memory from past sessions without resuming an Agent or calling the model.
 

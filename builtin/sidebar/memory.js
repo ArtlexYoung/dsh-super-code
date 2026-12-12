@@ -1,3 +1,4 @@
+import { isProjectRule, projectRuleId, PROJECT_RULES_TOPIC } from '../../src/core/project-rules.ts'
 import React, { useRef, useLayoutEffect, useMemo, useSyncExternalStore, useState, useEffect } from '../ui/react.js'
 import { localeCode, text, zh } from '../ui/locale.js'
 import { ActionButton, Glyph, IconRefreshOutline16, SelectControl } from '../ui/controls.js'
@@ -109,23 +110,32 @@ function createMemoryEditor(saved, api) {
   saved.editorStore = { getSnapshot: () => snapshot, subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener) },
     // The host may replace its Remote while the retained draft is still open.
     bindApi: value => { api = value },
-    update, save: () => run('save', snapshot.draft), remove: () => run('remove', snapshot.confirmation) }
+    update, save() {
+      const draft = snapshot.draft
+      if (!draft.projectRule || draft.expected) return run('save', draft)
+      return run('save', { ...draft, topic: PROJECT_RULES_TOPIC, id: projectRuleId(draft.id), kind: 'constraint' })
+    }, remove: () => run('remove', snapshot.confirmation) }
   return saved.editorStore
 }
 
 function MemoryEditor({ store, state, t }) {
   const draft = state.draft
+  const validTopic = draft.projectRule || /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}$/.test(draft.topic)
   const set = (key, value) => store.update({ draft: { ...draft, [key]: value }, error: '' })
   return React.createElement('form', { className: 'dsh-super-code-memory-editor', 'aria-label': text(t, draft.expected ? 'memory.edit' : 'memory.add'),
     onSubmit: event => { event.preventDefault(); void store.save() } },
     React.createElement('div', { className: 'dsh-super-code-memory-editor-heading' },
       React.createElement('strong', null, text(t, draft.expected ? 'memory.edit' : 'memory.add')),
       React.createElement('small', null, text(t, `memory.${draft.scope}`))),
-    React.createElement('label', null, text(t, 'memory.topic'),
+    draft.scope === 'project' && !draft.expected && React.createElement('label', { className: 'dsh-super-code-memory-rule' },
+      React.createElement('input', { type: 'checkbox', checked: Boolean(draft.projectRule), disabled: state.busy,
+        onChange: event => set('projectRule', event.target.checked) }), text(t, 'memory.asRule')),
+    draft.projectRule && React.createElement('p', { className: 'dsh-super-code-memory-rule-hint' }, text(t, 'memory.ruleHint')),
+    !draft.projectRule && React.createElement('label', null, text(t, 'memory.topic'),
       React.createElement('input', { value: draft.topic, 'aria-label': text(t, 'memory.topic'), required: true, maxLength: 96,
         disabled: state.busy || Boolean(draft.expected) || draft.scope === 'global', onChange: event => set('topic', event.target.value) }),
       !draft.expected && draft.scope !== 'global' && React.createElement('small', null, text(t, 'memory.topicHint'))),
-    React.createElement(SelectControl, { label: text(t, 'memory.kind'), value: draft.kind, disabled: state.busy || draft.scope === 'global',
+    !draft.projectRule && React.createElement(SelectControl, { label: text(t, 'memory.kind'), value: draft.kind, disabled: state.busy || draft.scope === 'global',
       choices: ['constraint', 'fact', 'experience'].map(kind => [kind, text(t, `memory.${kind}`)]), onChange: kind => set('kind', kind) }),
     React.createElement('label', null, text(t, 'memory.summaryLabel'), React.createElement('small', null, `${Array.from(draft.summary).length}/30`),
       React.createElement('input', { value: draft.summary, 'aria-label': text(t, 'memory.summaryLabel'), required: true, disabled: state.busy, onChange: event => set('summary', event.target.value) })),
@@ -134,7 +144,7 @@ function MemoryEditor({ store, state, t }) {
     state.error && React.createElement('p', { role: 'alert' }, text(t, state.error)),
     React.createElement('div', { className: 'dsh-super-code-memory-actions' },
       React.createElement(ActionButton, { type: 'button', disabled: state.busy, onClick: () => store.update({ draft: null, error: '' }) }, text(t, 'memory.cancel')),
-      React.createElement(ActionButton, { type: 'submit', className: 'dsh-super-code-memory-primary', 'aria-busy': state.busy, disabled: state.busy || !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}$/.test(draft.topic) || !draft.summary.trim() || Array.from(draft.summary.trim()).length > 30 || !draft.detail.trim() }, state.busy ? React.createElement('span', { className: 'sc-action-wait' }, text(t, 'memory.saving')) : text(t, 'memory.save'))))
+      React.createElement(ActionButton, { type: 'submit', className: 'dsh-super-code-memory-primary', 'aria-busy': state.busy, disabled: state.busy || !validTopic || !draft.summary.trim() || Array.from(draft.summary.trim()).length > 30 || !draft.detail.trim() }, state.busy ? React.createElement('span', { className: 'sc-action-wait' }, text(t, 'memory.saving')) : text(t, 'memory.save'))))
 }
 
 function MemoryDeleteConfirmation({ store, state, t }) {
@@ -300,6 +310,7 @@ function MemoryLibrary({ useTabInfo, useSessions, sessionId: scopeSessionId, api
   const page = useMemo(() => memoryLibraryWindow(topicItems, query, viewport.top, viewport.height), [topicItems, query, viewport])
   const currentDetail = detail?.key === selectionKey ? detail : null
   const entry = currentDetail?.kind === 'found' ? currentDetail.entry : null
+  const projectRule = scope === 'project' && entry?.topic === PROJECT_RULES_TOPIC && isProjectRule(entry)
   const loadingEntry = selected && !currentDetail && visibleState.items.find(item => item.id === selected.id && item.topic === selected.topic)
   const listRetry = visibleState.error && React.createElement('div', { className: 'dsh-super-code-memory-read-state sc-action-result' },
     React.createElement('p', { role: 'alert' }, text(t, visibleState.loaded ? 'memory.refreshError' : 'memory.error')),
@@ -342,7 +353,7 @@ function MemoryLibrary({ useTabInfo, useSessions, sessionId: scopeSessionId, api
         React.createElement('div', { className: 'dsh-super-code-memory-actions' },
           React.createElement(ActionButton, { ref: backButton, type: 'button', className: 'dsh-super-code-view-button', onClick: () => choose(null) }, `← ${text(t, 'memory.back')}`),
           entry && React.createElement(React.Fragment, null,
-            React.createElement(ActionButton, { type: 'button', onClick: () => editor.update({ error: '', notice: '', draft: { sessionId, scope, topic: entry.topic, id: entry.id, expected: entry.token, kind: entry.kind, summary: entry.summary, detail: entry.detail } }) }, text(t, 'memory.edit')),
+            React.createElement(ActionButton, { type: 'button', onClick: () => editor.update({ error: '', notice: '', draft: { sessionId, scope, projectRule, topic: entry.topic, id: entry.id, expected: entry.token, kind: entry.kind, summary: entry.summary, detail: entry.detail } }) }, text(t, 'memory.edit')),
             React.createElement(ActionButton, { type: 'button', className: 'dsh-super-code-memory-danger', onClick: () => editor.update({ error: '', notice: '', confirmation: { sessionId, scope, topic: entry.topic, id: entry.id, expected: entry.token, summary: entry.summary } }) }, text(t, 'memory.delete')))),
         React.createElement('div', { role: 'status', className: 'dsh-super-code-memory-read-state' },
           !currentDetail && React.createElement('span', { className: tab.visible ? 'sc-action-wait' : undefined },
@@ -358,7 +369,8 @@ function MemoryLibrary({ useTabInfo, useSessions, sessionId: scopeSessionId, api
         entry && React.createElement('article', { className: 'sc-action-result', 'data-kind': entry.kind },
           React.createElement('div', { className: 'dsh-super-code-memory-detail-meta' },
             React.createElement('span', null, React.createElement(Glyph, { type: 'folder' }), entry.topic),
-            React.createElement('span', null, text(t, `memory.${entry.kind}`))),
+            React.createElement('span', null, text(t, projectRule ? 'memory.rule' : `memory.${entry.kind}`))),
+          projectRule && React.createElement('p', { className: 'dsh-super-code-memory-rule-hint' }, text(t, 'memory.ruleHint')),
           React.createElement('h3', null, entry.summary), React.createElement('p', { className: 'dsh-super-code-memory-detail' }, entry.detail),
           React.createElement('dl', null, React.createElement('dt', null, text(t, 'memory.source')),
             React.createElement('dd', null, `${text(t, `memory.${entry.source.kind}`)}${entry.source.eventSeq === undefined ? '' : ` · #${entry.source.eventSeq}`}`, React.createElement('br'), entry.source.sessionId)),

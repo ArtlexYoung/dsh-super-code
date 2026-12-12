@@ -124,6 +124,7 @@ window.holdMemory=()=>{let release;memoryGate=new Promise(resolve=>{release=reso
 const memoryReadGates = new Map();
 window.memoryReads = [];
 window.memoryTargets = [];
+window.memorySaves = [];
 window.holdMemoryRead = key => {
   let release;
   const waiting = new Promise(resolve => { release = resolve });
@@ -145,9 +146,17 @@ const memoryApi = {
   async read(session, scope, topic, id) {
     window.memoryTargets.push([session,scope,topic,id]);
     if (await finishMemoryRead(id)) return { ok: false };
-    return ok({kind:'found',entry:{detail:'通过后再提交。',...memories.find(item=>item.id===id),token:'memory-version',source:{kind:'user',sessionId:session}}});
+    return ok({kind:'found',entry:{detail:'通过后再提交。',source:{kind:'user',sessionId:session},...memories.find(item=>item.id===id),token:'memory-version'}});
   },
-  async saveEntry(_session,_scope,topic,id,value){if(await memoryGate)return {ok:false};memories.push({topic,id,...JSON.parse(value)});return ok({kind:'saved'})},
+  async saveEntry(sessionId,scope,topic,id,value) {
+    if (await memoryGate) return {ok:false};
+    const entry = {topic,id,...JSON.parse(value),source:{kind:'manual',sessionId}};
+    window.memorySaves.push({sessionId,scope,...entry});
+    const previous = memories.findIndex(item => item.topic === topic && item.id === id);
+    if (previous === -1) memories.push(entry);
+    if (previous !== -1) memories[previous] = entry;
+    return ok({kind:'saved'});
+  },
   async deleteEntry(_session,_scope,_topic,id){if(await memoryGate)return {ok:false};memories.splice(memories.findIndex(item=>item.id===id),1);return ok({kind:'removed'})},
 };
 if (location.search === '?gitEvents') {
@@ -877,6 +886,52 @@ try {
       assert.ok(await finder.evaluate(el=>el===document.activeElement));
       assert.equal(await graph.evaluate(el=>el.style.transform),camera);
       assert.ok(await sidebar.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    } finally { await page.close(); }
+  });
+  await test('只在新建项目记忆时主动选择自动带入，保存和编辑沿用同一条约定', async () => {
+    const page = await browser.newPage({ viewport:{width:1140,height:914}, reducedMotion:'reduce' });
+    page.setDefaultTimeout(3500);
+    try {
+      await page.goto('http://127.0.0.1:' + server.address().port + '/?memories');
+      const sidebar = page.locator('main>aside');
+      await sidebar.locator('[data-workspace-section=memory]').click();
+      const add = sidebar.getByRole('button', {name:'新增记忆',exact:true});
+      await add.click();
+      const form = sidebar.getByRole('form');
+      const useRule = form.getByRole('checkbox', {name:'作为项目约定自动带入'});
+      const topic = form.getByRole('textbox', {name:'主题',exact:true});
+      assert.equal(await useRule.isChecked(), false);
+      await topic.fill('build');
+      await useRule.press('Space');
+      assert.equal(await topic.count(), 0);
+      await form.getByText(/最多自动带入最近新增的 4 条约定标题/).waitFor();
+      await useRule.uncheck();
+      assert.equal(await topic.inputValue(), 'build');
+      await useRule.check();
+      const title = form.getByRole('textbox', {name:'标题',exact:true});
+      await title.fill('提交前运行类型检查');
+      await form.getByRole('textbox', {name:'内容',exact:true}).fill('修改 TypeScript 代码后，运行 npm run typecheck。');
+      await capture(page, '记忆-新增项目约定', sidebar);
+      await form.getByRole('button', {name:'保存',exact:true}).click();
+      await sidebar.locator('article').getByText('项目约定', {exact:true}).waitFor();
+      await sidebar.getByRole('button', {name:'编辑',exact:true}).click();
+      assert.equal(await useRule.count(), 0);
+      await title.fill('提交前运行测试');
+      await form.getByRole('button', {name:'保存',exact:true}).click();
+      await sidebar.getByRole('heading', {name:'提交前运行测试'}).waitFor();
+      const saved = await page.evaluate(() => window.memorySaves);
+      assert.equal(saved.length, 2);
+      assert.match(saved[0].id, /^manual-rule-/);
+      assert.deepEqual(saved.map(item => [item.sessionId, item.scope, item.topic, item.kind, item.id, item.expected]), [
+        ['demo','project','project-rules','constraint',saved[0].id,''],
+        ['demo','project','project-rules','constraint',saved[0].id,'memory-version'],
+      ]);
+      await page.evaluate(() => { window.test.locale('en'); window.test.theme(true); });
+      await sidebar.locator('article').getByText('Project rule', {exact:true}).waitFor();
+      await capture(page, '记忆-项目约定-en', sidebar);
+      await sidebar.getByRole('button', {name:'Global preferences'}).click();
+      await sidebar.getByRole('button', {name:'Add memory',exact:true}).click();
+      assert.equal(await form.getByRole('checkbox').count(), 0);
     } finally { await page.close(); }
   });
   await test('记忆保存和删除显示进度，失败保留草稿，成功回到可操作的位置',async()=>{

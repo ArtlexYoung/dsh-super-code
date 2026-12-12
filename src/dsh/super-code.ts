@@ -21,6 +21,7 @@ import type { GuidedRoute } from '../core/guidance.js'
 import { listToolEvidence, readToolEvidence, toolEvidenceRef } from '../core/evidence-reader.js'
 import { TaskMemoryStore } from '../task-memory-store.js'
 import { LongMemoryStore, longMemoryContext, memoryWorkspace, memoryGlobalNamespace, GLOBAL_PREFERENCES_TOPIC } from '../long-memory.js'
+import { PROJECT_RULES_TOPIC, isProjectRule } from '../core/project-rules.js'
 import { batchSafety, classifyMemoryAction, classifyTaskAction } from '../core/batch-policy.js'
 import { configurationOf, validateConfiguration } from './budgets.js'
 import { applyPtcBudget } from './ptc-budget.js'
@@ -112,14 +113,17 @@ export function apply(ctx: Context, config: Config = {}): void {
     if (memory.isPending(agent.session)) return ''
     const state = memory.current(agent.session)
     const task = state.focus.kind === 'task' ? state.tasks[state.focus.id] : undefined
-    if (!task?.topic) return ''
+    if (!task?.topic && !agent.session.header.cwd) return ''
     const longMemory = ctx.get('superCodeLongMemory') as LongMemoryStore | undefined
-    if (!longMemory) return 'Long memory is unavailable; current task memory remains available.'
+    if (!longMemory) return task?.topic ? 'Long memory is unavailable; current task memory remains available.' : ''
     let workspace: string
     try { workspace = memoryWorkspace(agent.session) }
-    catch { return 'Long memory cannot read this workspace; verify its path before relying on it.' }
-    const found = longMemory.read(workspace, task.topic)
-    return found.kind === 'found' ? longMemoryContext(found.value, 2048, task.sourceVersion) : ''
+    catch { return task?.topic ? 'Long memory cannot read this workspace; verify its path before relying on it.' : '' }
+    const found = longMemory.read(workspace, task?.topic ?? PROJECT_RULES_TOPIC)
+    if (found.kind === 'missing') return ''
+    if (task?.topic) return longMemoryContext(found.value, 2048, task.sourceVersion)
+    const entries = found.value.entries.filter(isProjectRule)
+    return entries.length ? longMemoryContext({ ...found.value, entries }) : ''
   } })
   memoryContext({ name: 'super-code:global-memory', order: 82, text: ({ agent }) => {
     if (!agent) return ''

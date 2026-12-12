@@ -1,6 +1,7 @@
 import { EditorView } from '@codemirror/view';
 import { EditorState } from '@codemirror/state';
 import { SymbolIndex } from './analysis/index.js';
+import { createProjectSnapshots } from './analysis/project-snapshot.js';
 import { createEditor } from './editor/view.js';
 import { readingScopeHead } from './editor/scope.js';
 import { defaults } from './editor/preferences.js';
@@ -41,7 +42,6 @@ import { createSharedBrowser } from './browser/session.js';
 import { createEnvironmentPreference } from './environment-preference.js';
 
 const projectViews = new WeakMap();
-const detachedIndexes = new Set();
 const isSaveConflict = error => /\b(?:WORKBENCH_CONFLICT|FS_STALE_VERSION)\b/.test(error.message);
 
 function collectBuffers(project, paths) {
@@ -65,9 +65,8 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
       return result;
     } });
   let editor, current = null, generation = 0, opening, loadingFile, diskRequest, scanning, timer, preferences = defaults(), disposed = false;
-  let scannedProject, indexedProjectRevision, projectWatcher, refreshPending = false;
-  const diskSymbols = new Map();
-  const discardIndex = () => { index.clear(); diskSymbols.clear(); scannedProject = undefined; indexedProjectRevision = undefined; };
+  const snapshots = sharedIndex ? null : createProjectSnapshots(api, index);
+  let projectWatcher, refreshPending = false;
   let history = [], at = -1, moving = false, navigation = Promise.resolve(), binding = Promise.resolve(), requested = 0;
   let saving, operation, pendingClose, jsonFormatting;
   let projectPath, resuming;
@@ -551,40 +550,6 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
       throw error;
     } finally { if (listings.get(path) === request) listings.delete(path); }
   }
-  async function readProject(force, signal) {
-    if (api.projectSnapshot) {
-      const changes = new Map(), removed = [], cached = Object.create(null);
-      const previous = scannedProject;
-      let completed;
-      for await (const event of api.projectSnapshot({ revision: previous?.revision, force }, signal)) {
-        if (event.kind === 'done') completed = event;
-        if (event.kind === 'files') {
-          for (const { path, version, cached: entry } of event.files) {
-            changes.set(path, version);
-            if (entry) cached[path] = entry;
-          }
-        }
-        if (event.kind === 'removed') removed.push(...event.paths);
-      }
-      signal.throwIfAborted();
-      if (completed) {
-        if (!completed.reset && !previous) throw new Error('WORKBENCH_REMOTE');
-        let versions = changes;
-        if (!completed.reset) {
-          versions = previous.versions;
-          if (changes.size || removed.length) {
-            versions = new Map(versions);
-            for (const [path, version] of changes) versions.set(path, version);
-            for (const path of removed) versions.delete(path);
-          }
-        }
-        scannedProject = { revision: completed.revision, versions };
-        const delta = !completed.reset && previous.revision === indexedProjectRevision ? { changed: changes.keys(), removed } : undefined;
-        return { ...scannedProject, cached, delta, deferredIndexWrite: true };
-      }
-    }
-    return api.project(signal);
-  }
   function refreshFromWatcher() {
     if (!editor || !projectWatcher || disposed) return;
     if (scanning || operation || project?.locked) { refreshPending = true; return; }
@@ -616,7 +581,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
   }
   async function refresh(force = true) {
     if (operation) throw new Error('WORKBENCH_FILE_BUSY');
-    if (sharedIndex) { await list(''); await updateIndex(); return; }
+    if (!snapshots) { await list(''); await updateIndex(); return; }
     if (force) files.reset();
     scanning?.abort(); const abort = new AbortController(); scanning = abort;
     const target = project;
@@ -629,8 +594,8 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
       if (target.locked) await waitForFileChanges();
       try { await list('', abort.signal); } catch { return; }
       if (target.locked) await waitForFileChanges();
-      const listing = await readProject(force, abort.signal), retained = new Set(); let partial = false;
-      const cached = listing.cached || {}, metadata = []; let yielding = performance.now();
+      const listing = await snapshots.read(force, abort.signal), retained = new Set(); let partial = false;
+      let yielding = performance.now();
       abort.signal.throwIfAborted();
       for (const path of [...directories.keys()].filter(Boolean)) {
         if (target.locked) await waitForFileChanges();
@@ -639,7 +604,6 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
       }
       if (listing.delta) {
         for (const path of listing.delta.removed) {
-          diskSymbols.delete(path);
           if (!project.documents.has(path)) index.remove(path);
         }
       } else {
@@ -647,13 +611,6 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
         for (const path of index.files.keys()) if (!paths.has(path) && !documents.has(path)) index.remove(path);
       }
       const scanPaths = [...new Set([...(listing.delta?.changed ?? listing.versions?.keys() ?? listing.files), ...project.documents.keys()])];
-      const freshDocument = (path, doc) => doc && !doc.large && !doc.dirty && listing.versions?.get(path) === doc.version && doc.version !== undefined;
-      const canRestore = (path, doc) => cached[path] && (!doc || freshDocument(path, doc) && doc.encoding !== 'gbk');
-      const currentDiskEntry = (path, doc) => {
-        const version = listing.versions?.get(path), remembered = diskSymbols.get(path);
-        return version !== undefined && remembered?.version === version && (!doc || doc.version === version) &&
-          remembered.encoding === (doc?.encoding ?? 'utf8') && index.files.get(path)?.key === remembered.key;
-      };
       const reads = new Map();
       let nextRead = 0, scanAt = 0;
       // 已发出的读取可以结束。前台写入期间不再补充预读，完成后从原进度继续。
@@ -661,7 +618,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
         abort.signal.throwIfAborted();
         while (!target.locked && reads.size < 8 && nextRead < Math.min(scanPaths.length, scanAt + 24)) {
           const path = scanPaths[nextRead++], doc = project.documents.get(path);
-          if (doc?.dirty || canRestore(path, doc) || freshDocument(path, doc) || currentDiskEntry(path, doc)) continue;
+          if (listing.source(path, doc) !== 'disk') continue;
           const version = doc?.version, encoding = doc?.large?.encoding ?? doc?.encoding;
           const result = Promise.resolve().then(() => readForRefresh(path, doc, encoding, abort.signal)).then(file => ({ file }), error => ({ error }));
           reads.set(path, { doc, version, encoding, result });
@@ -681,17 +638,14 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
         const opened = doc, version = doc?.version, encoding = doc?.large?.encoding ?? doc?.encoding;
         const queued = reads.get(path);
         try {
-          if (!doc?.dirty && currentDiskEntry(path, doc)) {
+          const source = listing.source(path, doc);
+          if (source === 'indexed' || source === 'cache') {
+            if (source === 'cache') listing.restore(path, encoding);
             retained.add(path);
             continue;
           }
-          if (canRestore(path, doc)) {
-            index.restore(path, cached[path]); retained.add(path);
-            diskSymbols.set(path, { version: cached[path].version, key: cached[path].key, encoding: encoding ?? 'utf8' });
-            continue;
-          }
           let disk;
-          if (doc?.dirty || freshDocument(path, doc)) {
+          if (source === 'buffer') {
             if (doc.large) continue;
             if (!doc.dirty) disk = doc;
             text = doc.text;
@@ -726,8 +680,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
           abort.signal.throwIfAborted();
           const latest = project.documents.get(path), entry = index.files.get(path);
           if (entry && disk && (!latest || !latest.dirty && latest.text === text && latest.version === disk.version)) {
-            diskSymbols.set(path, { version: disk.version, key: entry.key, encoding: encoding ?? 'utf8' });
-            if (api.storeIndex && encoding !== 'gbk' && /^[a-z]+:[a-f0-9]{64}$/.test(entry.key)) metadata.push({ path, version: disk.version, key: entry.key });
+            listing.remember(path, disk.version, entry.key, encoding);
           }
         } catch (error) {
           if (abort.signal.aborted) throw error;
@@ -743,49 +696,15 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
       for (const path of checked) {
         if (retained.has(path)) continue;
         if (path !== current) index.remove(path);
-        diskSymbols.delete(path);
+        listing.forget(path);
       }
       if (target.locked) await waitForFileChanges();
       await updateIndex();
       abort.signal.throwIfAborted();
-      indexedProjectRevision = partial || listing.truncated ? undefined : listing.revision;
+      if (!partial && !listing.truncated) listing.complete();
       index.progress({ indexing: false, indexPartial: listing.truncated || partial });
       publish({ tabs: tabs(), indexed: index.files.size, status: listing.truncated ? t('indexLimit') : partial ? message(t, 'indexPartial', { count: index.files.size }) : message(t, 'indexed', { count: index.files.size }) });
-      if (!metadata.length) return;
-      // 让索引状态先呈现，再为缓存上传分批编码，避免同时保留多批符号副本。
-      await new Promise(resolve => setTimeout(resolve, 0));
-      if (target.locked) await waitForFileChanges();
-      const encoder = new TextEncoder(), uploadLimit = 8 * 1024 * 1024;
-      const deferWrite = listing.deferredIndexWrite === true;
-      const batchTarget = deferWrite ? 1024 * 1024 : uploadLimit;
-      let batch = [], bytes = 2;
-      yielding = performance.now();
-      for (const { path, version, key } of metadata) {
-        if (performance.now() - yielding >= 8) {
-          await new Promise(resolve => setTimeout(resolve, 0));
-          yielding = performance.now();
-        }
-        abort.signal.throwIfAborted();
-        const entry = index.files.get(path);
-        if (entry?.key !== key) continue;
-        const value = { path, version, key, filter: Array.from(entry.filter), symbols: index.declarations(path).map(({ name, offset, line, character, kind }) => ({ name, offset, line, character, kind })) };
-        const serialized = JSON.stringify(value), size = encoder.encode(serialized).length;
-        if (size + 2 > uploadLimit) continue;
-        // RPC 会再编码整个请求。支持延迟落盘时，分小批传输，最后一批统一写入。
-        if (batch.length && bytes + size + 1 > batchTarget) {
-          if (target.locked) await waitForFileChanges();
-          const encoded = `[${batch.join(',')}]`;
-          await api.storeIndex(deferWrite ? `{"pending":${encoded}}` : encoded, abort.signal);
-          batch = []; bytes = 2;
-          yielding = performance.now();
-        }
-        bytes += size + Number(batch.length > 0); batch.push(serialized);
-      }
-      abort.signal.throwIfAborted();
-      if (batch.length) {
-        if (target.locked) await waitForFileChanges();
-        await api.storeIndex(`[${batch.join(',')}]`, abort.signal);
-      }
+      await listing.persist(waitForFileChanges);
     } catch (error) { if (!abort.signal.aborted) fail(error); }
     finally {
       if (scanning === abort) {
@@ -1284,7 +1203,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
     unsubscribeProject(); const previous = project; project = projects.get(root.path); unsubscribeProject = project.subscribe(projectChanged);
     if (previous && previous !== project) {
       cancelDiskCheck(); scanning?.abort(); controller.groups?.reset();
-      if (!sharedIndex) discardIndex();
+      snapshots?.clear();
       jsonFormatting = null;
       const paths = [...documents.keys()]; projectViews.get(previous)?.delete(documents); documents.clear(); collectBuffers(previous, paths);
       states.clear(); locations.clear(); readingViewports.clear(); fileTabs.clear(); closedTabs.clear(); pendingClose = null; directories.clear(); listings.clear(); current = null; history = []; at = -1; editor?.dispose();
@@ -1343,7 +1262,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
     openBrowser: () => visit({ file: BROWSER_TAB, kind: 'browser' }),
     attach(parent, tooltipParent) {
       if (editor && parent === retainedParent) return binding;
-      detachedIndexes.delete(discardIndex);
+      snapshots?.attach();
       binding = (async () => {
         if (editor && kept) {
           editor.move(parent, tooltipParent); retainedParent = parent;
@@ -1394,14 +1313,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
       }
       opening?.controller.abort(); cancelDiskCheck(); scanning?.abort(); listings.clear(); files.activate(false); generation++; clearTimeout(timer); assistant.switchFile(); analyzer.dispose();
       projectWatcher?.abort(); projectWatcher = undefined; refreshPending = false;
-      if (!sharedIndex && scannedProject) {
-        detachedIndexes.add(discardIndex);
-        if (detachedIndexes.size > 2) {
-          const oldest = detachedIndexes.values().next().value;
-          detachedIndexes.delete(oldest);
-          oldest();
-        }
-      } else if (!sharedIndex) discardIndex();
+      snapshots?.detach();
       editor?.dispose(); editor = null; retainedHost?.remove(); retainedHost = null;
       publish({ fileMenu: null, indexed: index.files.size, indexing: false, symbols: [] });
     },
@@ -1410,7 +1322,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
       studyReading?.close(); for (const connection of studyPins.values()) connection.close(); studyPins.clear();
       unsubscribeDrafts?.(); if (!historyOwner) drafts?.dispose();
       this.groups?.reset(); unsubscribeIndex();
-      windowRoute.dispose(); kept = false; this.detach(); detachedIndexes.delete(discardIndex); if (!sharedIndex) discardIndex();
+      windowRoute.dispose(); kept = false; this.detach(); snapshots?.clear();
       autosave.dispose(); unsubscribeProject(); unsubscribeSettings(); unsubscribeClosedTabs(); disposed = true; assistant.dispose(); reading.dispose(); changes.dispose(); files.dispose();
       const paths = [...documents.keys()]; projectViews.get(project)?.delete(documents); documents.clear(); if (project) collectBuffers(project, paths);
       states.clear(); subscribers.clear(); editorSubscribers.clear(); locationSubscribers.clear();

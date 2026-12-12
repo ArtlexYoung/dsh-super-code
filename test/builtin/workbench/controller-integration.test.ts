@@ -137,6 +137,59 @@ test('重开工作台保留未落盘的索引，同步时只读取改过的文�
   assert.deepEqual(reads, [])
 })
 
+test('旧版目录读取中途取消后重新连上增量接口，仍能恢复被移除的文件索引', { timeout: 5000 }, async t => {
+  const { create, files, api } = await fixture(t, { 'main.ts':'export const restored = 1' })
+  const started = Promise.withResolvers<void>(), release = Promise.withResolvers<void>()
+  let legacy = false
+  const workbench = await create({
+    async *projectSnapshot({ revision, force }: { revision?:string; force: boolean }, signal: AbortSignal) {
+      if (!legacy) yield* files.projectSnapshot('demo', revision, force, signal)
+    },
+    project: async () => ({ files: ['pending.ts'], truncated: false }),
+    read: async (path: string, signal: AbortSignal) => {
+      if (path !== 'pending.ts') return api.read(path, signal)
+      started.resolve()
+      await release.promise
+      return { path, version: 'old', text: 'export const obsolete = 0' }
+    },
+  })
+  assert.equal(workbench.index.declarations('main.ts')[0].name, 'restored')
+  legacy = true
+  const pending = workbench.refresh()
+  try {
+    await started.promise
+    assert.equal(workbench.index.files.has('main.ts'), false)
+    legacy = false
+    await workbench.refresh()
+  } finally { release.resolve(); await pending }
+  assert.deepEqual(workbench.index.declarations('main.ts').map(({ name }: { name: string }) => name), ['restored'])
+  assert.equal(workbench.index.files.has('pending.ts'), false)
+  assert.equal(workbench.snapshot().indexPartial, false)
+})
+
+test('部分文件读取失败时下一次增量刷新补读遗漏文件，已完成的版本继续复用', async t => {
+  const { create, files, api } = await fixture(t, { 'a.ts':'export const a = 1', 'b.ts':'export const b = 2' })
+  const reads: string[] = []
+  let fail = true
+  const workbench = await create({
+    projectSnapshot: ({ revision, force }: { revision?:string; force: boolean }, signal: AbortSignal) => files.projectSnapshot('demo', revision, force, signal),
+    read: (path: string, signal: AbortSignal) => {
+      reads.push(path)
+      if (path === 'b.ts' && fail) throw new Error('temporary read failure')
+      return api.read(path, signal)
+    },
+  })
+  assert.equal(workbench.snapshot().indexPartial, true)
+  assert.deepEqual(reads.splice(0).sort(), ['a.ts', 'b.ts'])
+  fail = false
+  await workbench.refresh()
+  assert.deepEqual(reads.splice(0), ['b.ts'])
+  assert.equal(workbench.index.declarations('b.ts')[0].name, 'b')
+  assert.equal(workbench.snapshot().indexPartial, false)
+  await workbench.refresh()
+  assert.deepEqual(reads, [])
+})
+
 test('同项目另一视图在回收目录的撤销和重做后恢复目录树及文件名搜索', async t => {
   const { create } = await fixture(t, { 'folder/main.ts': 'original' }), first = await create(), second = await create()
   await second.list('folder'); second.files.activate(true)

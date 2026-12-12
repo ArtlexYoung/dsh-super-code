@@ -1163,6 +1163,40 @@ test('a journal output-token cutoff is visible as an error in the task sidebar a
   assert.equal(status().label, '待命')
 })
 
+test('共享任务只取当前主会话，切换项目时清除旧分工，长清单按需展开且不计入待办', () => {
+  const tasks = Array.from({ length: 600 }, (_, index) => ({
+    id: 'task-' + index, subject: 'Shared ' + index, status: 'pending', ready: true, ownerId: 'child',
+  }))
+  const anotherTeam = { enabled: true, tasks: [{ id: 'other', subject: 'Unrelated', status: 'in_progress' }] }
+  const byId = {
+    main: { id: 'main', projectionValues: { agentTeam: { enabled: true, tasks }, superCodeFeedback: {
+      todos: [{ content: 'My own task', status: 'completed' }], files: [],
+    } } },
+    child: { id: 'child', parentId: 'main', title: 'Reader', projectionValues: { agentTeam: anotherTeam } },
+    other: { id: 'other', projectionValues: { agentTeam: anotherTeam } },
+  }
+  const view = plugin.buildAgentView({ current: 'child', byId })
+  const model = plugin.taskFeedbackRows(view)
+  assert.equal(view.root, 'main')
+  assert.equal(model.tasks[0].total, 1)
+  assert.equal(model.tasks[0].done, 1)
+  const first = plugin.feedbackListItems(model, view.root, false)
+  const preview = first.filter(item => item.kind === 'shared')
+  assert.equal(preview.length, 3)
+  assert.equal(preview[0].shared.ownerName, 'Reader')
+  assert.equal(preview.some(item => item.shared.id === 'other'), false)
+  const more = first.find(item => item.label === 'feedback.moreShared')
+  const expanded = plugin.feedbackListItems(model, view.root, false, new Map([[more.key, more.version]]))
+  assert.equal(expanded.filter(item => item.kind === 'shared').length, 600)
+  const layout = plugin.feedbackListLayout(expanded)
+  assert.ok(Number.isFinite(layout.height))
+  const visible = plugin.feedbackListWindow(layout, layout.height / 2, 440)
+  assert.ok(visible.end - visible.start < 35)
+  const other = plugin.buildAgentView({ current: 'other', byId })
+  const switched = plugin.feedbackListItems(plugin.taskFeedbackRows(other), other.root, false)
+  assert.equal(switched.filter(item => item.kind === 'shared').map(item => item.shared.subject).join(''), 'Unrelated')
+})
+
 test('task feedback shows earlier requirements and their recorded steps separately from the live plan', () => {
   const facts = { request: 'Initial task', latestRequest: 'Latest task', goal: { kind: 'none' }, todos: [{ content: 'Current step', status: 'pending' }],
     history: [{ seq: 1, request: 'Initial task', todos: [{ content: 'Earlier step', status: 'in_progress' }], omittedTodos: 0 },

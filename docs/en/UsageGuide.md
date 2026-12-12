@@ -153,6 +153,7 @@ The Tasks panel opens with the current task and its status. The two-line heading
 
 - **Current progress** shows the agent’s public updates. After the turn ends, the panel keeps a summary of the closing reply. A stopped run or a successful tool call does not establish that the task is complete.
 - **Checklist** shows the steps and statuses the model recorded. A progress bar appears only when the full list is available. Public updates and tool activity remain visible even without a checklist.
+- **Shared tasks** shows each assignment, its owner, and its status. Active tasks and tasks ready to start appear first. Choose **More shared tasks** to see entries beyond the first three. Shared tasks can span turns and stay separate from the current checklist.
 - **Recent actions** shows up to six tool calls from the current turn, newest first. The status identifies running, successful, failed, and interrupted calls. Expand **Earlier request** to review past requests and steps separately from the current checklist.
 - **File operations in this conversation** lists successful changes confirmed by tool arguments or diffs, including nested calls. Changes made by terminal commands and external scripts may be missing. Open **Changed files** to see current uncommitted changes across the project.
 
@@ -162,7 +163,9 @@ Choose **View execution log** for earlier entries, tool arguments, and output. T
 
 ### Agent execution
 
-When only the main agent is present, this view shows its task, public progress, and tool activity. With team collaboration enabled, the main agent decides when to delegate. You can also specify a task to delegate in the conversation.
+When only the main agent is present, this view shows its task, public progress, and tool activity. It also shows whether agent teamwork is on when DSH provides that setting.
+
+With teamwork on, DSH gives the model collaboration guidance and shared task tools. The main agent decides when to delegate. You can give it a specific assignment, such as “Update the export logic and have a subagent independently review the test cases.” Turning teamwork off hides shared tasks. Existing subagents remain visible in the tree.
 
 Once a subagent appears, the tree shows each agent’s status, usage, and cache rate. Usage counts only calls made by that Agent; forked history is not charged again to the child or the tree total.
 

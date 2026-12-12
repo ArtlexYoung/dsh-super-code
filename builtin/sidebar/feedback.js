@@ -2,6 +2,7 @@ import { feedbackStatus } from './status.js'
 import { agentSessionState, buildAgentView, visibleAgentRows } from './agents.js'
 import React, { useRef, useState, useMemo, useLayoutEffect, useSyncExternalStore } from '../ui/react.js'
 import { sessionProgress } from '../ui/session-progress.js'
+import { sharedTasks } from './team.js'
 import { actionLabel, localeCode, text } from '../ui/locale.js'
 import { ActionButton, Glyph, IconRefreshOutline16 } from '../ui/controls.js'
 import { AgentCatalogWatch, WorkspaceSectionToggle } from './controls.js'
@@ -20,7 +21,7 @@ function taskFeedbackRows(view) {
     row.operations.add(file.operation); row.sources.push({ node, seq: file.seq, tool: file.tool })
     files.set(file.path, row)
   }
-  return { tasks, more, files: [...files.values()].sort((a, b) => a.path.localeCompare(b.path)).map(file => ({ ...file, ...feedbackFileLabel(file, prefixes) })),
+  return { tasks, more, shared: sharedTasks(view), files: [...files.values()].sort((a, b) => a.path.localeCompare(b.path)).map(file => ({ ...file, ...feedbackFileLabel(file, prefixes) })),
     partial: [...view.nodes.values()].some(node => !node.projectionValues?.superCodeFeedback || node.projectionValues.superCodeFeedback.omittedFiles) }
 }
 /** Presentation only: retain the full path while shortening workspace-owned labels. */
@@ -73,7 +74,7 @@ function FeedbackTools({ tools, t }) {
 function feedbackListItems(model, root, partial, expanded = new Map()) {
   const items = []
   const add = (kind, key, data = {}, row) => items.push({ kind, key: JSON.stringify(key), row, ...data,
-    signature: JSON.stringify([kind, data.content, data.todo, data.historical, data.tools, data.activity, data.label, data.count, data.expanded,
+    signature: JSON.stringify([kind, data.content, data.todo, data.shared, data.historical, data.tools, data.activity, data.label, data.count, data.expanded,
       data.file && [data.file.name, data.file.directory, [...data.file.operations]], kind === 'task' &&
       [row.title, row.owner, row.done, row.total, row.complete, row.taskStatus, row.facts?.phase, row.node.running]]) })
   for (const row of model.tasks) {
@@ -89,6 +90,14 @@ function feedbackListItems(model, root, partial, expanded = new Map()) {
     if (progress) add('progress', [row.id, 'progress'], { content: progress }, row)
     if (row.result) add('result', [row.id, 'result'], { content: row.result }, row)
     row.todos.forEach((todo, index) => add('step', [row.id, 'step', index], { todo }, row))
+    const board = row.id === root ? model.shared : undefined
+    if (board?.unavailable) add('note', [root, 'shared-error'], { label: 'feedback.sharedError' }, row)
+    if (board?.tasks.length) {
+      const show = shared => add('shared', [root, 'shared', shared.id], { shared }, row)
+      add('shared-heading', [root, 'shared-heading'], {}, row)
+      board.tasks.slice(0, 3).forEach(show)
+      if (board.tasks.length > 3 && disclosure('shared-more', 'feedback.moreShared', true)) board.tasks.slice(3).forEach(show)
+    }
     const recent = row.activities.slice(-6).reverse()
     if (recent.length) add('activity-heading', [row.id, 'activity-heading'], {}, row)
     for (const [index, activity] of recent.entries()) {
@@ -96,7 +105,7 @@ function feedbackListItems(model, root, partial, expanded = new Map()) {
     }
     const tools = feedbackToolSummary(row.activities)
     if (tools.length) add('tools', [row.id, 'tools'], { tools }, row)
-    if (!row.total && !tools.length && !progress && !row.result) add('note', [row.id, 'empty'], { label: facts ? 'feedback.noSteps' : 'feedback.loading' }, row)
+    if (!row.total && !tools.length && !progress && !row.result && !board?.tasks.length && !board?.unavailable) add('note', [row.id, 'empty'], { label: facts ? 'feedback.noSteps' : 'feedback.loading' }, row)
     if (facts?.omittedActivities) add('note', [row.id, 'recent'], { label: 'feedback.recentOnly' }, row)
     if (row.goal && row.goal !== row.title && row.goal !== row.requirement) add('text', [row.id, 'goal'], { content: row.goal }, row)
     if (row.requirement && disclosure('latest', 'feedback.latest', row.progress?.seq ?? row.requirement)) {
@@ -123,7 +132,7 @@ function feedbackListItems(model, root, partial, expanded = new Map()) {
 /** Prefix heights allow binary-search windows without mounting offscreen rows. */
 function feedbackListLayout(items, heights = new Map()) {
   const estimates = { task: 70, disclosure: 28, text: 48, request: 70, result: 56, step: 28, progress: 56, 'activity-heading': 24, activity: 28,
-    tools: 32, open: 34, files: 40, file: 30, note: 26 }
+    'shared-heading': 24, shared: 46, tools: 32, open: 34, files: 40, file: 30, note: 26 }
   const offsets = [0], byKey = new Map()
   items.forEach((item, index) => {
     const measured = heights.get(item.key)
@@ -178,6 +187,15 @@ function FeedbackRowContent({ item, root, openDetail, toggle, t }) {
     React.createElement('span', null, item.todo.content))
   if (item.kind === 'progress') return React.createElement('p', { className: 'dsh-super-code-feedback-text' },
     React.createElement('small', null, text(t, 'feedback.currentProgress')), item.content)
+  if (item.kind === 'shared-heading') return React.createElement('h4', { className: 'dsh-super-code-feedback-activity-heading' }, text(t, 'feedback.shared'))
+  if (item.kind === 'shared') {
+    const task = item.shared
+    const owner = task.ownerId === root ? text(t, 'main.agent') : task.ownerName || task.ownerId || text(t, 'feedback.unassigned')
+    const label = text(t, task.blocked ? 'feedback.blocked' : 'feedback.todo.' + task.status)
+    return React.createElement('div', { className: 'dsh-super-code-feedback-step dsh-super-code-shared', 'data-step-state': task.status },
+      React.createElement(FeedbackMark, { tone: { completed: 'success', pending: 'pending', in_progress: 'active' }[task.status], label }),
+      React.createElement('span', null, task.subject || task.id, React.createElement('small', null, owner, ' · ', label)))
+  }
   if (item.kind === 'activity-heading') return React.createElement('h4', { className: 'dsh-super-code-feedback-activity-heading' }, text(t, 'feedback.recentActions'))
   if (item.kind === 'activity') {
     const { status, tool, description } = item.activity

@@ -1,5 +1,6 @@
 import { agentExecutionStatus } from './status.js'
 import { SingleAgent } from './single-agent.js'
+import { TeamMode } from './team.js'
 import { agentDetailTarget } from './address.js'
 import { localeCode, text, zh } from '../ui/locale.js'
 import React, { useState, useRef, useMemo, useLayoutEffect, useEffect } from '../ui/react.js'
@@ -520,6 +521,7 @@ function AgentTreeBody({ state, view, saved, openDetail, refresh, watchCatalog, 
           : React.createElement(React.Fragment, null,
             React.createElement('div', { className: 'dsh-super-code-title-line' }, React.createElement(Glyph, { type: 'branch' }), React.createElement('strong', null, text(t, 'tree.title'))),
             React.createElement('span', { className: 'dsh-super-code-tree-count', title: text(t, 'tree.count', { shown: rows.length, total: view.nodes.size, running }) }, text(t, 'tree.countCompact', { shown: rows.length, total: view.nodes.size, running })))),
+      React.createElement(TeamMode, { node: view.nodes.get(view.root), t }),
       React.createElement('div', { className: 'dsh-super-code-tree-toolbar' },
         view.nodes.size > 1 && React.createElement(ActionButton, { type: 'button', ref: findButton, className: 'dsh-super-code-icon-button', title: text(t, 'tree.find'), 'aria-label': text(t, 'tree.find'), 'aria-expanded': finding, onClick: () => { setFinding(!finding); setHistoryOpen(false) } }, React.createElement(Glyph, { type: 'search' })),
         React.createElement(ActionButton, { type: 'button', className: 'dsh-super-code-icon-button', disabled: busy || !view.root, 'aria-busy': busy, 'data-action-refresh': '', onClick: reload, title: text(t, 'tree.refresh'), 'aria-label': text(t, 'tree.refresh') }, React.createElement(IconRefreshOutline16)),

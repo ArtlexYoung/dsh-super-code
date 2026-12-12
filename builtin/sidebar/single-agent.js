@@ -4,6 +4,7 @@ import { sessionProgress } from '../ui/session-progress.js'
 import { ActionButton, Glyph, IconRefreshOutline16 } from '../ui/controls.js'
 import { WorkspaceSectionToggle } from './controls.js'
 import { feedbackStatus } from './status.js'
+import { TeamMode } from './team.js'
 
 /** Only a loaded, empty child catalog establishes that the main agent is working alone. */
 export function SingleAgent({ node, openDetail, refresh, onToggle, t }) {
@@ -43,5 +44,7 @@ export function SingleAgent({ node, openDetail, refresh, onToggle, t }) {
       React.createElement(ActionButton, { type: 'button', className: 'dsh-super-code-feedback-open', disabled: node.unavailable, onClick: open },
         text(t, 'feedback.open'), React.createElement(Glyph, { type: 'arrow' })),
       error && React.createElement('p', { className: 'dsh-super-code-tree-error', role: 'alert' }, text(t, error)),
-      React.createElement('p', { className: 'dsh-super-code-single-hint' }, text(t, 'tree.singleHint'))))
+      React.createElement('p', { className: 'dsh-super-code-single-hint' },
+        React.createElement(TeamMode, { node, t }),
+        text(t, node.projectionValues?.agentTeam?.enabled === true ? 'tree.teamHint' : 'tree.singleHint'))))
 }

@@ -191,6 +191,9 @@ if (!feedbackConnected) delete catalog.byId.demo.projectionValues.superCodeFeedb
 const [actionStatus, setActionStatus] = useState('running');
 const [children, setChildren] = useState(null);
 window.setAgentCatalog = setChildren;
+const [team, setTeam] = useState(null);
+window.setTeam = setTeam;
+if (team) catalog.byId.demo.projectionValues.agentTeam = team;
 if (children) catalog.subagentsByParent = {demo: children};
 const [memoryTurn, setMemoryTurn] = useState(10);
 window.setMemoryTurn = setMemoryTurn;
@@ -775,6 +778,58 @@ try {
       assert.equal(await single.count(), 0);
       await page.evaluate(() => window.setAgentCatalog({ state:'ready', entries:[] }));
       await single.waitFor();
+    } finally { await page.close(); }
+  });
+  await test('团队开关与实际委派分开显示，共享任务保留分工、依赖和原有待办', async () => {
+    const page = await browser.newPage({ viewport:{width:1180,height:900}, reducedMotion:'reduce' });
+    page.setDefaultTimeout(2500);
+    try {
+      await page.goto('http://127.0.0.1:' + server.address().port + '/?taskProgress');
+      const sidebar = page.locator('main>aside');
+      const tasks = sidebar.locator('[data-workspace-section=tasks]'), agents = sidebar.locator('[data-workspace-section=tree]');
+      const board = [
+        { id:'archive', subject:'检查旧版本', status:'completed', ownerId:'demo', ready:true },
+        { id:'blocked', subject:'核对导出结果', status:'pending', blockedBy:['build'], ready:false },
+        { id:'build', subject:'实现导出', status:'in_progress', ownerId:'demo', ready:true },
+        { id:'tests', subject:'编写单元测试', status:'pending', ownerId:'worker', ownerName:'质量检查', ready:true },
+        { id:'docs', subject:'整理操作文档', status:'pending', ready:true },
+      ];
+      await page.evaluate(tasks => window.setTeam({ enabled:true, tasks }), board);
+      await agents.click();
+      await sidebar.getByText('团队协作已开启', {exact:true}).waitFor();
+      await sidebar.getByText(/还没有子 Agent/).waitFor();
+      assert.equal(await sidebar.locator('[role=treeitem]').count(), 0);
+      await capture(page, '协作执行-已开启未委派', sidebar);
+      await tasks.click();
+      await sidebar.getByRole('heading', { name:'共享任务' }).waitFor();
+      const items = sidebar.locator('[data-feedback-kind=shared]');
+      assert.equal(await items.count(), 3);
+      assert.match(await items.first().innerText(), /实现导出.*主 Agent.*进行中/s);
+      assert.match(await items.nth(1).innerText(), /编写单元测试.*质量检查/s);
+      assert.equal(await sidebar.locator('progress').count(), 0);
+      assert.equal(await sidebar.locator('[data-feedback-kind=activity]').count(), 2);
+      const more = sidebar.getByRole('button', { name:'其余共享任务' });
+      await more.press('Enter');
+      await items.filter({ hasText:'核对导出结果' }).getByText(/等待前置任务/).waitFor();
+      assert.equal(await items.count(), 5);
+      await capture(page, '任务-共享任务与最近操作', sidebar);
+      await page.evaluate(() => window.setAgentCatalog({ state:'ready', entries:[{id:'worker',label:'质量检查',activity:'running',mode:'continuable'}] }));
+      await agents.click();
+      await sidebar.locator('[data-agent-id=worker]').waitFor();
+      await sidebar.getByText('团队协作已开启', {exact:true}).waitFor();
+      await page.evaluate(tasks => window.setTeam({enabled:false,tasks}), board);
+      await sidebar.getByText('团队协作未开启', {exact:true}).waitFor();
+      await sidebar.locator('[data-agent-id=worker]').waitFor();
+      await tasks.click();
+      assert.equal(await items.count(), 0);
+      await page.evaluate(tasks => window.setTeam({ enabled:true, tasks, failure:'private error' }), board);
+      await sidebar.getByText(/暂时无法读取共享任务/).waitFor();
+      assert.doesNotMatch(await sidebar.innerText(), /private error|核对导出结果/);
+      await page.evaluate(tasks => { window.test.locale('en'); window.test.theme(true); window.setTeam({enabled:true,tasks}); }, board);
+      await sidebar.getByRole('heading', { name:'Shared tasks' }).waitFor();
+      await items.filter({hasText:'编写单元测试'}).getByText(/Pending/).waitFor();
+      assert.ok(await sidebar.evaluate(element=>element.scrollWidth<=element.clientWidth+1));
+      await capture(page, '任务-共享任务-en', sidebar);
     } finally { await page.close(); }
   });
   await test('记忆页只展示所选会话本轮的记录，跨范围打开原条目并返回，切换回合清除旧记录', async () => {

@@ -95,9 +95,10 @@ function normalizeDetail(entry) {
       labelKey: 'detail.toolCall', text: value }
   }
   if (event.type === 'tool/ptc-dispatch' && typeof data.name === 'string' && data.name) {
-    return { ...base, kind: data.isError ? 'error' : 'tool', format: 'code', collapsed: true,
+    const cancelled = data.isError && isToolCancellation(data.error?.code)
+    return { ...base, kind: data.isError && !cancelled ? 'error' : 'tool', format: 'code', collapsed: true,
       callId: data.subCallId, parentCallId: data.parentCallId, toolName: data.name,
-      labelKey: data.isError ? 'detail.toolError' : 'detail.toolResult',
+      labelKey: cancelled ? 'feedback.activity.interrupted' : data.isError ? 'detail.toolError' : 'detail.toolResult',
       content: data.content || [] }
   }
   if (event.type === 'tool/result') {

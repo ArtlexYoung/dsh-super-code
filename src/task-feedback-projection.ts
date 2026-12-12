@@ -10,11 +10,11 @@ const LIMIT = { activities: 80, files: 160, pending: 64, todos: 200, history: 20
 const phaseSchema = z.enum(['idle', 'running', 'waiting', 'error', 'interrupted'])
 const fileSchema = z.object({ path: z.string(), operation: z.enum(['write', 'edit', 'create', 'patch']),
   seq: z.number(), tool: z.string(), callId: z.string() }).strict()
-const activitySchema = z.object({ callId: z.string(), tool: z.string(), description: z.string(), described: z.literal(true).optional(), seq: z.number(),
+const activitySchema = z.object({ turn: z.number().optional(), step: z.number().optional(), callId: z.string(), tool: z.string(), description: z.string(), described: z.literal(true).optional(), seq: z.number(),
   status: z.enum(['running', 'succeeded', 'failed', 'interrupted', 'nonzero', 'returned']), exitCode: z.int().optional(), parent: z.string() }).strict()
   .refine(row => row.status === 'nonzero' ? row.exitCode !== undefined && row.exitCode !== 0
     : row.exitCode === undefined || row.status === 'succeeded' && row.exitCode === 0)
-const pendingSchema = z.object({ callId: z.string(), tool: z.string(), turn: z.number(), step: z.number(), seq: z.number(),
+const pendingSchema = z.object({ parent: z.string().optional(), callId: z.string(), tool: z.string(), turn: z.number(), step: z.number(), seq: z.number(),
   files: z.array(fileSchema.omit({ seq: true, tool: true, callId: true })),
 }).strict()
 const todoSchema = z.object({ content: z.string(), status: z.enum(['pending', 'in_progress', 'completed']) })
@@ -34,7 +34,7 @@ const stateSchema = viewSchema.extend({ inherited: z.number(), cursor: z.number(
   finalReply: z.string().optional(), requestSeq: z.number(), lastTodos: z.array(todoSchema).max(LIMIT.todos), lastOmittedTodos: z.number(),
 }).strict()
 interface FileFact { path: string; operation: 'write' | 'edit' | 'create' | 'patch'; seq: number; tool: string; callId: string }
-interface Activity { callId: string; tool: string; description: string; described?: true; seq: number;
+interface Activity { turn?: number; step?: number; callId: string; tool: string; description: string; described?: true; seq: number;
   status: 'running' | ToolOutcome['status']; exitCode?: number; parent: string }
 interface TaskProgress { turn: number; seq: number; startedAt: number; updatedAt: number; message: { seq: number; text: string } | null }
 export interface TaskFeedbackView {
@@ -51,7 +51,7 @@ export interface TaskFeedbackState extends TaskFeedbackView {
   inherited: number; cursor: number; cwd: string; approvals: string[]
   finalReply?: string
   requestSeq: number; lastTodos: TaskFeedbackView['todos']; lastOmittedTodos: number
-  pending: { callId: string; tool: string; turn: number; step: number; seq: number; files: { path: string; operation: FileFact['operation'] }[] }[]
+  pending: { parent?: string; callId: string; tool: string; turn: number; step: number; seq: number; files: { path: string; operation: FileFact['operation'] }[] }[]
 }
 
 declare module '@deepseek-ai/dsh-session-projection/types' {
@@ -120,14 +120,16 @@ function activityLabel(name: string, args: Record<string, unknown>): Pick<Activi
 function begin(state: TaskFeedbackState, data: Record<string, any>, seq: number, nested: boolean): TaskFeedbackState {
   const callId = text(nested ? data.subCallId : data.callId, 512), name = text(data.name, 120)
   const turn = data.turn ?? -1, step = data.step ?? -1
-  if (!callId || !name || state.pending.some(row => row.callId === callId && row.turn === turn && row.step === step)) return state
-  const parent = nested ? text(data.parentCallId, 512) : ''
+  const parent = nested ? text(data.parentCallId, 512) : undefined
+  if (!callId || !name || state.pending.some(row => row.callId === callId && row.parent === parent
+    && (nested || row.turn === turn && row.step === step))) return state
   // A nested start may have aged out of the smaller pending-file window.
-  if (nested && state.activities.some(row => row.status === 'running' && row.callId === callId && row.parent === parent)) return state
+  if (nested && state.activities.some(row => row.status === 'running' && row.turn === undefined
+    && row.callId === callId && row.parent === parent)) return state
   const args = parse(data.arguments)
-  const activity: Activity = { callId, tool: name, ...activityLabel(name, args), seq, status: 'running', parent }
+  const activity: Activity = { callId, tool: name, ...activityLabel(name, args), seq, status: 'running', parent: parent ?? '', ...(nested ? {} : { turn, step }) }
   return { ...state, activities: [...state.activities, activity],
-    pending: [...state.pending, { callId, tool: name, turn, step, seq,
+    pending: [...state.pending, { callId, tool: name, turn, step, seq, ...(nested ? { parent } : {}),
       files: fileCandidates(name, args, state.cwd) }] }
 }
 /** Apply both limits after a complete event, including legacy PTC results without a start. */
@@ -135,9 +137,17 @@ function limitCalls(state: TaskFeedbackState): TaskFeedbackState {
   if (state.pending.length > LIMIT.pending) state = { ...state, pending: state.pending.slice(-LIMIT.pending) }
   if (state.activities.length <= LIMIT.activities) return state
   const activities = [...state.activities]
-  const settled = activities.findIndex(row => row.status !== 'running')
-  activities.splice(Math.max(0, settled), 1)
-  return { ...state, activities, omittedActivities: state.omittedActivities + 1 }
+  const start = state.progress?.seq
+  // Keep the same three exceptional outcomes that the sidebar puts first.
+  const issues = new Map<Activity['status'], Activity>()
+  if (start !== undefined) for (const row of activities) {
+    if (row.seq >= start && ['failed', 'nonzero', 'interrupted'].includes(row.status)) issues.set(row.status, row)
+  }
+  let index = activities.findIndex(row => row.status !== 'running' && issues.get(row.status) !== row)
+  if (index < 0) index = activities.findIndex(row => row.status !== 'running')
+  const [removed] = activities.splice(Math.max(0, index), 1)
+  const omitted = start === undefined || removed!.seq >= start
+  return { ...state, activities, omittedActivities: state.omittedActivities + Number(omitted) }
 }
 /** New tools can expose applied diffs through the existing presentation metadata. */
 function metadataFiles(meta: unknown, cwd: string, nativeHunks: boolean): TaskFeedbackState['pending'][number]['files'] {
@@ -162,13 +172,15 @@ function completedFiles(call: TaskFeedbackState['pending'][number], meta: unknow
   if (Array.isArray(data.diffs) && !data.diffs.length && (call.tool === 'edit' || call.tool === 'write' && data.operation === 'update')) return []
   return call.files
 }
-function finish(state: TaskFeedbackState, seq: number, result: ToolCompletion): TaskFeedbackState {
-  const { callId, turn = -1, step = -1, meta } = result
-  const call = state.pending.find(row => row.callId === callId && (turn < 0 || row.turn === turn && row.step === step))
-  // A display row may outlive the pending-file window. Retain its completion
-  // status, but never override a pending instance from a different step.
-  const activity = call ? undefined : state.pending.some(row => row.callId === callId) ? undefined
-    : [...state.activities].reverse().find(row => row.callId === callId && row.status === 'running')
+function finish(state: TaskFeedbackState, seq: number, result: ToolCompletion, parent?: string): TaskFeedbackState {
+  const { callId, turn, step, meta } = result
+  // Native and nested tools can share the same model-supplied ID. An absent
+  // parent denotes a native call, even for older journals without turn data.
+  const matches = (row: { turn?: number; step?: number }) =>
+    (turn === undefined || row.turn === turn) && (step === undefined || row.step === step)
+  const call = state.pending.find(row => row.callId === callId && row.parent === parent && matches(row))
+  const activity = call ? undefined : state.activities.find(row => row.callId === callId && row.status === 'running'
+    && (parent === undefined ? row.turn !== undefined && matches(row) : row.turn === undefined && row.parent === parent))
   const started = call ?? activity
   if (!started) return state
   const outcome = toolOutcome(started.tool, result)
@@ -262,7 +274,7 @@ export function foldTaskFeedback(state: TaskFeedbackState, event: SessionEvent):
       lastTodos: todos, lastOmittedTodos: data.todos.length - todos.length }
   }
   if (type === 'turn/start') {
-    next = { ...next, progress: { turn: data.turn, seq: event.seq, startedAt: event.time, updatedAt: event.time, message: null }, phase: 'running', todos: [], omittedTodos: 0, approvals: [],
+    next = { ...next, progress: { turn: data.turn, seq: event.seq, startedAt: event.time, updatedAt: event.time, message: null }, phase: 'running', todos: [], omittedTodos: 0, omittedActivities: 0, approvals: [],
       pending: [], activities: state.activities.map(row => row.status === 'running' ? { ...row, status: 'interrupted' } : row) }
     delete next.result
     delete next.finalReply
@@ -289,7 +301,7 @@ export function foldTaskFeedback(state: TaskFeedbackState, event: SessionEvent):
   if (type === 'tool/ptc-dispatch' && typeof data.subCallId === 'string' && typeof data.isError === 'boolean') {
     const last = Array.isArray(data.content) ? data.content.at(-1) : undefined
     next = limitCalls(finish(begin(next, data, event.seq, true), event.seq, { callId: data.subCallId, isError: data.isError,
-      meta: object(data.meta), output: last?.type === 'text' ? last.text : undefined }))
+      errorCode: data.error?.code, meta: object(data.meta), output: last?.type === 'text' ? last.text : undefined }, text(data.parentCallId, 512)))
     if (next !== state) delete next.finalReply
   }
   if (type === 'assistant/message') next = assistantReply(next, event)
@@ -301,8 +313,8 @@ export function foldTaskFeedback(state: TaskFeedbackState, event: SessionEvent):
 export const taskFeedbackProjection: ProjectionDefinition<'superCodeFeedback', TaskFeedbackState> & {
   wire: NonNullable<ProjectionDefinition<'superCodeFeedback', TaskFeedbackState>['wire']>
 } = {
-  // Older checkpoints dropped shell outcomes, fenced replies and still-running activities.
-  key: 'superCodeFeedback', stateVersion: 13, stateSchema,
+  // Rebuild call identities and per-turn omissions from the original events.
+  key: 'superCodeFeedback', stateVersion: 14, stateSchema,
   init: (header, inherited) => ({ progress: null, request: '', latestRequest: '', goal: { kind: 'none' }, phase: 'idle', todos: [], activities: [], files: [],
     omittedActivities: 0, omittedFiles: 0, omittedTodos: 0, pending: [], approvals: [], history: [], omittedRequests: 0,
     requestSeq: -1, lastTodos: [], lastOmittedTodos: 0, inherited, cursor: -1, cwd: header.cwd ?? '' }),

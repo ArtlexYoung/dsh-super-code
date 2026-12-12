@@ -10,7 +10,7 @@ function StageRecord({ mission, update, save, openFile, t }) {
   const canComplete = hasEvidence && mission.dependencies.every(item => item.completed);
   const canSave = record.status === 'blocked' ? Boolean(record.blocker.trim()) : record.status !== 'completed' || canComplete;
   return <section className="sc-flow-record" aria-label={t('record')}>
-    <div className="sc-flow-record-heading"><h3>{t('record')}</h3><span>{t(mission.unsaved ? 'unsaved' : record.legacy ? 'legacyRecord' : 'manualRecord')}</span></div>
+    <div className="sc-flow-record-heading"><h3>{t('record')}</h3><span>{t(mission.restored ? 'restored' : mission.unsaved ? 'unsaved' : record.legacy ? 'legacyRecord' : 'manualRecord')}</span></div>
     {record.needsReview && <p className="sc-flow-note" role="status">{t('reviewHint')}</p>}
     {mission.reload && <div role="alert"><p>{t('editConflict')}</p><button type="button" onClick={mission.reload}>{t('loadLatest')}</button></div>}
     <label>{t('result')}<textarea ref={field} aria-label={t('result')} value={record.result} maxLength={4000} rows={5} placeholder={t('resultHint')} onChange={event => update({ ...record, result: event.target.value })} /></label>

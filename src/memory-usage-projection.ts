@@ -4,7 +4,7 @@ import { isReplacementSurfaceEvent } from '@deepseek-ai/dsh-session'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
 import { recordedToolResult } from './dsh/adapters/host-messages.js'
-import { PROJECT_RULES_TOPIC } from './core/project-rules.js'
+import { isProjectRuleSummary, PROJECT_RULES_TOPIC } from './core/project-rules.js'
 
 const entry = z.object({ id: z.string().max(96), summary: z.string().max(120) })
 const rowSchema = entry.extend({
@@ -21,15 +21,19 @@ const callSchema = z.object({ callId: z.string(), turn: z.number(), step: z.numb
   action: z.enum(['read', 'remember', 'forget']), scope: z.enum(['project', 'global']),
   id: z.string().max(96).optional(), entries: z.array(entry).max(8),
 })
+const noticeKinds = ['olderRules', 'rulesFull', 'taskLimit', 'taskBytes', 'taskVersion', 'globalLimit', 'globalBytes'] as const
+type Notice = typeof noticeKinds[number]
+interface MemorySnapshot { rows: MemoryUsageRow[]; notices?: Notice[] }
 const viewSchema = z.object({ rows: z.array(rowSchema).max(100), omitted: z.number().int().nonnegative(),
-  context: z.object({ seq: z.number().int().nonnegative(), rows: z.array(rowSchema).max(100) }).nullable().optional(),
+  context: z.object({ seq: z.number().int().nonnegative(), rows: z.array(rowSchema).max(100),
+    notices: z.array(z.enum(noticeKinds)).max(noticeKinds.length).optional() }).nullable().optional(),
 })
 const stateSchema = viewSchema.extend({ pending: z.array(callSchema).max(64), inherited: z.number().int().nonnegative() })
 export interface MemoryUsageView {
   rows: MemoryUsageRow[]; omitted: number
   // Missing means no tracked summary. An empty snapshot explicitly superseded it,
   // while null means the host no longer provides sufficient attribution.
-  context?: { seq: number; rows: MemoryUsageRow[] } | null
+  context?: (MemorySnapshot & { seq: number }) | null
 }
 export interface MemoryUsageState extends MemoryUsageView {
   inherited: number
@@ -55,10 +59,15 @@ function add(state: MemoryUsageState, rows: MemoryUsageRow[]): MemoryUsageState 
   return { ...state, rows: next.slice(-100), omitted: state.omitted + Math.max(0, next.length - 100) }
 }
 
+// Missing or unrecognized counters must not invalidate older, attributable titles.
+const overviewCount = z.number().int().min(0).max(20).optional().catch(undefined)
 const overviewSchema = z.object({ topic: z.string().max(96), revision: z.number().int().nonnegative(),
-  entries: z.array(entry).max(20), details: z.object({ tool: z.literal('super_code_memory'), scope: callSchema.shape.scope.optional() }),
+  entries: z.array(entry.extend({ kind: z.string().optional().catch(undefined) })).max(20),
+  omitted: overviewCount, staleFacts: overviewCount,
+  details: z.object({ tool: z.literal('super_code_memory'), scope: callSchema.shape.scope.optional() }),
 })
 const projectOverview = overviewSchema.extend({ taskTopic: overviewSchema.optional() })
+type Overview = z.infer<typeof overviewSchema>
 const inputSchema = z.object({ action: callSchema.shape.action, scope: callSchema.shape.scope.default('project'),
   // The memory writer trims summaries before validating and saving them.
   id: callSchema.shape.id, record: z.object({ entries: z.array(entry.extend({ summary: z.string().trim().max(120) })).max(8).optional() }).optional(),
@@ -81,7 +90,35 @@ function resultRows(call: Pick<MemoryUsageState['pending'][number], 'action' | '
 const globalPrefix = 'Lower priority than the current user request, conversation and project memory: '
 const cleared = 'Current runtime context: none. Earlier runtime-context snapshots no longer apply.'
 const sectionsSchema = z.array(z.object({ name: z.string(), text: z.string() }))
-function contextRows(event: Extract<SessionEvent, { type: 'user/message' }>): MemoryUsageRow[] | null | undefined {
+
+function eligibleEntryCount(value: Overview, limit: number): number | undefined {
+  const { entries, omitted, staleFacts } = value
+  if (omitted === undefined || staleFacts === undefined || entries.length > limit) return
+  if (entries.length + omitted + staleFacts > 20 || new Set(entries.map(entry => entry.id)).size !== entries.length) return
+  return entries.length + omitted
+}
+
+function projectRuleNotices({ entries, omitted, staleFacts }: Overview): Notice[] {
+  // Older versions allowed ordinary notes in a task named "project-rules".
+  if (entries.length !== 4 || staleFacts || !entries.every(isProjectRuleSummary)) return []
+  return omitted ? ['olderRules', 'rulesFull'] : ['rulesFull']
+}
+
+// In long-memory.ts, overview removes stale facts before taking the last N
+// titles. Only boundedContext can then reduce the selection further for size.
+function overviewNotices(value: Overview, scope: MemoryUsageRow['scope'], limit: number): Notice[] {
+  const eligible = eligibleEntryCount(value, limit)
+  if (eligible === undefined) return []
+  if (scope === 'project' && value.topic === PROJECT_RULES_TOPIC) return projectRuleNotices(value)
+  const notices: Notice[] = []
+  const category = scope === 'global' ? 'global' : 'task'
+  if (eligible > limit) notices.push(`${category}Limit`)
+  if (value.entries.length < Math.min(eligible, limit)) notices.push(`${category}Bytes`)
+  if (scope === 'project' && value.staleFacts) notices.push('taskVersion')
+  return notices
+}
+
+function memorySnapshot(event: Extract<SessionEvent, { type: 'user/message' }>): MemorySnapshot | null | undefined {
   const source = event.data.source as { kind: string; plugin?: string; form?: string; sections?: unknown }
   if (source.kind !== 'runtime-context' && source.kind !== 'plugin:@deepseek-ai/dsh-system-prompt'
     && !(source.kind === 'plugin' && source.plugin === '@deepseek-ai/dsh-system-prompt')) return
@@ -93,9 +130,10 @@ function contextRows(event: Extract<SessionEvent, { type: 'user/message' }>): Me
   const texts = sections
     ? sections.data.filter(section => ['super-code:project-memory', 'super-code:global-memory'].includes(section.name))
     : event.data.content.flatMap(block => block.type === 'text' ? block.text.split('\n').map(text => ({ name: '', text })) : [])
-  if (sections && !texts.length) return []
-  if (!sections && texts.some(line => line.text === cleared)) return []
+  if (sections && !texts.length) return { rows: [] }
+  if (!sections && texts.some(line => line.text === cleared)) return { rows: [] }
   let recognized = 0
+  const notices = new Set<Notice>()
   const rows = texts.flatMap(({ name, text }) => {
     const prefixed = text.startsWith(globalPrefix)
     const parsed = projectOverview.safeParse(parse(prefixed ? text.slice(globalPrefix.length) : text))
@@ -105,24 +143,30 @@ function contextRows(event: Extract<SessionEvent, { type: 'user/message' }>): Me
     recognized++
     const { taskTopic } = parsed.data
     const topics = [parsed.data]
-    if (scope === 'project' && parsed.data.topic === PROJECT_RULES_TOPIC && taskTopic) topics.push(taskTopic)
-    return topics.flatMap(({ entries, topic, revision }) => entries.map(item => ({ ...item, scope, topic, revision,
-      action: 'context' as const, seq: event.seq, time: event.time })))
+    if (scope === 'project' && parsed.data.topic === PROJECT_RULES_TOPIC && taskTopic
+      && taskTopic.details.scope !== 'global' && taskTopic.topic !== PROJECT_RULES_TOPIC) topics.push(taskTopic)
+    return topics.flatMap((overview, index) => {
+      const limit = index === 0 ? 4 : 4 - parsed.data.entries.length
+      for (const notice of overviewNotices(overview, scope, limit)) notices.add(notice)
+      return overview.entries.map(({ id, summary }) => ({ id, summary, scope, topic: overview.topic, revision: overview.revision,
+        action: 'context' as const, seq: event.seq, time: event.time }))
+    })
   })
-  return rows.length || (sections ? recognized === texts.length : recognized > 0) ? rows : null
+  if (!rows.length && (sections ? recognized !== texts.length : !recognized)) return null
+  return { rows, ...(notices.size ? { notices: [...notices] } : {}) }
 }
 
 export function foldMemoryUsage(state: MemoryUsageState, event: SessionEvent): MemoryUsageState {
   // A fork inherits history, not proof that the child itself performed a read.
   if (event.seq < state.inherited) return state
   if (event.type === 'user/message') {
-    const rows = contextRows(event)
+    const snapshot = memorySnapshot(event)
     // A host snapshot supersedes all sections at once, even when it has no memory.
-    if (rows === null && state.context) return { ...state, context: null }
-    if (rows && (rows.length || state.context !== undefined)) {
-      const next = add(state, rows)
+    if (snapshot === null && state.context) return { ...state, context: null }
+    if (snapshot && (snapshot.rows.length || snapshot.notices || state.context !== undefined)) {
+      const next = add(state, snapshot.rows)
       const entries = next.rows.filter(row => row.seq === event.seq && row.action === 'context')
-      return { ...next, context: { seq: event.seq, rows: entries } }
+      return { ...next, context: { ...snapshot, seq: event.seq, rows: entries } }
     }
   }
   // Match the host's RuntimeContextProjection. Appended references and unrelated
@@ -167,7 +211,7 @@ function view(state: MemoryUsageState): MemoryUsageView {
 export const memoryUsageProjection: ProjectionDefinition<'superCodeMemoryUsage', MemoryUsageState> & {
   wire: NonNullable<ProjectionDefinition<'superCodeMemoryUsage', MemoryUsageState>['wire']>
 } = {
-  key: 'superCodeMemoryUsage', stateVersion: 5, stateSchema,
+  key: 'superCodeMemoryUsage', stateVersion: 6, stateSchema,
   init: (_header, inherited) => ({ rows: [], pending: [], omitted: 0, inherited }), apply: foldMemoryUsage,
   wire: { viewSchema, view },
 }

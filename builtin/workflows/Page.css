@@ -60,3 +60,6 @@
 .sc-flow-live small{display:block;margin-top:4px;font:12px/1.6 var(--flow-font);color:var(--flow-muted)}
 .sc-flow-live>button{flex:none;white-space:nowrap}
 @container(max-width:550px){.sc-flow-live{align-items:flex-start;flex-wrap:wrap;gap:8px}.sc-flow-live-content{flex-basis:100%}.sc-flow-live>button{min-height:30px;padding:4px 10px}}
+.sc-flow-compare{min-width:0;padding:12px;margin:10px 0;border:1px solid var(--flow-line);border-left:3px solid var(--flow-accent);border-radius:8px;background:var(--flow-surface);font:400 13px/1.6 var(--flow-font);overflow-wrap:anywhere}
+.sc-flow-compare p{white-space:pre-wrap;max-height:12em;overflow:auto;margin:6px 0}
+.sc-flow-compare button{margin:4px 6px 0 0;white-space:normal}

@@ -1,3 +1,4 @@
+import { delegationTools } from '../../src/dsh/delegation-tools.ts'
 import React, { useEffect, useState } from '../ui/react.js'
 import { actionLabel, text } from '../ui/locale.js'
 import { replyPreview, sessionProgress } from '../ui/session-progress.js'
@@ -28,16 +29,30 @@ function useDelegation(node, visible, read, watch, revision) {
   return capability
 }
 
-/** Only a loaded, empty child catalog establishes that the main agent is working alone. */
+function latestAction(actions) {
+  return actions.findLast(item => item.status === 'running') || actions.at(-1)
+}
+
+// An older journal without a turn boundary cannot establish when a call occurred.
+function singleAgentActions({ activities, progress }) {
+  const action = latestAction(activities.filter(item => !delegationTools.includes(item.tool)))
+  if (!Number.isSafeInteger(progress?.seq) || progress.seq < 0) return { action }
+  const attempt = latestAction(activities.filter(item => delegationTools.includes(item.tool)
+    && Number.isSafeInteger(item.seq) && item.seq > progress.seq))
+  return { action, attempt }
+}
+
+/** The child catalog is loaded and empty. A tool result alone cannot confirm a child. */
 export function SingleAgent({ node, openDetail, refresh, onToggle, t, visible, readDelegation, watchDelegation }) {
   const [revision, setRevision] = useState(0)
-  const delegation = useDelegation(node, visible, readDelegation, watchDelegation, revision)
-  const hint = ['remote', 'disabled', 'unavailable', 'registered'].includes(delegation) ? 'tree.delegate.' + delegation : 'tree.teamHint'
   const [error, setError] = useState(''), [busy, setBusy] = useState(false)
   const current = sessionProgress(node.projectionValues || {})
+  const { action, attempt } = singleAgentActions(current)
+  const outcome = attempt?.status === 'succeeded' ? 'returned' : attempt?.status
+  const delegation = useDelegation(node, visible && !attempt, readDelegation, watchDelegation, revision)
+  const hint = ['remote', 'disabled', 'unavailable', 'registered'].includes(delegation) ? 'tree.delegate.' + delegation : 'tree.teamHint'
   const status = feedbackStatus({ ...current, node, id: node.id, root: node.id }, t)
   const step = current.todos.find(item => item.status === 'in_progress')
-  const action = current.activities.findLast(item => item.status === 'running') || current.activities.at(-1)
   const message = replyPreview(current.result) || (current.phase !== 'idle' && current.progress?.message?.text) || step?.content
   const reload = async () => {
     setBusy(true); setError('')
@@ -45,11 +60,13 @@ export function SingleAgent({ node, openDetail, refresh, onToggle, t, visible, r
     catch { setError('tree.loadError') }
     finally { setBusy(false); setRevision(value => value + 1) }
   }
-  const open = async () => {
+  const open = async seq => {
     setError('')
-    try { await openDetail(node) }
+    try { await openDetail(node, seq) }
     catch { setError('detail.noAccess') }
   }
+  const recordButton = (label, seq) => React.createElement(ActionButton, { type: 'button', className: 'dsh-super-code-feedback-open',
+    disabled: node.unavailable, onClick: () => open(seq) }, text(t, label), React.createElement(Glyph, { type: 'arrow' }))
   return React.createElement('section', { className: 'dsh-super-code-tree', 'data-super-agent-tree': true },
     React.createElement('header', { className: 'dsh-super-code-tree-header' },
       React.createElement('div', { className: 'dsh-super-code-tree-heading' },
@@ -66,10 +83,14 @@ export function SingleAgent({ node, openDetail, refresh, onToggle, t, visible, r
       action && React.createElement('p', { className: 'dsh-super-code-single-action', 'data-state': action.status },
         React.createElement('span', null, actionLabel(t, action.tool), action.description && ' · ' + action.description),
         React.createElement('small', null, text(t, 'feedback.activity.' + action.status, { code: action.exitCode }))),
-      React.createElement(ActionButton, { type: 'button', className: 'dsh-super-code-feedback-open', disabled: node.unavailable, onClick: open },
-        text(t, 'feedback.open'), React.createElement(Glyph, { type: 'arrow' })),
-      error && React.createElement('p', { className: 'dsh-super-code-tree-error', role: 'alert' }, text(t, error)),
-      React.createElement('p', { className: 'dsh-super-code-single-hint' },
+      recordButton('feedback.open'),
+      React.createElement('p', { className: 'dsh-super-code-single-hint', 'data-delegation-state': outcome },
         React.createElement(TeamMode, { node, t }),
-        text(t, node.projectionValues?.agentTeam?.enabled === true ? hint : 'tree.singleHint'))))
+        attempt ? React.createElement(React.Fragment, null,
+          attempt.description && React.createElement('strong', null, attempt.description),
+          React.createElement('span', { className: 'dsh-super-code-feedback-status', role: 'status',
+            'data-tone': outcome === 'failed' ? 'error' : outcome === 'running' ? 'active' : 'idle' }, text(t, 'tree.delegate.' + outcome)),
+          recordButton('tree.delegate.open', attempt.seq))
+          : text(t, node.projectionValues?.agentTeam?.enabled === true ? hint : 'tree.singleHint')),
+      error && React.createElement('p', { className: 'dsh-super-code-tree-error', role: 'alert' }, text(t, error))))
 }

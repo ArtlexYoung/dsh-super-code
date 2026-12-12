@@ -1,10 +1,11 @@
 import { z } from 'zod'
+import { delegationTools } from './delegation-tools.js'
+
+export { delegationTools }
 
 export const maximumToolProfiles: number = 30
 export const maximumToolProfileNameLength: number = 60
 export const maximumToolConfigurationBytes: number = 128 * 1024
-
-export const delegationTools: readonly string[] = ['subagent', 'subagent_fork']
 
 /** 标识与插件依赖只在这里维护，界面使用服务端返回的目录。 */
 export const toolGroups: readonly { id: string; tools: readonly string[]; module?: string; config?: object }[] = [

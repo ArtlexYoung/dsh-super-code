@@ -8,7 +8,12 @@ export function projectRuleId(id: string): string {
   return manualRulePrefix + id
 }
 
-export function isProjectRule(entry: { id: string; kind: string; source: { kind: string } }): boolean {
-  return entry.kind === 'constraint' && entry.source.kind === 'manual'
+/** Context summaries omit the source. Only the writer can verify the manual origin. */
+export function isProjectRuleSummary(entry: { id: string; kind?: string }): boolean {
+  return entry.kind === 'constraint'
     && entry.id.startsWith(manualRulePrefix) && editorId.test(entry.id.slice(manualRulePrefix.length))
+}
+
+export function isProjectRule(entry: { id: string; kind: string; source: { kind: string } }): boolean {
+  return isProjectRuleSummary(entry) && entry.source.kind === 'manual'
 }

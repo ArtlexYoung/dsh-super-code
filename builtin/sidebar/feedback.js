@@ -183,6 +183,8 @@ function feedbackListItems(model, root, partial, expanded = new Map()) {
     if (progress) add('progress', [row.id, 'progress'], { content: progress }, row)
     if (row.result) replyRows(row, add, expanded)
     const board = row.id === root ? model.shared : undefined
+    const next = !row.total && !board?.tasks.length && row.next && ![row.title, row.goal, row.requirement, progress, row.result].includes(row.next)
+    if (next) add('text', [row.id, 'next'], { label: 'feedback.next', content: replyPreview(row.next) }, row)
     const prioritize = row.todos.length > 5 || board?.tasks.length
     if (prioritize) actionRows(row, add, disclosure)
     if (row.todos.length <= 5) checklistRows(row, add, disclosure)
@@ -196,7 +198,7 @@ function feedbackListItems(model, root, partial, expanded = new Map()) {
     if (!prioritize) actionRows(row, add, disclosure)
     const tools = feedbackToolSummary(row.activities)
     if (tools.length) add('tools', [row.id, 'tools'], { tools }, row)
-    if (!row.total && !tools.length && !progress && !row.result && !board?.tasks.length && !board?.unavailable) add('note', [row.id, 'empty'], { label: facts ? 'feedback.noSteps' : 'feedback.loading' }, row)
+    if (!row.total && !tools.length && !next && !progress && !row.result && !board?.tasks.length && !board?.unavailable) add('note', [row.id, 'empty'], { label: facts ? 'feedback.noSteps' : 'feedback.loading' }, row)
     if (facts?.omittedActivities) add('note', [row.id, 'recent'], { label: 'feedback.recentOnly' }, row)
     if (row.goal && row.goal !== row.title && row.goal !== row.requirement) add('text', [row.id, 'goal'], { content: row.goal }, row)
     if (row.requirement && disclosure('latest', 'feedback.latest', row.progress?.seq ?? row.requirement)) {
@@ -308,7 +310,7 @@ function FeedbackRowContent({ item, root, openDetail, toggle, t }) {
     React.createElement('small', null, text(t, 'feedback.result')), item.content)
   if (item.kind === 'note') return React.createElement('p', { className: 'dsh-super-code-feedback-muted' }, text(t, item.label))
   return React.createElement('p', { className: 'dsh-super-code-feedback-text' },
-    item.kind === 'text' && React.createElement('small', null, text(t, 'feedback.goal')),
+    item.kind === 'text' && React.createElement('small', null, text(t, item.label || 'feedback.goal')),
     item.historical && React.createElement('small', null, text(t, 'feedback.previous')), item.content)
 }
 

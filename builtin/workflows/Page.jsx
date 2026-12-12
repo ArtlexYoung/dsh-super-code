@@ -1,6 +1,8 @@
 import React, { useLayoutEffect, useRef } from 'react';
 import { useSlidingSelection } from '../ui/motion.js';
 import { Icon } from '../workbench/components/Icon.jsx';
+import { isRestoredDraft } from './drafts.js';
+import { editWorkflowFields, workflowConflictField } from './model.js';
 import { localized } from './recipes.js';
 
 export function WorkflowHeader({ definition, title, conversationAction, openLibrary, refresh, loading, t }) {
@@ -33,23 +35,38 @@ export function WorkflowRoutes({ routes, selected, select, t }) {
   return <nav ref={navigation} className="sc-flow-routes sc-sliding-selection" aria-label={t('routes')}>{routes.map(route => <button type="button" key={route.id} aria-current={selected === route.id ? 'page' : undefined} onClick={() => select(route)}>{localized(route.title, t('language'))}</button>)}</nav>;
 }
 
-export function WorkflowGoal({ value, fallback, update, save, t }) {
+export function EditConflict({ edit, latest, change, t }) {
+  const field = workflowConflictField(edit, latest);
+  if (!field) return null;
+  const saved = latest[field];
+  const keep = () => change({ base: { ...edit.base, [field]: saved }, values: edit.values });
+  const reload = () => change(editWorkflowFields(edit, latest, { [field]: saved }));
+  return <div className="sc-flow-compare" role="alert">
+    <strong>{t(field === 'files' ? 'latestFiles' : 'latestText')}</strong>
+    <p>{(Array.isArray(saved) ? saved.join('\n') : saved) || t('emptyField')}</p>
+    <button type="button" onClick={keep}>{t('keepEdit')}</button>
+    <button type="button" onClick={reload}>{t(field === 'goal' ? 'loadGoal' : field === 'files' ? 'loadFiles' : 'loadNote')}</button>
+  </div>;
+}
+
+export function WorkflowGoal({ value, edit, latest, change, save, t }) {
   const editor = useRef(null), disclosure = useRef(null), trigger = useRef(null);
   const collapse = () => {
     disclosure.current.open = false;
     trigger.current.focus({ preventScroll: true });
   };
-  return <section className="sc-flow-goal"><div><span className="sc-flow-eyebrow">{t('goal')}</span><h2>{value || fallback || t('noGoal')}</h2></div>
+  return <section className="sc-flow-goal"><div><span className="sc-flow-eyebrow">{t('goal')}</span><h2>{value || t('noGoal')}</h2>{edit && <small>{t(isRestoredDraft(edit) ? 'restored' : 'unsaved')}</small>}</div>
     <details ref={disclosure} onToggle={event => { if (event.currentTarget.open) editor.current.focus(); }}>
-      <summary ref={trigger}>{t('editGoal')}</summary>
+      <summary ref={trigger}>{t('editGoal')}{workflowConflictField(edit, latest) && ' · ' + t('compareChanges')}</summary>
       <form onSubmit={event => { event.preventDefault(); if (save()) collapse(); }}>
-        <label>{t('goal')}<textarea ref={editor} aria-label={t('goal')} rows={2} maxLength={4000} value={value} placeholder={fallback || t('goalHint')} onChange={event => update(event.target.value)} onKeyDown={event => {
+        <label>{t('goal')}<textarea ref={editor} aria-label={t('goal')} rows={2} maxLength={4000} value={value} placeholder={t('goalHint')} onChange={event => change(editWorkflowFields(edit, latest, { goal: event.target.value }))} onKeyDown={event => {
           if (event.nativeEvent.isComposing) return;
           if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
             event.preventDefault(); event.currentTarget.form.requestSubmit();
           }
           if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); collapse(); }
         }} /></label>
+        <EditConflict edit={edit} latest={latest} change={change} t={t} />
         <button type="submit" aria-keyshortcuts="Control+Enter Meta+Enter" title="Ctrl / ⌘ + Enter">{t('saveGoal')}</button>
       </form>
     </details>

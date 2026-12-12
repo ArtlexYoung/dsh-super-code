@@ -1,5 +1,8 @@
-import { recipes } from './recipes.js';
-import { cardsFor, replaceCards, cardState, acceptedStage, reviewDependents } from './deck.js';
+import { cardsFor, cardState, acceptedStage, reviewDependents } from './deck.js';
+export {
+  emptyRoute, emptyStage, readPreferences, initialPreferences, savePreferences, subscribePreferences,
+  recordProgress, preferenceIssue, WorkflowStorageError,
+} from './preferences.js';
 
 export function skillAvailability(skill, nativeSkills) {
   if (nativeSkills === null) return 'availabilityUnknown';
@@ -43,32 +46,40 @@ export class WorkflowEditConflict extends Error {}
 
 // The editor owns only the fields changed since it opened. Values here are
 // strings or ordered arrays of strings, including aliases and file paths.
+function sameField(left, right) {
+  return left === right || Array.isArray(left) && Array.isArray(right)
+    && left.length === right.length && left.every((item, index) => item === right[index]);
+}
+
+export function editWorkflowFields(draft, saved, changes) {
+  const base = { ...draft?.base }, values = { ...draft?.values };
+  for (const [key, value] of Object.entries(changes)) {
+    // Reverting a local edit reveals the latest value, even after another page changed it.
+    if (sameField(saved[key], value) || Object.hasOwn(base, key) && sameField(base[key], value)) {
+      delete values[key]; delete base[key];
+      continue;
+    }
+    if (!Object.hasOwn(base, key)) base[key] = saved[key];
+    values[key] = value;
+  }
+  return Object.keys(values).length ? { base, values } : undefined;
+}
+
+export function workflowConflictField(draft, latest) {
+  if (!draft) return;
+  return Object.keys(draft.values).find(key => !sameField(draft.base[key], draft.values[key])
+    && !sameField(draft.base[key], latest[key]) && !sameField(draft.values[key], latest[key]));
+}
+
 export function mergeWorkflowEdit(base, edited, latest) {
+  const conflict = workflowConflictField({ base, values: edited }, latest);
+  if (conflict !== undefined) throw new WorkflowEditConflict(conflict);
   const merged = { ...latest };
   for (const [key, value] of Object.entries(edited)) {
-    const original = JSON.stringify(base[key]), update = JSON.stringify(value);
-    if (original === update) continue;
-    const current = JSON.stringify(latest[key]);
-    if (current !== original && current !== update) throw new WorkflowEditConflict(key);
-    merged[key] = value;
+    if (!sameField(base[key], value)) merged[key] = value;
   }
   return merged;
 }
-
-const storageKey = 'dsh-super-code.workflows.v4';
-const observers = new WeakMap();
-const empty = () => ({ favorites: [], recent: [], runs: {} });
-const legacySteps = {
-  'matt-feature': ['grilling', 'to-spec', 'prototype', 'implement-spec', 'code-review'],
-  'matt-fix': ['diagnosing-bugs', 'tdd', 'code-review', 'retro'],
-  'matt-research': ['research', 'domain-modeling', 'codebase-design', 'handoff'],
-  'pstack-delivery': ['setup-pstack', 'architect', 'poteto-mode', 'show-me-your-work', 'reflect'],
-  'pstack-quality': ['blast-radius', 'sharpen', 'technical-writing', 'show-me-your-work'],
-  'openspec-change': ['openspec-explore', 'openspec-propose', 'openspec-apply-change', 'openspec-verify-change', 'openspec-archive-change'],
-  'oil-design': ['task', 'structure', 'implement', 'verify'],
-};
-export const emptyRoute = () => ({ goal: '', stages: {} });
-export const emptyStage = () => ({ status: 'pending', result: '', blocker: '', files: [] });
 
 function stageRecord(previous, stage) {
   const result = stage.result.trim(), files = [...new Set(stage.files)];
@@ -90,7 +101,7 @@ export function changeStage(route, stepId, stage) {
     stage.status === 'active' && value.status === 'active' ? { ...value, status: 'pending' } : value]));
   const previous = route.stages[stepId], next = stageRecord(previous, stage);
   stages[stepId] = next;
-  const changed = acceptedStage(previous) && (previous.result !== next.result || JSON.stringify(previous.files) !== JSON.stringify(next.files));
+  const changed = acceptedStage(previous) && (previous.result !== next.result || !sameField(previous.files, next.files));
   return reviewDependents({ ...route, stages }, changed ? stepId : undefined);
 }
 export function nextStageIndex(recipe, route) {
@@ -98,86 +109,4 @@ export function nextStageIndex(recipe, route) {
   const active = cards.findIndex(step => cardState(step, route) === 'active');
   if (active !== -1) return active;
   return cards.findIndex(step => cardState(step, route) === 'pending');
-}
-function normalizeStage([id, value]) {
-  if (!value || !['pending', 'active', 'blocked', 'completed'].includes(value.status)
-    || !['result', 'blocker'].every(key => typeof value[key] === 'string' && value[key].length <= 4000)
-    || !Array.isArray(value.files) || value.files.length > 16 || !value.files.every(path => typeof path === 'string' && path.length > 0 && path.length <= 4096)) throw new Error('Invalid workflow stage');
-  const missingEvidence = value.legacy !== true && !value.result.trim() && !value.files.length;
-  const unverified = value.status === 'completed' && (value.needsReview === true || missingEvidence);
-  const status = unverified ? 'pending' : value.status;
-  const record = { status, result: value.result, blocker: value.blocker, files: [...new Set(value.files)] };
-  if (value.legacy === true) record.legacy = true;
-  if (value.needsReview === true || unverified) record.needsReview = true;
-  return [id, record];
-}
-
-function normalizeRoutes(routes, version) {
-  if (!routes || typeof routes !== 'object' || Array.isArray(routes)) throw new Error('Invalid workflow routes');
-  return Object.fromEntries(Object.entries(routes).flatMap(([id, saved]) => {
-    const recipe = recipes.find(recipe => recipe.id === id);
-    if (version < 3) {
-      if (!Array.isArray(saved) || !saved.every(step => version === 1 ? Number.isSafeInteger(step) && step >= 0 : typeof step === 'string')) throw new Error('Invalid workflow steps');
-      if (!recipe && id !== 'oil-design') return [];
-      const completed = version === 1 ? saved.map(index => legacySteps[id]?.[index]) : saved;
-      return [[id, { goal: '', stages: Object.fromEntries((recipe?.steps || legacySteps[id].map(id => ({ id }))).filter(step => completed.includes(step.id)).map(step => [step.id, { ...emptyStage(), status: 'completed', legacy: true }])) }]];
-    }
-    if (!saved || typeof saved.goal !== 'string' || saved.goal.length > 4000 || !saved.stages || typeof saved.stages !== 'object' || Array.isArray(saved.stages)) throw new Error('Invalid workflow record');
-    // Removed workflow pages remain readable in storage; hiding a page must not erase its history.
-    if (!recipe) return [[id, saved]];
-    const stages = Object.fromEntries(Object.entries(saved.stages).map(normalizeStage));
-    const route = { goal: saved.goal, stages };
-    return [[id, saved.cards ? replaceCards(route, saved.cards, recipe.pack) : route]];
-  }));
-}
-
-// A route selection is disposable. Goals, edited cards and stage records are not.
-function retainRuns(entries) {
-  let emptyCount = 0;
-  return Object.fromEntries(entries.reverse().filter(([, run]) =>
-    Object.values(run.routes).some(route => route.goal || route.cards || Object.keys(route.stages).length)
-    || ++emptyCount <= 32).reverse());
-}
-
-export function readPreferences(storage) {
-  const versions = [4, 3, 2, 1].map(version => ({ version, raw: storage.getItem(`dsh-super-code.workflows.v${version}`) }));
-  const saved = versions.find(item => item.raw !== null);
-  if (!saved) return empty();
-  const value = JSON.parse(saved.raw);
-  if (!value || !['favorites', 'recent'].every(key => Array.isArray(value[key]) && value[key].every(id => typeof id === 'string'))
-    || !value.runs || typeof value.runs !== 'object' || Array.isArray(value.runs)
-    || Object.values(value.runs).some(run => !run || typeof run.recipe !== 'string')) throw new Error('Invalid workflow preferences');
-  return { favorites: [...new Set(value.favorites)], recent: [...new Set(value.recent)].slice(0, 12),
-    runs: retainRuns(Object.entries(value.runs).flatMap(([session, run]) => {
-      const routes = normalizeRoutes(saved.version === 1 ? { [run.recipe]: run.completed } : run.routes, saved.version);
-      const recipe = recipes.some(recipe => recipe.id === run.recipe) ? run.recipe : Object.keys(routes)[0];
-      return recipe ? [[session, { recipe, routes }]] : [];
-    })) };
-}
-export function recordProgress(preferences, sessionId, recipeId, update) {
-  const routes = { ...preferences.runs[sessionId]?.routes };
-  const current = routes[recipeId] || emptyRoute();
-  const route = typeof update === 'function' ? update(current) : update ?? current;
-  // Reinsertion keeps the last visited route for each workflow page.
-  delete routes[recipeId];
-  const entries = Object.entries(preferences.runs).filter(([id]) => id !== sessionId);
-  entries.push([sessionId, { recipe: recipeId, routes: { ...routes, [recipeId]: route } }]);
-  return { ...preferences, runs: retainRuns(entries) };
-}
-export function savePreferences(storage, value) {
-  storage.setItem(storageKey, JSON.stringify(value));
-  for (const listener of observers.get(storage) || []) listener();
-  return value;
-}
-export function subscribePreferences(storage, listener) {
-  if (!observers.has(storage)) observers.set(storage, new Set());
-  const listeners = observers.get(storage);
-  listeners.add(listener);
-  const external = event => { if (event.storageArea === storage && event.key === storageKey) listener(); };
-  globalThis.addEventListener?.('storage', external);
-  return () => { listeners.delete(listener); globalThis.removeEventListener?.('storage', external); };
-}
-export function initialPreferences(storage) {
-  try { return { value: readPreferences(storage), error: false }; }
-  catch { return { value: empty(), error: true }; }
 }

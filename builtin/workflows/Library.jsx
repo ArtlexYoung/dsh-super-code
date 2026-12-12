@@ -2,14 +2,14 @@ import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import catalog from './catalog.json';
 import { skillDisplay } from '../../src/core/skill-display.js';
 import { recipes, localized } from './recipes.js';
-import { commandDraft, initialPreferences, readPreferences, subscribePreferences, recordProgress, savePreferences, skillAvailability, emptyRoute, emptyStage, changeStage, nextStageIndex, mergeWorkflowEdit, WorkflowEditConflict } from './model.js';
+import { commandDraft, initialPreferences, readPreferences, subscribePreferences, recordProgress, savePreferences, skillAvailability, emptyRoute, emptyStage, changeStage, nextStageIndex, mergeWorkflowEdit, WorkflowEditConflict, editWorkflowFields, preferenceIssue, WorkflowStorageError, workflowConflictField } from './model.js';
 import { cardsFor, replaceCards, acceptedStage } from './deck.js';
 import { SkillDetail } from './Route.jsx';
 import { Compose } from './Compose.jsx';
 import { Catalog } from './Catalog.jsx';
 import { executionFacts } from './execution.js';
 import { WorkflowProgress } from './Progress.jsx';
-import { pageMemory, usePageState, usePageScroll } from './page-state.js';
+import { pageMemory, usePageState, usePageScroll, useDraftStorageError, isRestoredDraft } from './page-state.js';
 import { fileTarget, WORKBENCH_VIEW, FILE_FOCUS } from '../workbench/file-links.js';
 import stylesheet from './style.css';
 import pageStyle from './Page.css';
@@ -23,17 +23,9 @@ const packTitles = Object.fromEntries(catalog.map(pack => [pack.id, pack.title])
 const savedRoute = (preferences, sessionId, recipeId) => preferences.runs[sessionId]?.routes[recipeId] || emptyRoute();
 const selectionFor = (recipe, card) => ({ id: `${recipe.pack}/${card.skill}`, cardId: card.id });
 
-function editRecord(draft, saved, record) {
-  const base = { ...draft?.base }, values = { ...draft?.values };
-  for (const key of ['result', 'blocker', 'files']) {
-    if (JSON.stringify(record[key]) === JSON.stringify(saved[key])) {
-      delete values[key]; delete base[key];
-      continue;
-    }
-    if (!Object.hasOwn(base, key)) base[key] = saved[key];
-    values[key] = record[key];
-  }
-  return Object.keys(values).length ? { base, values } : undefined;
+function browserStorage() {
+  try { return globalThis.localStorage; }
+  catch { return null; }
 }
 
 function taskContext({ route, card, cards, run, goal, language, t }) {
@@ -76,14 +68,17 @@ function CopyCommand({ command, t }) {
   </>;
 }
 
-export function WorkflowLibrary({ api, subscribe, sessionId, useSessions, useInput, inputActions, openView, inspectCall, hasWorkbench, packageState, page, filesApi, MarkdownText, conversationAction, conversationNavigation, t, storage = localStorage }) {
+export function WorkflowLibrary({ api, subscribe, sessionId, useSessions, useInput, inputActions, openView, inspectCall, hasWorkbench, packageState, page, filesApi, MarkdownText, conversationAction, conversationNavigation, t, storage = browserStorage() }) {
   const enabled = useSyncExternalStore(packageState.subscribe, packageState.snapshot);
   const definition = workflows.find(workflow => workflow.id === page), module = workflowModules[page], Module = module?.Component;
   const memory = pageMemory(api, sessionId, page);
   const availableSkills = allSkills.filter(skill => enabled.includes(skill.pack) || enabled.includes('grill-me') && ['grill-me', 'grilling'].includes(skill.name) && skill.pack === 'mattpocock').map(skill => ({ ...skill, ...skillDisplay(skill.pack, skill.name, skill.description, t('language')) }));
   const view = page === 'skills' ? 'catalog' : 'map', pageRecipes = recipes.filter(item => item.pack === page);
   const [initial] = useState(() => initialPreferences(storage)), [preferences, setPreferences] = useState(initial.value);
-  const [error, setError] = useState(initial.error ? t('storageFailed') : ''), [native, setNative] = useState({ status: 'loading', skills: null });
+  const draftError = useDraftStorageError(memory);
+  const [storageError, setStorageError] = useState(initial.error ? initial.issue : '');
+  const issue = storageError || preferenceIssue(preferences, sessionId);
+  const [error, setError] = useState(''), [native, setNative] = useState({ status: 'loading', skills: null });
   const [revision, refresh] = useState(0);
   const [conflict, setConflict] = useState(null);
   const [route, setRoute] = usePageState(memory, 'route', () => {
@@ -102,12 +97,14 @@ export function WorkflowLibrary({ api, subscribe, sessionId, useSessions, useInp
   const container = useRef(null), latestPreferences = useRef(preferences);
   usePageScroll(container, memory);
   const language = t('language'), persisted = savedRoute(preferences, sessionId, route.id), draft = drafts[route.id];
-  const run = { ...persisted, goal: draft?.goal ?? (persisted.goal || facts.goal) }, cards = cardsFor(route, persisted);
-  useEffect(() => subscribePreferences(storage, () => {
-    const next = initialPreferences(storage);
-    if (next.error) { setError(t('storageFailed')); return; }
+  const savedGoal = { goal: persisted.goal || facts.goal || '' };
+  const run = { ...persisted, goal: draft?.goal?.values.goal ?? savedGoal.goal }, cards = cardsFor(route, persisted);
+  useEffect(() => subscribePreferences(storage, next => {
+    setStorageError(next.error ? next.issue : '');
+    if (next.error) return;
+    setNotice('');
     latestPreferences.current = next.value; setPreferences(next.value);
-  }), [storage, t]);
+  }), [storage]);
   useEffect(() => subscribe(() => refresh(value => value + 1)), [subscribe]);
   useEffect(() => {
     const abort = new AbortController(); setNative({ status: 'loading', skills: null });
@@ -124,16 +121,18 @@ export function WorkflowLibrary({ api, subscribe, sessionId, useSessions, useInp
       let value;
       try { value = update(previous); }
       catch (error) {
+        if (error instanceof WorkflowStorageError) throw error;
         if (error instanceof WorkflowEditConflict) {
           latestPreferences.current = previous; setPreferences(previous);
-          setError(''); onConflict(); return false;
+          setError(''); setNotice(''); onConflict(error); return false;
         }
         if (!invalid) throw error;
         setError(t(invalid)); return false;
       }
-      const next = savePreferences(storage, value);
+      const next = savePreferences(storage, value, previous);
+      setStorageError('');
       latestPreferences.current = next; setPreferences(next); setError(''); return true;
-    } catch { setError(t('storageFailed')); return false; }
+    } catch (error) { setNotice(''); setStorageError(error.issue || 'storageFailed'); return false; }
   };
   const clearDraft = field => setDrafts(previous => {
     const remaining = { ...previous[route.id] }; delete remaining[field];
@@ -141,6 +140,7 @@ export function WorkflowLibrary({ api, subscribe, sessionId, useSessions, useInp
   });
   const commitRun = (update, field, invalid) => {
     const onConflict = () => {
+      if (field === 'goal') return;
       setConflict({ routeId: route.id, field, cardId: field || editing.id });
       const target = field && cards.find(item => item.id === field);
       if (target && target.id !== selection?.cardId && !editing) choose(selectionFor(route, target));
@@ -149,6 +149,31 @@ export function WorkflowLibrary({ api, subscribe, sessionId, useSessions, useInp
     if (field) clearDraft(field);
     setConflict(null);
     return true;
+  };
+  const updateGoal = goal => {
+    setNotice('');
+    setDrafts(previous => ({ ...previous, [route.id]: { ...previous[route.id], goal } }));
+  };
+  const saveGoal = () => {
+    if (run.goal.length > 4000) { setError(t('goalTooLong')); return false; }
+    if (!commitRun(current => {
+      const latest = { goal: current.goal || facts.goal || '' };
+      const goal = draft?.goal ? mergeWorkflowEdit(draft.goal.base, draft.goal.values, latest).goal : latest.goal;
+      return { ...current, goal };
+    }, 'goal')) return false;
+    setNotice('recordSaved'); return true;
+  };
+  const saveNotes = (notes, selectConflict) => {
+    let topic;
+    const saved = save(previous => recordProgress(previous, sessionId, route.id, current => {
+      const stages = { ...current.stages };
+      for (const [id, edit] of Object.entries(notes)) {
+        topic = id;
+        stages[id] = mergeWorkflowEdit(edit.base, edit.values, stages[id] || emptyStage());
+      }
+      return { ...current, stages };
+    }), null, () => selectConflict(topic));
+    return saved && savedRoute(latestPreferences.current, sessionId, route.id);
   };
   const choose = (next, focus = true) => {
     if (next?.cardId !== selection?.cardId) setNotice('');
@@ -168,7 +193,7 @@ export function WorkflowLibrary({ api, subscribe, sessionId, useSessions, useInp
   const skill = availableSkills.find(item => item.id === skillId), skillPack = catalog.find(item => item.id === skill?.pack);
   const conflictHere = conflict?.routeId === route.id;
   const reloadCard = conflictHere && !conflict.field && editing?.id === conflict.cardId ? () => setConflict(null) : null;
-  const mission = view === 'map' && step ? { index, step, unsaved: Boolean(draft?.[step.id]),
+  const mission = view === 'map' && step ? { index, step, restored: isRestoredDraft(draft?.[step.id]), unsaved: Boolean(draft?.[step.id]),
     record: { ...(persisted.stages[step.id] || emptyStage()), ...draft?.[step.id]?.values },
     reload: conflictHere && conflict.field === step.id ? () => { clearDraft(step.id); setConflict(null); } : null,
     dependencies: step.dependsOn.map(id => ({ ...cards.find(card => card.id === id), completed: acceptedStage(persisted.stages[id]) })) } : null;
@@ -176,7 +201,8 @@ export function WorkflowLibrary({ api, subscribe, sessionId, useSessions, useInp
     setNotice('');
     setDrafts(previous => {
       const routeDraft = previous[route.id];
-      const edited = editRecord(routeDraft?.[step.id], persisted.stages[step.id] || emptyStage(), record);
+      const { result, blocker, files } = record;
+      const edited = editWorkflowFields(routeDraft?.[step.id], persisted.stages[step.id] || emptyStage(), { result, blocker, files });
       return { ...previous, [route.id]: { ...routeDraft, [step.id]: edited } };
     });
   };
@@ -238,21 +264,15 @@ export function WorkflowLibrary({ api, subscribe, sessionId, useSessions, useInp
     <style>{stylesheet}{pageStyle}</style>{module && <style data-workflow-theme={page}>{module.stylesheet}</style>}
     <WorkflowHeader definition={definition} title={definition?.title || t('skills')} conversationAction={conversationAction} openLibrary={view === 'map' ? () => openView('super-code-skills', '') : undefined} refresh={() => refresh(value => value + 1)} loading={native.status === 'loading'} t={t} />
     {view === 'map' ? <WorkflowRoutes routes={pageRecipes} selected={route.id} select={selectRoute} t={t} /> : <nav ref={packageNavigation} className="sc-flow-packages sc-sliding-selection" aria-label={t('worlds')}><button type="button" aria-pressed={!pack} onClick={() => setPack('')}>{t('all')} {availableSkills.length}</button>{catalog.filter(item => availableSkills.some(skill => skill.pack === item.id)).map(item => <button type="button" key={item.id} aria-pressed={pack === item.id} onClick={() => { setPack(item.id); choose(null, false); }}><strong>{item.title}</strong><span>{availableSkills.filter(skill => skill.pack === item.id).length}</span></button>)}</nav>}
+    {issue && <p className="sc-flow-alert" role="alert">{t(issue)}</p>}
+    {draftError && <p className="sc-flow-alert" role="alert">{t('draftStorageFailed')}</p>}
     {error && <p className="sc-flow-alert" role="alert">{error}</p>}{native.status !== 'ready' && <p className="sc-flow-alert" role={native.status === 'failed' ? 'alert' : 'status'}>{t(native.status)}</p>}
     {view === 'map' ? <div className="sc-flow-live-context">{conversationNavigation}<WorkflowProgress facts={facts} openChat={() => openView('chat', '')} t={t} /></div> : conversationNavigation}
     <main className="sc-flow-main">{view === 'map' ? <>
-      <WorkflowGoal key={route.id} value={run.goal} update={goal => setDrafts(previous => ({ ...previous, [route.id]: { ...previous[route.id], goal } }))} save={() => {
-        if (run.goal.length > 4000) { setError(t('goalTooLong')); return false; }
-        if (!commitRun(current => ({ ...current, goal: run.goal }), 'goal')) return false;
-        setNotice('recordSaved'); return true;
-      }} t={t} />
+      <WorkflowGoal key={route.id} value={run.goal} edit={draft?.goal} latest={savedGoal} change={updateGoal} save={saveGoal} t={t} />
       <Module {...{ memory, cards, persisted, index, choose, availableSkills, native, api, sessionId, useInput, inputActions, openView, contextFor, saveRecord, recordUse, editing, setEditing, add, t, notice, saveCard, reloadCard, commitRun, detail, facts, openFile, inspectCall, mission, updateRecord, setNotice, setError, MarkdownText, filesApi, revision }}
         recipe={route} route={route} run={persisted} goal={run.goal} skills={availableSkills} onUsed={recordUse} openChat={() => openView('chat', '')}
-        saveNotes={notes => save(previous => {
-          const current = savedRoute(previous, sessionId, route.id), stages = { ...current.stages };
-          for (const [id, note] of Object.entries(notes)) stages[id] = { ...(stages[id] || emptyStage()), result: note.result, files: note.files };
-          return recordProgress(previous, sessionId, route.id, { ...current, stages });
-        })} />
+        goalConflict={Boolean(workflowConflictField(draft?.goal, savedGoal))} saveNotes={saveNotes} />
     </> : <div className="sc-flow-workspace" data-catalog=""><Catalog skills={availableSkills} native={native.skills} preferences={preferences} selected={selection?.id} choose={skill => choose({ id: skill.id })} pack={pack} titles={packTitles} t={t} />{detail}</div>}</main>
   </section>;
 }

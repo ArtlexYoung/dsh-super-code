@@ -149,9 +149,10 @@ In the right sidebar choose **Super Code**. Exactly one of the three sections st
 
 ### Tasks
 
-The Tasks panel shows the current work and its status. When you make a new request, the two-line heading shows your request until the agent records a new task or updates the goal. A completed task stays in history without marking your next request complete. Expand **Latest request** to read the recorded text.
+The Tasks panel shows the current work and its status. When you make a new request, the two-line heading shows your request until the agent records a new task or updates the goal. A completed task stays in history without marking your next request complete. An explicit request to continue the previous task reuses an active task; changing topics or finishing the task does not revive its old goal. Expand **Latest request** to read the recorded text.
 
 - **Current progress** shows the agent’s public updates. When a turn ends, the preview shows both ends of a long reply so you can spot failures or limitations mentioned at the end. Choose **Expand reply** to read the saved summary. The execution log has the full reply.
+- **Recorded next step** shows the next action saved in an active task when no checklist is present, without inventing a completion percentage.
 - **Checklist** shows the steps the model recorded. For lists longer than five steps, the panel previews up to three active or pending steps. Expand the list for the rest. A progress bar appears only when the full list is available. Public updates and tool activity remain visible even when the model skips `todo_write`.
 - **Shared tasks** shows assignments, owners, and status. When DSH provides dependency information, waiting tasks list their unfinished prerequisites. Active tasks and tasks ready to start appear first. Choose **More shared tasks** to see entries beyond the first three. Shared tasks can span turns and stay separate from the current checklist.
 - **Recent actions** previews up to six operations, with running calls first and the rest in reverse chronological order. The expand button flags running calls or failures in the remaining entries. Select an action to jump to its execution record. A successful call confirms only that operation. Expand **Earlier request** to review past requests and steps.
@@ -165,7 +166,7 @@ Choose **View execution log** for earlier entries, tool arguments, and output. T
 
 When only the main agent is present, this view shows its task, public progress, and tool activity. It also shows whether agent teamwork is on when DSH provides that setting.
 
-With teamwork on, DSH gives the model collaboration guidance and shared task tools. While the main agent is working alone, the panel tells you whether delegation tools are loaded, the current profile disables subagents, or the project uses lightweight remote mode. If the session cannot report its status, the panel says availability is unknown. Even with the tools loaded, the main agent decides when to delegate.
+With teamwork on, DSH gives the model collaboration guidance and shared task tools. While the main agent is working alone, the panel tells you whether delegation tools are loaded, the current profile disables subagents, or the project uses lightweight remote mode. If the session cannot report its status, the panel says availability is unknown. Even with the tools loaded, the main agent decides when to delegate. When it actually attempts delegation this turn, the panel distinguishes a running call, failure, interruption and a returned call without a confirmed subagent. Select **View delegation record** to inspect that call.
 
 You can give it a specific assignment, such as “Update the export logic and have a subagent independently review the test cases.” Turning teamwork off hides shared tasks. Existing subagents remain visible in the tree.
 
@@ -204,7 +205,7 @@ To share a rule with new conversations in the same project, open **Memory → Th
 
 ### Which memory each Agent used
 
-Open **Memory** and expand **This turn** to see summaries added to context, reads, saves, and deletions. Select a record to see the current entry and its source. When DSH provides no turn boundary, the heading reads **This conversation**.
+Open **Memory** and expand **This turn** to see summaries added to context, reads, saves, and deletions. Select a record to see the current entry and its source. When DSH provides no turn boundary, the heading reads **This conversation**. The panel uses recorded summaries to explain limits from project rule slots, summary size and code version; it does not guess when the cause is unknown.
 
 For earlier records, open **Agents** and choose **View execution log** or select a node in the tree. Open **Details** and expand **Memory activity**.
 

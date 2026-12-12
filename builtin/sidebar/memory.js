@@ -4,15 +4,17 @@ import { localeCode, text, zh } from '../ui/locale.js'
 import { ActionButton, Glyph, IconRefreshOutline16, SelectControl } from '../ui/controls.js'
 import { WorkspaceSectionToggle } from './controls.js'
 
-function MemoryActivity({ usage, openMemory, sessionId, t, heading, summaryRef, contextNote }) {
+function MemoryActivity({ usage, openMemory, sessionId, t, heading, summaryRef, contextNote, notices }) {
   const rows = [...(usage?.rows || [])].reverse()
   const latest = rows[0]
   return React.createElement('details', { className: 'dsh-super-code-memory-activity' },
     React.createElement('summary', { ref: summaryRef }, heading || text(t, 'memory.agentUsage'),
+      notices && ` · ${text(t, 'memory.automaticHint')}`,
       heading && latest && React.createElement('span', null, text(t, 'memory.' + latest.action), ' · ', latest.summary || latest.id),
       contextNote && latest?.action !== 'carried' && React.createElement('span', null, contextNote),
       !heading && rows.length ? ` · ${rows.length}` : ''),
     contextNote && React.createElement('p', { className: 'dsh-super-code-memory-muted' }, contextNote),
+    notices && React.createElement('p', { className: 'dsh-super-code-memory-muted' }, notices),
     heading && React.createElement('p', { className: 'dsh-super-code-memory-muted' }, text(t, 'memory.usageHint')),
     !rows.length && React.createElement('p', null, text(t, 'memory.usageEmpty')),
     React.createElement('div', { className: 'dsh-super-code-memory-activity-list' }, rows.map(row =>
@@ -23,6 +25,12 @@ function MemoryActivity({ usage, openMemory, sessionId, t, heading, summaryRef, 
       React.createElement('span', null, row.summary || row.id),
       React.createElement('small', null, `${text(t, `memory.${row.scope}`)} · ${row.topic}`)))),
     usage?.omitted > 0 && React.createElement('p', { className: 'dsh-super-code-memory-muted' }, text(t, 'memory.omitted')))
+}
+
+function memoryContextNote(context, carried, t) {
+  if (context === null) return text(t, 'memory.contextUnknown')
+  if (context?.rows.length === 0) return context.notices?.length ? '' : text(t, 'memory.cleared')
+  return carried ? text(t, 'memory.carried') : ''
 }
 
 function LibraryActivity({ sessionId, useSessions, openMemory, summaryRef, noRules, t }) {
@@ -40,12 +48,13 @@ function LibraryActivity({ sessionId, useSessions, openMemory, summaryRef, noRul
     rows.push(...context.rows.map(row => carried ? { ...row, action: 'carried' } : row))
     rows.sort((a, b) => a.seq - b.seq)
   }
-  const contextNote = context === null ? text(t, 'memory.contextUnknown') : context?.rows.length === 0
-    ? text(t, 'memory.cleared') : carried ? text(t, 'memory.carried') : ''
+  const contextNote = memoryContextNote(context, carried, t)
+  const notices = context?.notices?.length ? [...context.notices, 'readByTitle'].map(key =>
+    React.createElement('span', { key }, text(t, 'memory.' + key), ' ')) : null
   if (!rows.length) return React.createElement('p', { className: 'dsh-super-code-memory-no-activity' },
-    React.createElement('span', null, contextNote || text(t, start === undefined ? 'memory.usageEmpty' : 'memory.turnEmpty')),
-    noRules && React.createElement('span', null, text(t, 'memory.noRules')))
-  return React.createElement(MemoryActivity, { sessionId, usage: { rows, omitted: usage.omitted }, openMemory, summaryRef, t, contextNote,
+    notices || React.createElement('span', null, contextNote || text(t, start === undefined ? 'memory.usageEmpty' : 'memory.turnEmpty')),
+    !notices && noRules && React.createElement('span', null, text(t, 'memory.noRules')))
+  return React.createElement(MemoryActivity, { sessionId, usage: { rows, omitted: usage.omitted }, openMemory, summaryRef, t, contextNote, notices,
     heading: text(t, start === undefined ? 'memory.sessionActivity' : 'memory.turnActivity') })
 }
 

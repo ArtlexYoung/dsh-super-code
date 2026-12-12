@@ -44,9 +44,9 @@ export function taskMemoryEventOf(event: SessionEvent): { kind: 'record'; record
   if (content.length !== 1 || content[0]?.type !== 'text') throw new Error('Malformed task-memory record')
   return { kind: 'record', record: taskMemoryEventSchema.parse(JSON.parse(content[0].text)) }
 }
-export interface TaskProjectionState { legacy: TaskMemoryState; view: TaskMemoryView; calls: string[]; previous?: boolean }
+export interface TaskProjectionState { legacy: TaskMemoryState; view: TaskMemoryView; calls: string[]; previous?: boolean; previousSince?: number }
 const projectionSchema: z.ZodType<TaskProjectionState> = z.object({
-  legacy: taskMemoryStateSchema, view: viewSchema, calls: z.array(z.string()), previous: z.boolean().optional(),
+  legacy: taskMemoryStateSchema, view: viewSchema, calls: z.array(z.string()), previous: z.boolean().optional(), previousSince: z.number().optional(),
 }).strict()
 
 /** 只读取真实任务工具的回执；用户文字和其他工具输出不能成为任务状态。 */
@@ -72,15 +72,15 @@ export function taskMemoryToolResultOf(event: SessionEvent, calls: ReadonlySet<s
 
 declare module '@deepseek-ai/dsh-session-projection/types' {
   interface SessionProjectionStateMap { superCodeTasks: TaskProjectionState }
-  interface SessionProjectionMap { superCodeTasks: TaskMemoryView & { previous?: boolean } }
+  interface SessionProjectionMap { superCodeTasks: TaskMemoryView & { previous?: boolean; previousSince?: number } }
 }
 
 // Reading the ledger again must not associate an unchanged, finished task with a new request.
 function projectTask(state: TaskProjectionState, view: TaskMemoryView): TaskProjectionState {
   const before = state.view.current, after = view.current
   const previous = state.previous && before.kind === 'task' && after.kind === 'task'
-    && before.id === after.id && before.status === after.status && before.title === after.title && before.goal === after.goal
-  return { ...state, view, previous }
+    && before.id === after.id && before.status === after.status && before.title === after.title && before.goal === after.goal && before.next === after.next
+  return { ...state, view, previous, previousSince: previous ? state.previousSince : undefined }
 }
 
 /** Host checkpoints restore the bounded working set without summarizing summaries. */
@@ -88,11 +88,11 @@ export const taskMemoryProjection: ProjectionDefinition<'superCodeTasks', TaskPr
   wire: NonNullable<ProjectionDefinition<'superCodeTasks', TaskProjectionState>['wire']>
 } = {
   // 任务完整数据由独立存储负责，投影只保留历史读取和界面摘要。
-  key: 'superCodeTasks', stateVersion: 4, stateSchema: projectionSchema,
+  key: 'superCodeTasks', stateVersion: 5, stateSchema: projectionSchema,
   init: () => ({ legacy: emptyTaskMemory(), view: taskMemoryView(emptyTaskMemory()), calls: [] }),
   apply: (state, event) => {
     if (event.type === 'user/message' && event.data.source.kind === 'user' && state.view.current.kind === 'task')
-      return state.previous ? state : { ...state, previous: true }
+      return state.previous ? state : { ...state, previous: true, previousSince: event.seq }
     const record = taskMemoryEventOf(event)
     if (record.kind === 'record') {
       const legacy = foldTaskMemory(state.legacy, record.record)
@@ -107,6 +107,6 @@ export const taskMemoryProjection: ProjectionDefinition<'superCodeTasks', TaskPr
     if (calls !== state.calls) return { ...state, calls }
     return state
   },
-  wire: { viewSchema: viewSchema.extend({ previous: z.boolean().optional() }),
-    view: state => state.previous ? { ...state.view, previous: true } : state.view },
+  wire: { viewSchema: viewSchema.extend({ previous: z.boolean().optional(), previousSince: z.number().optional() }),
+    view: state => state.previous ? { ...state.view, previous: true, previousSince: state.previousSince } : state.view },
 }

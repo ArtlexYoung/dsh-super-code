@@ -55,7 +55,7 @@ let agentRefreshProbe;
 window.agentRefreshProbe = () => { agentRefreshProbe = []; render(); };
 const agentActions = { watch: () => () => {}, refresh: id => new Promise((resolve, reject) => agentRefreshProbe.push({ id, resolve, reject })) };
 window.agentRefreshes = () => agentRefreshProbe;
-function render(){const Component=inline?WorkflowWorkspace:WorkflowLibrary;root.render(<Component Conversation={Conversation} agentActions={agentRefreshProbe ? agentActions : undefined} filesApi={filesApi} MarkdownText={SafeMarkdown} key={language+'-'+sessionId+'-'+workflowPage} packageState={packageState} page={workflowPage} sessionId={sessionId} api={api} subscribe={subscribe} useSessions={useSessions} useInput={useInput} inputActions={inputActions} openView={(view,request)=>{window.lastView=view;window.lastRequest=request}} inspectCall={id=>{window.lastCall=id}} hasWorkbench={()=>workbench} storage={{getItem:key=>localStorage.getItem(key),setItem:(key,value)=>{if(failWrites)throw Error('quota');localStorage.setItem(key,value)}}} t={key=>(language==='zh'?zh:en)[key]||key}/>)}render();
+function render(){const Component=inline?WorkflowWorkspace:WorkflowLibrary;root.render(<Component Conversation={Conversation} agentActions={agentRefreshProbe ? agentActions : undefined} filesApi={filesApi} MarkdownText={SafeMarkdown} key={language+'-'+sessionId+'-'+workflowPage} packageState={packageState} page={workflowPage} sessionId={sessionId} api={api} subscribe={subscribe} useSessions={useSessions} useInput={useInput} inputActions={inputActions} openView={(view,request)=>{window.lastView=view;window.lastRequest=request}} inspectCall={id=>{window.lastCall=id}} hasWorkbench={()=>workbench} storage={location.search==='?native' ? undefined : {getItem:key=>localStorage.getItem(key),setItem:(key,value)=>{if(failWrites)throw Error('quota');localStorage.setItem(key,value)}}} t={key=>(language==='zh'?zh:en)[key]||key}/>)}render();
 window.fixture={reply:value=>{replyText=value;render()},draftFailure:value=>{draftFailure=value},input:value=>{draft={...draft,...value};listeners.forEach(fn=>fn())},agents:value=>{sessions=value;sessionListeners.forEach(fn=>fn())},inline:value=>{inline=value;render()},hold:()=>{holdNextList=true},pending:()=>Boolean(releaseList),release:()=>{releaseList?.();releaseList=null},leave:()=>root.render(null),files,filesFail:value=>{fileFailure=value},page:value=>{workflowPage=value;localStorage.setItem('fixture-page',value);render()},enabled:value=>{enabled=value;packageListeners.forEach(fn=>fn())},feedback:value=>{sessions={byId:{...sessions.byId,[sessionId]:{...sessions.byId[sessionId],projectionValues:{superCodeFeedback:value}}}};sessionListeners.forEach(fn=>fn())},workbench:value=>{workbench=value},count:()=>count,draft:()=>draft,disable:()=>{skills=[];notify()},restore:()=>{skills=source;notify()},offline:()=>{fail=true;notify()},online:()=>{fail=false;notify()},locale:value=>{language=value;render()},session:value=>{sessionId=value;render()},rich:()=>{draft={...draft,attachmentIds:['file']};listeners.forEach(fn=>fn())},plain:()=>{draft={...draft,attachmentIds:[]};listeners.forEach(fn=>fn())},failWrites:value=>{failWrites=value},store:()=>JSON.parse(localStorage.getItem('dsh-super-code.workflows.v4'))};`;
 const app = await build({ stdin: { contents: fixture, loader: 'jsx', resolveDir: root }, bundle: true, write: false, format: 'esm', platform: 'browser', minify: true, loader: { '.css': 'text' }, define: { 'process.env.NODE_ENV': '"production"' } });
 const server = createServer((req, res) => {
@@ -65,7 +65,125 @@ const server = createServer((req, res) => {
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const browser = await chromium.launch({ headless: true, ...(process.env.SC_TEST_EXECUTABLE ? { executablePath: process.env.SC_TEST_EXECUTABLE } : {}) });
 const artifacts = process.env.SC_TEST_ARTIFACTS;
+const fixtureUrl = () => `http://127.0.0.1:${server.address().port}`;
+async function sharedWorkflowPages(context, pageId) {
+  context.setDefaultTimeout(5000);
+  const pages = await Promise.all([context.newPage(), context.newPage()]);
+  await Promise.all(pages.map(async page => {
+    await page.goto(fixtureUrl() + '?native');
+    await page.evaluate(id => {
+      window.fixture.page(id);
+      window.workflowChanges = 0;
+      window.addEventListener('storage', event => {
+        if (event.storageArea === localStorage && event.key === 'dsh-super-code.workflows.v4') window.workflowChanges++;
+      });
+    }, pageId);
+    await page.locator(`.sc-flows[data-page="${pageId}"]`).waitFor();
+  }));
+  return pages;
+}
 try {
+  await test('同一流程的目标在两页修改后保留两份文字，恢复草稿仍可比较和取舍', async () => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    try {
+      const [first, second] = await sharedWorkflowPages(context, 'mattpocock');
+      const goal = page => page.locator('.sc-flow-goal');
+      const input = page => goal(page).locator('textarea');
+      const latest = () => second.evaluate(() => window.fixture.store().runs.sample.routes['matt-feature'].goal);
+      for (const page of [first, second]) await goal(page).locator('summary').click();
+      await input(first).fill('第一版目标');
+      await input(second).fill('第二页草稿');
+      await input(first).press('Control+Enter');
+      await second.waitForFunction(() => window.workflowChanges > 0);
+      await input(second).press('Control+Enter');
+      assert.equal(await latest(), '第一版目标');
+      assert.equal(await input(second).inputValue(), '第二页草稿');
+      await second.reload();
+      await goal(second).getByText(/已恢复草稿/).waitFor();
+      await goal(second).locator('summary').click();
+      const conflict = goal(second).getByRole('alert');
+      await conflict.getByText('第一版目标', { exact: true }).waitFor();
+      assert.equal(await input(second).inputValue(), '第二页草稿');
+      await conflict.getByRole('button', { name: '保留我的修改' }).click();
+      assert.equal(await latest(), '第一版目标', '选择保留草稿不会立即覆盖已保存的文字');
+      await input(second).press('Meta+Enter');
+      assert.equal(await latest(), '第二页草稿');
+      await goal(first).getByRole('heading', { name: '第二页草稿' }).waitFor();
+      await goal(first).locator('summary').click();
+      await input(first).fill('第三版目标');
+      await goal(second).locator('summary').click();
+      await input(second).fill('暂不采用的修改');
+      await input(first).press('Control+Enter');
+      await conflict.getByRole('button', { name: '载入最新目标' }).click();
+      assert.equal(await input(second).inputValue(), '第三版目标');
+      await second.reload();
+      assert.equal(await goal(second).locator('h2').innerText(), '第三版目标');
+      assert.equal(await goal(second).getByText(/已恢复草稿/).count(), 0);
+    } finally { await context.close(); }
+  });
+  await test('PStack 双页冲突阻止整批写入和准备指令，只处理冲突字段并保留其他主题', async () => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    try {
+      const [first, second] = await sharedWorkflowPages(context, 'pstack');
+      const note = page => page.locator('.sc-pstack-note textarea');
+      const topics = second.getByRole('navigation', { name: '笔记主题' }).getByRole('button');
+      const stages = () => second.evaluate(() => window.fixture.store().runs.sample.routes['pstack-feature'].stages);
+      const prepare = second.getByRole('button', { name: '保存并准备指令', exact: true });
+      const batch = second.getByRole('button', { name: '保存全部笔记（2）' });
+      await note(first).fill('另一页的调查结果');
+      await note(second).fill('当前页的调查草稿');
+      await second.getByRole('button', { name: '关联到当前笔记 /demo/src/export.ts' }).click();
+      await topics.nth(1).click();
+      await note(second).fill('还未保存的方案');
+      await note(first).press('Meta+Enter');
+      await second.waitForFunction(() => window.workflowChanges > 0);
+      await batch.click();
+      assert.equal((await stages()).understand.result, '另一页的调查结果');
+      assert.equal((await stages()).shape, undefined);
+      assert.equal(await note(second).inputValue(), '当前页的调查草稿');
+      await second.reload();
+      await second.locator('.sc-pstack-note').getByText(/已恢复草稿/).waitFor();
+      await topics.nth(1).click();
+      await prepare.click();
+      const conflict = second.locator('.sc-pstack-note').getByRole('alert');
+      await conflict.getByText('另一页的调查结果', { exact: true }).waitFor();
+      assert.equal(await second.evaluate(() => window.fixture.draft().draft), '修复订单金额');
+      assert.equal(await second.evaluate(() => window.lastView), undefined);
+      assert.equal(await second.getByText('记录已保存。', { exact: true }).count(), 0);
+      assert.equal(await topics.filter({ hasText: '尚未保存' }).count(), 2);
+      assert.equal((await stages()).shape, undefined);
+      if (artifacts) {
+        await mkdir(artifacts, { recursive: true });
+        await second.locator('.sc-pstack-note').screenshot({ path: join(artifacts, 'PStack-比较两页笔记.png') });
+      }
+      await conflict.getByRole('button', { name: '载入最新笔记' }).click();
+      assert.equal(await note(second).inputValue(), '另一页的调查结果');
+      assert.equal(await second.locator('.sc-pstack-note .sc-flow-attachments li').count(), 1);
+      await prepare.click();
+      await second.waitForFunction(() => window.lastView === 'chat');
+      const draft = await second.evaluate(() => window.fixture.draft().draft);
+      assert.match(draft, /另一页的调查结果[\s\S]*export\.ts[\s\S]*还未保存的方案/);
+      assert.doesNotMatch(draft, /当前页的调查草稿/);
+      assert.deepEqual((await stages()).understand.files, ['/demo/src/export.ts']);
+      assert.equal((await stages()).shape.result, '还未保存的方案');
+    } finally { await context.close(); }
+  });
+  await test('PStack 只改文字时保留另一页刚加的附件，准备指令使用最终保存的内容', async () => {
+    const context = await browser.newContext();
+    try {
+      const [first, second] = await sharedWorkflowPages(context, 'pstack');
+      await second.locator('.sc-pstack-note textarea').fill('第二页改了笔记正文');
+      await first.getByRole('button', { name: '关联到当前笔记 /demo/src/export.ts' }).click();
+      await first.getByRole('button', { name: '保存笔记', exact: true }).click();
+      await second.waitForFunction(() => window.workflowChanges > 0);
+      await second.getByRole('button', { name: '保存并准备指令', exact: true }).click();
+      await second.waitForFunction(() => window.lastView === 'chat');
+      const record = await second.evaluate(() => window.fixture.store().runs.sample.routes['pstack-feature'].stages.understand);
+      assert.deepEqual(record.files, ['/demo/src/export.ts']);
+      assert.equal(record.result, '第二页改了笔记正文');
+      assert.match(await second.evaluate(() => window.fixture.draft().draft), /第二页改了笔记正文[\s\S]*export\.ts/);
+    } finally { await context.close(); }
+  });
   await test('工作流读取失败只显示状态未知，重新读取后显示 Skill 的真实状态', async () => {
     const page = await browser.newPage(); page.setDefaultTimeout(5000);
     try {

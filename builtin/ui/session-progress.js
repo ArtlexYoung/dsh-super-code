@@ -24,7 +24,16 @@ export function replyPreview(result) {
 }
 
 // An unfinished ledger entry survives a new request. Reuse it only for an explicit continuation.
-const continuation = /^(?:(?:请)?继续(?:吧|执行|处理|上一个任务)?|continue|resume|keep going)[.!。！]?$/iu
+const continuation = /^(?:(?:请)?(?:继续|接着)(?:执行|处理|做|(?:执行|处理|做)?(?:上次的?|上一个|之前的|刚才的|这个|当前的?)(?:任务|问题|工作)(?:做|执行|处理)?)?(?:吧)?|(?:please )?(?:continue|resume|keep going)(?: (?:the )?(?:previous|last|current) task)?)[.!。！]?$/iu
+
+function continuesTask(previousSince, facts, request) {
+  if (!continuation.test(request.trim())) return false
+  if (previousSince === undefined) return true
+  const history = facts?.history || []
+  // A later “continue” must not revive an unrelated task from before a topic change.
+  if (facts?.omittedRequests && history.length && history[0].seq > previousSince) return false
+  return history.every(item => item.seq < previousSince || continuation.test(item.request.trim()))
+}
 
 /** Read the same public session facts for the sidebar and workflow. An explicit empty list clears native todos. */
 export function sessionProgress(values) {
@@ -32,12 +41,13 @@ export function sessionProgress(values) {
   const current = values.superCodeTasks?.current
   const previous = values.superCodeTasks?.previous
   const requirement = facts?.latestRequest || facts?.request || ''
-  const retain = !previous || (!['completed', 'cancelled'].includes(current?.status) && continuation.test(requirement.trim()))
+  const retain = !previous || (['active', 'paused'].includes(current?.status) && continuesTask(values.superCodeTasks.previousSince, facts, requirement))
   const task = current?.kind === 'task' && retain ? current : undefined
   const recordedGoal = facts?.goal?.kind === 'recorded' ? facts.goal : undefined
   const goal = task?.goal || recordedGoal?.text || ''
   const todos = facts?.todos ?? values.todos ?? []
   return {
+    next: ['active', 'paused'].includes(task?.status) ? task.next?.trim() || '' : '',
     facts, task, goal, requirement, title: task?.title || goal || requirement,
     source: task || recordedGoal ? 'record' : requirement ? 'request' : 'none',
     taskStatus: task?.status || recordedGoal?.status || '',

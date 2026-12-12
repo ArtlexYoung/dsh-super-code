@@ -57,7 +57,7 @@ test('换题后不把上一轮仍活跃的目标、标题和下一步写进工�
     const current = view(request);
     assert.deepEqual([current.goal, current.title, current.next, current.taskStatus], [request, '', '', '']);
   }
-  for (const request of ['继续', '请继续。', 'Continue!', 'keep going']) {
+  for (const request of ['继续', '请继续。', 'Continue!', 'keep going', '请接着上次的任务做', '继续上次的任务', '继续处理这个问题', 'Resume the previous task']) {
     const current = view(request);
     assert.deepEqual([current.goal, current.title, current.next], [task.goal, task.title, task.next]);
   }
@@ -95,9 +95,9 @@ test('工作流和侧栏不沿用上一条要求已经结束的目标，仍保�
   const read = () => executionFacts({ byId: { root: { projectionValues: {
     superCodeTasks: tasks.wire.view(ledger), superCodeFeedback: feedback.wire.view(facts),
   } } } }, 'root');
-  const task = (status: string) => ({ name: 'super_code_task', subCallId: 'ledger', isError: false,
+  const task = (status: string, next = '') => ({ name: 'super_code_task', subCallId: 'ledger', isError: false,
     content: [{ type: 'text', text: JSON.stringify({ taskView: { tasks: [{ id: 't', status, title: '修复导出' }],
-      current: { id: 't', status, title: '修复导出', kind: 'task', goal: '导出 CSV', next: '' } } }) }] });
+      current: { id: 't', status, title: '修复导出', kind: 'task', goal: '导出 CSV', next } } }) }] });
   const request = (text: string) => ({ source: { kind: 'user' }, content: [{ type: 'text', text }] });
   append(1, 'tool/ptc-dispatch', task('active'));
   append(2, 'user/message', request('继续'));
@@ -111,6 +111,16 @@ test('工作流和侧栏不沿用上一条要求已经结束的目标，仍保�
   assert.equal(tasks.wire.view(ledger).tasks[0]?.status, 'completed');
   append(6, 'tool/ptc-dispatch', task('active'));
   assert.equal(read().taskStatus, 'active');
+  append(7, 'user/message', request('修改设置页面'));
+  append(8, 'user/message', request('继续'));
+  assert.equal(read().title, '');
+  append(9, 'tool/ptc-dispatch', task('active', '核对最新文件'));
+  assert.equal(read().next, '核对最新文件');
+  append(10, 'user/message', request('请接着上次的任务做'));
+  append(11, 'user/message', request('继续处理这个问题'));
+  assert.equal(read().next, '核对最新文件');
+  append(12, 'tool/ptc-dispatch', task('completed', '不应再显示'));
+  assert.equal(read().next, '');
 });
 
 test('shell actions retain explicit descriptions and suppress raw commands in both projection shapes', async () => {

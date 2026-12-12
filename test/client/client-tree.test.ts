@@ -728,6 +728,13 @@ test('execution records include nested PTC calls and outcomes using their own id
   assert.equal(settled.parentCallId, data.parentCallId)
   assert.equal(settled.text, 'literal **failure**')
   assert.match(settled.label, /read_file/)
+  for (const code of ['ABORTED', 'ABORTED_BEFORE_DISPATCH']) {
+    const cancelled = plugin.detailRecord(entry(3, 'tool/ptc-dispatch', { ...data, name: 'subagent', isError: true,
+      error: { code }, content: [{ type: 'text', text: 'Cancelled' }] }))
+    assert.equal(cancelled.kind, 'tool')
+    assert.match(cancelled.label, /已中断.*subagent|Interrupted.*subagent/i)
+    assert.equal(cancelled.text, 'Cancelled')
+  }
   assert.equal(plugin.detailRecord(entry(3, 'tool/ptc-dispatch', { ...data, isError: false, content: [{ type: 'text', text: 'File contents' }] })).kind, 'tool')
   let callbacks: any
   const inspector = plugin.createAgentInspector((_address, next) => {

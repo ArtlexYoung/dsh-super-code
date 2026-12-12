@@ -18,8 +18,9 @@ function PreparedCommand({ skill, availability, api, sessionId, useInput, inputA
       if (!response.ok || skillAvailability(skill, response.value.skills) !== 'ready') throw new Error('Unavailable');
       const { input: current, context: currentContext, beforeInsert: prepare, afterInsert: commit, onUsed: used } = latest.current;
       if (draftLocked(current)) throw new Error('Draft is busy');
-      if (prepare?.() === false) return;
-      inputActions.setDraft(commandDraft(skill, current.draft, currentContext));
+      const prepared = prepare?.();
+      if (prepared === false) return;
+      inputActions.setDraft(commandDraft(skill, current.draft, typeof prepared === 'string' ? prepared : currentContext));
       if (commit?.() === false) {
         inputActions.setDraft(current.draft);
         return;

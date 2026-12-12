@@ -129,7 +129,7 @@ const createInspector = (address, initial) => createAgentInspector((_target, str
 function openTask(node, seq) {
   if (['?longChecklist','?fileJump'].includes(location.search)) window.openInspector(agentDetailAddress(node, seq));
   if (window.failTaskOpen) throw Error('Cannot open ' + node.id);
-  window.lastAgent = node.id;
+  window.lastAgent = node.id; window.lastSeq = seq;
 }
 if(location.search==='?largeAgents')state.subagentsByParent.demo.entries=Array.from({length:190},(_,index)=>({id:'worker-'+index,label:'Worker '+index,activity:'running',mode:'continuable'}));
 const memories=[{id:'build',topic:'开发',summary:'提交之前先运行类型检查，并保留测试报告方便复查',kind:'constraint'},{id:'layout',topic:'界面',summary:'在窄侧栏里保留完整的操作名称',kind:'experience'}];
@@ -225,6 +225,8 @@ if (!feedbackConnected) delete catalog.byId.demo.projectionValues.superCodeFeedb
 const [address, openInspector] = useState('');
 window.openInspector = openInspector;
 const [actionStatus, setActionStatus] = useState('running');
+const [delegateAttempt, setDelegateAttempt] = useState(null);
+window.setDelegateAttempt = setDelegateAttempt;
 const [children, setChildren] = useState(null);
 window.setAgentCatalog = setChildren;
 const [team, setTeam] = useState(null);
@@ -247,6 +249,7 @@ if (location.search === '?memoryActivity') {
   if (memoryContext === 'carry') usage.context = {seq:11, rows:[usage.rows[1]]};
   if (memoryContext === 'clear') usage.context = {seq:16, rows:[]};
   if (memoryContext === 'unknown') usage.context = null;
+  if (memoryContext && typeof memoryContext === 'object') usage.context = memoryContext;
   catalog.byId.outside = { id:'outside', projectionValues:{superCodeMemoryUsage:{ rows:[{seq:20, action:'read', topic:'其他', scope:'project', id:'unknown', summary:'其他项目内容'}] }} };
 }
 if (['?taskProgress', '?taskChecklist', '?delegate'].includes(location.search)) {
@@ -260,9 +263,15 @@ if (['?taskProgress', '?taskChecklist', '?delegate'].includes(location.search)) 
     history: checklist ? [{seq:1,request:'先更新安装文档',todos:[{content:'更新安装示例',status:'completed'}]}] : [],
     progress:{seq:2,message:{seq:3,text:'已核对导出规则，正在修改导出文件。'}},
     activities:[{seq:4,callId:'read',tool:'read',description:'src/export.ts',status:'succeeded'},
-      {seq:5,callId:'edit',tool:'edit',description:'src/export.ts',status:actionStatus}] };
+      {seq:5,callId:'edit',tool:'edit',description:'src/export.ts',status:actionStatus},
+      ...(location.search === '?delegate' && delegateAttempt ? [{seq:6,callId:'delegate',tool:delegateAttempt.tool || 'subagent',description:'检查导出测试',status:delegateAttempt.status}] : [])] };
 }
 
+if (location.search === '?taskNext') {
+  catalog.byId.demo.running = true;
+  catalog.byId.demo.projectionValues = { superCodeTasks: { current: {kind:'task',id:'task-1',title:'修复导出',goal:'保留编号前导零',status:'active',next:'复查样例文件中的编号 007'},previous:false },
+    superCodeFeedback: {phase:'running',latestRequest:'修复导出',todos:[],activities:[],files:[],progress:{seq:2,message:null}} };
+}
 if (location.search === '?shellStatus') {
   window.setActionStatus = setActionStatus;
   catalog.byId.demo.projectionValues = { superCodeFeedback: { phase:'running', files:[], latestRequest:'验证导出格式',
@@ -1020,6 +1029,57 @@ try {
       await page.waitForFunction(() => !window.delegationWatched());
       await page.evaluate(() => window.notifyDelegation('registered'));
       assert.deepEqual(await page.evaluate(() => window.delegationCalls), Array(7).fill('demo'));
+    } finally { await page.close(); }
+  });
+  await test('委派尝试按本轮实际结果显示，记录跳到对应调用，子 Agent 到达后切换执行树', async () => {
+    const page = await browser.newPage({ viewport:{width:390,height:844}, reducedMotion:'reduce' });
+    page.setDefaultTimeout(3500);
+    try {
+      await page.goto('http://127.0.0.1:' + server.address().port + '/?delegate');
+      const panel = page.locator('main>aside');
+      await panel.locator('[data-workspace-section=tree]').click();
+      const hint = panel.locator('.dsh-super-code-single-hint');
+      await page.evaluate(() => window.setTeam({enabled:true,tasks:[]}));
+      for (const status of ['running','failed','interrupted','succeeded']) {
+        await page.evaluate(status => window.setDelegateAttempt({status}), status);
+        await page.waitForFunction(status => document.querySelector('[data-delegation-state]')?.getAttribute('data-delegation-state') === (status === 'succeeded' ? 'returned' : status), status);
+        await hint.getByRole('button', {name:'查看委派记录'}).click();
+        assert.equal(await page.evaluate(() => window.lastSeq), 6);
+      }
+      await capture(page, '协作执行-委派已返回未确认', panel);
+      await page.evaluate(() => window.setDelegateAttempt(null));
+      await hint.getByText(/当前会话/).waitFor();
+      await page.evaluate(() => { window.setDelegateAttempt({status:'running',tool:'subagent_fork'}); window.setAgentCatalog({state:'ready',entries:[{id:'worker',label:'检查导出',activity:'running',mode:'continuable'}]}); });
+      await panel.locator('[data-agent-id=worker]').waitFor();
+      assert.equal(await panel.locator('.dsh-super-code-single-agent').count(), 0);
+    } finally { await page.close(); }
+  });
+  await test('没有清单时显示已记录的下一步，窄侧栏不冒充完成百分比', async () => {
+    const page = await browser.newPage({viewport:{width:390,height:844},reducedMotion:'reduce'});
+    try {
+      await page.goto('http://127.0.0.1:' + server.address().port + '/?taskNext');
+      const panel = page.locator('[data-task-feedback]');
+      await panel.getByText('已记录的下一步').waitFor();
+      await panel.getByText('复查样例文件中的编号 007').waitFor();
+      assert.equal(await panel.locator('progress').count(), 0);
+      await capture(page, '任务-已记录的下一步', panel);
+    } finally { await page.close(); }
+  });
+  await test('记忆只说明已确认的自动带入限制，保留原记录入口', async () => {
+    const page = await browser.newPage({viewport:{width:390,height:844},reducedMotion:'reduce'});
+    try {
+      await page.goto('http://127.0.0.1:' + server.address().port + '/?memoryActivity');
+      const panel = page.locator('main>aside');
+      await panel.locator('[data-workspace-section=memory]').click();
+      await page.evaluate(() => window.setMemoryContext({seq:16,rows:[],notices:['olderRules','rulesFull']}));
+      await panel.locator('.dsh-super-code-memory-activity summary').click();
+      await panel.getByText('较早的项目约定未自动带入。', {exact:false}).waitFor();
+      await panel.getByText('4 条项目约定已占满名额，任务主题的记忆不会自动带入。', {exact:false}).waitFor();
+      assert.equal(await panel.getByText('当前上下文已不再包含此前带入的记忆摘要。').count(), 0);
+      await capture(page, '记忆-自动带入名额', panel);
+      await page.evaluate(() => window.setMemoryContext({seq:17,rows:[],notices:['taskBytes','taskVersion']}));
+      await panel.getByText('项目摘要最多 2048 字节，超出的任务记忆未带入。', {exact:false}).waitFor();
+      await panel.getByText('已跳过与任务代码版本不符的记忆。', {exact:false}).waitFor();
     } finally { await page.close(); }
   });
   await test('团队开关与实际委派分开显示，共享任务保留分工、依赖和原有待办', async () => {

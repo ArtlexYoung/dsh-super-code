@@ -126,3 +126,40 @@ test('old cached feedback rebuilds reused IDs and current pending identity survi
   assert.deepEqual(cold.snapshot.values.superCodeFeedback?.files.map(file => file.path), ['/project/file-1-1.ts', '/project/file-1-2.ts'])
   assert.equal(cold.checkpoint.superCodeFeedback?.ver, projection.stateVersion)
 })
+
+test('同名原生调用与不同父调用的 PTC 结果各自结算，取消保留为中断', () => {
+  for (const code of ['ABORTED', 'ABORTED_BEFORE_DISPATCH']) {
+    let state = fold(initial(), call(0, 1, 1))
+    const nested = { parentCallId: 'a', subCallId: 'reused', name: 'read', arguments: {} }
+    state = fold(state, event(1, 'tool/ptc-dispatch-start', nested))
+    state = fold(state, event(2, 'tool/ptc-dispatch-start', { ...nested, parentCallId: 'b' }))
+    state = projection.stateSchema.parse(JSON.parse(JSON.stringify(state)))
+    state = fold(state, event(3, 'tool/ptc-dispatch', { ...nested, parentCallId: 'b', isError: true, error: { code } }))
+    assert.deepEqual(state.activities.map(row => row.status), ['running', 'running', 'interrupted'])
+    state = fold(state, event(4, 'tool/ptc-dispatch', { ...nested, isError: true }))
+    state = fold(state, result(5, 1, 1))
+    assert.deepEqual(state.activities.map(row => row.status), ['succeeded', 'failed', 'interrupted'])
+    assert.deepEqual(state.files.map(file => file.path), ['/project/file-1-1.ts'])
+    assert.deepEqual(state.pending, [])
+  }
+})
+
+test('超过 80 项的本轮保留运行中调用和每类最近的异常，下一轮省略数从零开始', () => {
+  let state = fold(initial(), event(0, 'turn/start', { turn: 1 }))
+  state = fold(state, call(1, 1, 1))
+  for (let i = 2; i <= 105; i++) {
+    const issue = i < 8 ? i % 3 : -1
+    state = fold(state, event(i, 'tool/ptc-dispatch', { parentCallId: 'parent', subCallId: 'nested-' + i,
+      name: issue === 0 ? 'bash' : 'read', isError: issue > 0, meta: { exitCode: 7 },
+      error: issue === 1 ? { code: 'ABORTED' } : undefined }))
+  }
+  assert.deepEqual(state.activities.slice(0, 4).map(row => [row.seq, row.status]),
+    [[1, 'running'], [5, 'failed'], [6, 'nonzero'], [7, 'interrupted']])
+  assert.equal(state.omittedActivities, 25)
+  state = fold(state, result(106, 1, 1))
+  state = fold(state, event(107, 'turn/start', { turn: 2 }))
+  state = fold(state, call(108, 2, 1))
+  assert.equal(state.omittedActivities, 0)
+  assert.equal(state.files.length, 1)
+  assert.equal(state.activities.length, 80)
+})

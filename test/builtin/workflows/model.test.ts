@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { workflowCatalog } from '../../../scripts/skills/catalog.mjs';
 import { recipes } from '../../../builtin/workflows/recipes.js';
-import { skillAvailability, filterSkills, commandDraft, initialPreferences, readPreferences, recordProgress, savePreferences, emptyRoute, emptyStage, changeStage, nextStageIndex, subscribePreferences, mergeWorkflowEdit, WorkflowEditConflict } from '../../../builtin/workflows/model.js';
+import { preferenceIssue, skillAvailability, filterSkills, commandDraft, initialPreferences, readPreferences, recordProgress, savePreferences, emptyRoute, emptyStage, changeStage, nextStageIndex, subscribePreferences, mergeWorkflowEdit, WorkflowEditConflict } from '../../../builtin/workflows/model.js';
 
 test('workflow catalog covers every distributed Skill and every route resolves to a real entry', async () => {
   const catalog = await workflowCatalog();
@@ -53,7 +53,11 @@ test('favorite, recent and per-conversation progress survive reload; failed writ
   data = '{}';
   assert.equal(initialPreferences(storage).error, true);
   data = '{"favorites":[],"recent":[],"runs":{"session":{"recipe":"x","completed":[-1]}}}';
-  assert.throws(() => readPreferences(storage));
+  const isolated = readPreferences(storage);
+  assert.equal(preferenceIssue(isolated, 'session'), 'damagedSession');
+  assert.throws(() => recordProgress(isolated, 'session', 'matt-fix'), /damagedSession/);
+  savePreferences(storage, recordProgress(isolated, 'another', 'matt-fix'), isolated);
+  assert.deepEqual(JSON.parse(data).runs.session, { recipe: 'x', completed: [-1] });
 });
 
 test('legacy progress follows the same work, never a new checkpoint at the old index', () => {

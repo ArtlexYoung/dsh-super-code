@@ -25,7 +25,7 @@ async function fixture(t: test.TestContext) {
   source.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
   source.append('sandbox/mode', { mode: 'read-only' })
   const model = { provider: 'fixture', model: 'fixture', reasoningEffort: 'high' }
-  const created: Session[] = [], mounted: string[] = [], attached: string[] = [], selected: unknown[] = [], disposed: string[] = []
+  const created: Session[] = [], createdOptions: unknown[] = [], mounted: string[] = [], attached: string[] = [], selected: unknown[] = [], disposed: string[] = []
   let running = false, beforeMount = async () => {}, disposeReads = 0
   ctx.provide('sessionQuery', { async observeSession(id: string) {
     const session = ctx.sessions.get(SessionId(id)); if (!session) throw new Error('missing session')
@@ -34,6 +34,7 @@ async function fixture(t: test.TestContext) {
   ctx.provide('agents', { get: (id: string) => id === source.id ? { status: running ? 'running' : 'idle' } : undefined,
     async create(options: CreateSessionOptions & { sessionId: Session['id']; setup: (owner: Context) => Promise<void> }) {
       await options.setup(ctx)
+      createdOptions.push(options)
       const session = ctx.sessions.create(options.sessionId, options); created.push(session)
       return { agent: { session }, async dispose() { disposed.push(session.id) } }
     } })
@@ -43,7 +44,7 @@ async function fixture(t: test.TestContext) {
   ctx.provide('workspaceRegistry', { list: () => [{ path: target, async attachSession(id: string) { attached.push(id) } }] })
   const service = new WorkbenchDirectory(ctx), signal = new AbortController().signal
   const input = () => ({ path: target, sequence: source.seq })
-  return { service, ctx, source, root, missing, target, model, created, mounted, attached, selected, disposed, signal, input,
+  return { service, ctx, source, root, missing, target, model, created, createdOptions, mounted, attached, selected, disposed, signal, input,
     running: (value: boolean) => { running = value }, mount: (callback: () => Promise<void>) => { beforeMount = callback }, reads: () => disposeReads }
 }
 
@@ -56,6 +57,7 @@ test('缺失目录续聊保留完成历史、预设、模型与只读设置，�
   assert.equal(session.header.cwd, f.target); assert.equal(session.header.agentPreset, 'demo')
   const inherited = original.findLastIndex(event => event.type === 'turn/end') + 1
   assert.equal(session.header.parentSession, f.source.id); assert.equal(session.inheritedEventCount, inherited)
+  assert.deepEqual((f.createdOptions[0] as { parentSource: unknown }).parentSource, { sessionId: f.source.id, endSeq: inherited })
   assert.deepEqual(session.snapshotEvents().slice(0, inherited), original.slice(0, inherited))
   assert.equal(session.snapshotEvents().at(-1)?.type, 'sandbox/mode')
   assert.deepEqual(f.source.snapshotEvents(), original); assert.equal(f.source.header, header)
@@ -88,6 +90,7 @@ test('空会话切换目录不伪造历史，取消请求与开放轮次不创�
   assert.equal(f.created.length, 0)
   const result = await f.service.recover(empty.id, { path: f.target, sequence: empty.seq }, f.signal)
   assert.ok(result.sessionId); assert.equal(f.created[0]?.inheritedEventCount, 0)
+  assert.equal((f.createdOptions[0] as { parentSource?: unknown }).parentSource, undefined)
   f.source.append('turn/start', { turn: 2 })
   await assert.rejects(f.service.recover(f.source.id, f.input(), f.signal), /WORKBENCH_DIRECTORY_BUSY/)
 })

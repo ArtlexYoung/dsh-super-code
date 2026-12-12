@@ -10,6 +10,7 @@ import { renderToolsSdk } from '@deepseek-ai/dsh-tools'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { ToolRuntime } from '../../src/dsh/tool-access.js'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
+import { bindScopeParent, createScope } from '@deepseek-ai/dsh-scope'
 
 test('isolated provider services activate before mounting tools and all release with their owner', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'super-code-providers-'))
@@ -31,6 +32,14 @@ test('isolated provider services activate before mounting tools and all release 
           required: ['command'${module === 'dsh-tool-bash' ? ", 'description'" : ''}], additionalProperties: true },
         output: { schema: {} } })` : ''} }`)
   }
+  const webApp = join(directory, 'node_modules', '@deepseek-ai', 'dsh-web-app')
+  const document = join(webApp, 'node_modules', '@deepseek-ai', 'dsh-tool-document')
+  await mkdir(document, { recursive: true })
+  await writeFile(join(webApp, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh-web-app' }))
+  await writeFile(join(document, 'package.json'), JSON.stringify({ type: 'module', main: 'index.js' }))
+  await writeFile(join(document, 'index.js'), `export const inject=['tools']; export function apply(ctx) {
+    ctx.tools.register({ name: 'document_render', parameters: {}, output: { schema: {} } })
+  }`)
   class Tools extends Service {
     constructor(ctx: Context) { super(ctx, 'tools') }
     register(definition: ToolDefinition) {
@@ -47,6 +56,7 @@ test('isolated provider services activate before mounting tools and all release 
   const standard = { id: 'standard' } as Agent, persistent = { id: 'persistent' } as Agent
   const runtime = { profile: (agent?: Agent) => ({ shell: agent === persistent ? 'persistent' : 'standard' }) } as ToolRuntime
   const owner = await ctx.plugin({ async apply(scope: Context) { providers = await mountToolProviders(scope, runtime) } })
+  assert.equal(providers.catalog().find(tool => tool.name === 'document_render')!.available, true)
   assert.equal(providers.shellAvailable('standard'), true)
   assert.equal(providers.shellAvailable('persistent'), true)
   const terminalModuleUrl = pathToFileURL(join(directory, 'node_modules', '@deepseek-ai', 'dsh-terminal-bash', 'index.js'))
@@ -117,4 +127,47 @@ test('legacy SDK projection includes registered canonical output rather than gue
   assert.deepEqual('output' in projected[0]! ? projected[0].output : undefined, ctx.get('tools')!.get('read')!.output.schema)
   assert.match(renderToolsSdk(projected as Parameters<typeof renderToolsSdk>[0]), /lines:.*|lines:/)
   assert.ok(!('output' in original[0]!))
+})
+
+test('Office Skill result activates the document registry for its preset agent only', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'super-code-document-'))
+  const ctx = new Context()
+  t.after(async () => { await ctx.fiber.dispose(); await rm(directory, { recursive: true, force: true }) })
+  ctx.baseUrl = pathToFileURL(directory + '/').href
+  const webApp = join(directory, 'node_modules', '@deepseek-ai', 'dsh-web-app')
+  const document = join(webApp, 'node_modules', '@deepseek-ai', 'dsh-tool-document')
+  await mkdir(document, { recursive: true })
+  await writeFile(join(webApp, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh-web-app' }))
+  await writeFile(join(document, 'package.json'), JSON.stringify({ type: 'module', main: 'index.js' }))
+  await writeFile(join(document, 'index.js'), `export const activated = [];
+    export const inject = ['tools'];
+    export function apply(ctx) { ctx.tools.include({ set(agent, names) { activated.push([agent.id, names]) } }) }`)
+  class Tools extends Service {
+    constructor(scope: Context) { super(scope, 'tools') }
+    register() { return () => {} }
+    include() { return () => {} }
+    get() { return undefined }
+    schemas() { return [] }
+    guard() {}
+  }
+  new Tools(ctx)
+  let ownAgent: Agent
+  ctx.provide('agents', { list: () => [], get: (id: string) => id === 'own-session' ? ownAgent : undefined } as never)
+  const presetKey = {}, otherKey = {}
+  const preset = createScope(ctx, presetKey)
+  const runtime = { profile: () => ({ shell: 'standard' }) } as ToolRuntime
+  await preset.ctx.plugin({ async apply(scope: Context) { await mountToolProviders(scope, runtime) } })
+  const ownSession = { id: 'own-session', requestHeader: () => ({ tools: [] }) }
+  ownAgent = { id: 'own', session: ownSession } as unknown as Agent
+  const otherAgent = { id: 'other' } as Agent
+  bindScopeParent(ownAgent, presetKey)
+  bindScopeParent(otherAgent, otherKey)
+  const module = await import(pathToFileURL(join(document, 'index.js')).href) as { activated: [string, string[]][] }
+  const result = { isError: false }
+  ctx.events.emit('tools/result', { agent: ownAgent, name: 'skill', arguments: { name: 'office' } }, result)
+  ctx.events.emit('tools/result', { agent: otherAgent, name: 'skill', arguments: { name: 'office' } }, result)
+  ctx.events.emit('tools/result', { agent: ownAgent, name: 'skill', arguments: { name: 'other' } }, result)
+  ctx.events.emit('session/event', ownSession, { type: 'user/message', data: { source: { kind: 'skill-invocation', name: 'office' } } })
+  assert.deepEqual(module.activated, Array.from({ length: 2 }, () =>
+    ['own', ['document_render', 'document_convert', 'document_recalculate']]))
 })

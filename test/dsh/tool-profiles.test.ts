@@ -17,7 +17,20 @@ test('Super Code exposes its default tools and Minimal preserves the official pe
     'job_list', 'job_output', 'job_kill', 'web_search', 'web_fetch', 'subagent', 'subagent_fork', 'list_subagent_models',
     'list_agents', 'wait_agent', 'send_message', 'interrupt_agent', 'skill', 'super_code_method', 'super_code_task',
     'super_code_memory', 'ask_user_question', 'todo_write', 'schedule_create', 'schedule_list', 'schedule_view', 'schedule_edit',
-    'get_goal', 'create_goal', 'update_goal', 'exit_plan_mode', 'present'].sort())
+    'get_goal', 'create_goal', 'update_goal', 'exit_plan_mode', 'present', 'office_render', 'office_convert',
+    'office_recalculate', 'document_render', 'document_convert', 'document_recalculate'].sort())
+})
+test('tool profiles retain older host tools and expose the 0.3 document and Cordis tools', () => {
+  const standard = builtinToolProfiles.find(profile => profile.id === 'builtin:standard')!
+  const create = builtinToolProfiles.find(profile => profile.id === 'builtin:create')!
+  for (const name of ['office_render', 'document_render']) {
+    assert(standard.tools.includes(name))
+    assert(!create.tools.includes(name))
+  }
+  for (const name of ['cordis_inspect_list', 'cordis_inspect_query', 'cordis_inspect']) {
+    assert(create.tools.includes(name))
+    assert(!standard.tools.includes(name))
+  }
 })
 test('at most 25 custom profiles leave five builtin slots, with stable unique ids', () => {
   const profiles = Array.from({ length: 25 }, custom)

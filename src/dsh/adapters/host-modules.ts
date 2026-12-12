@@ -12,6 +12,8 @@ export function hostRequire(ctx: Context): NodeJS.Require {
   return createRequire(anchor)
 }
 
-export async function hostModule(ctx: Context, name: string): Promise<Record<string, unknown>> {
-  return await import(pathToFileURL(hostRequire(ctx).resolve(name)).href)
+export async function hostModule(ctx: Context, name: string, fromPackage?: string): Promise<Record<string, unknown>> {
+  const load = hostRequire(ctx)
+  const resolve = fromPackage ? createRequire(load.resolve(`${fromPackage}/package.json`)) : load
+  return await import(pathToFileURL(resolve.resolve(name)).href)
 }

@@ -97,7 +97,8 @@ export class WorkbenchDirectory {
       if (!model?.provider || !model.model) throw new Error('WORKBENCH_MODEL')
       const cut = lastEnd + 1, seed = source.events.slice(0, cut)
       const options = { sessionId, meta: { cwd, parentSession: source.header.id, isSeeded: cut > 0, agentPreset: preset.id },
-        ...(cut > 0 ? { seed, inheritedEventCount: cut as SessionLogOffset } : {}),
+        ...(cut > 0 ? { seed, inheritedEventCount: cut as SessionLogOffset,
+          parentSource: { sessionId: source.header.id, endSeq: cut as SessionLogOffset } } : {}),
         agentOptions: { provider: model.provider, model: model.model, reasoningEffort: model.reasoningEffort } as CreateAgentOptions['agentOptions'], signal,
         setup: async (owner: Context) => { await this.ctx.agentPresets.mount(owner, preset.id); assertIdle(); return { commit: assertIdle } },
       }

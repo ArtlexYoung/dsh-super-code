@@ -27,7 +27,9 @@ export const toolGroups: readonly { id: string; tools: readonly string[]; module
   { id: 'web', tools: ['web_search', 'web_fetch'], module: 'dsh-tool-web', config: { fetch: true, searchTimeoutMs: 60000 } },
   { id: 'present', tools: ['present'], module: 'dsh-tool-present' },
   { id: 'office', tools: ['office_render', 'office_convert', 'office_recalculate'], module: 'dsh-tool-office' },
+  { id: 'document', tools: ['document_render', 'document_convert', 'document_recalculate'], module: 'dsh-tool-document' },
   { id: 'cordis', tools: ['cordis_inspect_list', 'cordis_inspect_query'], module: 'dsh-tool-cordis' },
+  { id: 'cordis-v3', tools: ['cordis_inspect'] },
   { id: 'plugins', tools: ['plugin_manager'], module: 'dsh-plugin-manager/tools' },
   { id: 'market', tools: ['plugin_market'], module: 'dsh-plugin-market/tools' },
   { id: 'super-code', tools: ['super_code_method', 'super_code_task', 'super_code_memory'] },
@@ -46,12 +48,12 @@ const profileShape: z.ZodType<ToolProfile> = z.object({
     .max(1024).refine(tools => new Set(tools).size === tools.length, 'Duplicate tool').optional(),
 }).strict()
 
-const standard = toolGroups.filter(group => !['cordis', 'market'].includes(group.id)).flatMap(group => group.tools)
+const standard = toolGroups.filter(group => !['cordis', 'cordis-v3', 'market'].includes(group.id)).flatMap(group => group.tools)
   .filter(name => name !== 'apply_patch')
 export const builtinToolProfiles: readonly ToolProfile[] = [
   { id: 'builtin:super-code', name: 'super-code', execution: 'ptc', shell: 'standard', tools: [
     ...toolGroups.filter(group => ['shell', 'files', 'search', 'jobs', 'schedule', 'skills', 'goal', 'plan', 'todo',
-      'subagent', 'agents', 'questions', 'web', 'present', 'super-code'].includes(group.id))
+      'subagent', 'agents', 'questions', 'web', 'present', 'office', 'document', 'super-code'].includes(group.id))
       .flatMap(group => group.tools).filter(name => name !== 'apply_patch'),
   ] },
   { id: 'builtin:standard', name: 'standard', execution: 'native', shell: 'standard', tools: standard },
@@ -59,8 +61,8 @@ export const builtinToolProfiles: readonly ToolProfile[] = [
     !toolGroups.filter(group => ['plugins', 'workflow'].includes(group.id)).flatMap(group => group.tools).includes(name)) },
   { id: 'builtin:minimal', name: 'minimal', execution: 'native', shell: 'persistent', tools: ['bash', 'pwsh', 'read_image'] },
   { id: 'builtin:create', name: 'create', execution: 'native', shell: 'standard', tools: [
-    ...standard.filter(name => !toolGroups.find(group => group.id === 'office')!.tools.includes(name)),
-    ...toolGroups.filter(group => ['cordis', 'market'].includes(group.id)).flatMap(group => group.tools),
+    ...standard.filter(name => !toolGroups.filter(group => ['office', 'document'].includes(group.id)).flatMap(group => group.tools).includes(name)),
+    ...toolGroups.filter(group => ['cordis', 'cordis-v3', 'market'].includes(group.id)).flatMap(group => group.tools),
   ] },
 ]
 export const maximumCustomProfiles: number = maximumToolProfiles - builtinToolProfiles.length

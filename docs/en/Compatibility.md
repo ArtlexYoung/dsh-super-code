@@ -2,7 +2,13 @@
 
 [中文](../Compatibility.md) · English
 
-Current support is defined in [the 2026-12-03 matrix](#current-support-and-acceptance-scope-2026-12-03). Dated records below describe their original test scope and do not restore retired versions.
+The original cross-platform acceptance scope is in [the 2026-12-03 matrix](#current-support-and-acceptance-scope-2026-12-03). The added DSH `0.3.0-rc.1` support is described below. Each dated record applies only to its tested scope and does not restore retired versions.
+
+## DSH 0.3.0-rc.1 (2026-12-13)
+
+All 18 optional DSH peers now accept the exact `0.3.0-rc.1` version while retaining their older ranges. Tool profiles recognize the new `document_render`, `document_convert`, and `document_recalculate` tools and the consolidated `cordis_inspect` tool; the older Office and Cordis names remain available for older hosts. After loading the Office Skill, the document tools appear in that conversation's next turn. When the code workbench recovers a conversation with history, it supplies the new host's required `parentSource`. This DSH release requires Node.js `^24.22.3 || >=26.13.1`.
+
+On macOS ARM64, the official npm CLI/Web `0.3.0-rc.1` passed 20 installation, settings, Skill, tool, memory, MCP, cold-start, and uninstall recovery checks with an isolated profile and controlled model. All four host processes exited normally. This result covers Web only. The matching official Desktop package was unavailable; Linux, Windows, and native desktop remain untested, so this version has not been added to the original cross-platform acceptance matrix.
 
 ## Harness 0.2.3-alpha.4 (2026-12-08)
 
@@ -128,7 +134,7 @@ The current matrix contains 17 Harness versions. Lifecycle acceptance targets ma
 
 `0.1.7-alpha.1`, `0.2.2-alpha.2`, and `0.2.2-alpha.3` have been removed from support and acceptance. Their historical evidence remains for reference and cannot add them back to the current queue. The browser capability threshold recorded below is historical; the earliest currently supported host with browser tabs is `0.1.7-rc.2`.
 
-All 18 optional DSH peers in `package.json` and the lockfile exclude the retired versions. Later `0.2.3` alpha, rc, and stable releases remain installable through `>=0.2.3-alpha.1 <0.2.4-0`; this is not a claim of testing unreleased versions. Optional peers avoid installing host components during offline installation. Cordis and Schemastery retain their own component-version ranges.
+All 18 optional DSH peers in `package.json` and the lockfile exclude the retired versions. Later `0.2.3` releases remain installable through `>=0.2.3-alpha.1 <0.2.4-0`; the added `0.3.0-rc.1` is accepted by exact version only. Optional peers avoid installing host components during offline installation. Cordis and Schemastery retain their own component-version ranges.
 
 ## Historical acceptance records
 

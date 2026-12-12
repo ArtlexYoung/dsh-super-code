@@ -171,6 +171,30 @@ test('per-step declarations control the persona when the host assembles tools se
   assert.doesNotMatch(fork, /super_code_method|run_code|scripts with write/)
 })
 
+test('团队模式只引导具备委派能力的主 Agent 分工，不改独立会话和子 Agent 策略', async t => {
+  const f = await fixture(t, false, true), lead = f.make('team-lead'), member = f.make('team-member')
+  f.ctx.provide('subagents', { rootOf: () => lead })
+  const persona = async (agent: Agent, names: string[], policy = 'Agent Teams is available in this session.') => {
+    const input = { sections: [{ name: PERSONA_PREFIX_SECTION, text: SUPER_CODE_INSTRUCTIONS },
+      { name: 'team:policy', text: policy }], contexts: [], variables: {} }
+    const context = { agent, scope: agent, toolStep: { agent, declarations: names.map(name => ({ name })) } }
+    const result = await f.ctx.waterfall(scopeTarget(agent, agent), 'system-prompt/assemble', input as never, context, async () => input as never)
+    assert.equal(result.sections[1]!.text, policy)
+    return result.sections[0]!.text
+  }
+  const tools = ['subagent', 'team_task_create']
+  const enabled = await persona(lead, tools)
+  assert.match(enabled, /parallel work/)
+  assert.match(enabled, /user.*solo/)
+  assert.match(enabled, /simple or dependent/)
+  assert.doesNotMatch(await persona(lead, tools, ''), /parallel work/)
+  assert.doesNotMatch(await persona(lead, ['subagent']), /parallel work/)
+  assert.doesNotMatch(await persona(lead, ['team_task_create']), /parallel work/)
+  assert.doesNotMatch(await persona(member, tools), /parallel work/)
+  f.bind(lead)
+  assert.doesNotMatch(await persona(lead, tools), /parallel work/)
+})
+
 test('late remote tool registration switches only that session and removal restores local PTC', async t => {
   const f = await fixture(t), local = f.make('local'), remote = f.make('remote')
   assert.deepEqual(await f.names(local), ['run_code'])

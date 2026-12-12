@@ -41,6 +41,16 @@ export function toolExecution(ctx: Context, agent: Agent, requested: 'native' | 
     windowsLongDirectory: windowsLongDirectory(agent), enhanced: usesEnhancedTurn(agent) })
 }
 
+function isTeamLead(ctx: Context, agent: Agent): boolean {
+  const service = ctx.get('subagents') as { rootOf?: (member: Agent) => Agent } | undefined
+  try { return service?.rootOf?.(agent) === agent }
+  catch (error) {
+    // The host may be assembling the first step before it has registered ownership.
+    if (error instanceof Error && 'code' in error && error.code === 'UNAUTHORIZED') return false
+    throw error
+  }
+}
+
 /** alpha.3+ supplies declarations on the step. Older executors may expose only SDK text. */
 export function instructionTools(ctx: Context, context: AssembleContext, prompt: PromptAssembly): InstructionTools {
   const { agent } = context
@@ -52,10 +62,13 @@ export function instructionTools(ctx: Context, context: AssembleContext, prompt:
   const available = (name: string): boolean => toolAllowed(ctx, agent, name) && (program || !declarations
     ? !!registeredTool(ctx, name, agent) : declarations.some(tool => tool.name === name))
   const local = !registeredTool(ctx, 'remote_bash', agent)
+  const delegate = local && delegationTools.some(available)
   return {
     method: available('super_code_method'), task: available('super_code_task'), program: local && program,
     shell: local && (available('bash') || available('pwsh')) ? toolRuntime(ctx, agent)?.profile(agent).shell ?? 'standard' : undefined,
-    write: local && available('write'), delegate: local && delegationTools.some(available),
+    write: local && available('write'), delegate,
+    teamLead: !!agent && delegate && prompt.sections.some(section => section.name === 'team:policy' && section.text.trim())
+      && available('team_task_create') && isTeamLead(ctx, agent),
   }
 }
 

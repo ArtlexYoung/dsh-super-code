@@ -39,6 +39,7 @@ export interface InstructionTools {
   readonly shell?: 'standard' | 'persistent'
   readonly write: boolean
   readonly delegate: boolean
+  readonly teamLead?: boolean
 }
 
 /** Keep scope and recovery guidance even when a profile omits the corresponding tools. */
@@ -56,6 +57,7 @@ export function superCodeInstructions(tools: InstructionTools): string {
       + ' Read before edit.'
       + (tools.shell && tools.write ? ' Save complex scripts with write, then execute the file.' : ''),
     tools.delegate ? 'Delegate only independent work with clear ownership; reuse settled members, never recurse. One writer per file/workspace; reject stale results and count attempts.' : '',
+    tools.teamLead ? 'As team lead, prefer parallel work for substantial independent parts, such as implementation and a separate review. Follow host policy and user instructions, including solo requests. Keep simple or dependent steps local. Check each result before reporting.' : '',
   ].filter(Boolean).join('\n')
 }
 

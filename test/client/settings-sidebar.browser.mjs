@@ -188,7 +188,7 @@ const fileState = {preferences:{palette:'idea-light'},panel:null};
 const fileWorkbench = {changes,subscribe:()=>()=>{},snapshot:()=>fileState};
 function FileButton({title,...props}){return <button {...props} title={title} aria-label={props['aria-label']||title}/>}
 let sidebarLanguage='zh';
-function Changes({revision,expanded,toggle}){return <FileChanges workbench={fileWorkbench} Button={FileButton} Select={Select} t={key=>(sidebarLanguage==='zh'?workbenchZh:workbenchEn)[key]||key} revision={revision} expanded={expanded} toggle={toggle} standalone/>}
+function Changes({revision,expanded,toggle,visible}){return <FileChanges workbench={fileWorkbench} Button={FileButton} Select={Select} t={key=>(sidebarLanguage==='zh'?workbenchZh:workbenchEn)[key]||key} revision={revision} expanded={expanded} toggle={toggle} visible={visible} standalone/>}
 const sidebarWorkbench = {ui:{Changes}};
 const delegationWatchers = new Set();
 window.delegationWatched = () => delegationWatchers.size > 0;
@@ -865,6 +865,7 @@ try {
       await changes.getByText('2', { exact:true }).waitFor();
       const reads = () => page.evaluate(() => window.gitReads);
       const initial = await reads();
+      assert.equal(await page.locator('.sc-wb-changes .sc-wb-changes-tools').count(), 0);
       await page.evaluate(() => window.editElsewhere(3, ['/project-other/a.ts']));
       // Let the actual Git store's 500 ms invalidation window expire.
       await page.waitForTimeout(700);
@@ -880,6 +881,12 @@ try {
       await changes.click();
       await changes.getByText('5', { exact:true }).waitFor();
       assert.equal(await reads(), initial + 3);
+      await page.evaluate(() => window.test.sidebarVisible(false));
+      await page.evaluate(() => { window.editFile(false, 8); window.dispatchEvent(new Event('focus')); });
+      await page.waitForTimeout(700);
+      assert.equal(await reads(), initial + 3);
+      await page.evaluate(() => window.test.sidebarVisible(true));
+      await changes.getByText('6', { exact:true }).waitFor();
     } finally { await page.close(); }
   });
   await test('单人协作显示当前动作，实际委派后自动切换为关系图，加载失败时不推断未委派', async () => {

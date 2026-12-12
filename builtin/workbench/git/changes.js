@@ -20,6 +20,7 @@ export function createChanges(git, describe) {
   }
   async function refresh() {
     if (loading) return loading.work;
+    clearTimeout(timer); timer = null;
     const abort = new AbortController(); publish({ busy: true });
     const work = (async () => {
       try { await run({ action: 'status' }, abort.signal); }
@@ -40,13 +41,19 @@ export function createChanges(git, describe) {
       throw error;
     } finally { foreground--; updateWanted(); void collect(); }
   }
-  function invalidate() {
-    if (!subscribers.size || timer) return;
-    timer = setTimeout(async () => {
-      timer = null;
-      await loading?.work;
-      if (subscribers.size) void refresh();
-    }, 500);
+  async function refreshAfterPending() {
+    if (loading) await loading.work;
+    if (subscribers.size) void refresh();
+  }
+  function invalidate({ immediate = false } = {}) {
+    if (!subscribers.size) return;
+    if (immediate) {
+      clearTimeout(timer); timer = null;
+      void refreshAfterPending();
+      return;
+    }
+    if (timer) return;
+    timer = setTimeout(() => { timer = null; void refreshAfterPending(); }, 500);
   }
   async function collect() {
     if (disposed || foreground || !subscribers.size || statistics || !wanted.size || !snapshot.state?.exists) return;
@@ -94,7 +101,10 @@ export function createChanges(git, describe) {
       windows.set(owner, paths); updateWanted();
       void collect();
     },
-    forget(owner) { windows.delete(owner); updateWanted(); },
+    forget(owner) {
+      windows.delete(owner); updateWanted();
+      if (!windows.size) { statistics?.abort(); statistics = null; }
+    },
     async diff(path, signal) {
       if (!snapshot.state) throw new Error('WORKBENCH_GIT_STALE');
       return (await run({ action: 'diff', path, side: 'total', version: snapshot.state.version }, signal)).diff;

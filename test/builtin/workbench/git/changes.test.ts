@@ -190,3 +190,49 @@ test('读取期间的多次失效合并为一次补刷，侧栏关闭后不再�
     } finally { release(); store.dispose() }
   }
 })
+
+test('展开时立即刷新并合并等待中的聚焦通知，先前读取未结束时补读一次', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const pending = Promise.withResolvers<void>()
+  let reads = 0
+  const store = createChanges(async () => {
+    const version = String(++reads)
+    if (version === '1') await pending.promise
+    return { kind:'state', state:{ version, exists:true, changes:[] } }
+  }, (error: Error) => error.message)
+  const release = store.subscribe(() => {})
+  try {
+    store.invalidate()
+    store.invalidate({ immediate:true })
+    assert.equal(reads, 1)
+    store.invalidate({ immediate:true })
+    store.invalidate({ immediate:true })
+    assert.equal(reads, 1)
+    pending.resolve()
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(reads, 2)
+    assert.equal(store.snapshot().state.version, '2')
+    t.mock.timers.tick(500)
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(reads, 2)
+  } finally { release(); store.dispose() }
+})
+
+test('只有折叠计数仍在订阅时，中止最后一个窗口的行统计并保留文件数', async () => {
+  const requests: AbortSignal[] = []
+  const store = createChanges(async (_input: unknown, signal: AbortSignal) => {
+    requests.push(signal)
+    await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }))
+  }, (error: Error) => error.message)
+  const release = store.subscribe(() => {})
+  try {
+    store.accept({ kind: 'state', state: { version: 'a', exists: true, changes: [{ path: 'file' }] } })
+    store.visible(['file'], 'sidebar')
+    store.visible(['file'], 'window')
+    store.forget('sidebar')
+    assert.equal(requests[0].aborted, false)
+    store.forget('window')
+    assert.equal(requests[0].aborted, true)
+    assert.equal(store.snapshot().state.changes.length, 1)
+  } finally { release(); store.dispose() }
+})

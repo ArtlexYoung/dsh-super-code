@@ -57,3 +57,22 @@ test('主会话或子 Agent 的终端结束时仍会刷新，循环目录不会�
   assert.notEqual(revision('running', 'pwsh'), revision('succeeded', 'pwsh'))
   assert.equal(revision('running', 'remote_bash'), revision('succeeded', 'remote_bash'))
 })
+
+test('重复读取相同会话和投影时只扫描一次，替换投影或切换当前会话后重新判断', () => {
+  for (const legacy of [false, true]) {
+    const select = createFileActivitySelector()
+    const initial = catalog('/repo', [], legacy)
+    let scans = 0
+    const observe = <T extends object>(values: T) => new Proxy(values, {
+      ownKeys(target) { scans++; return Reflect.ownKeys(target) },
+    })
+    const snapshot = { ...initial, current: 'main', ...('projectionsBySession' in initial && initial.projectionsBySession
+      ? { projectionsBySession: observe(initial.projectionsBySession) }
+      : { byId: observe(initial.byId) }) }
+    const first = select(snapshot)
+    assert.equal(select({ ...snapshot, phase: 'ready' }), first)
+    assert.equal(scans, 1)
+    assert.notEqual(select({ ...snapshot, current: 'other' }), first)
+    assert.notEqual(select({ ...catalog('/repo', [{ path:'/repo/src/app.ts', seq:4 }], legacy), current:'main' }), first)
+  }
+})

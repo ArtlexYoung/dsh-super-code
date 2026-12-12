@@ -25,14 +25,17 @@ function projectFiles(cwd) {
 }
 
 export function createFileActivitySelector(sessionId) {
-  let previousRoot, latestProjectFile
+  let previous, latestProjectFile
   return state => {
     const id = sessionId || state.current, root = state.byId?.[id]?.cwd
-    if (!latestProjectFile || root !== previousRoot) {
-      previousRoot = root
-      latestProjectFile = projectFiles(root)
-    }
-    return fileActivityRevision(state, id, latestProjectFile)
+    const { byId, subagentsByParent, projectionsBySession } = state
+    // React can read the same session maps repeatedly before the host publishes a new snapshot.
+    if (previous && previous.id === id && previous.root === root && previous.byId === byId
+      && previous.subagentsByParent === subagentsByParent && previous.projectionsBySession === projectionsBySession) return previous.revision
+    if (!previous || root !== previous.root) latestProjectFile = projectFiles(root)
+    const revision = fileActivityRevision(state, id, latestProjectFile)
+    previous = { id, root, byId, subagentsByParent, projectionsBySession, revision }
+    return revision
   }
 }
 

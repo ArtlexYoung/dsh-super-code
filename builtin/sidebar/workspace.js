@@ -88,13 +88,13 @@ function SuperCodeWorkspace(props) {
           event.preventDefault()
           resize(event.key === 'Home' ? .2 : event.key === 'End' ? .8 : taskShare + (event.key === 'ArrowUp' ? -.05 : .05))
         } }),
-      showChanges && featureView(WorkspaceFileChanges, { ...props, key: props.sessionId, expanded: Boolean(expanded), toggle: toggleChanges, workbenchUi: workbench.ui })))
+      showChanges && featureView(WorkspaceFileChanges, { ...props, key: props.sessionId, visible: tab.visible !== false, expanded: Boolean(expanded), toggle: toggleChanges, workbenchUi: workbench.ui })))
 }
 
-function WorkspaceFileChanges({ useSessions, sessionId, workbenchUi, workbenchRemote, expanded, toggle }) {
-  const selectRevision = useMemo(() => createFileActivitySelector(sessionId), [sessionId])
+function WorkspaceFileChanges({ useSessions, sessionId, workbenchUi, workbenchRemote, visible, expanded, toggle }) {
+  const selectRevision = useMemo(() => visible ? createFileActivitySelector(sessionId) : () => null, [sessionId, visible])
   const revision = useSessions(selectRevision)
-  return React.createElement(workbenchUi.Changes, { remote: workbenchRemote, sessionId, revision, expanded, toggle })
+  return React.createElement(workbenchUi.Changes, { remote: workbenchRemote, sessionId, revision, visible, expanded, toggle })
 }
 
 export { SuperCodeWorkspace }

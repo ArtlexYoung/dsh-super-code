@@ -3,7 +3,8 @@ import { workspaceApi } from './remote.js';
 export { descriptors } from './remote.js';
 import { featureView } from '../ui/boundary.js';
 import { conversationNavigation } from '../ui/navigation.js';
-import { NS, zh, en } from './locales.js';
+import { NS, zh, en, errorText } from './locales.js';
+import { createChanges } from './git/changes.js';
 import stylesheet from './style.css';
 import fontStyles from './fonts/style.js';
 import { createWorkbenchPreference, createEditorPreference } from './preference.js';
@@ -18,6 +19,8 @@ export function SafeMarkdown(props) {
 
 export function apply(ctx, { Button, Select, MarkdownText, Conversation, preference = createWorkbenchPreference(localStorage) }) {
   const workspaces = new Map(), projects = new Map();
+  const workspaceListeners = new Set();
+  const subscribeWorkspaces = listener => { workspaceListeners.add(listener); return () => workspaceListeners.delete(listener); };
   const editorPreference = createEditorPreference(localStorage);
   const layoutPreference = createLayoutPreference(localStorage);
   let mentions;
@@ -45,13 +48,24 @@ export function apply(ctx, { Button, Select, MarkdownText, Conversation, prefere
       const { createStudyStore } = require('./study-store.js');
       workbench = createWorkbench(workspaceApi(remote, sessionId), t, { projects, translationLanguage, settings: editorPreference, layout: layoutPreference, session: createWorkspaceSession(localStorage, sessionId), draftStore: createDraftStore(sessionId), studyStore: createStudyStore(sessionId) });
       workspaces.set(sessionId, workbench);
+      // Other tabs can create the editor while the task sidebar only displays the count.
+      if (workspaceListeners.size) queueMicrotask(() => { for (const listener of workspaceListeners) listener(); });
     }
     return workbench;
   }
-  function Changes({ remote, sessionId, revision, expanded, toggle }) {
-    if (!sessionId) return null;
+  function Changes({ remote, sessionId, revision, visible = true, expanded, toggle }) {
+    const current = useSyncExternalStore(subscribeWorkspaces, () => workspaces.get(sessionId));
+    const workbench = useMemo(() => {
+      if (!sessionId || current) return current;
+      if (!visible) return;
+      if (expanded) return workspace(remote, sessionId);
+      // The collapsed header needs the real Git status and palette, but no editor or draft recovery.
+      const changes = createChanges(workspaceApi(remote, sessionId).git, error => errorText(error, t));
+      return { changes, subscribe: editorPreference.subscribe, snapshot: editorPreference.snapshot };
+    }, [current, remote, sessionId, visible, expanded]);
+    if (!workbench) return null;
     const { FileChanges } = require('./git/Changes.jsx');
-    return <FileChanges key={sessionId} workbench={workspace(remote, sessionId)} Button={WorkbenchButton} Select={Select} t={t} revision={revision} expanded={expanded} toggle={toggle} standalone />;
+    return <FileChanges key={sessionId} workbench={workbench} Button={WorkbenchButton} Select={Select} t={t} revision={revision} visible={visible} expanded={expanded} toggle={toggle} standalone />;
   }
   function GlobalSettings({ remote }) {
     const { Settings } = require('./components/Settings.jsx');
@@ -70,7 +84,7 @@ export function apply(ctx, { Button, Select, MarkdownText, Conversation, prefere
   }
   ctx.effect(() => {
     const style = document.createElement('style'); style.textContent = fontStyles + stylesheet; style.dataset.superCodeWorkbench = 'true'; document.head.append(style);
-    return () => { style.remove(); for (const workspace of workspaces.values()) workspace.dispose(); for (const project of projects.values()) project.dispose(); workspaces.clear(); projects.clear(); };
+    return () => { style.remove(); for (const workspace of workspaces.values()) workspace.dispose(); for (const project of projects.values()) project.dispose(); workspaces.clear(); workspaceListeners.clear(); projects.clear(); };
   }, 'super-code: workbench lifecycle');
   function fileContext(sessionId) {
     const cwd = ctx.sessions.list.getSnapshot().byId[sessionId]?.cwd;

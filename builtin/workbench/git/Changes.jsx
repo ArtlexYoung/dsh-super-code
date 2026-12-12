@@ -77,46 +77,69 @@ export function Comparison({ comparison, workbench, Button, t, palette }) {
       : <span role="status" className={comparison.clean ? undefined : 'sc-action-wait'}>{comparison.clean ? t('gitComparisonClean') : message(t, 'gitComparisonLoading', { path: comparison.path })}</span>}</div>;
 }
 
-export function FileChanges({ workbench, Button, Select, t, revision, expanded, toggle, standalone = false }) {
-  const state = useSyncExternalStore(workbench.subscribe, workbench.snapshot), { preferences } = state, { palette } = preferences;
-  const store = workbench.changes, snapshot = useSyncExternalStore(store.subscribe, store.snapshot);
-  const readError = snapshot.error || snapshot.statsError;
-  const [source, setSource] = useState('all');
-  const comparison = state.panel?.kind === 'diff' && state.panel.origin === 'sidebar' ? state.panel : null;
+const skipSubscription = () => () => {};
+
+export function FileChanges({ workbench, Button, Select, t, revision, expanded, toggle, standalone = false, visible = true }) {
   const [localOpen, setOpen] = useState(false), [text, setText] = useState('');
-  const open = expanded ?? localOpen;
+  const [source, setSource] = useState('all');
+  // The workbench hides the entire closed pane. Only the task sidebar keeps its count in view.
+  const active = visible && (standalone || expanded !== false);
+  const open = active && (expanded ?? localOpen);
+  const store = workbench.changes;
+  const snapshot = useSyncExternalStore(active ? store.subscribe : skipSubscription, store.snapshot);
+  const readView = useMemo(() => {
+    let view;
+    return () => {
+      const { preferences, panel } = workbench.snapshot();
+      if (!view || view.preferences !== preferences || view.panel !== panel) view = { preferences, panel };
+      return view;
+    };
+  }, [workbench]);
+  const { panel, preferences } = useSyncExternalStore(active || standalone ? workbench.subscribe : skipSubscription, readView);
+  const comparison = standalone && panel?.kind === 'diff' && panel.origin === 'sidebar' ? panel : null;
   const query = useDeferredValue(text), id = useId();
   const request = useRef(null), owner = useRef(Symbol());
-  useEffect(() => { if (request.current && request.current.id !== state.panel?.id) request.current.abort(); }, [state.panel?.id]);
+  useEffect(() => { if (request.current && request.current.id !== panel?.id) request.current.abort(); }, [panel?.id]);
+  useEffect(() => () => request.current?.abort(), [store]);
   useEffect(() => {
-    if (source !== 'all' && source !== 'unknown' && !snapshot.sources.some(item => item.id === source)) setSource('all');
-  }, [source, snapshot.sources]);
+    if (open && source !== 'all' && source !== 'unknown' && !snapshot.sources.some(item => item.id === source)) setSource('all');
+  }, [open, source, snapshot.sources]);
   useEffect(() => {
+    if (!active) return;
     void store.refresh();
     const refresh = () => store.invalidate(); window.addEventListener('focus', refresh);
-    return () => { window.removeEventListener('focus', refresh); request.current?.abort(); store.forget(owner.current); };
-  }, [store]);
-  const previous = useRef({ store, revision, open });
+    return () => window.removeEventListener('focus', refresh);
+  }, [store, active]);
+  const previous = useRef({ store, revision, open, active });
   useEffect(() => {
     const last = previous.current;
-    previous.current = { store, revision, open };
-    if (last.store === store && (revision !== last.revision || (open && !last.open))) store.invalidate();
-  }, [store, revision, open]);
-  useEffect(() => { if (!open) store.forget(owner.current); }, [store, open]);
+    previous.current = { store, revision, open, active };
+    if (!active || !last.active || last.store !== store) return;
+    if (open && !last.open) { store.invalidate({ immediate: true }); return; }
+    if (revision !== last.revision) store.invalidate();
+  }, [store, revision, open, active]);
+  useEffect(() => {
+    if (open) return () => store.forget(owner.current);
+  }, [store, open]);
   const associated = useMemo(() => {
+    if (!open) return;
     const result = new Map();
     for (const source of snapshot.sources) for (const path of source.files) {
       if (!result.has(path)) result.set(path, []);
       result.get(path).push(source);
     }
     return result;
-  }, [snapshot.sources]);
+  }, [open, snapshot.sources]);
   const rows = useMemo(() => {
+    if (!open) return;
     const changes = snapshot.state?.changes || [], matches = query.trim() ? new Set(matchFiles(changes.map(file => file.path), query)) : null;
     return changes.filter(file => (!matches || matches.has(file.path)) && (source === 'all' || (source === 'unknown' ? !associated.has(file.path) : associated.get(file.path)?.some(item => item.id === source))))
       .map(file => ({ ...file, key: file.path }));
-  }, [snapshot.state?.changes, source, associated, query]);
-  const visible = useCallback(items => store.visible(items.map(file => file.path), owner.current), [store, snapshot.state?.version]);
+  }, [open, snapshot.state?.changes, source, associated, query]);
+  const visibleRows = useCallback(items => store.visible(items.map(file => file.path), owner.current), [store, snapshot.state?.version]);
+  if (!active && !comparison) return null;
+  const { palette } = preferences;
+  const readError = snapshot.error || snapshot.statsError;
   async function show(path) {
     request.current?.abort(); const abort = new AbortController();
     const panel = { kind: 'diff', id: uniqueId(), origin: standalone ? 'sidebar' : 'workbench', path, conflict: rows.some(file => file.path === path && file.conflict), version: snapshot.state.version, exists: rows.some(file => file.path === path && file.worktree !== 0) };
@@ -129,6 +152,7 @@ export function FileChanges({ workbench, Button, Select, t, revision, expanded, 
     <Button className="sc-wb-section" aria-expanded={open} aria-controls={id} title={t('changesTitle')} onClick={toggle ?? (() => setOpen(!open))}>
       <Icon name="chevron" /><strong>{t('changesTitle')}</strong><small className={snapshot.busy ? 'sc-action-wait' : undefined}>{snapshot.state?.changes.length ?? '—'}</small></Button>
     <div id={id} className="sc-wb-changes-content" hidden={!open}>
+    {open && <>
     {standalone && <p>{t('changesProjectHint')}</p>}
     <div className="sc-wb-changes-tools"><div className="sc-wb-file-search"><input aria-label={t('changesSearch')} placeholder={t('fileSearchPlaceholder')} value={text} onChange={event => setText(event.target.value)}
       onKeyDown={event => { if (event.key === 'Escape' && text) { event.preventDefault(); event.stopPropagation(); setText(''); } }} />
@@ -137,7 +161,7 @@ export function FileChanges({ workbench, Button, Select, t, revision, expanded, 
     {snapshot.sources.length > 0 && <div className="sc-wb-changes-filter"><Select label={t('gitSource')} value={source} onChange={setSource}
       choices={[["all", t('gitAll')], ['unknown', t('gitUnknown')], ...snapshot.sources.map(item => [item.id, item.name])]} /></div>}
     {readError && <p className="sc-wb-error" role="alert">{readError}</p>}
-    {open && <FileList items={rows} rowHeight={38} visible={visible} className="sc-wb-changes-list">{file => {
+    <FileList items={rows} rowHeight={38} visible={visibleRows} className="sc-wb-changes-list">{file => {
       const stat = snapshot.stats.get(file.path), sources = associated.get(file.path) || [];
       const status = file.conflict ? 'U' : !file.worktree ? 'D' : !file.head ? 'A' : 'M';
       return <Button className="sc-wb-change" title={`${file.path}\n${sources.map(item => item.name).join(' · ') || t('gitUnknown')}`}
@@ -145,10 +169,11 @@ export function FileChanges({ workbench, Button, Select, t, revision, expanded, 
         <i data-status={status}>{status}</i><span><strong>{file.path.split('/').at(-1)}</strong><small>{file.path.includes('/') ? file.path.slice(0, file.path.lastIndexOf('/')) : sources.map(item => item.name).join(' · ') || t('gitUnknown')}</small></span>
         <span className="sc-wb-change-stat"><ChangeStat stat={stat} t={t} /></span>
       </Button>;
-    }}</FileList>}
+    }}</FileList>
     {!rows.length && <p>{snapshot.busy ? t('loading') : !snapshot.state ? '' : snapshot.state.exists ? t(!snapshot.state.changes.length ? 'gitClean' : 'noResults') : t('gitNoRepository')}</p>}
+    </>}
     </div>
-    {standalone && comparison && <Floating key={comparison.id} title={comparison.path} close={close} t={t} Button={Button} palette={palette} preferences={preferences} openWindow={workbench.openWindow ? () => workbench.openWindow({ kind: 'panel' }) : undefined} className="sc-wb-git-window" initialSize={{ width: 1100, height: 680 }}>
+    {comparison && <Floating key={comparison.id} title={comparison.path} close={close} t={t} Button={Button} palette={palette} preferences={preferences} openWindow={workbench.openWindow ? () => workbench.openWindow({ kind: 'panel' }) : undefined} className="sc-wb-git-window" initialSize={{ width: 1100, height: 680 }}>
       <Comparison comparison={comparison} workbench={workbench} t={t} palette={palette} Button={Button} />
     </Floating>}
   </section>;

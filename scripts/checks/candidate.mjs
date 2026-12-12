@@ -62,7 +62,9 @@ export async function freezeCandidate(root, directory, { signal } = {}) {
   const packLog = join(directory, 'Pack.log');
   // npm caches the tarball under the temporary source path, which will never be reused.
   const packCache = await mkdtemp(join(directory, 'pack-cache-'));
-  await runCommand(npmCommand(['pack', '--cache', resolve(packCache), '--ignore-scripts', '--json', '--pack-destination', directory]), { root: stage, log: packLog, signal });
+  // Even with --json, npm may print an upgrade notice on stderr after the manifest.
+  await runCommand(npmCommand(['pack', '--cache', resolve(packCache), '--ignore-scripts', '--json', '--pack-destination', directory]),
+    { root: stage, log: packLog, stderrLog: join(directory, 'Pack.stderr.log'), signal });
   const [packed] = JSON.parse(await readFile(packLog, 'utf8'));
   if (packed.name !== 'dsh-super-code' || packed.filename !== `dsh-super-code-${packed.version}.tgz`) throw new Error('Unexpected package identity');
   const path = join(directory, packed.filename);

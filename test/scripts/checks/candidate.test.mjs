@@ -6,11 +6,11 @@ import test from 'node:test';
 import { freezeCandidate, readCandidate } from '../../../scripts/checks/candidate.mjs';
 import { buildDirectories, buildIdentity, outputIdentity, readJson } from '../../../scripts/checks/identity.mjs';
 
-async function packagingFixture(t, name) {
+async function packagingFixture(t, name, verbose = false) {
   const root = await mkdtemp(join(tmpdir(), 'dsh-pack-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const directory = join(root, 'output'), cache = join(root, 'shared');
-  for (const [key, value] of Object.entries({ npm_config_cache: cache, npm_config_offline: 'true' })) {
+  for (const [key, value] of Object.entries({ npm_config_cache: cache, npm_config_offline: 'true', ...(verbose ? { npm_config_loglevel: 'verbose' } : {}) })) {
     const previous = process.env[key];
     process.env[key] = value;
     t.after(() => {
@@ -52,7 +52,15 @@ test('offline candidate packaging keeps the archive without caching a second cop
   assert.equal(await readFile(join(directory, 'pack-cache-existing'), 'utf8'), 'keep');
   assert.equal(await readFile(join(cache, 'existing'), 'utf8'), 'keep');
   assert.ok(!(await readdir(cache)).includes('_cacache'), 'shared npm cache contains the packed candidate');
-  assert.deepEqual((await readdir(directory)).sort(), ['Candidate.json', 'Pack.log', 'dsh-super-code-0.0.1.tgz', 'pack-cache-existing']);
+  assert.deepEqual((await readdir(directory)).sort(), ['Candidate.json', 'Pack.log', 'Pack.stderr.log', 'dsh-super-code-0.0.1.tgz', 'pack-cache-existing']);
+});
+
+test('npm diagnostic output stays available without corrupting the candidate JSON', async t => {
+  const { root, directory } = await packagingFixture(t, 'dsh-super-code', true);
+  const candidate = await freezeCandidate(root, directory);
+  const [packed] = await readJson(join(directory, 'Pack.log'));
+  assert.equal(packed.filename, 'dsh-super-code-' + candidate.version + '.tgz');
+  assert.match(await readFile(join(directory, 'Pack.stderr.log'), 'utf8'), /npm (verbose|verb|info)/);
 });
 
 test('a rejected package keeps its private diagnostics and leaves the shared cache alone', async t => {

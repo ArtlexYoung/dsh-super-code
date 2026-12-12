@@ -400,6 +400,187 @@ try {
       assert.equal(await page.locator('.sc-flow-task-card[data-complete=true]').count(),1);
     } finally { await page.close(); }
   });
+  await test('Matt 编辑任务成果后立即撤下旧的保存提示，保存失败和切换任务时不误报', async () => {
+    const page = await browser.newPage({ viewport: { width: 1080, height: 780 } });
+    page.setDefaultTimeout(5000);
+    try {
+      await page.goto(`http://127.0.0.1:${server.address().port}`);
+      const result = page.getByLabel('做了什么，如何检查的', { exact: true });
+      const save = page.getByRole('button', { name: '保存记录', exact: true });
+      const notice = page.locator('.sc-flow-route-result');
+      const unsaved = page.locator('.sc-flow-record-heading').getByText('尚未保存', { exact: true });
+      const checkDraft = async () => {
+        await unsaved.waitFor();
+        assert.equal(await notice.innerText(), '澄清需求 · 尚未保存');
+      };
+      await page.locator('.sc-flow-task-card').first().getByRole('button', { name: '处理这张任务', exact: true }).click();
+      await page.locator('.sc-flow-task-card[data-state=active]').waitFor();
+      await result.fill('确认订单编号保留 007，金额按数值从小到大排序。');
+      await page.locator('.sc-flow-record').evaluate(section => section.scrollIntoView({ block: 'center' }));
+      await checkDraft();
+      assert.equal(await page.evaluate(() => window.fixture.store().runs.sample.routes['matt-feature'].stages['grill-with-docs'].result), '');
+      if (artifacts) {
+        await mkdir(artifacts, { recursive: true });
+        await page.screenshot({ path: join(artifacts, 'workflow-unsaved.png'), animations: 'disabled' });
+      }
+      await save.click();
+      await unsaved.waitFor({ state: 'hidden' });
+      assert.equal(await notice.innerText(), '记录已保存。');
+      await result.fill('尚待保存的修改');
+      await page.evaluate(() => window.fixture.failWrites(true));
+      await save.click();
+      await page.getByRole('alert').filter({ hasText: '记录未能保存' }).waitFor();
+      await checkDraft();
+      await page.evaluate(() => window.fixture.failWrites(false));
+      await page.getByRole('button', { name: '2. 写需求说明', exact: true }).click();
+      await result.fill('第二张卡的成果');
+      await save.click();
+      await page.getByRole('button', { name: '1. 澄清需求', exact: true }).click();
+      assert.equal(await result.inputValue(), '尚待保存的修改');
+      await checkDraft();
+      await save.click();
+      assert.equal(await notice.innerText(), '记录已保存。');
+    } finally { await page.close(); }
+  });
+
+  await test('Matt 第 33 个会话切换路线、保存和重试都保留前 32 个会话的成果', async () => {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(5000);
+    try {
+      await page.goto(`http://127.0.0.1:${server.address().port}`);
+      const result = page.getByLabel('做了什么，如何检查的', { exact: true });
+      const save = page.getByRole('button', { name: '保存记录', exact: true });
+      await result.fill('第一份已验收的导出记录');
+      await page.getByRole('button', { name: '关联到当前任务 /demo/src/export.ts', exact: true }).click();
+      await page.locator('.sc-flow-complete').click();
+      const previous = await page.evaluate(() => {
+        const value = window.fixture.store();
+        for (let index = 2; index <= 32; index++) {
+          const copy = structuredClone(value.runs.sample);
+          copy.routes['matt-feature'].stages['grill-with-docs'].result = '已验收的导出记录 ' + index;
+          value.runs['saved-' + index] = copy;
+        }
+        localStorage.setItem('dsh-super-code.workflows.v4', JSON.stringify(value));
+        window.fixture.session('session-33');
+        return value.runs;
+      });
+      const checkPrevious = async () => {
+        const runs = await page.evaluate(() => window.fixture.store().runs);
+        delete runs['session-33'];
+        assert.deepEqual(runs, previous);
+      };
+      await page.locator('.sc-flow-task-card[data-complete=true]').waitFor({ state: 'hidden' });
+      await page.getByRole('button', { name: '做一个小改动', exact: true }).click();
+      await checkPrevious();
+      await page.getByRole('button', { name: '开发完整功能', exact: true }).click();
+      await result.fill('第 33 个会话的检查结果');
+      await page.evaluate(() => window.fixture.failWrites(true));
+      await save.click();
+      await page.getByRole('alert').filter({ hasText: '记录未能保存' }).waitFor();
+      assert.equal(await result.inputValue(), '第 33 个会话的检查结果');
+      await checkPrevious();
+      await page.evaluate(() => window.fixture.failWrites(false));
+      await save.click();
+      await page.getByRole('alert').waitFor({ state: 'hidden' });
+      await checkPrevious();
+      await page.reload();
+      await page.getByRole('button', { name: '1. 澄清需求', exact: true }).click();
+      assert.equal(await result.inputValue(), '第一份已验收的导出记录');
+      assert.equal(await page.locator('.sc-flow-attachments [title]').getAttribute('title'), '/demo/src/export.ts');
+      await page.evaluate(() => window.fixture.session('session-33'));
+      await page.locator('.sc-flow-task-card[data-complete=true]').waitFor({ state: 'hidden' });
+      assert.equal(await result.inputValue(), '第 33 个会话的检查结果');
+    } finally { await page.close(); }
+  });
+
+  await test('Matt 修改上游目标后保留三张卡的成果，下游逐级复核后才能继续', async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+    page.setDefaultTimeout(5000);
+    try {
+      await page.goto(`http://127.0.0.1:${server.address().port}`);
+      const result = page.getByLabel('做了什么，如何检查的', { exact: true });
+      const detail = page.locator('.sc-flow-detail');
+      const complete = detail.locator('.sc-flow-complete');
+      const saveTask = page.getByRole('button', { name: '保存任务', exact: true });
+      const tasks = ['澄清需求', '写需求说明', '拆分任务'];
+      const select = index => page.getByRole('button', { name: `${index + 1}. ${tasks[index]}`, exact: true }).click();
+      for (const [index, title] of tasks.entries()) {
+        if (index) {
+          await page.getByRole('button', { name: '编辑任务 ' + title, exact: true }).click();
+          await page.getByLabel(tasks[index - 1], { exact: true }).check();
+          await saveTask.click();
+        }
+        await result.fill(title + '的原始成果');
+        if (index === 1) await page.getByRole('button', { name: '关联到当前任务 /demo/src/export.ts', exact: true }).click();
+        await complete.click();
+      }
+      assert.equal(await page.locator('.sc-flow-task-card[data-complete=true]').count(), 3);
+      await page.getByRole('button', { name: '编辑任务 澄清需求', exact: true }).click();
+      await page.getByLabel('任务目标', { exact: true }).fill('导出编号必须保留前导零');
+      await saveTask.click();
+      await page.reload();
+      await page.locator('.sc-flow-route').waitFor();
+      assert.equal(await page.locator('.sc-flow-task-card').getByText('需复核', { exact: true }).count(), 3);
+      assert.equal(await page.locator('.sc-flow-task-card[data-state=waiting]').count(), 2);
+      assert.equal(await result.inputValue(), '澄清需求的原始成果');
+      await complete.click();
+      await select(2);
+      assert.equal(await result.inputValue(), '拆分任务的原始成果');
+      for (const action of ['primary', 'copy', 'focus', 'complete']) {
+        assert.equal(await detail.locator('.sc-flow-' + action).isDisabled(), true, action);
+      }
+      if (artifacts) {
+        await mkdir(artifacts, { recursive: true });
+        await page.locator('.sc-flow-workspace').screenshot({ path: join(artifacts, 'Matt-等待逐级复核.png'), animations: 'disabled' });
+      }
+      await detail.locator('.sc-flow-dependency').click();
+      assert.equal(await result.inputValue(), '写需求说明的原始成果');
+      assert.equal(await detail.locator('.sc-flow-attachments [title]').getAttribute('title'), '/demo/src/export.ts');
+      await result.fill('已复核编号 007 的导出规则');
+      await complete.click();
+      await select(2);
+      assert.equal(await complete.isEnabled(), true);
+      await detail.locator('.sc-flow-primary').click();
+      const draft = await page.evaluate(() => window.fixture.draft().draft);
+      assert.match(draft, /^\/to-tickets [\s\S]*已复核编号 007 的导出规则[\s\S]*export\.ts/);
+      assert.doesNotMatch(draft, /写需求说明的原始成果/);
+      await complete.click();
+      assert.equal(await page.locator('.sc-flow-task-card[data-complete=true]').count(), 3);
+      assert.equal(await page.locator('.sc-flow-task-card').getByText('需复核', { exact: true }).count(), 0);
+    } finally { await page.close(); }
+  });
+
+  await test('Matt 两个页面同时编辑同一成果时保留冲突输入，载入最新记录不影响其他任务草稿', async () => {
+    const context = await browser.newContext();
+    context.setDefaultTimeout(5000);
+    try {
+      const first = await context.newPage(), second = await context.newPage();
+      const url = `http://127.0.0.1:${server.address().port}`;
+      await Promise.all([first.goto(url), second.goto(url)]);
+      const result = page => page.getByLabel('做了什么，如何检查的', { exact: true });
+      const save = page => page.getByRole('button', { name: '保存记录', exact: true }).click();
+      await second.getByRole('button', { name: '2. 写需求说明', exact: true }).click();
+      await result(second).fill('其他卡片的未保存草稿');
+      await second.getByRole('button', { name: '1. 澄清需求', exact: true }).click();
+      await result(second).fill('第二页的修改');
+      await result(first).fill('第一页已保存的结果');
+      await save(first);
+      await save(second);
+      const conflict = second.locator('.sc-flow-record').getByRole('alert');
+      await conflict.getByText(/另一个页面已修改/).waitFor();
+      assert.equal(await result(second).inputValue(), '第二页的修改');
+      assert.equal(await second.evaluate(() => window.fixture.store().runs.sample.routes['matt-feature'].stages['grill-with-docs'].result), '第一页已保存的结果');
+      if (artifacts) {
+        await mkdir(artifacts, { recursive: true });
+        await second.locator('.sc-flow-record').screenshot({ path: join(artifacts, 'Matt-冲突保留输入.png') });
+      }
+      await conflict.getByRole('button', { name: '载入最新记录' }).click();
+      assert.equal(await result(second).inputValue(), '第一页已保存的结果');
+      await second.getByRole('button', { name: '2. 写需求说明', exact: true }).click();
+      assert.equal(await result(second).inputValue(), '其他卡片的未保存草稿');
+    } finally { await context.close(); }
+  });
+
   await test('OpenSpec follows document links inline and opens the referenced project file', async () => {
     const page = await browser.newPage({viewport:{width:390,height:844}});
     try {
@@ -940,6 +1121,30 @@ try {
       assert.match(await page.evaluate(() => window.fixture.draft().draft), /^\/grill-with-docs /);
     } finally { await page.close(); }
   });
+  await test('Matt 更换 Skill 重新准备指令时只更新自动生成的段落，保留手写指令和多段正文', async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+    page.setDefaultTimeout(5000);
+    try {
+      await page.goto(`http://127.0.0.1:${server.address().port}`);
+      await page.evaluate(() => window.fixture.inline(true));
+      await page.locator('.sc-flow-layout').waitFor();
+      const input = page.getByLabel('本页对话输入');
+      const prepare = page.locator('.sc-flow-detail .sc-flow-primary');
+      await prepare.click();
+      const original = await input.inputValue();
+      assert.match(original, /^\/grill-with-docs [\s\S]*\n\n修复订单金额$/);
+      const addition = '\n\n/research 核对导出规则\n保留编号 007。';
+      await input.fill(original + addition);
+      await page.getByRole('button', { name: '2. 写需求说明', exact: true }).click();
+      await prepare.click();
+      const updated = await input.inputValue();
+      assert.match(updated, /^\/to-spec .*写需求说明/);
+      assert.doesNotMatch(updated, /\/grill-with-docs /);
+      assert.equal(updated.slice(updated.indexOf('\n\n') + 2), '修复订单金额' + addition);
+      assert.equal(await page.evaluate(() => window.sentDraft), undefined);
+    } finally { await page.close(); }
+  });
+
   await test('workflow pages prepare and send through the same draft without navigating away', async () => {
     const page = await browser.newPage({viewport:{width:1440,height:1000}});
     page.setDefaultTimeout(7000);

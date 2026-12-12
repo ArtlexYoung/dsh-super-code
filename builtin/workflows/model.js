@@ -1,5 +1,5 @@
 import { recipes } from './recipes.js';
-import { cardsFor, replaceCards, cardState } from './deck.js';
+import { cardsFor, replaceCards, cardState, acceptedStage, reviewDependents } from './deck.js';
 
 export function skillAvailability(skill, nativeSkills) {
   if (nativeSkills === null) return 'availabilityUnknown';
@@ -21,12 +21,38 @@ export function commandDraft(skill, draft, context = '') {
   // Keep paragraphs inside notes from being mistaken for that boundary.
   context = context.replace(/\n\s*\n/g, '\n');
   const command = `/${skill.name}`;
-  if (draft === command || draft.startsWith(command + ' ')) {
-    const boundary = draft.indexOf('\n\n'), header = boundary === -1 ? draft : draft.slice(0, boundary);
-    if (!context || !/(?:^|\n| )(?:本次流程步骤：|Workflow step: )/.test(header)) return draft;
-    return `${command} ${context}\n\n${boundary === -1 ? '' : draft.slice(boundary + 2)}`;
+  const boundary = draft.indexOf('\n\n');
+  if (boundary !== -1 && generatedInstruction(draft.slice(0, boundary))) {
+    return `${command} ${context ? context + '\n\n' : ''}${draft.slice(boundary + 2)}`;
   }
+  if (draft === command || draft.startsWith(command + ' ')) return draft;
   return `${command} ${context ? context + '\n\n' : ''}${draft}`;
+}
+
+function generatedInstruction(header) {
+  const command = /^\/[\w-]+ /.exec(header);
+  if (!command) return false;
+  const [first, second] = header.slice(command[0].length).split('\n', 2);
+  const step = /^(?:本次流程步骤：|Workflow step: )/;
+  if (step.test(first)) return true;
+  // PStack prefixes the workflow step with a playbook or tool instruction.
+  return /^(?:使用 poteto-mode 完整工作流|Use the complete poteto-mode playbook|本次仅执行所选工具，|Run only the selected tool;)/.test(first) && step.test(second);
+}
+
+export class WorkflowEditConflict extends Error {}
+
+// The editor owns only the fields changed since it opened. Values here are
+// strings or ordered arrays of strings, including aliases and file paths.
+export function mergeWorkflowEdit(base, edited, latest) {
+  const merged = { ...latest };
+  for (const [key, value] of Object.entries(edited)) {
+    const original = JSON.stringify(base[key]), update = JSON.stringify(value);
+    if (original === update) continue;
+    const current = JSON.stringify(latest[key]);
+    if (current !== original && current !== update) throw new WorkflowEditConflict(key);
+    merged[key] = value;
+  }
+  return merged;
 }
 
 const storageKey = 'dsh-super-code.workflows.v4';
@@ -44,14 +70,28 @@ const legacySteps = {
 export const emptyRoute = () => ({ goal: '', stages: {} });
 export const emptyStage = () => ({ status: 'pending', result: '', blocker: '', files: [] });
 
+function stageRecord(previous, stage) {
+  const result = stage.result.trim(), files = [...new Set(stage.files)];
+  if (stage.status === 'completed' && !result && !files.length) throw new Error('A result is required');
+  if (stage.status === 'blocked' && !stage.blocker.trim()) throw new Error('A blocker is required');
+  if (stage.status === 'pending' && acceptedStage(previous) && !result && !files.length) {
+    return { ...previous, status: 'pending', needsReview: true };
+  }
+  const record = { status: stage.status, result, blocker: stage.status === 'blocked' ? stage.blocker.trim() : '', files };
+  if (stage.status !== 'completed' && (previous?.needsReview || acceptedStage(previous))) record.needsReview = true;
+  return record;
+}
+
 /** Stage acceptance is explicit; host execution never awards it. */
 export function changeStage(route, stepId, stage) {
-  if (stage.status === 'completed' && !stage.result.trim() && !stage.files.length) throw new Error('A result is required');
-  if (stage.status === 'blocked' && !stage.blocker.trim()) throw new Error('A blocker is required');
+  const card = route.cards?.find(item => item.id === stepId);
+  if (card && ['active', 'completed'].includes(stage.status) && cardState(card, route) === 'waiting') throw new Error('Unaccepted prerequisite');
   const stages = Object.fromEntries(Object.entries(route.stages).map(([id, value]) => [id,
     stage.status === 'active' && value.status === 'active' ? { ...value, status: 'pending' } : value]));
-  stages[stepId] = { status: stage.status, result: stage.result.trim(), blocker: stage.status === 'blocked' ? stage.blocker.trim() : '', files: [...new Set(stage.files)] };
-  return { ...route, stages };
+  const previous = route.stages[stepId], next = stageRecord(previous, stage);
+  stages[stepId] = next;
+  const changed = acceptedStage(previous) && (previous.result !== next.result || JSON.stringify(previous.files) !== JSON.stringify(next.files));
+  return reviewDependents({ ...route, stages }, changed ? stepId : undefined);
 }
 export function nextStageIndex(recipe, route) {
   const cards = cardsFor(recipe, route);
@@ -59,6 +99,19 @@ export function nextStageIndex(recipe, route) {
   if (active !== -1) return active;
   return cards.findIndex(step => cardState(step, route) === 'pending');
 }
+function normalizeStage([id, value]) {
+  if (!value || !['pending', 'active', 'blocked', 'completed'].includes(value.status)
+    || !['result', 'blocker'].every(key => typeof value[key] === 'string' && value[key].length <= 4000)
+    || !Array.isArray(value.files) || value.files.length > 16 || !value.files.every(path => typeof path === 'string' && path.length > 0 && path.length <= 4096)) throw new Error('Invalid workflow stage');
+  const missingEvidence = value.legacy !== true && !value.result.trim() && !value.files.length;
+  const unverified = value.status === 'completed' && (value.needsReview === true || missingEvidence);
+  const status = unverified ? 'pending' : value.status;
+  const record = { status, result: value.result, blocker: value.blocker, files: [...new Set(value.files)] };
+  if (value.legacy === true) record.legacy = true;
+  if (value.needsReview === true || unverified) record.needsReview = true;
+  return [id, record];
+}
+
 function normalizeRoutes(routes, version) {
   if (!routes || typeof routes !== 'object' || Array.isArray(routes)) throw new Error('Invalid workflow routes');
   return Object.fromEntries(Object.entries(routes).flatMap(([id, saved]) => {
@@ -72,17 +125,20 @@ function normalizeRoutes(routes, version) {
     if (!saved || typeof saved.goal !== 'string' || saved.goal.length > 4000 || !saved.stages || typeof saved.stages !== 'object' || Array.isArray(saved.stages)) throw new Error('Invalid workflow record');
     // Removed workflow pages remain readable in storage; hiding a page must not erase its history.
     if (!recipe) return [[id, saved]];
-    const definitions = saved.cards ? replaceCards(saved, saved.cards, recipe.pack) : saved;
-    const cards = cardsFor(recipe, definitions);
-    const stages = Object.fromEntries(Object.entries(saved.stages).filter(([id]) => cards.some(step => step.id === id)).map(([id, value]) => {
-      if (!value || !['pending', 'active', 'blocked', 'completed'].includes(value.status)
-        || !['result', 'blocker'].every(key => typeof value[key] === 'string' && value[key].length <= 4000)
-        || !Array.isArray(value.files) || value.files.length > 16 || !value.files.every(path => typeof path === 'string' && path.length > 0 && path.length <= 4096)) throw new Error('Invalid workflow stage');
-      return [id, { status: value.status, result: value.result, blocker: value.blocker, files: [...new Set(value.files)], ...(value.legacy === true ? { legacy: true } : {}) }];
-    }));
-    return [[id, { goal: saved.goal, stages, ...(saved.cards ? { cards: definitions.cards } : {}) }]];
+    const stages = Object.fromEntries(Object.entries(saved.stages).map(normalizeStage));
+    const route = { goal: saved.goal, stages };
+    return [[id, saved.cards ? replaceCards(route, saved.cards, recipe.pack) : route]];
   }));
 }
+
+// A route selection is disposable. Goals, edited cards and stage records are not.
+function retainRuns(entries) {
+  let emptyCount = 0;
+  return Object.fromEntries(entries.reverse().filter(([, run]) =>
+    Object.values(run.routes).some(route => route.goal || route.cards || Object.keys(route.stages).length)
+    || ++emptyCount <= 32).reverse());
+}
+
 export function readPreferences(storage) {
   const versions = [4, 3, 2, 1].map(version => ({ version, raw: storage.getItem(`dsh-super-code.workflows.v${version}`) }));
   const saved = versions.find(item => item.raw !== null);
@@ -92,16 +148,21 @@ export function readPreferences(storage) {
     || !value.runs || typeof value.runs !== 'object' || Array.isArray(value.runs)
     || Object.values(value.runs).some(run => !run || typeof run.recipe !== 'string')) throw new Error('Invalid workflow preferences');
   return { favorites: [...new Set(value.favorites)], recent: [...new Set(value.recent)].slice(0, 12),
-    runs: Object.fromEntries(Object.entries(value.runs).slice(-32).flatMap(([session, run]) => {
+    runs: retainRuns(Object.entries(value.runs).flatMap(([session, run]) => {
       const routes = normalizeRoutes(saved.version === 1 ? { [run.recipe]: run.completed } : run.routes, saved.version);
       const recipe = recipes.some(recipe => recipe.id === run.recipe) ? run.recipe : Object.keys(routes)[0];
       return recipe ? [[session, { recipe, routes }]] : [];
     })) };
 }
-export function recordProgress(preferences, sessionId, recipeId, route) {
-  const previous = preferences.runs[sessionId];
-  const runs = Object.fromEntries(Object.entries(preferences.runs).filter(([id]) => id !== sessionId).slice(-31));
-  return { ...preferences, runs: { ...runs, [sessionId]: { recipe: recipeId, routes: { ...Object.fromEntries(Object.entries(previous?.routes || {}).filter(([id]) => id !== recipeId)), [recipeId]: route } } } };
+export function recordProgress(preferences, sessionId, recipeId, update) {
+  const routes = { ...preferences.runs[sessionId]?.routes };
+  const current = routes[recipeId] || emptyRoute();
+  const route = typeof update === 'function' ? update(current) : update ?? current;
+  // Reinsertion keeps the last visited route for each workflow page.
+  delete routes[recipeId];
+  const entries = Object.entries(preferences.runs).filter(([id]) => id !== sessionId);
+  entries.push([sessionId, { recipe: recipeId, routes: { ...routes, [recipeId]: route } }]);
+  return { ...preferences, runs: retainRuns(entries) };
 }
 export function savePreferences(storage, value) {
   storage.setItem(storageKey, JSON.stringify(value));

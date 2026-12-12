@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useLayoutEffect, useRef } from 'react';
 import { useSlidingSelection } from '../ui/motion.js';
 import { Icon } from '../workbench/components/Icon.jsx';
 import { localized } from './recipes.js';
@@ -13,6 +13,22 @@ export function WorkflowHeader({ definition, title, conversationAction, openLibr
 export function WorkflowRoutes({ routes, selected, select, t }) {
   const navigation = useRef(null);
   useSlidingSelection(navigation, routes.length > 1 ? selected : null, '[aria-current=page]');
+  useLayoutEffect(() => {
+    const strip = navigation.current, button = strip?.querySelector('[aria-current=page]');
+    if (!button) return;
+    // Only scroll the route strip. Restoring a workflow must not move the page.
+    const reveal = () => {
+      const left = button.offsetLeft - strip.scrollLeft;
+      const right = left + button.offsetWidth - strip.clientWidth;
+      if (left < 0) strip.scrollLeft += left;
+      if (right > 0) strip.scrollLeft += right;
+    };
+    reveal();
+    const resize = new ResizeObserver(reveal);
+    resize.observe(strip);
+    for (const item of strip.children) resize.observe(item);
+    return () => resize.disconnect();
+  }, [selected, routes.length]);
   if (routes.length < 2) return null;
   return <nav ref={navigation} className="sc-flow-routes sc-sliding-selection" aria-label={t('routes')}>{routes.map(route => <button type="button" key={route.id} aria-current={selected === route.id ? 'page' : undefined} onClick={() => select(route)}>{localized(route.title, t('language'))}</button>)}</nav>;
 }

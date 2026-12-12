@@ -2,8 +2,8 @@ import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import catalog from './catalog.json';
 import { skillDisplay } from '../../src/core/skill-display.js';
 import { recipes, localized } from './recipes.js';
-import { commandDraft, initialPreferences, readPreferences, subscribePreferences, recordProgress, savePreferences, skillAvailability, emptyRoute, emptyStage, changeStage, nextStageIndex } from './model.js';
-import { cardsFor, replaceCards, cardState } from './deck.js';
+import { commandDraft, initialPreferences, readPreferences, subscribePreferences, recordProgress, savePreferences, skillAvailability, emptyRoute, emptyStage, changeStage, nextStageIndex, mergeWorkflowEdit, WorkflowEditConflict } from './model.js';
+import { cardsFor, replaceCards, acceptedStage } from './deck.js';
 import { SkillDetail } from './Route.jsx';
 import { Compose } from './Compose.jsx';
 import { Catalog } from './Catalog.jsx';
@@ -23,10 +23,23 @@ const packTitles = Object.fromEntries(catalog.map(pack => [pack.id, pack.title])
 const savedRoute = (preferences, sessionId, recipeId) => preferences.runs[sessionId]?.routes[recipeId] || emptyRoute();
 const selectionFor = (recipe, card) => ({ id: `${recipe.pack}/${card.skill}`, cardId: card.id });
 
+function editRecord(draft, saved, record) {
+  const base = { ...draft?.base }, values = { ...draft?.values };
+  for (const key of ['result', 'blocker', 'files']) {
+    if (JSON.stringify(record[key]) === JSON.stringify(saved[key])) {
+      delete values[key]; delete base[key];
+      continue;
+    }
+    if (!Object.hasOwn(base, key)) base[key] = saved[key];
+    values[key] = record[key];
+  }
+  return Object.keys(values).length ? { base, values } : undefined;
+}
+
 function taskContext({ route, card, cards, run, goal, language, t }) {
   const inputs = card.dependsOn.map(id => {
     const record = run.stages[id];
-    if (!record?.result && !record?.files.length) return '';
+    if (!acceptedStage(record) || (!record.result && !record.files.length)) return '';
     return `\n${t('inputFrom')}：${localized(cards.find(item => item.id === id).title, language)}\n${[record.result, ...record.files].filter(Boolean).join('\n')}`;
   }).join('');
   return `${route.playbook ? `${t('playbookContext')}${route.playbook}\n` : ''}${t('draftContext')}${localized(route.title, language)} / ${localized(card.title, language)}\n${t('questGoal')}：${localized(card.goal, language)}\n${t('questOutput')}：${localized(card.output, language)}${goal ? `\n${t('goal')}：${goal}` : ''}${inputs}\n${t('liveInstruction')}`;
@@ -72,6 +85,7 @@ export function WorkflowLibrary({ api, subscribe, sessionId, useSessions, useInp
   const [initial] = useState(() => initialPreferences(storage)), [preferences, setPreferences] = useState(initial.value);
   const [error, setError] = useState(initial.error ? t('storageFailed') : ''), [native, setNative] = useState({ status: 'loading', skills: null });
   const [revision, refresh] = useState(0);
+  const [conflict, setConflict] = useState(null);
   const [route, setRoute] = usePageState(memory, 'route', () => {
     const visited = Object.keys(initial.value.runs[sessionId]?.routes || {}).reverse();
     return visited.map(id => recipes.find(item => item.id === id && item.pack === page)).find(Boolean) || recipes.find(item => item.pack === page) || recipes[0];
@@ -104,22 +118,40 @@ export function WorkflowLibrary({ api, subscribe, sessionId, useSessions, useInp
     }).catch(() => { if (!abort.signal.aborted) setNative({ status: 'failed', skills: null }); });
     return () => abort.abort();
   }, [api, sessionId, revision, enabled]);
-  const save = update => {
+  const save = (update, invalid, onConflict) => {
     try {
-      const next = savePreferences(storage, update(readPreferences(storage)));
+      const previous = readPreferences(storage);
+      let value;
+      try { value = update(previous); }
+      catch (error) {
+        if (error instanceof WorkflowEditConflict) {
+          latestPreferences.current = previous; setPreferences(previous);
+          setError(''); onConflict(); return false;
+        }
+        if (!invalid) throw error;
+        setError(t(invalid)); return false;
+      }
+      const next = savePreferences(storage, value);
       latestPreferences.current = next; setPreferences(next); setError(''); return true;
     } catch { setError(t('storageFailed')); return false; }
   };
-  const commitRun = (next, field) => {
-    if (field === 'goal' && next.goal.length > 4000) { setError(t('goalTooLong')); return false; }
-    if (!save(previous => recordProgress(previous, sessionId, route.id, next))) return false;
-    setDrafts(previous => {
-      const remaining = { ...previous[route.id] }; delete remaining[field];
-      return { ...previous, [route.id]: remaining };
-    });
+  const clearDraft = field => setDrafts(previous => {
+    const remaining = { ...previous[route.id] }; delete remaining[field];
+    return { ...previous, [route.id]: remaining };
+  });
+  const commitRun = (update, field, invalid) => {
+    const onConflict = () => {
+      setConflict({ routeId: route.id, field, cardId: field || editing.id });
+      const target = field && cards.find(item => item.id === field);
+      if (target && target.id !== selection?.cardId && !editing) choose(selectionFor(route, target));
+    };
+    if (!save(previous => recordProgress(previous, sessionId, route.id, update), invalid, onConflict)) return false;
+    if (field) clearDraft(field);
+    setConflict(null);
     return true;
   };
   const choose = (next, focus = true) => {
+    if (next?.cardId !== selection?.cardId) setNotice('');
     setSelection(next); setEditing(null);
     if (focus) requestAnimationFrame(() => {
       const detail = container.current?.querySelector('.sc-flow-detail');
@@ -127,28 +159,45 @@ export function WorkflowLibrary({ api, subscribe, sessionId, useSessions, useInp
     });
   };
   const selectRoute = recipe => {
+    save(previous => recordProgress(previous, sessionId, recipe.id));
     const current = savedRoute(latestPreferences.current, sessionId, recipe.id), next = nextStageIndex(recipe, current), definitions = cardsFor(recipe, current);
     setRoute(recipe); setNotice(''); choose(selectionFor(recipe, definitions[next === -1 ? 0 : next]), false);
-    save(previous => recordProgress(previous, sessionId, recipe.id, current));
   };
   const index = cards.findIndex(card => card.id === selection?.cardId), step = cards[index];
-  const skill = availableSkills.find(item => item.id === selection?.id), skillPack = catalog.find(item => item.id === skill?.pack);
+  const skillId = step ? `${route.pack}/${step.skill}` : selection?.id;
+  const skill = availableSkills.find(item => item.id === skillId), skillPack = catalog.find(item => item.id === skill?.pack);
+  const conflictHere = conflict?.routeId === route.id;
+  const reloadCard = conflictHere && !conflict.field && editing?.id === conflict.cardId ? () => setConflict(null) : null;
   const mission = view === 'map' && step ? { index, step, unsaved: Boolean(draft?.[step.id]),
-    record: { ...(persisted.stages[step.id] || emptyStage()), ...draft?.[step.id] },
-    dependencies: step.dependsOn.map(id => ({ ...cards.find(card => card.id === id), completed: persisted.stages[id]?.status === 'completed' })) } : null;
-  const updateRecord = ({ result, blocker, files }) => setDrafts(previous => ({ ...previous, [route.id]: { ...previous[route.id], [step.id]: { result, blocker, files } } }));
-  const saveRecord = (status, cardIndex = index) => {
-    const card = cards[cardIndex], record = { ...(persisted.stages[card.id] || emptyStage()), ...draft?.[card.id], status };
-    if (['active', 'completed'].includes(status) && card.dependsOn.some(id => persisted.stages[id]?.status !== 'completed')) { setError(t('waitingDependencies')); return false; }
-    if (!commitRun(changeStage(persisted, card.id, record), card.id)) return false;
-    setNotice(t(status === 'completed' ? 'stageAccepted' : 'recordSaved')); return true;
+    record: { ...(persisted.stages[step.id] || emptyStage()), ...draft?.[step.id]?.values },
+    reload: conflictHere && conflict.field === step.id ? () => { clearDraft(step.id); setConflict(null); } : null,
+    dependencies: step.dependsOn.map(id => ({ ...cards.find(card => card.id === id), completed: acceptedStage(persisted.stages[id]) })) } : null;
+  const updateRecord = record => {
+    setNotice('');
+    setDrafts(previous => {
+      const routeDraft = previous[route.id];
+      const edited = editRecord(routeDraft?.[step.id], persisted.stages[step.id] || emptyStage(), record);
+      return { ...previous, [route.id]: { ...routeDraft, [step.id]: edited } };
+    });
   };
-  const saveCard = card => {
-    try {
-      const definitions = cards.some(item => item.id === card.id) ? cards.map(item => item.id === card.id ? card : item) : [...cards, card];
-      if (!commitRun(replaceCards({ ...persisted, cards }, definitions, route.pack), '__cards')) return false;
-      choose(selectionFor(route, card), false); return true;
-    } catch { setError(t('invalidDependencies')); return false; }
+  const saveRecord = (status, cardIndex = index) => {
+    const card = cards[cardIndex], edited = draft?.[card.id];
+    if (!commitRun(current => {
+      const latest = current.stages[card.id] || emptyStage();
+      if (latest.status !== (persisted.stages[card.id]?.status || 'pending')) throw new WorkflowEditConflict('status');
+      const record = edited ? mergeWorkflowEdit(edited.base, edited.values, latest) : latest;
+      return changeStage(current, card.id, { ...record, status });
+    }, card.id, 'waitingDependencies')) return false;
+    setNotice(status === 'completed' ? 'stageAccepted' : 'recordSaved'); return true;
+  };
+  const saveCard = (card, base) => {
+    if (!commitRun(current => {
+      const previous = cardsFor(route, current);
+      const definitions = previous.some(item => item.id === card.id)
+        ? previous.map(item => item.id === card.id ? mergeWorkflowEdit(base, card, item) : item) : [...previous, card];
+      return replaceCards(current, definitions, route.pack, previous);
+    }, null, 'invalidDependencies')) return false;
+    choose(selectionFor(route, card), false); setNotice('recordSaved'); return true;
   };
   const add = tool => {
     const base = step || cards[0];
@@ -163,8 +212,9 @@ export function WorkflowLibrary({ api, subscribe, sessionId, useSessions, useInp
   const contextFor = card => taskContext({ route, card, cards, run: persisted, goal: run.goal, language, t });
   const context = mission ? contextFor(step) : '';
   const recordUse = id => save(previous => ({ ...previous, recent: [id, ...previous.recent.filter(previousId => previousId !== id)].slice(0, 12) }));
-  const accepted = mission?.record.status === 'completed';
-  const readyToAccept = mission && !accepted && mission.dependencies.every(item => item.completed)
+  const waiting = mission?.dependencies.some(item => !item.completed);
+  const accepted = acceptedStage(mission?.record);
+  const readyToAccept = mission && !accepted && !waiting
     && Boolean(mission.record.result.trim() || mission.record.files.length);
   const afterAcceptance = readyToAccept ? changeStage(persisted, step.id, { ...mission.record, status: 'completed' }) : persisted;
   const nextCard = (accepted || readyToAccept) && cards[nextStageIndex(route, afterAcceptance)];
@@ -178,10 +228,11 @@ export function WorkflowLibrary({ api, subscribe, sessionId, useSessions, useInp
       requestAnimationFrame(() => container.current?.querySelector('.sc-flow-detail > h2')?.focus());
     } }}
     compose={<>
-      {useInput && inputActions && <Compose key={`${skill.id}-${selection.cardId}`} skill={skill} availability={skillAvailability(skill, native.skills)} api={api} sessionId={sessionId} useInput={useInput} inputActions={inputActions} openView={openView} context={context}
+      {useInput && inputActions && <Compose key={`${skill.id}-${selection.cardId}`} skill={skill} availability={skillAvailability(skill, native.skills)} api={api} sessionId={sessionId} useInput={waiting ? undefined : useInput} inputActions={inputActions} openView={openView} context={context}
         afterInsert={mission && mission.record.status !== 'completed' ? () => saveRecord('active') : undefined} onUsed={() => recordUse(skill.id)} t={t} />}
-      <CopyCommand command={commandDraft(skill, '', context)} t={t} />
-      {mission && !['active', 'completed'].includes(mission.record.status) && <button type="button" className="sc-flow-focus" disabled={cardState(step, persisted) === 'waiting'} onClick={() => saveRecord('active')}>{t('focusStage')}</button>}
+      {waiting ? <button type="button" className="sc-flow-copy" disabled>{t('copy')}</button> : <CopyCommand command={commandDraft(skill, '', context)} t={t} />}
+      {mission && !['active', 'completed'].includes(mission.record.status) && <button type="button" className="sc-flow-focus" disabled={waiting} onClick={() => saveRecord('active')}>{t('focusStage')}</button>}
+      {waiting && <p className="sc-flow-note">{t('waitingDependencies')}</p>}
     </>} />;
   return <section ref={container} className="sc-flows" data-conversation-composer-overlay="" data-world={page} data-page={page} lang={language} aria-label={view === 'catalog' ? t('skills') : packTitles[page]}>
     <style>{stylesheet}{pageStyle}</style>{module && <style data-workflow-theme={page}>{module.stylesheet}</style>}
@@ -191,10 +242,11 @@ export function WorkflowLibrary({ api, subscribe, sessionId, useSessions, useInp
     {view === 'map' ? <div className="sc-flow-live-context">{conversationNavigation}<WorkflowProgress facts={facts} openChat={() => openView('chat', '')} t={t} /></div> : conversationNavigation}
     <main className="sc-flow-main">{view === 'map' ? <>
       <WorkflowGoal key={route.id} value={run.goal} update={goal => setDrafts(previous => ({ ...previous, [route.id]: { ...previous[route.id], goal } }))} save={() => {
-        if (!commitRun(run, 'goal')) return false;
-        setNotice(t('recordSaved')); return true;
+        if (run.goal.length > 4000) { setError(t('goalTooLong')); return false; }
+        if (!commitRun(current => ({ ...current, goal: run.goal }), 'goal')) return false;
+        setNotice('recordSaved'); return true;
       }} t={t} />
-      <Module {...{ memory, cards, persisted, index, choose, availableSkills, native, api, sessionId, useInput, inputActions, openView, contextFor, saveRecord, recordUse, editing, setEditing, add, t, notice, saveCard, commitRun, detail, facts, openFile, inspectCall, mission, updateRecord, setNotice, setError, MarkdownText, filesApi, revision }}
+      <Module {...{ memory, cards, persisted, index, choose, availableSkills, native, api, sessionId, useInput, inputActions, openView, contextFor, saveRecord, recordUse, editing, setEditing, add, t, notice, saveCard, reloadCard, commitRun, detail, facts, openFile, inspectCall, mission, updateRecord, setNotice, setError, MarkdownText, filesApi, revision }}
         recipe={route} route={route} run={persisted} goal={run.goal} skills={availableSkills} onUsed={recordUse} openChat={() => openView('chat', '')}
         saveNotes={notes => save(previous => {
           const current = savedRoute(previous, sessionId, route.id), stages = { ...current.stages };

@@ -54,3 +54,97 @@ test('changing an accepted task contract reopens it while preserving prior evide
   assert.equal(changed.stages[cards[0].id].result,'Existing evidence');
   assert.deepEqual(changed.stages[cards[0].id].files,['docs/decision.md']);
 });
+
+function acceptedChain() {
+  const recipe = recipes[0], [a, b, c, independent] = cardsFor(recipe, emptyRoute());
+  const cards = [{ ...c, dependsOn: [b.id] }, { ...b, dependsOn: [a.id] }, a, independent];
+  let run = replaceCards(emptyRoute(), cards, recipe.pack);
+  for (const card of [a, b, independent]) run = changeStage(run, card.id, {
+    ...emptyStage(), status: 'completed', result: 'Evidence ' + card.id, files: [card.id + '.md'],
+  });
+  return { recipe, run, a, b, c, independent };
+}
+
+test('editing or reopening A withdraws B acceptance and keeps C locked through reload and reacceptance of A', () => {
+  const { recipe, run, a, b, c, independent } = acceptedChain();
+  const edited = replaceCards(run, run.cards.map(card => card.id === a.id ? { ...a, output: ['新产物', 'Updated output'] } : card), recipe.pack);
+  const reopened = changeStage(run, a.id, { ...run.stages[a.id], status: 'pending' });
+  for (const changed of [edited, reopened]) {
+    assert.equal(changed.stages[a.id].needsReview, true);
+    assert.deepEqual(changed.stages[b.id], { ...run.stages[b.id], status: 'pending', needsReview: true });
+    assert.equal(cardState(changed.cards[1], changed), 'waiting');
+    assert.equal(cardState(changed.cards[0], changed), 'waiting');
+    assert.deepEqual(changed.stages[independent.id], run.stages[independent.id]);
+    const value = recordProgress({ favorites: [], recent: [], runs: {} }, 'shared', recipe.id, changed);
+    const saved = readPreferences({ getItem: () => JSON.stringify(value) }).runs.shared.routes[recipe.id];
+    assert.deepEqual(saved, changed);
+    const checked = changeStage(saved, a.id, { ...saved.stages[a.id], status: 'completed' });
+    assert.equal(checked.stages[a.id].needsReview, undefined);
+    assert.equal(checked.stages[b.id].needsReview, true);
+    assert.equal(cardState(checked.cards[0], checked), 'waiting');
+    assert.throws(() => changeStage(checked, c.id, { ...emptyStage(), status: 'active' }), /prerequisite/i);
+    assert.throws(() => changeStage(checked, c.id, { ...emptyStage(), status: 'completed', result: 'Premature' }), /prerequisite/i);
+    const finished = changeStage(checked, b.id, { ...checked.stages[b.id], status: 'completed' });
+    assert.equal(cardState(finished.cards[0], finished), 'pending');
+  }
+  assert.equal(run.stages[b.id].status, 'completed');
+});
+
+test('changing accepted evidence invalidates all downstream acceptances, even in reverse display order', () => {
+  const { run, a, b, c, independent } = acceptedChain();
+  const finished = changeStage(run, c.id, { ...emptyStage(), status: 'completed', result: 'Final evidence' });
+  const unchanged = changeStage(finished, a.id, finished.stages[a.id]);
+  assert.deepEqual(unchanged, finished);
+  const changed = changeStage(finished, a.id, { ...finished.stages[a.id], files: ['changed.md'] });
+  assert.equal(changed.stages[a.id].status, 'completed');
+  assert.equal(changed.stages[b.id].needsReview, true);
+  assert.deepEqual(changed.stages[c.id], { ...finished.stages[c.id], status: 'pending', needsReview: true });
+  assert.deepEqual(changed.stages[independent.id], finished.stages[independent.id]);
+});
+
+test('old inconsistent acceptances are repaired before they can supply a downstream instruction', () => {
+  const { recipe, run, a, b, c } = acceptedChain();
+  const inconsistent = { ...run, stages: { ...run.stages, [a.id]: { ...run.stages[a.id], status: 'pending' },
+    [c.id]: { ...emptyStage(), status: 'completed', result: 'Old C' } } };
+  const value = recordProgress({ favorites: [], recent: [], runs: {} }, 'shared', recipe.id, inconsistent);
+  const loaded = readPreferences({ getItem: () => JSON.stringify(value) }).runs.shared.routes[recipe.id];
+  assert.deepEqual(loaded.stages[b.id], { ...run.stages[b.id], status: 'pending', needsReview: true });
+  assert.equal(loaded.stages[c.id].status, 'pending');
+  assert.equal(loaded.stages[c.id].result, 'Old C');
+  assert.equal(loaded.stages[c.id].needsReview, true);
+});
+
+test('editing a default card for the first time compares its contract with the author template', () => {
+  const recipe = recipes[0], cards = cardsFor(recipe, emptyRoute()), first = cards[0];
+  const run = changeStage(emptyRoute(), first.id, { ...emptyStage(), status: 'completed', result: 'Initial work' });
+  const renamed = replaceCards(run, [{ ...first, title: ['新名称', 'New title'] }, ...cards.slice(1)], recipe.pack, cards);
+  assert.equal(renamed.stages[first.id].status, 'completed');
+  const changed = replaceCards(run, [{ ...first, goal: ['核对要求', 'Check requirements'] }, ...cards.slice(1)], recipe.pack, cards);
+  assert.deepEqual(changed.stages[first.id], { ...run.stages[first.id], status: 'pending', needsReview: true });
+});
+
+test('reopening with a blank pending record keeps the approved evidence and pauses dependent work', () => {
+  const { run, a, b, c } = acceptedChain();
+  const focused = changeStage(run, c.id, { ...emptyStage(), status: 'active', result: 'In progress' });
+  const reopened = changeStage(focused, a.id, emptyStage());
+  assert.deepEqual(reopened.stages[a.id], { ...run.stages[a.id], status: 'pending', needsReview: true });
+  assert.equal(reopened.stages[b.id].status, 'pending');
+  assert.deepEqual(reopened.stages[c.id], { ...emptyStage(), result: 'In progress' });
+  assert.equal(cardState(reopened.cards[0], reopened), 'waiting');
+});
+
+test('unsubstantiated v4 acceptance reopens its dependents while genuine legacy confirmation remains readable', () => {
+  const { recipe, run, a, b, independent } = acceptedChain();
+  const inconsistent = { ...run, stages: { ...run.stages,
+    [a.id]: { ...emptyStage(), status: 'completed', result: '   ' },
+    [independent.id]: { ...emptyStage(), status: 'completed', legacy: true },
+  } };
+  const value = recordProgress({ favorites: [], recent: [], runs: {} }, 'shared', recipe.id, inconsistent);
+  const loaded = readPreferences({ getItem: () => JSON.stringify(value) }).runs.shared.routes[recipe.id];
+  assert.equal(loaded.stages[a.id].status, 'pending');
+  assert.equal(loaded.stages[a.id].needsReview, true);
+  assert.equal(loaded.stages[b.id].status, 'pending');
+  assert.equal(loaded.stages[b.id].needsReview, true);
+  assert.equal(cardState(loaded.cards[0], loaded), 'waiting');
+  assert.deepEqual(loaded.stages[independent.id], inconsistent.stages[independent.id]);
+});

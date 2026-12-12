@@ -233,6 +233,8 @@ if (team) catalog.byId.demo.projectionValues.agentTeam = team;
 if (children) catalog.subagentsByParent = {demo: children};
 const [memoryTurn, setMemoryTurn] = useState(10);
 window.setMemoryTurn = setMemoryTurn;
+const [memoryContext, setMemoryContext] = useState('legacy');
+window.setMemoryContext = setMemoryContext;
 if (location.search === '?memoryActivity') {
   const values = catalog.byId.demo.projectionValues;
   values.superCodeFeedback.progress = {seq: memoryTurn};
@@ -241,6 +243,10 @@ if (location.search === '?memoryActivity') {
     {seq: 11, action:'context', scope:'project', topic:'开发', id:'build', summary:'提交之前先运行类型检查'},
     {seq: 14, action:'remember', scope:'global', topic:'界面', id:'layout', summary:'在窄侧栏里保留完整的操作名称'},
   ], omitted:0 };
+  const usage = values.superCodeMemoryUsage;
+  if (memoryContext === 'carry') usage.context = {seq:11, rows:[usage.rows[1]]};
+  if (memoryContext === 'clear') usage.context = {seq:16, rows:[]};
+  if (memoryContext === 'unknown') usage.context = null;
   catalog.byId.outside = { id:'outside', projectionValues:{superCodeMemoryUsage:{ rows:[{seq:20, action:'read', topic:'其他', scope:'project', id:'unknown', summary:'其他项目内容'}] }} };
 }
 if (['?taskProgress', '?taskChecklist', '?delegate'].includes(location.search)) {
@@ -1037,6 +1043,21 @@ try {
       assert.equal(await activity.count(), 0);
       await page.evaluate(() => window.test.locale('en'));
       await sidebar.getByText('No memory activity recorded this turn.').waitFor();
+      await page.evaluate(() => window.setMemoryContext('carry'));
+      await summary.getByText(/Carried over from an earlier turn/).waitFor();
+      await summary.press('Enter');
+      await activity.locator('[data-action=carried]').filter({ hasText:'Carried over' }).waitFor();
+      assert.doesNotMatch(await activity.innerText(), /上一轮的旧记录|其他项目内容|在窄侧栏/);
+      await page.evaluate(() => window.test.locale('zh'));
+      await activity.getByText('沿用', { exact:true }).waitFor();
+      assert.ok(await activity.evaluate(node =>
+        node.getBoundingClientRect().bottom <= document.querySelector('.dsh-super-code-memory-scopes').getBoundingClientRect().top));
+      await capture(page, '记忆-沿用上轮摘要', sidebar);
+      await page.evaluate(() => window.setMemoryContext('clear'));
+      await sidebar.getByText('当前上下文已不再包含此前带入的记忆摘要。').waitFor();
+      assert.equal(await activity.count(), 0);
+      await page.evaluate(() => window.setMemoryContext('unknown'));
+      await sidebar.getByText('无法确认此前带入的摘要是否仍在当前上下文中。').waitFor();
     } finally { await page.close(); }
   });
   await test('中英文设置导航在常用宽度下直接展示全部分组，窄屏方向键按行移动', async () => {

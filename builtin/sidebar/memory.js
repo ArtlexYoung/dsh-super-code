@@ -4,19 +4,22 @@ import { localeCode, text, zh } from '../ui/locale.js'
 import { ActionButton, Glyph, IconRefreshOutline16, SelectControl } from '../ui/controls.js'
 import { WorkspaceSectionToggle } from './controls.js'
 
-function MemoryActivity({ usage, openMemory, sessionId, t, heading, summaryRef }) {
+function MemoryActivity({ usage, openMemory, sessionId, t, heading, summaryRef, contextNote }) {
   const rows = [...(usage?.rows || [])].reverse()
   const latest = rows[0]
   return React.createElement('details', { className: 'dsh-super-code-memory-activity' },
     React.createElement('summary', { ref: summaryRef }, heading || text(t, 'memory.agentUsage'),
       heading && latest && React.createElement('span', null, text(t, 'memory.' + latest.action), ' · ', latest.summary || latest.id),
+      contextNote && latest?.action !== 'carried' && React.createElement('span', null, contextNote),
       !heading && rows.length ? ` · ${rows.length}` : ''),
+    contextNote && React.createElement('p', { className: 'dsh-super-code-memory-muted' }, contextNote),
     heading && React.createElement('p', { className: 'dsh-super-code-memory-muted' }, text(t, 'memory.usageHint')),
     !rows.length && React.createElement('p', null, text(t, 'memory.usageEmpty')),
     React.createElement('div', { className: 'dsh-super-code-memory-activity-list' }, rows.map(row =>
       React.createElement(ActionButton, { key: `${row.scope}/${row.topic}/${row.id}/${row.action}`, type: 'button',
         onClick: () => openMemory(sessionId, row), title: text(t, 'memory.open') },
-      React.createElement('span', { className: 'dsh-super-code-memory-action', 'data-action': row.action }, text(t, `memory.${row.action}`)),
+      React.createElement('span', { className: 'dsh-super-code-memory-action', 'data-action': row.action },
+        text(t, row.action === 'carried' ? 'memory.carriedLabel' : `memory.${row.action}`)),
       React.createElement('span', null, row.summary || row.id),
       React.createElement('small', null, `${text(t, `memory.${row.scope}`)} · ${row.topic}`)))),
     usage?.omitted > 0 && React.createElement('p', { className: 'dsh-super-code-memory-muted' }, text(t, 'memory.omitted')))
@@ -27,12 +30,22 @@ function LibraryActivity({ sessionId, useSessions, openMemory, summaryRef, noRul
   const usage = values?.superCodeMemoryUsage
   if (!usage) return null
   const start = values.superCodeFeedback?.progress?.seq
-  // Hosts without a turn boundary only support a conversation-wide attribution.
-  const rows = start === undefined ? usage.rows : usage.rows.filter(row => row.seq >= start)
+  // Old hosts without a turn boundary show history. Never infer retention from
+  // history alone, since an intervening snapshot may have superseded every row.
+  const context = start === undefined ? undefined : usage.context
+  const rows = start === undefined ? usage.rows : usage.rows.filter(row =>
+    row.seq >= start && (context === undefined || row.action !== 'context'))
+  const carried = context?.seq < start
+  if (context?.rows.length) {
+    rows.push(...context.rows.map(row => carried ? { ...row, action: 'carried' } : row))
+    rows.sort((a, b) => a.seq - b.seq)
+  }
+  const contextNote = context === null ? text(t, 'memory.contextUnknown') : context?.rows.length === 0
+    ? text(t, 'memory.cleared') : carried ? text(t, 'memory.carried') : ''
   if (!rows.length) return React.createElement('p', { className: 'dsh-super-code-memory-no-activity' },
-    React.createElement('span', null, text(t, start === undefined ? 'memory.usageEmpty' : 'memory.turnEmpty')),
+    React.createElement('span', null, contextNote || text(t, start === undefined ? 'memory.usageEmpty' : 'memory.turnEmpty')),
     noRules && React.createElement('span', null, text(t, 'memory.noRules')))
-  return React.createElement(MemoryActivity, { sessionId, usage: { rows, omitted: usage.omitted }, openMemory, summaryRef, t,
+  return React.createElement(MemoryActivity, { sessionId, usage: { rows, omitted: usage.omitted }, openMemory, summaryRef, t, contextNote,
     heading: text(t, start === undefined ? 'memory.sessionActivity' : 'memory.turnActivity') })
 }
 
@@ -336,7 +349,11 @@ function MemoryLibrary({ useTabInfo, useSessions, sessionId: scopeSessionId, api
         sessionId && visibleState.manualRefresh && !visibleState.error && (visibleState.loading
           ? React.createElement('span', { className: tab.visible ? 'sc-action-wait' : undefined }, text(t, 'memory.refreshing'))
           : React.createElement('span', { className: 'sc-action-result' }, text(t, 'memory.refreshed')))),
-      selected && !editing.draft && listRetry,
+      selected && !editing.draft && listRetry),
+    sessionId && !selected && !editing.draft && React.createElement(LibraryActivity, { key: sessionId, sessionId, useSessions, openMemory: openActivity, summaryRef: activitySummary, t,
+      noRules: scope === 'project' && visibleState.loaded && !visibleState.error && visibleState.items.length > 0
+        && !visibleState.items.some(item => item.projectRule || item.topic === PROJECT_RULES_TOPIC && item.projectRule === undefined) }),
+    React.createElement('div', { className: 'dsh-super-code-memory-filters' },
       React.createElement('div', { className: 'dsh-super-code-memory-scopes', role: 'group', 'aria-label': text(t, 'memory.title') },
         ['project', 'global'].map(value => React.createElement(ActionButton, { key: value, type: 'button', 'aria-pressed': scope === value, disabled: editing.busy || Boolean(editing.draft), onClick: () => {
           saved.scope = value; setScope(value); changeTopic(''); choose(null)
@@ -347,9 +364,6 @@ function MemoryLibrary({ useTabInfo, useSessions, sessionId: scopeSessionId, api
           if (event.key === 'Escape' && query) { event.preventDefault(); event.stopPropagation(); changeQuery('') }
           if (event.key === 'Enter' && query.trim() && visibleState.loaded && page.count === 1) { event.preventDefault(); openResult(page.rows[0], true) }
         } }))),
-    sessionId && !selected && !editing.draft && React.createElement(LibraryActivity, { key: sessionId, sessionId, useSessions, openMemory: openActivity, summaryRef: activitySummary, t,
-      noRules: scope === 'project' && visibleState.loaded && !visibleState.error && visibleState.items.length > 0
-        && !visibleState.items.some(item => item.projectRule || item.topic === PROJECT_RULES_TOPIC && item.projectRule === undefined) }),
     !sessionId ? React.createElement('p', { className: 'dsh-super-code-memory-empty' }, text(t, 'memory.selectSession')) : editing.draft ? React.createElement(MemoryEditor, { store: editor, state: editing, t }) : selected
       ? React.createElement('div', { ref: detailBody, onKeyDown: event => {
         if (event.key === 'Escape' && !editing.confirmation && !event.nativeEvent.isComposing) { event.preventDefault(); event.stopPropagation(); choose(null) }

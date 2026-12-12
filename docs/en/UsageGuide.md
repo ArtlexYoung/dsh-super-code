@@ -151,20 +151,14 @@ In the right sidebar choose **Super Code**. Exactly one of the three sections st
 
 ### Tasks
 
-Read-only. Shows what's already recorded in the session:
+The Tasks panel opens with the current task and its status. The two-line heading uses the recorded task name or goal, falling back to your latest request. Expand **Latest request** to read the recorded text.
 
-- **Goal**: the recorded task goal, or the user's original message if there is none.
-- **Steps**: todos the model wrote down, shown as done/total. No steps means no invented plan or progress.
-- **Earlier requests**: prior user requests and their recorded steps stay visible as history, separate from current progress.
-- **Tool calls**: success, failure, and running counts grouped by tool.
-- **Files**: successful file changes that can be confirmed from tool arguments or diffs, including nested PTC calls.
+- **Current progress** shows the agent’s public updates. After the turn ends, the panel keeps a summary of the closing reply. A stopped run or a successful tool call does not establish that the task is complete.
+- **Checklist** shows the steps and statuses the model recorded. A progress bar appears only when the full list is available. Public updates and tool activity remain visible even without a checklist.
+- **Recent actions** shows up to six tool calls from the current turn, newest first. The status identifies running, successful, failed, and interrupted calls. Expand **Earlier request** to review past requests and steps separately from the current checklist.
+- **File operations in this conversation** lists successful changes confirmed by tool arguments or diffs, including nested calls. Changes made by terminal commands and external scripts may be missing. Open **Changed files** to see current uncommitted changes across the project.
 
-Notes:
-
-- A stopped run doesn't mean the task is done.
-- The file list isn't a full Git diff: indirect changes from the terminal or external scripts may be missing, and a past change doesn't mean the file still differs. Failed, pending, read-only, and inherited child-Agent operations don't count.
-- Everything is expanded in a virtual list, so long histories stay smooth. There is a display limit; you'll see a notice when it's hit, and full content is in the details.
-- It doesn't change prompts, model requests, or tool definitions, and writes nothing into model context.
+Choose **View execution log** for earlier entries, tool arguments, and output. This read-only panel leaves prompts and model context untouched and makes no model requests.
 
 [![Task progress and recorded file changes](../images/task-status-display.svg)](../images/task-status.png)
 

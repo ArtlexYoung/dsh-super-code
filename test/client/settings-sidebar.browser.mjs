@@ -162,10 +162,15 @@ const [feedbackConnected, setFeedbackConnected] = useState(true);
 window.setFeedbackConnected = setFeedbackConnected;
 if (!feedbackConnected) delete catalog.byId.demo.projectionValues.superCodeFeedback;
 const [actionStatus, setActionStatus] = useState('running');
-if (location.search === '?taskProgress') {
+if (['?taskProgress', '?taskChecklist'].includes(location.search)) {
   window.setActionStatus = setActionStatus;
   catalog.byId.demo.running = true;
-  catalog.byId.demo.projectionValues.superCodeFeedback = { phase:'running', todos:[], files:[],
+  const checklist = location.search === '?taskChecklist';
+  delete catalog.byId.demo.projectionValues.superCodeTasks;
+  catalog.byId.demo.projectionValues.superCodeFeedback = { phase:'running', files:[],
+    request: '先更新安装文档', latestRequest: checklist ? '单独修复导出功能。' + '保留这段完整说明。'.repeat(300) : '检查导出规则',
+    todos: checklist ? [{content:'核对导出规则',status:'completed'},{content:'修改导出文件',status:'in_progress'}] : [],
+    history: checklist ? [{seq:1,request:'先更新安装文档',todos:[{content:'更新安装示例',status:'completed'}]}] : [],
     progress:{seq:2,message:{seq:3,text:'已核对导出规则，正在修改导出文件。'}},
     activities:[{seq:4,callId:'read',tool:'read',description:'src/export.ts',status:'succeeded'},
       {seq:5,callId:'edit',tool:'edit',description:'src/export.ts',status:actionStatus}] };
@@ -550,15 +555,56 @@ try {
       await panel.getByText('已核对导出规则，正在修改导出文件。', { exact: false }).waitFor();
       await panel.getByRole('heading', { name: '最近执行' }).waitFor();
       const actions = panel.locator('[data-feedback-kind=activity]');
-      await actions.nth(0).getByRole('img', { name: '执行成功' }).waitFor();
-      await actions.nth(1).getByRole('img', { name: '执行中' }).waitFor();
+      await actions.nth(1).getByRole('img', { name: '执行成功' }).waitFor();
+      await actions.nth(0).getByRole('img', { name: '执行中' }).waitFor();
       assert.equal(await actions.count(), 2);
-      assert.match(await actions.nth(1).textContent(), /edit.*src\/export\.ts/);
+      assert.match(await actions.nth(0).textContent(), /编辑文件.*src\/export\.ts/);
       assert.equal(await panel.locator('progress').count(), 0);
       assert.equal(await panel.locator('[data-feedback-kind=step]').count(), 0);
       await page.evaluate(() => window.setActionStatus('failed'));
-      await actions.nth(1).getByRole('img', { name: '执行失败' }).waitFor();
-      assert.equal(await actions.nth(1).locator('[data-activity-state]').getAttribute('data-activity-state'), 'failed');
+      await actions.nth(0).getByRole('img', { name: '执行失败' }).waitFor();
+      assert.equal(await actions.nth(0).locator('[data-activity-state]').getAttribute('data-activity-state'), 'failed');
+    } finally { await page.close(); }
+  });
+  await test('窄栏长要求保留两行标题，进度、清单和最新动作同时可见，展开状态随标签保存', async () => {
+    const page = await browser.newPage({ viewport: { width: 360, height: 900 }, reducedMotion: 'reduce' });
+    page.setDefaultTimeout(3200);
+    try {
+      await page.goto('http://127.0.0.1:' + server.address().port + '/?taskChecklist');
+      const panel = page.locator('[data-task-feedback]');
+      const latest = panel.getByRole('button', { name: '本轮要求', exact: true });
+      await latest.waitFor();
+      assert.equal(await panel.locator('[data-feedback-kind=request]').count(), 0);
+      for (const language of ['zh', 'en']) {
+        await page.evaluate(value => { window.test.locale(value); window.test.theme(value === 'en'); }, language);
+        await panel.getByRole('heading', { name: language === 'zh' ? '最近执行' : 'Recent actions' }).waitFor();
+        const layout = await panel.evaluate(node => {
+          const viewport = node.querySelector('.dsh-super-code-feedback-scroll');
+          const title = node.querySelector('h3');
+          const visible = [...node.querySelectorAll('[data-feedback-kind]')].filter(row => row.getBoundingClientRect().bottom <= viewport.getBoundingClientRect().bottom);
+          return { height: title.getBoundingClientRect().height, title: title.textContent.slice(0,8), kinds: visible.map(row => row.dataset.feedbackKind), overflow: viewport.scrollWidth - viewport.clientWidth };
+        });
+        assert.equal(layout.height, 40);
+        assert.equal(layout.title, '单独修复导出功能');
+        assert.ok(layout.overflow <= 1);
+        assert.deepEqual(layout.kinds.slice(0, 6), ['task', 'progress', 'step', 'step', 'activity-heading', 'activity']);
+        await capture(page, '任务-长要求-' + language, page.locator('main>aside'));
+      }
+      await page.evaluate(() => window.test.locale('zh'));
+      await latest.press('Enter');
+      assert.equal(await latest.getAttribute('aria-expanded'), 'true');
+      const request = panel.locator('[data-feedback-kind=request]');
+      assert.equal(await request.textContent(), '单独修复导出功能。' + '保留这段完整说明。'.repeat(300));
+      await page.locator('[data-workspace-section=memory]').click();
+      await page.locator('[data-workspace-section=tasks]').click();
+      assert.equal(await latest.getAttribute('aria-expanded'), 'true');
+      await latest.press('Space');
+      await latest.press('Tab');
+      assert.equal(await page.evaluate(() => document.activeElement.textContent), '查看执行记录');
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('Enter');
+      await panel.getByText('更新安装示例', { exact: true }).waitFor();
+      assert.equal(await panel.locator('progress').getAttribute('max'), '2');
     } finally { await page.close(); }
   });
   await test('重连暂时缺少历史要求时，任务列表保留阅读位置', async () => {
@@ -574,6 +620,8 @@ try {
         return { key: first.dataset.feedbackKey, offset: first.getBoundingClientRect().top - top };
       });
       const settle = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      await viewport.getByRole('button', { name: '此前要求', exact: true }).press('Enter');
+      await viewport.locator('[data-feedback-kind=request]').first().waitFor();
       const total = Number(await list.getAttribute('data-feedback-total'));
       await viewport.evaluate(node => { node.scrollTop = 650; });
       await settle();
@@ -987,7 +1035,7 @@ try {
       assert.equal(Number(await divider.getAttribute('aria-valuenow')), previous - 5);
       await sidebar.getByText('采用同一套设置行、开关和导航样式', { exact: false }).waitFor();
       await sidebar.getByText('设置和侧栏已统一。', { exact: false }).waitFor();
-      assert.equal(await sidebar.getByText('后续另有两项检查。', { exact: false }).count(), 0);
+      await sidebar.getByText('后续另有两项检查。', { exact: false }).waitFor();
       const grip = await divider.boundingBox();
       await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
       await page.mouse.down(); await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2 + 40, { steps: 4 }); await page.mouse.up();

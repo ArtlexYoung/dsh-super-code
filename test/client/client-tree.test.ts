@@ -10,7 +10,7 @@ interface View { root: string; nodes: Map<string, Node>; children: Map<string, s
 interface Client {
   taskFeedbackRows(view: View): any
   feedbackStatus(row: any): { tone: string; label: string }
-  feedbackListItems(model: any, root: string, partial: boolean): any[]
+  feedbackListItems(model: any, root: string, partial: boolean, expanded?: Map<string, unknown>): any[]
   feedbackListLayout(items: any[], heights?: Map<string, any>): any
   feedbackListIndex(layout: any, top: number): number
   feedbackListWindow(layout: any, top: number, height: number): { top: number; start: number; end: number }
@@ -1084,6 +1084,8 @@ test('task feedback degrades for unknown tools, missing records and new host pro
   assert.equal(model.partial, true)
   assert.equal(plugin.feedbackStatus(model.tasks[0]).label, '运行中')
   assert.equal(plugin.feedbackStatus({ node: { running: true }, facts: { phase: 'waiting' } }).label, '等待确认')
+  assert.equal(plugin.feedbackStatus({ node: {}, facts: { phase: 'waiting' } }).label, '等待确认')
+  assert.equal(plugin.feedbackStatus({ node: {}, facts: { phase: 'running' } }).label, '运行中')
 })
 
 test('task sidebar shows recorded progress and individual actions without a todo checklist', () => {
@@ -1110,7 +1112,7 @@ test('task sidebar shows recorded progress and individual actions without a todo
   append('tool/ptc-dispatch-start', { subCallId: 'edit', parentCallId: 'wrapper', name: 'edit', arguments: { path: 'export.ts' } })
   const active = items()
   assert.equal(active.find(row => row.kind === 'progress')?.content, 'I’m checking the export rules.')
-  assert.equal(summarize(active), 'read:succeeded,edit:running')
+  assert.equal(summarize(active), 'edit:running,read:succeeded')
   assert.equal(active.find(row => row.kind === 'task')?.row.total, 0)
   assert.equal(active.some(row => row.kind === 'step'), false)
   assert.equal(active.some(row => row.kind === 'result'), false)
@@ -1119,7 +1121,8 @@ test('task sidebar shows recorded progress and individual actions without a todo
   append('tool/call', { callId: 'check', name: 'bash', arguments: { command: 'npm test' } })
   append('turn/end', { reason: { kind: 'interrupted' } })
   const interrupted = items()
-  assert.equal(summarize(interrupted), 'read:succeeded,edit:failed,bash:interrupted')
+  assert.equal(summarize(interrupted), 'bash:interrupted,edit:failed,read:succeeded,run_code:interrupted')
+  assert.equal(interrupted.find(row => row.activity?.tool === 'bash').activity.description, '')
   const activeEdit = active.find(row => row.activity?.tool === 'edit')
   const interruptedEdit = interrupted.find(row => row.activity?.tool === 'edit')
   assert.equal(interruptedEdit.key, activeEdit.key)
@@ -1129,11 +1132,17 @@ test('task sidebar shows recorded progress and individual actions without a todo
   for (let index = 0; index < 8; index++) append('tool/call', { callId: `verify-${index}`, name: 'read', arguments: { path: `export-${index}.ts` } })
   const recent = items().filter(row => row.kind === 'activity')
   assert.equal(recent.length, 6)
-  assert.equal(recent[0].activity.callId, 'verify-2')
+  assert.equal(recent[0].activity.callId, 'verify-7')
+  assert.equal(recent.at(-1).activity.callId, 'verify-2')
   append('todo/write', { todos: [{ content: 'Verify export', status: 'in_progress' }] })
   const withChecklist = items()
   assert.equal(withChecklist.find(row => row.kind === 'step')?.todo.content, 'Verify export')
-  assert.equal(withChecklist.some(row => row.kind === 'activity'), false)
+  assert.equal(summarize(withChecklist), summarize(recent))
+  append('assistant/message', { turn: 3, message: { content: [{ type: 'text', text: '已修改导出逻辑。测试仍失败。' }] } })
+  assert.equal(items().find(row => row.kind === 'progress')?.content, '已修改导出逻辑。测试仍失败。')
+  append('turn/end', { reason: { kind: 'completed' } })
+  assert.equal(items().find(row => row.kind === 'result')?.content, '已修改导出逻辑。测试仍失败。')
+  assert.equal(items().some(row => row.kind === 'progress'), false)
 })
 
 test('a journal output-token cutoff is visible as an error in the task sidebar and a completed continuation clears it', () => {
@@ -1160,7 +1169,11 @@ test('task feedback shows earlier requirements and their recorded steps separate
       { seq: 4, request: 'Middle task', todos: [{ content: 'Verified step', status: 'completed' }], omittedTodos: 2 }],
     omittedRequests: 1, activities: [], files: [] }
   const view = plugin.buildAgentView({ current: 'root', byId: { root: { id: 'root', projectionValues: { superCodeFeedback: facts } } } })
-  const model = plugin.taskFeedbackRows(view), items = plugin.feedbackListItems(model, view.root, false)
+  const model = plugin.taskFeedbackRows(view), collapsed = plugin.feedbackListItems(model, view.root, false)
+  assert.equal(model.tasks[0].title, 'Latest task')
+  assert.equal(collapsed.some(item => item.kind === 'request' || item.historical), false)
+  const expand = new Map(collapsed.filter(item => item.kind === 'disclosure').map(item => [item.key, item.version]))
+  const items = plugin.feedbackListItems(model, view.root, false, expand)
   assert.equal(model.tasks[0].total, 1, 'historical steps must not inflate current progress')
   const requests = items.filter(item => item.kind === 'request')
   assert.equal(requests.map(item => item.content).join(','), 'Latest task,Middle task,Initial task')
@@ -1175,8 +1188,10 @@ test('task feedback shows earlier requirements and their recorded steps separate
   assert.equal(new Set(items.map(item => item.key)).size, items.length)
   const repeated = plugin.feedbackListItems(plugin.taskFeedbackRows(plugin.buildAgentView({ current: 'root', byId: {
     root: { id: 'root', projectionValues: { superCodeFeedback: { ...facts, latestRequest: 'Initial task' } } },
-  } })), 'root', false)
-  assert.equal(repeated.filter(item => item.kind === 'request' && !item.historical).length, 1, 'repeated requests still have a distinct current entry')
+  } })), 'root', false, expand)
+  assert.equal(repeated[0].row.title, 'Initial task')
+  assert.equal(repeated.filter(item => item.kind === 'request' && !item.historical).length, 0, 'new requirements start collapsed')
+  assert.equal(repeated.filter(item => item.kind === 'request' && item.historical).length, 2)
 })
 
 
@@ -1233,12 +1248,12 @@ test('expanded feedback includes every loaded descendant, step, activity and fil
   assert.equal(model.tasks.length, 260)
   assert.equal(items.filter(item => item.kind === 'task').length, 260)
   assert.equal(items.filter(item => item.kind === 'step').length, 260 * 12)
-  assert.equal(items.filter(item => item.kind === 'activity').length, 0, 'single calls stay in the execution log')
+  assert.equal(items.filter(item => item.kind === 'activity').length, 260 * 6, 'the latest six actions stay visible per agent')
   assert.equal(items.filter(item => item.kind === 'tools').length, 260)
   assert.equal(items.filter(item => item.kind === 'file').length, 260)
   assert.equal(new Set(items.map(item => item.key)).size, items.length)
   const first = items.filter(item => item.row?.id === 'agent0')
-  assert.equal(first.map(item => item.kind).join(','), ['task', 'open', 'request', 'result', ...Array(12).fill('step'), 'tools'].join(','))
+  assert.equal(first.map(item => item.kind).join(','), ['task', ...Array(12).fill('step'), 'activity-heading', ...Array(6).fill('activity'), 'tools', 'disclosure', 'open'].join(','))
   assert.deepEqual(JSON.parse(JSON.stringify(first.find(item => item.kind === 'tools').tools)), [{ tool: 'bash', succeeded: 80, failed: 0, running: false }])
   assert.ok(items.every(item => item.signature.length < 1500), 'measurement identity must not serialize whole session projections')
 })

@@ -48,9 +48,8 @@ const zh = {
   'feedback.refreshError': '{count} 个 Agent 的任务状态未能刷新。', 'feedback.retryRefresh': '重试刷新任务',
   'feedback.openError': '执行记录未能打开。', 'feedback.retryOpen': '重试打开执行记录', 'feedback.retryFile': '重试',
   'feedback.noGoal': '尚无目标记录',
-  'feedback.source.record': '任务记录',
-  'feedback.source.request': '用户原文',
-  'feedback.latest': '本轮要求', 'feedback.result': '结果', 'feedback.noResult': '还没有记录结果', 'feedback.resize': '调整任务和修改文件的高度',
+  'feedback.goal': '任务目标',
+  'feedback.latest': '本轮要求', 'feedback.result': '结果', 'feedback.resize': '调整任务和修改文件的高度',
   'feedback.previous': '此前要求',
   'feedback.historicalStatus': '{status}（历史记录）',
   'feedback.historyPartial': '部分较早的要求或步骤未展示，完整记录见执行记录。',
@@ -329,9 +328,8 @@ const en = {
   'feedback.refreshError': 'Unable to refresh task status for {count} agent(s).', 'feedback.retryRefresh': 'Retry refresh',
   'feedback.openError': 'Could not open the execution log.', 'feedback.retryOpen': 'Retry opening the execution log', 'feedback.retryFile': 'Retry',
   'feedback.noGoal': 'No recorded objective',
-  'feedback.source.record': 'Recorded objective',
-  'feedback.source.request': 'User request',
-  'feedback.latest': 'Latest request', 'feedback.result': 'Result', 'feedback.noResult': 'No result recorded yet', 'feedback.resize': 'Resize tasks and modified files',
+  'feedback.goal': 'Task goal',
+  'feedback.latest': 'Latest request', 'feedback.result': 'Result', 'feedback.resize': 'Resize tasks and modified files',
   'feedback.previous': 'Earlier request',
   'feedback.historicalStatus': '{status} (historical record)',
   'feedback.historyPartial': 'Some earlier requests or steps are omitted; open the execution log for the full record.',
@@ -556,6 +554,21 @@ const en = {
   'history.aria': 'Collapsed agents', 'history.search': 'Search agents or parent tasks', 'history.find': 'Find collapsed agents', 'history.created': 'Created', 'history.sort': 'Sort', 'history.all': 'All time', 'history.today': 'Today', 'history.week': 'Last 7 days', 'history.month': 'Last 30 days', 'history.custom': 'Custom', 'history.latest': 'Newest first', 'history.earliest': 'Oldest first', 'history.tokensHigh': 'Most tokens first', 'history.tokensLow': 'Fewest tokens first', 'history.titleAsc': 'Title A–Z', 'history.titleDesc': 'Title Z–A', 'history.start': 'Start date', 'history.end': 'End date', 'history.summary': '{shown} / {total} collapsed nodes · Includes descendants', 'history.invalid': 'Choose a valid date range', 'history.empty': 'No matching nodes', 'history.view': 'View details for {title}', 'history.unknownTime': 'Unknown time', 'history.unknownUsage': 'Usage unknown',
   'detail.path': 'Agent path', 'detail.title': 'Agent details', 'detail.refresh': 'Refresh conversation details', 'detail.task': 'Task', 'detail.agent': 'Agent', 'detail.interrupted': 'Agent · Interrupted', 'detail.error': 'Execution error', 'detail.incomplete': 'Execution did not finish. Try again later.', 'detail.input': 'Input', 'detail.output': 'Output', 'detail.cacheRead': 'Cache reads', 'detail.cacheWrite': 'Cache writes', 'detail.total': 'Total tokens', 'detail.hitRate': 'Cache hit rate', 'detail.moreUsage': 'Usage details', 'detail.unavailable': 'Unavailable', 'detail.reading': 'Reading conversation…', 'detail.readingHistory': 'Reading earlier records…', 'detail.retryConversation': 'Retry conversation', 'detail.retryHistory': 'Retry earlier records', 'detail.read': 'Reading…', 'detail.older': 'Load earlier records', 'detail.latest': 'Back to latest', 'detail.empty': 'No execution content', 'detail.new': 'New content · View latest', 'detail.loadError': 'Could not read conversation details', 'detail.connection': 'Connection interrupted, reconnecting', 'detail.historyError': 'Could not read history', 'detail.open': 'Expand', 'detail.noAccess': 'Could not open details. Try again.', 'tree.loadError': 'Some execution records failed to load. Refresh to retry.', 'detail.unknown': 'Usage unknown', 'main.agent': 'Main agent', 'tree.open': 'Click to view details', 'tree.expand': 'Expand', 'tree.collapse': 'Collapse', 'image': '[Image]'
 }
+const actionNames = {
+  read: ['读取文件', 'Read file'], write: ['写入文件', 'Write file'], edit: ['编辑文件', 'Edit file'],
+  read_image: ['查看图片', 'View image'], apply_patch: ['应用补丁', 'Apply patch'],
+  glob: ['查找文件', 'Find files'], grep: ['搜索内容', 'Search files'],
+  bash: ['执行 Bash 命令', 'Run Bash command'], pwsh: ['执行 PowerShell 命令', 'Run PowerShell command'],
+  remote_bash: ['执行远程命令', 'Run remote command'], run_code: ['执行代码', 'Run code'],
+  todo_write: ['更新待办清单', 'Update checklist'], workflow: ['运行工作流', 'Run workflow'],
+  subagent: ['委派子任务', 'Delegate task'], subagent_fork: ['委派子任务', 'Delegate task'],
+  wait_agent: ['等待子任务', 'Wait for agent'], skill: ['加载 Skill', 'Load Skill'],
+}
+for (const [name, [chinese, english]] of Object.entries(actionNames)) {
+  zh[`feedback.action.${name}`] = chinese
+  en[`feedback.action.${name}`] = english
+}
+function actionLabel(t, tool) { return Object.hasOwn(actionNames, tool) ? t(`feedback.action.${tool}`) : tool }
 Object.assign(zh, toolZh)
 Object.assign(en, toolEn)
 function formatText(template, values = {}) { return template.replace(/\{(\w+)\}/g, (_, key) => values[key] ?? '') }
@@ -566,4 +579,4 @@ function localeCode(t) { return text(t, 'status.active') === en['status.active']
 // live locale updates, including for tabs whose bodies are not currently shown.
 function LocalizedTabTitle({ titleKey, t }) { return t(titleKey) }
 
-export { LOCALE_NS, LocalizedTabTitle, en, localeCode, text, zh }
+export { LOCALE_NS, LocalizedTabTitle, actionLabel, en, localeCode, text, zh }

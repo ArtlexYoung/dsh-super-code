@@ -47,3 +47,23 @@ test('native todos are usable before feedback arrives; a new empty feedback plan
   assert.deepEqual(facts.todos, []);
   assert.equal(facts.goal, 'New request');
 });
+
+test('workflow uses the latest request, current turn actions and only verified checklist totals', () => {
+  const feedback = { request: 'Old request', latestRequest: 'Export the table', progress: { seq: 10 },
+    todos: [{ content: 'Inspect export', status: 'completed' }], omittedTodos: 1,
+    activities: [
+      { seq: 7, callId: 'prior', tool: 'read', status: 'running' },
+      { seq: 10, callId: 'reused', tool: 'run_code', status: 'succeeded' },
+      { seq: 11, callId: 'part', parent: 'reused', tool: 'read', status: 'succeeded' },
+      { seq: 12, callId: 'reused', tool: 'run_code', status: 'failed' },
+      { seq: 13, callId: 'last', parent: 'reused', tool: 'pwsh', status: 'succeeded', description: 'Get-Content raw.txt' },
+    ] };
+  const facts = executionFacts({ byId: { sample: { projectionValues: { superCodeFeedback: feedback } } } }, 'sample');
+  assert.equal(facts.goal, 'Export the table');
+  assert.deepEqual(facts.activities.map((action: { seq: number }) => action.seq), [11, 12, 13]);
+  assert.equal(facts.activities.at(-1).description, '');
+  assert.equal(feedback.activities.at(-1)?.description, 'Get-Content raw.txt');
+  assert.equal(facts.done, 1);
+  assert.equal(facts.complete, false);
+  assert.equal(facts.partial, true);
+});

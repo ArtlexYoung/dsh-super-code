@@ -689,9 +689,12 @@ try {
       await page.clock.runFor(46000);
       assert.match(await progress.innerText(), /已用 0:46/);
       assert.match(await progress.innerText(), /暂时没有新的进度/);
-      await page.evaluate(value => window.fixture.feedback(value), { ...base, progress: { ...base.progress, updatedAt: time + 46000 }, activities: [{ callId: 'test', seq: 12, tool: 'bash', description: '运行保存功能的回归测试', status: 'running' }] });
+      await page.evaluate(value => window.fixture.feedback(value), { ...base, progress: { ...base.progress, updatedAt: time + 46000 }, activities: [{ callId: 'test', seq: 12, tool: 'test', description: '运行保存功能的回归测试', status: 'running' }] });
       await progress.getByRole('status').filter({ hasText: '运行保存功能的回归测试' }).waitFor();
       assert.equal(await progress.locator('small').count(), 0);
+      await page.evaluate(value => window.fixture.feedback(value), { ...base, activities: [{ callId: 'shell', seq: 13, tool: 'bash', description: 'cat raw.txt', status: 'running' }] });
+      await progress.getByRole('status').filter({ hasText: '正在运行工具：bash' }).waitFor();
+      assert.equal((await page.locator('.sc-flows').innerText()).includes('cat raw.txt'), false);
       await page.evaluate(value => window.fixture.feedback(value), { ...base, activities: [{ callId: 'old', seq: 5, description: '上一轮的工具', status: 'running' }] });
       await progress.getByRole('status').filter({ hasText: '已复现保存失败' }).waitFor();
       assert.equal((await progress.innerText()).includes('上一轮的工具'), false);

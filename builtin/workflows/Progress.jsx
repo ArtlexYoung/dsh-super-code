@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 
 function runningMessage(facts, t) {
-  const operation = facts.activities.findLast(item => item.status === 'running' && (!facts.progress || item.seq >= facts.progress.seq));
+  const operation = facts.activities.findLast(item => item.status === 'running');
   if (operation) return operation.description || t('liveTool').replace('{tool}', () => operation.tool);
   const todo = facts.todos.find(item => item.status === 'in_progress');
   return facts.progress?.message?.text || todo?.content || t('liveStarting');
@@ -28,12 +28,11 @@ export function WorkflowProgress({ facts, openChat, t }) {
   const elapsed = elapsedTime(progress, active, now);
   const message = facts.phase === 'running' ? runningMessage(facts, t) : t('live.' + facts.phase);
   const stale = facts.phase === 'running' && progress && now - progress.updatedAt >= 45000;
-  const completed = facts.todos.filter(item => item.status === 'completed').length;
   return <section className="sc-flow-live" data-state={facts.phase} aria-label={t('liveProgress')}>
     <div className="sc-flow-live-content">
       <div className="sc-flow-live-heading"><span className="sc-flow-live-dot" aria-hidden="true" /><strong>{t('liveStatus.' + facts.phase)}</strong>
         {elapsed && <span className="sc-flow-live-time">{t('liveElapsed').replace('{time}', elapsed)}</span>}
-        {facts.todos.length > 0 && <span>{t('liveTodos').replace('{done}', completed).replace('{total}', facts.todos.length)}</span>}
+        {facts.todos.length > 0 && <span>{t('liveTodos').replace('{done}', facts.done).replace('{total}', facts.todos.length + (facts.complete ? '' : '+'))}</span>}
       </div>
       <p role="status" title={message}>{message}</p>
       {stale && <small>{t('liveQuiet')}</small>}

@@ -296,14 +296,20 @@ function PresetSettings({ strengthStore, strengthSessions, workbenchState, workb
     React.createElement('div', { className: 'dsh-super-code-settings-tabs sc-sliding-selection', ref: navigation, onKeyDown: event => {
       if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return
       event.preventDefault()
-      const selected = event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs[tabs.length - 1] : tabs[(tabs.indexOf(tab) + (['ArrowRight', 'ArrowDown'].includes(event.key) ? 1 : tabs.length - 1)) % tabs.length]
+      const index = tabs.indexOf(tab)
+      const vertical = event.key === 'ArrowUp' || event.key === 'ArrowDown'
+      const buttons = event.currentTarget.children
+      const columns = vertical && [...buttons].findIndex(button => button.offsetTop !== buttons[0].offsetTop)
+      const next = columns > 0 ? (index < columns ? index + columns : index - columns)
+        : (index + (['ArrowRight', 'ArrowDown'].includes(event.key) ? 1 : tabs.length - 1)) % tabs.length
+      const selected = event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs.at(-1) : tabs[next] || tabs.at(-1)
       setTab(selected)
       event.currentTarget.querySelector(`#super-code-tab-${selected}`)?.focus()
     } }, ...tabs.map(value => React.createElement('button', { key: value, type: 'button',
       id: `super-code-tab-${value}`, 'aria-current': tab === value ? 'location' : undefined, 'aria-controls': `super-code-panel-${value}`,
       tabIndex: tab === value ? 0 : -1, 'aria-label': t(`settings.${value}Tab`), title: `${t(`settings.${value}Tab`)} · ${t(`settings.${value}Hint`)}`, onClick: () => setTab(value) },
       React.createElement(Glyph, { type: settingsIcons[value] }),
-      React.createElement('span', { className: 'dsh-super-code-settings-tab-copy' }, t(`settings.${value}Tab`)))))),
+      React.createElement('span', { className: 'dsh-super-code-settings-tab-copy' }, t(`settings.nav.${value}`)))))),
     React.createElement('div', { className: 'dsh-super-code-settings-body', ref: body },
       panel('home',
         featureView(SettingsHome, { budgetApi: budgets, connectionApi, connectionSettings, t, active: visible.includes('home'), revision: overviewRevision, navigate: setTab },

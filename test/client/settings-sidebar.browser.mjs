@@ -123,6 +123,7 @@ let memoryGate;
 window.holdMemory=()=>{let release;memoryGate=new Promise(resolve=>{release=resolve});window.releaseMemory=fail=>{memoryGate=null;release(fail)}};
 const memoryReadGates = new Map();
 window.memoryReads = [];
+window.memoryTargets = [];
 window.holdMemoryRead = key => {
   let release;
   const waiting = new Promise(resolve => { release = resolve });
@@ -136,11 +137,13 @@ const finishMemoryRead = async key => {
   return waiting;
 };
 const memoryApi = {
-  async list() {
+  async list(session, scope) {
     if (await finishMemoryRead('list')) return { ok: false };
+    if (location.search === '?memoryActivity') return ok({items:memories.filter(item => item.id === (scope === 'project' ? 'build' : 'layout'))});
     return ok({ items: location.search === '?memories' ? memories : [] });
   },
   async read(session, scope, topic, id) {
+    window.memoryTargets.push([session,scope,topic,id]);
     if (await finishMemoryRead(id)) return { ok: false };
     return ok({kind:'found',entry:{detail:'通过后再提交。',...memories.find(item=>item.id===id),token:'memory-version',source:{kind:'user',sessionId:session}}});
   },
@@ -162,6 +165,21 @@ const [feedbackConnected, setFeedbackConnected] = useState(true);
 window.setFeedbackConnected = setFeedbackConnected;
 if (!feedbackConnected) delete catalog.byId.demo.projectionValues.superCodeFeedback;
 const [actionStatus, setActionStatus] = useState('running');
+const [children, setChildren] = useState(null);
+window.setAgentCatalog = setChildren;
+if (children) catalog.subagentsByParent = {demo: children};
+const [memoryTurn, setMemoryTurn] = useState(10);
+window.setMemoryTurn = setMemoryTurn;
+if (location.search === '?memoryActivity') {
+  const values = catalog.byId.demo.projectionValues;
+  values.superCodeFeedback.progress = {seq: memoryTurn};
+  values.superCodeMemoryUsage = { rows: [
+    {seq: 2, action:'read', scope:'project', topic:'之前', id:'old', summary:'上一轮的旧记录'},
+    {seq: 11, action:'context', scope:'project', topic:'开发', id:'build', summary:'提交之前先运行类型检查'},
+    {seq: 14, action:'remember', scope:'global', topic:'界面', id:'layout', summary:'在窄侧栏里保留完整的操作名称'},
+  ], omitted:0 };
+  catalog.byId.outside = { id:'outside', projectionValues:{superCodeMemoryUsage:{ rows:[{seq:20, action:'read', topic:'其他', scope:'project', id:'unknown', summary:'其他项目内容'}] }} };
+}
 if (['?taskProgress', '?taskChecklist'].includes(location.search)) {
   window.setActionStatus = setActionStatus;
   catalog.byId.demo.running = true;
@@ -680,6 +698,97 @@ try {
       }
     } finally {await page.close()}
   });
+  await test('单人协作显示当前动作，实际委派后自动切换为关系图，加载失败时不推断未委派', async () => {
+    const page = await browser.newPage({ viewport: { width: 1180, height: 900 } });
+    page.setDefaultTimeout(3000);
+    try {
+      await page.goto('http://127.0.0.1:' + server.address().port + '/?taskProgress');
+      const sidebar = page.locator('main>aside');
+      await sidebar.locator('[data-workspace-section=tree]').click();
+      const single = sidebar.locator('.dsh-super-code-single-agent');
+      await single.getByText('已核对导出规则，正在修改导出文件。').waitFor();
+      assert.match(await single.innerText(), /编辑文件.*src\/export.ts/);
+      await single.getByText('当前对话还没有子 Agent。', { exact: false }).waitFor();
+      await capture(page, '协作执行-单人', sidebar);
+      await page.evaluate(() => { window.failTaskOpen = true; });
+      const open = single.getByRole('button', { name:'查看执行记录' });
+      await open.press('Enter');
+      await single.getByRole('alert').waitFor();
+      await page.evaluate(() => { window.failTaskOpen = false; });
+      await open.press('Enter');
+      assert.equal(await page.evaluate(() => window.lastAgent), 'demo');
+      await page.evaluate(() => window.setAgentCatalog({ state:'ready', entries:[{ id:'worker', label:'检查导出', activity:'running', mode:'continuable' }] }));
+      await sidebar.locator('[data-agent-id=worker]').waitFor();
+      assert.equal(await single.count(), 0);
+      await page.evaluate(() => window.setAgentCatalog({ state:'error', entries:[] }));
+      await sidebar.getByRole('alert').waitFor();
+      assert.equal(await single.count(), 0);
+      await page.evaluate(() => window.setAgentCatalog({ state:'ready', entries:[] }));
+      await single.waitFor();
+    } finally { await page.close(); }
+  });
+  await test('记忆页只展示所选会话本轮的记录，跨范围打开原条目并返回，切换回合清除旧记录', async () => {
+    const page = await browser.newPage({ viewport: { width: 1180, height: 900 } });
+    page.setDefaultTimeout(3000);
+    try {
+      await page.goto('http://127.0.0.1:' + server.address().port + '/?memoryActivity');
+      const sidebar = page.locator('main>aside');
+      await sidebar.locator('[data-workspace-section=memory]').click();
+      const activity = sidebar.locator('.dsh-super-code-memory-activity');
+      const summary = activity.locator('summary');
+      await summary.getByText('保存 · 在窄侧栏里保留完整的操作名称').waitFor();
+      await summary.press('Enter');
+      assert.equal(await activity.getByRole('button').count(), 2);
+      assert.doesNotMatch(await activity.innerText(), /上一轮的旧记录|其他项目内容/);
+      assert.match(await activity.innerText(), /带入上下文/);
+      assert.match(await activity.innerText(), /提交之前先运行类型检查/);
+      assert.deepEqual(await page.evaluate(() => window.memoryReads), ['list']);
+      await capture(page, '记忆-本轮记录', sidebar);
+      await activity.getByRole('button').filter({ hasText: '在窄侧栏' }).click();
+      await sidebar.getByText('通过后再提交。').waitFor();
+      assert.equal(await sidebar.getByRole('button', {name:'全局偏好'}).getAttribute('aria-pressed'), 'true');
+      assert.deepEqual(await page.evaluate(() => window.memoryTargets), [['demo','global','界面','layout']]);
+      await sidebar.locator('.dsh-super-code-memory-actions button').first().press('Enter');
+      assert.ok(await summary.evaluate(node => node === document.activeElement));
+      await page.evaluate(() => window.setMemoryTurn(15));
+      await sidebar.getByText('本轮还没有带入、读取或保存记忆的记录。').waitFor();
+      assert.equal(await activity.count(), 0);
+      await page.evaluate(() => window.test.locale('en'));
+      await sidebar.getByText('No memory activity recorded this turn.').waitFor();
+    } finally { await page.close(); }
+  });
+  await test('中英文设置导航在常用宽度下直接展示全部分组，窄屏方向键按行移动', async () => {
+    const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion:'reduce' });
+    page.setDefaultTimeout(2500);
+    try {
+      await page.goto('http://127.0.0.1:' + server.address().port + '/?strengthScroll');
+      const nav = page.locator('.dsh-super-code-settings-navigation');
+      for (const language of ['zh','en']) {
+        await page.evaluate(value => window.test.locale(value), language);
+        await nav.getByRole('button', { name:language === 'zh' ? '预设配置' : 'Preset configuration', exact:true }).waitFor();
+        for (const width of [680,604,570,390,342,280]) {
+          await page.locator('.settings-host').evaluate((node, width) => { node.style.width = width + 24 + 'px'; }, width);
+          const geometry = await nav.evaluate(node => {
+            const tabs = node.firstElementChild;
+            const bounds = tabs.getBoundingClientRect();
+            const buttons = [...tabs.children];
+            return { height:node.offsetHeight, rows:new Set(buttons.map(button => button.offsetTop)).size,
+              overflow:tabs.scrollWidth - tabs.clientWidth,
+              cut:buttons.filter(button => button.lastElementChild.scrollWidth > button.lastElementChild.clientWidth + 1 || button.getBoundingClientRect().right > bounds.right + 1).map(button => button.id) };
+          });
+          assert.deepEqual(geometry.cut, [], JSON.stringify({ language, width, geometry }));
+          assert.ok(geometry.overflow <= 1 && geometry.height <= 64, JSON.stringify({ language, width, geometry }));
+          assert.equal(geometry.rows, width < 600 ? 2 : 1);
+          if (width === 342 || width === 604) await capture(page, '设置导航-' + language + '-' + width, nav);
+        }
+        await nav.locator('#super-code-tab-home').click();
+        await page.keyboard.press('ArrowDown');
+        await nav.locator('#super-code-tab-workbench[aria-current=location]').waitFor();
+        await page.keyboard.press('ArrowUp');
+        await nav.locator('#super-code-tab-home[aria-current=location]').waitFor();
+      }
+    } finally { await page.close(); }
+  });
   await test('大关系图只绘制视口附近的节点，键盘可以定位到图的两端', async () => {
     const page = await browser.newPage({viewport:{width:1100,height:900}});
     try {
@@ -897,7 +1006,8 @@ try {
       assert.equal(await last.getAttribute('aria-current'), 'location');
       await tabs.evaluate(async node => {
         node.style.maxWidth = '245px';
-        await new Promise(requestAnimationFrame);
+        // A resize cancels the in-flight slide. Measure the replacement layout after ResizeObserver.
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         node.scrollLeft = node.scrollWidth;
         await Promise.all(node.getAnimations({ subtree: true }).map(animation => animation.finished));
       });
@@ -1175,13 +1285,13 @@ try {
         assert.equal(animation.easing.includes('1.037'), reducedMotion === 'no-preference');
       }
       await page.emulateMedia({ reducedMotion: 'no-preference' });
-      await navigation.getByRole('button',{name:'Windows 配置',exact:true}).click();
+      await navigation.getByRole('button',{name:'预设配置',exact:true}).click();
       await page.locator('#super-code-display-name').fill('保留连续滚动前的预设草稿');
       for(const key of [...order,...order.toReversed()]){
         await body.evaluate((node,key)=>node.scrollTop=node.querySelector('[data-section='+key+']').offsetTop,key);
         await page.locator('#super-code-tab-'+key+'[aria-current=location]').waitFor();
       }
-      await navigation.getByRole('button',{name:'Windows 配置',exact:true}).click();
+      await navigation.getByRole('button',{name:'预设配置',exact:true}).click();
       const nameInput=body.locator('#super-code-display-name');
       assert.equal(await nameInput.inputValue(),'保留连续滚动前的预设草稿');
       await nameInput.focus();

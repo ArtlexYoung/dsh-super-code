@@ -59,22 +59,20 @@ Before plugin 0.2.0, the settings page lives under **Plugins → Plugin configur
 
 ## Settings
 
-**Settings → Super Code** has eight tabs:
+The eight tabs under **Settings → Super Code** wrap into two rows in narrow windows. Use the arrow keys to switch tabs. Each tab keeps your unsaved input.
 
-| Tab | Contents |
-|---|---|
-| Home | Preset status and versions, deletion-protection level, MCP switch, connected/past conversation counts |
-| Preset configuration | Install, reinstall, rename, Windows command environment |
-| Tools | Five built-in tool profiles, custom profiles and per-conversation application status |
-| Skills | Bundled workflow and Skill switches |
-| Code workbench | Editor, Git, learning mode and detached-window settings |
-| Context settings | [Runtime budgets](#runtime-budgets) |
-| Deletion protection | [Deletion protection](#deletion-protection) |
-| Connection | [MCP connection](#mcp-connection) |
+| Tab | Page | What you can view or change |
+|---|---|---|
+| Home | Home | Preset status and versions, deletion protection level, MCP switch and conversation counts |
+| Preset | Preset configuration | Installation, reinstallation, name, preset strength and command environment on Windows |
+| Tools | Tools | Five built-in tool profiles, custom profiles and the active profile in each conversation |
+| Skills | Preset Skills | Bundled workflows and Skill switches |
+| Editor | Code workbench | Editor, Git, learning mode and detached window settings |
+| Context | Context settings | [Runtime budgets](#runtime-budgets) |
+| Protect | Deletion protection | [Deletion protection](#deletion-protection) |
+| MCP | Connection | [MCP connection](#mcp-connection) |
 
-Switching tabs keeps unsaved input.
-
-**Enable code workbench** and **Open files in workbench** are both on by default. You can change them independently under **Settings → Super Code → Code workbench**. [See the illustrated guide](CodeWorkbench.md).
+**Enable code workbench** and **Open files in workbench** are both on by default. You can change them independently under **Settings → Super Code → Editor**. [See the illustrated guide](CodeWorkbench.md).
 
 Choose **Browser** in the workbench toolbar to open a live page in the code-file tab bar, select elements and append notes to the conversation draft. This requires DSH `0.1.7-alpha.1` or later and an enabled Playwright MCP browser provider. Incompatible hosts cannot enable the controls. [See browser usage](CodeWorkbench.md#web-pages-and-code-share-the-tab-bar).
 
@@ -84,7 +82,7 @@ The MCP connection is off by default. File browsing and Git remain available whe
 
 ### Tool profiles
 
-Tools offers five read-only profiles: Super Code default, Standard, PTC, Minimal and Create. Super Code default appears first and is used by new configurations; it retains the original Super Code tools and PTC execution while adding user questions; existing selections are preserved. Create follows the official Create tool set. Standard, PTC and Create also include Super Code's method, task and memory tools; Minimal uses the official persistent shell and image reader. These profiles configure Super Code without selecting a different official preset.
+Tools offers five read-only profiles: Super Code default, Standard, PTC, Minimal and Create. New configurations use Super Code default. Existing selections stay in place. The default profile uses PTC execution and offers tools for asking questions, tracking tasks, scheduling, managing goals, planning, delegating and presenting content. The model chooses which tools to use for each task. Create follows the official Create tool set. Standard, PTC and Create also include Super Code's method, task and memory tools; Minimal uses the official persistent shell and image reader. These profiles configure Super Code without selecting a different official preset.
 
 The picker previews a profile; **Use this profile** activates it. **Copy and edit** and **New empty profile** create custom profiles with editable names, native/PTC execution, standard/persistent shells and individual tool switches. Edits save automatically; editing an inactive profile does not activate it. The limit is 30 profiles including five built-ins and up to 25 custom profiles. Deleting a profile opens a confirmation dialog; Cancel or Escape returns without deleting. Deleting an active custom profile selects Super Code default.
 
@@ -164,7 +162,9 @@ Choose **View execution log** for earlier entries, tool arguments, and output. T
 
 ### Agent execution
 
-The Agent tree, with status, usage, and cache rate for each Agent. Usage counts only calls made by that Agent; forked history is not charged again to the child or the tree total.
+When only the main agent is present, this view shows its task, public progress, and tool activity. With team collaboration enabled, the main agent decides when to delegate. You can also specify a task to delegate in the conversation.
+
+Once a subagent appears, the tree shows each agent’s status, usage, and cache rate. Usage counts only calls made by that Agent; forked history is not charged again to the child or the tree total.
 
 - Drag empty space to pan; zoom with the wheel or buttons.
 - Click a node to open its details in a new sidebar tab. The main conversation stays put.
@@ -196,7 +196,9 @@ Memory has three layers:
 
 ### Which memory each Agent used
 
-Click a node in the tree → open **Details** → expand **Memory activity**. It distinguishes context inclusion, summary reads, detail reads, saves, and deletions. Click a record to jump to that entry in the library.
+Open **Memory** and expand **This turn** to see summaries added to context, reads, saves, and deletions. Select a record to see the current entry and its source. When DSH provides no turn boundary, the heading reads **This conversation**.
+
+For earlier records, open **Agents** and choose **View execution log** or select a node in the tree. Open **Details** and expand **Memory activity**.
 
 - These are actions recorded by the host, not proof that the model understood or followed them.
 - History a child Agent inherits from its parent doesn't count as its own read; failed calls don't count as reads.

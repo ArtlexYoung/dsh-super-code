@@ -1,3 +1,5 @@
+import { agentExecutionStatus } from './status.js'
+import { SingleAgent } from './single-agent.js'
 import { agentDetailTarget } from './address.js'
 import { localeCode, text, zh } from '../ui/locale.js'
 import React, { useState, useRef, useMemo, useLayoutEffect, useEffect } from '../ui/react.js'
@@ -354,7 +356,12 @@ function AgentTree({ useSessions, useSessionStatus, sessionId, useTabInfo, treeS
     }
     return value
   }, [treeStates, tab.signal, view.root])
-  return React.createElement(AgentTreeBody, { key: view.root, state, view, saved, openDetail, refresh, watchCatalog, onToggle, t })
+  const single = view.nodes.size === 1 && state.subagentsByParent?.[view.root]?.state === 'ready'
+  // Keep the root subscription alive when the first child replaces the single-agent view.
+  return React.createElement(React.Fragment, null,
+    view.root && React.createElement(AgentCatalogWatch, { id: view.root, watchCatalog }),
+    single ? React.createElement(SingleAgent, { key: view.root, node: view.nodes.get(view.root), openDetail, refresh, onToggle, t })
+      : React.createElement(AgentTreeBody, { key: view.root, state, view, saved, openDetail, refresh, watchCatalog, onToggle, t }))
 }
 
 // Keep connector anchors and canvas bounds in step with the node's text stack.
@@ -375,12 +382,6 @@ function agentTreeLayout(view, limit) {
   for (const position of positions.values()) position.x = width - position.x
   return { rows: rows.map(row => positions.get(row.id)), edges, positions, more, width,
     height: Math.max(140, ...rows.map(row => row.level * agentTreeLevelSpacing)) }
-}
-
-function agentExecutionStatus(node, isRoot, t = key => zh[key] || key) {
-  if (!node || node.unavailable || typeof node.running !== 'boolean') return { tone: 'unavailable', label: text(t, 'tree.legend.unavailable') }
-  if (node.running) return { tone: 'active', label: text(t, 'tree.legend.active') }
-  return isRoot || node.mode === 'continuable' ? { tone: 'idle', label: text(t, 'tree.legend.idle') } : { tone: 'stopped', label: text(t, 'tree.legend.stopped') }
 }
 
 function AgentTreeBody({ state, view, saved, openDetail, refresh, watchCatalog, onToggle, t = key => zh[key] || key }) {
@@ -511,7 +512,7 @@ function AgentTreeBody({ state, view, saved, openDetail, refresh, watchCatalog, 
   const running = [...view.nodes.values()].filter(node => node.running).length
   const catalogError = watched.some(id => catalogs[id]?.state === 'error')
   return React.createElement('section', { className: 'dsh-super-code-tree', 'data-super-agent-tree': true },
-    watched.map(id => React.createElement(AgentCatalogWatch, { key: id, id, watchCatalog })),
+    watched.filter(id => id !== view.root).map(id => React.createElement(AgentCatalogWatch, { key: id, id, watchCatalog })),
     React.createElement('header', { className: 'dsh-super-code-tree-header' },
       React.createElement('div', { className: 'dsh-super-code-tree-heading' },
         onToggle ? React.createElement(WorkspaceSectionToggle, { section: 'tree', expanded: true, onToggle, t },

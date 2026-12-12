@@ -1,7 +1,8 @@
-import { agentExecutionStatus, agentSessionState, buildAgentView, visibleAgentRows } from './agents.js'
+import { feedbackStatus } from './status.js'
+import { agentSessionState, buildAgentView, visibleAgentRows } from './agents.js'
 import React, { useRef, useState, useMemo, useLayoutEffect, useSyncExternalStore } from '../ui/react.js'
 import { sessionProgress } from '../ui/session-progress.js'
-import { actionLabel, localeCode, text, zh } from '../ui/locale.js'
+import { actionLabel, localeCode, text } from '../ui/locale.js'
 import { ActionButton, Glyph, IconRefreshOutline16 } from '../ui/controls.js'
 import { AgentCatalogWatch, WorkspaceSectionToggle } from './controls.js'
 
@@ -328,16 +329,6 @@ function FeedbackVirtualList({ items, root, saved, openDetail, toggle, t, watchC
           'aria-posinset': index + 1, 'aria-setsize': items.length,
           style: { transform: `translateY(${layout.offsets[index]}px)`, paddingLeft: indent, '--sc-feedback-indent': indent + 'px' } }, React.createElement(FeedbackRowContent, { item, root, openDetail, toggle, t }))
       })))
-}
-function feedbackStatus(row, t = key => zh[key] || key) {
-  if (row.node.unavailable) return { tone: 'unavailable', label: text(t, 'tree.legend.unavailable') }
-  const phase = row.facts?.phase
-  if (phase === 'waiting') return { tone: 'active', label: text(t, 'feedback.waiting') }
-  if (row.node.running === true || row.node.running === undefined && phase === 'running') return { tone: 'active', label: text(t, 'tree.legend.active') }
-  if (phase === 'error' || phase === 'interrupted') return { tone: 'error', label: text(t, `feedback.${phase}`) }
-  if (['completed', 'cancelled', 'paused', 'blocked'].includes(row.taskStatus)) return { tone: row.taskStatus === 'completed' ? 'success' : 'idle', label: text(t, `status.${row.taskStatus}`) }
-  // Host inactivity or a completed turn does not establish task completion.
-  return agentExecutionStatus(row.node, row.id === row.root, t)
 }
 function TaskFeedback({ useSessions, useSessionStatus, sessionId, useTabInfo, treeStates, openDetail, refresh, watchCatalog, onToggle, t }) {
   const catalog = useSessions(s => s), statuses = useSessionStatus ? useSessionStatus(s => s) : undefined

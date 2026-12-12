@@ -90,7 +90,7 @@
 .dsh-super-code-settings-guidance{margin-top:20px;padding-top:12px;border-top:1px solid var(--sc-line);color:var(--sc-muted);font-size:12px}
 .dsh-super-code-settings-guidance p{margin:0 0 4px}
 .dsh-super-code-settings-tabs,.dsh-super-code-workspace-navigation{column-gap:var(--sc-tab-gap)}
-.dsh-super-code-settings-tabs{display:flex;align-items:center;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
+.dsh-super-code-settings-tabs{display:flex;align-items:center;justify-content:space-between;--sc-tab-gap:3px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
 .dsh-super-code-settings-tabs:hover{scrollbar-width:thin;scrollbar-color:var(--sc-line) transparent}
 @supports selector(::-webkit-scrollbar){
   .dsh-super-code-settings-navigation{--sc-settings-tabs-scrollbar:4px;min-height:56px}
@@ -99,8 +99,8 @@
   .dsh-super-code-settings-tabs::-webkit-scrollbar{height:var(--sc-settings-tabs-scrollbar)}
   .dsh-super-code-settings-tabs::-webkit-scrollbar-thumb{background:var(--sc-line);border-radius:4px}
 }
-.dsh-super-code-settings-tabs>button{display:flex;align-items:center;gap:6px;min-width:0;flex:none;border:0;border-radius:var(--sc-selection-radius);background:transparent;color:var(--sc-muted);padding:5px 9px;font-size:13px;font-weight:500;line-height:20px;text-align:left;cursor:pointer}
-.dsh-super-code-settings-tabs>button>.dsh-super-code-glyph{width:16px;height:16px;color:inherit}
+.dsh-super-code-settings-tabs>button{display:flex;align-items:center;justify-content:center;gap:4px;min-width:0;flex:none;border:0;border-radius:var(--sc-selection-radius);background:transparent;color:var(--sc-muted);padding:5px;font-size:13px;font-weight:500;line-height:20px;text-align:left;cursor:pointer}
+.dsh-super-code-settings-tabs>button>.dsh-super-code-glyph{width:14px;height:14px;color:inherit}
 .dsh-super-code-settings-tab-copy{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dsh-super-code-settings-tabs>button:hover{background:var(--sc-hover)}
 .dsh-super-code-settings-tabs>button[aria-current=location]{background:var(--sc-selection-fill);color:var(--sc-accent-ink);box-shadow:var(--sc-selection-shadow)}
@@ -540,6 +540,14 @@
   .dsh-super-code-memory-topic-index button>span{flex:1;text-align:left}
 }
 .dsh-super-code-memory-activity{margin-top:12px;font-size:13px}
+.dsh-super-code-memory>.dsh-super-code-memory-activity,.dsh-super-code-memory-no-activity{flex:none;max-height:38%;overflow:auto;padding:8px 12px;margin:0;border-bottom:1px solid var(--sc-line);font-size:12px;color:var(--sc-muted)}
+.dsh-super-code-memory>.dsh-super-code-memory-activity .dsh-super-code-memory-activity-list{max-height:none;overflow:visible}
+.dsh-super-code-memory>.dsh-super-code-memory-activity summary>span{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--sc-text);margin:3px 0 0 14px}
+.dsh-super-code-memory>.dsh-super-code-memory-activity[open] summary>span{display:none}
+.dsh-super-code-memory>.dsh-super-code-memory-activity summary:focus-visible{outline-offset:-1px}
+.dsh-super-code-memory>.dsh-super-code-memory-activity .dsh-super-code-memory-muted{font-size:12px}
+.dsh-super-code-memory>.dsh-super-code-memory-activity button{color:var(--sc-text)}
+.dsh-super-code-memory>.dsh-super-code-memory-activity button:hover{background:var(--sc-hover)}
 .dsh-super-code-memory-activity summary{cursor:pointer;color:var(--sc-muted)}
 .dsh-super-code-memory-activity-list{max-height:200px;overflow:auto}
 .dsh-super-code-memory-activity-list button{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 8px;width:100%;border:0;border-bottom:1px solid var(--sc-line);background:transparent;padding:8px 0;text-align:left;font-size:12px}
@@ -576,6 +584,18 @@
 .dsh-super-code-workspace .dsh-super-code-memory-search{grid-column:1/-1;margin:0}
 .dsh-super-code-workspace .dsh-super-code-memory-topic-index{padding:8px 12px;gap:6px}
 .dsh-super-code-workspace .dsh-super-code-memory-list-heading{padding:8px 12px 6px}
+
+.dsh-super-code-single-agent{padding:16px;overflow-wrap:anywhere;font-size:13px}
+.dsh-super-code-single-agent .dsh-super-code-title-line>.dsh-super-code-glyph{color:var(--sc-accent)}
+.dsh-super-code-single-agent h3{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:14px;line-height:21px;margin:12px 0 6px}
+.dsh-super-code-single-agent p{margin:6px 0 10px;line-height:1.6}
+.dsh-super-code-single-action{display:flex;align-items:baseline;gap:8px;font-size:12px;background:var(--sc-hover);padding:7px 9px;border-radius:6px}
+.dsh-super-code-single-action span{flex:1;min-width:0}
+.dsh-super-code-single-action small{flex:none;color:var(--sc-muted);font-size:11px}
+.dsh-super-code-single-action[data-state=running] small{color:var(--sc-accent)}
+.dsh-super-code-single-action[data-state=failed] small{color:var(--sc-error)}
+.dsh-super-code-single-agent .dsh-super-code-feedback-open{color:var(--sc-accent-ink);font-size:12px;padding-inline:0}
+.dsh-super-code-single-agent .dsh-super-code-single-hint{margin-top:14px;padding-top:12px;border-top:1px solid var(--sc-line);color:var(--sc-muted);font-size:12px}
 
 /* Graph: reserve space for animated/selected rings before the text stack. */
 .dsh-super-code-tree{height:100%;min-height:0;display:flex;flex-direction:column;overflow:auto;container-type:inline-size}
@@ -780,9 +800,15 @@ body[data-ds-dark-theme] .dsh-super-code-node-status[data-tone=unavailable]{colo
 .dsh-super-code-select-menu>.dsh-super-code-select-search{position:sticky;top:0;z-index:1;width:100%;min-width:0;box-sizing:border-box;height:34px;margin:0 0 4px;padding:6px 9px;border:1px solid var(--sc-line);border-radius:6px;background:var(--sc-bg);color:var(--sc-text);font:inherit}
 .dsh-super-code-select-empty{margin:0;padding:10px;color:var(--sc-muted);font-size:12px}
 
+@container super-code-settings (max-width:599px){
+  .dsh-super-code-settings-navigation,.dsh-super-code-settings-navigation:has(.dsh-super-code-settings-tabs:hover){padding-block:2px}
+  .dsh-super-code-settings-tabs,.dsh-super-code-settings-tabs:hover{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;overflow:hidden}
+  .dsh-super-code-settings-tabs>button{padding:2px;gap:3px;font-size:12px}
+}
+@container super-code-settings (max-width:340px){
+  .dsh-super-code-settings-tabs>button>.dsh-super-code-glyph{display:none}
+}
 @container super-code-settings (max-width:480px){
-  .dsh-super-code-settings-tabs{--sc-tab-gap:4px}
-  .dsh-super-code-settings-tabs>button{padding-inline:7px}
   .dsh-super-code-settings-body>[role=region]{--sc-settings-card-padding:14px}
 }
 

@@ -163,10 +163,17 @@ try {
       await text.fill('恢复过的分块\n' + (await text.inputValue()).slice(12));
       await stored(record => record?.entries.some(entry => entry.kind === 'large' && entry.block === 1 && entry.changes[0].offset === 65536));
       await page.reload(); await ready(); await open();
+      await page.evaluate(() => { const c = window.test.controller; c.settings({ ...c.snapshot().preferences, autoSave: 'immediate' }); });
       await panel().getByRole('button', { name: '恢复为草稿', exact: true }).click();
       await panel().getByText('副本已恢复为草稿，可继续编辑').waitFor();
       assert.ok((await text.inputValue()).startsWith('恢复过的分块\n'));
+      await page.evaluate(async () => {
+        const c = window.test.controller, preferences = c.snapshot().preferences;
+        c.settings({ ...preferences, showToolNames: !preferences.showToolNames });
+        await new Promise(resolve => setTimeout(resolve, 0));
+      });
       assert.equal(await page.evaluate(() => sessionStorage.getItem('large-changes')), null);
+      assert.equal(await page.evaluate(() => window.test.controller.snapshot().unsaved[0]?.review), true);
       await capture(page, 'large-draft-recovered');
       await panel().getByRole('button', { name: '保存全部', exact: true }).click();
       await stored(record => record?.entries.length === 0);

@@ -24,6 +24,7 @@ export function restoreDraft(editing, entry) {
     if (entry.kind === 'large') {
       if (!disk.large || !disk.large.writable || disk.version !== entry.diskVersion) throw new Error('WORKBENCH_LARGE_DRAFT_CHANGED');
       const buffer = doc?.large && doc.version === disk.version && doc.large.encoding === disk.large.encoding ? doc : createLargeBuffer(disk, api);
+      editing.cancel(path);
       buffer.restore(entry); buffer.writers.add(owner);
       project.documents.set(entry.path, buffer);
       project.publish({ kind: 'largeEdit', path: entry.path });

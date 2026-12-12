@@ -26,7 +26,7 @@ export function createLargeBuffer(file, api) {
   let source = new AbortController(), saving = false, revision = 0;
   const encoding = file.large.encoding === 'gbk' ? { encoding: 'gbk' } : {};
   const buffer = {
-    path: file.path, version: file.version, large: file.large, block: 0, writers: new Set(),
+    path: file.path, version: file.version, large: file.large, block: 0, writers: new Set(), saveReview: false,
     get dirty() { return edits.size > 0; },
     get saving() { return saving; },
     get editRevision() { return revision; },
@@ -36,6 +36,7 @@ export function createLargeBuffer(file, api) {
       if (entry.diskVersion !== buffer.version || entry.changes.some(change => change.offset >= buffer.large.size)) throw new Error('WORKBENCH_LARGE_DRAFT_CHANGED');
       for (const { offset, text } of entry.changes) edits.set(offset / buffer.large.blockBytes, { text });
       buffer.block = Math.min(entry.block, Math.ceil(buffer.large.size / buffer.large.blockBytes) - 1);
+      buffer.saveReview = true;
       revision++;
     },
     async locate(line, signal) {
@@ -101,6 +102,7 @@ export function createLargeBuffer(file, api) {
       revision++;
       source.abort(); source = new AbortController();
       buffer.version = result.version;
+      buffer.saveReview = false;
       buffer.large = { ...buffer.large, size: result.size };
       buffer.block = Math.max(0, Math.min(buffer.block, Math.ceil(result.size / buffer.large.blockBytes) - 1));
       edits.clear(); cache.clear(); requests.clear(); buffer.writers.clear();

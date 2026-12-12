@@ -12,5 +12,5 @@ export function listToolEvidence(end: number, before: number, eventAt: (seq: num
   return list(sessionEvidenceSource('', end, eventAt), before, signal)
 }
 export function readToolEvidence(sessionId: string, ref: string, eventAt: (seq: number) => SessionEvent | undefined, offset?: number): ToolEvidence {
-  return read(sessionEvidenceSource(sessionId, 0, eventAt), ref, offset)
+  return read(sessionEvidenceSource(sessionId, undefined, eventAt), ref, offset)
 }

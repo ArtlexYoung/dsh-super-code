@@ -51,14 +51,18 @@ export function parseToolEvidenceRef(ref: string): ToolEvidenceRef {
   return result
 }
 
-/** Exact indexed reads only. A genuine tool return is not a test or delivery verdict. */
+/** Native calls use two direct reads. Nested calls also require a unique enclosing execution. */
 export function readToolEvidence(source: SessionEvidenceSource, ref: string, offset?: number): ToolEvidence {
   let identity: ToolEvidenceRef
   try { identity = parseToolEvidenceRef(ref) } catch { return { kind: 'unavailable', reason: 'invalid reference' } }
   if (identity.sessionId !== source.sessionId) return { kind: 'unavailable', reason: 'reference belongs to another session' }
   const call = source.eventAt(identity.callSeq), result = source.eventAt(identity.resultSeq)
   if (call?.seq !== identity.callSeq || call.kind !== 'call' || result?.seq !== identity.resultSeq || result.kind !== 'result') return { kind: 'unavailable', reason: 'original tool records are missing' }
-  if (result.callId !== call.callId || call.turn !== result.turn || call.step !== result.step) return { kind: 'unavailable', reason: 'tool call and result do not match' }
+  const nested = call.dispatchResultSeq !== undefined || result.dispatchCallSeq !== undefined
+  if (result.callId !== call.callId || call.turn !== result.turn || call.step !== result.step
+    || (nested && (call.dispatchResultSeq !== result.seq || result.dispatchCallSeq !== call.seq))) {
+    return { kind: 'unavailable', reason: 'tool call and result do not match' }
+  }
   // Keep references to original strings; never concatenate a large transcript.
   const parts = result.texts
   const total = parts.reduce((sum, text, index) => sum + text.length + Number(index > 0), 0)

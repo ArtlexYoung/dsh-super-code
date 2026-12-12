@@ -48,6 +48,21 @@ test('native todos are usable before feedback arrives; a new empty feedback plan
   assert.equal(facts.goal, 'New request');
 });
 
+test('换题后不把上一轮仍活跃的目标、标题和下一步写进工作流，明确续做时沿用', () => {
+  const task = { kind: 'task', title: '导出 CSV', status: 'active', goal: '保留前导零', next: '复查样例' };
+  const view = (latestRequest: string) => executionFacts({ byId: { demo: { projectionValues: {
+    superCodeTasks: { current: task, previous: true }, superCodeFeedback: { request: '导出表格', latestRequest },
+  } } } }, 'demo');
+  for (const request of ['检查设置页面', '继续检查设置页面', 'Check the settings']) {
+    const current = view(request);
+    assert.deepEqual([current.goal, current.title, current.next, current.taskStatus], [request, '', '', '']);
+  }
+  for (const request of ['继续', '请继续。', 'Continue!', 'keep going']) {
+    const current = view(request);
+    assert.deepEqual([current.goal, current.title, current.next], [task.goal, task.title, task.next]);
+  }
+});
+
 test('workflow uses the latest request, current turn actions and only verified checklist totals', () => {
   const feedback = { request: 'Old request', latestRequest: 'Export the table', progress: { seq: 10 },
     todos: [{ content: 'Inspect export', status: 'completed' }], omittedTodos: 1,

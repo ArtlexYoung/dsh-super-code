@@ -376,6 +376,7 @@
 
 /* Read-only journal feedback, independent of the graph camera and model context. */
 .dsh-super-code-feedback{height:100%;min-height:0;min-width:0;display:flex;flex-direction:column}
+body[data-ds-dark-theme] .dsh-super-code-feedback{--sc-warning:var(--dsw-color-text-warning,#efb760);--sc-error:var(--dsw-color-text-error,#ff9494);--sc-success:var(--dsw-color-text-success,#65c7a7)}
 .dsh-super-code-feedback>header{display:flex;align-items:center;gap:8px;min-height:40px;padding:8px 16px;border-bottom:1px solid var(--sc-line)}
 .dsh-super-code-feedback>header h2{margin:0;font-size:13px;line-height:20px;font-weight:600}
 .dsh-super-code-feedback-refresh:empty{position:absolute;inline-size:1px;block-size:1px;padding:0;overflow:hidden;clip-path:inset(50%)}
@@ -406,9 +407,13 @@
 .dsh-super-code-feedback-count{flex:none;font-size:11px;font-variant-numeric:tabular-nums;line-height:20px;color:var(--sc-muted);padding-inline:4px}
 .dsh-super-code-feedback-muted{font-size:11px;color:var(--sc-muted);line-height:18px;margin:3px 0;white-space:pre-wrap}
 .dsh-super-code-feedback-text{margin:3px 0;white-space:pre-wrap}
-.dsh-super-code-feedback-disclosure{display:inline-flex;gap:4px;align-items:center;min-height:28px;padding:2px 4px;border:0;border-radius:4px;background:transparent;color:var(--sc-muted);font:inherit;cursor:pointer}
+.dsh-super-code-feedback-checklist{display:flex;align-items:center;justify-content:space-between;column-gap:6px;flex-wrap:wrap}
+.dsh-super-code-feedback-disclosure{display:inline-flex;gap:4px;align-items:center;max-width:100%;min-height:28px;padding:2px 4px;border:0;border-radius:4px;background:transparent;color:var(--sc-muted);font:inherit;text-align:start;overflow-wrap:anywhere;cursor:pointer}
+.dsh-super-code-feedback-disclosure[data-activity-group]{width:100%;gap:6px;color:var(--sc-text)}
+.dsh-super-code-feedback-disclosure[data-activity-group]>.dsh-super-code-feedback-mark{margin-top:0}
+.dsh-super-code-feedback-disclosure[data-activity-group]>small{flex:1;min-width:0;text-align:end;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dsh-super-code-feedback-disclosure:hover{background:var(--sc-hover);color:var(--sc-text)}
-.dsh-super-code-feedback-disclosure>.dsh-super-code-glyph{width:14px;height:14px}
+.dsh-super-code-feedback-disclosure>.dsh-super-code-glyph{flex:none;width:14px;height:14px}
 .dsh-super-code-feedback-disclosure[aria-expanded=false]>.dsh-super-code-glyph{transform:rotate(-90deg)}
 .dsh-super-code-feedback-list>li[data-feedback-kind=progress] .dsh-super-code-feedback-text{margin-block:4px 8px}
 .dsh-super-code-feedback-list>li[data-feedback-kind=progress] small{color:var(--sc-accent-ink)}
@@ -431,10 +436,11 @@
 button.dsh-super-code-feedback-activity{width:100%;border:0;background:transparent;font:inherit;color:inherit;text-align:start;cursor:pointer}
 button.dsh-super-code-feedback-activity:hover{background:var(--sc-hover)}
 .dsh-super-code-feedback-activity[data-activity-state=running]{background:color-mix(in srgb,var(--sc-accent) 7%,transparent);box-shadow:inset 2px 0 color-mix(in srgb,var(--sc-accent) 55%,transparent)}
-.dsh-super-code-feedback-activity>span:nth-child(2){flex:1;min-width:0;overflow-wrap:anywhere}
-.dsh-super-code-feedback-activity>small{flex:none}
+.dsh-super-code-feedback-activity>span:nth-child(2){flex:1;min-width:0;overflow-wrap:anywhere;text-wrap:pretty}
+.dsh-super-code-feedback-activity>small{flex:none;max-width:46%;overflow-wrap:anywhere;text-align:end;font-variant-numeric:tabular-nums}
 .dsh-super-code-feedback-activity[data-activity-state=running]>small{color:var(--sc-accent)}
 .dsh-super-code-feedback-activity[data-activity-state=failed]>small{color:var(--sc-error)}
+.dsh-super-code-feedback-activity[data-activity-state=nonzero]>small,.dsh-super-code-feedback-mark.warning,.dsh-super-code-feedback-tools small[data-tone=nonzero]{color:var(--sc-warning)}
 .dsh-super-code-feedback-mark{position:relative;display:inline-flex;align-items:center;justify-content:center;flex:none;width:14px;height:14px;margin-top:3px;color:var(--sc-muted);font-size:11px;line-height:14px}
 .dsh-super-code-feedback-mark>svg{width:14px;height:14px}
 .dsh-super-code-feedback-mark.pending:before,.dsh-super-code-feedback-mark.idle:before,.dsh-super-code-feedback-mark.unavailable:before{content:"";width:7px;height:7px;border:1px solid var(--sc-faint);border-radius:50%}
@@ -445,11 +451,11 @@ button.dsh-super-code-feedback-activity:hover{background:var(--sc-hover)}
 @keyframes sc-feedback-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.dsh-super-code-feedback-mark.active:before{animation:none!important}}
 .dsh-super-code-feedback-tools{display:flex;flex-wrap:wrap;gap:4px 10px;list-style:none;margin:4px 0;padding:0 5px}
-.dsh-super-code-feedback-tools>li{display:inline-flex;align-items:center;gap:3px;min-height:22px;font-family:var(--sc-mono);font-size:11px;line-height:18px;color:var(--sc-muted)}
-.dsh-super-code-feedback-tools>li[data-running]>span{color:var(--sc-active)}
-.dsh-super-code-tool-badge{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 4px;border:1px solid currentColor;border-radius:9px;font-family:inherit;font-size:11px;font-weight:600;font-variant-numeric:tabular-nums;line-height:16px}
-.dsh-super-code-tool-badge[data-tone=success]{color:var(--sc-success);background:color-mix(in srgb,var(--sc-success) 10%,transparent)}
-.dsh-super-code-tool-badge[data-tone=warning]{color:var(--sc-warning);background:color-mix(in srgb,var(--sc-warning) 12%,transparent)}
+.dsh-super-code-feedback-tools>li{display:inline-flex;align-items:center;flex-wrap:wrap;gap:3px;max-width:100%;min-height:22px;overflow-wrap:anywhere;font-family:var(--sc-mono);font-size:11px;line-height:18px;color:var(--sc-muted)}
+.dsh-super-code-feedback-tools small{font:inherit;font-family:var(--sc-font);margin-inline-start:3px;font-variant-numeric:tabular-nums}
+.dsh-super-code-feedback-tools small[data-tone=running]{color:var(--sc-active)}
+.dsh-super-code-feedback-tools small[data-tone=succeeded]{color:var(--sc-success)}
+.dsh-super-code-feedback-tools small[data-tone=failed]{color:var(--sc-error)}
 .dsh-super-code-state{display:flex;align-items:center;gap:6px;margin:6px 0;padding:6px 8px;border-radius:var(--sc-radius);font-size:12px;line-height:18px;color:var(--sc-muted);background:color-mix(in srgb,var(--sc-line) 40%,transparent)}
 .dsh-super-code-state>.dsh-super-code-glyph{flex:none;width:14px;height:14px}
 .dsh-super-code-state[data-tone=error]{color:var(--sc-error);background:color-mix(in srgb,var(--sc-error) 8%,transparent)}

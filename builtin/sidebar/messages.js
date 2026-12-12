@@ -1,3 +1,4 @@
+import { isToolCancellation } from '../../src/task-feedback-outcome.ts'
 import { localeCode, text, zh } from '../ui/locale.js'
 import React, { useState, useMemo } from '../ui/react.js'
 import { ActionButton, Glyph, icons } from '../ui/controls.js'
@@ -105,9 +106,10 @@ function normalizeDetail(entry) {
     const direct = data.message?.role === 'tool'
     if (!blocks.length && !direct) return { kind: 'skip' }
     const failed = direct ? data.message.isError : blocks.some(block => block.isError)
-    return { ...base, kind: failed ? 'error' : 'tool', format: 'code', collapsed: true,
+    const cancelled = failed && (direct || blocks.length === 1) && isToolCancellation(data.error?.code)
+    return { ...base, kind: failed && !cancelled ? 'error' : 'tool', format: 'code', collapsed: true,
       callId: direct ? data.message.toolCallId : blocks[0]?.toolCallId,
-      labelKey: failed ? 'detail.toolError' : 'detail.toolResult',
+      labelKey: cancelled ? 'feedback.activity.interrupted' : failed ? 'detail.toolError' : 'detail.toolResult',
       content: (direct ? data.message.content : blocks.flatMap(block => block.content || [])) || [] }
   }
   if (event.type === 'turn/end' && ['error', 'max-tokens'].includes(data.reason?.kind)) {

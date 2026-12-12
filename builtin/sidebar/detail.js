@@ -1,4 +1,5 @@
 import { agentDetailTarget, agentPath, detailSequence } from './address.js'
+import { toolOutcome } from '../../src/task-feedback-outcome.ts'
 import { featureView } from '../ui/boundary.js'
 import { localeCode, text, zh } from '../ui/locale.js'
 import { AgentMessage, detailRecord } from './messages.js'
@@ -86,7 +87,7 @@ function createAgentInspector(createStream, address, readPage, initial, t = key 
 
 // 只归并展示；调用身份包含步骤及 PTC 父调用，返回记录仍完整保留。
 function workbenchConversationRows(records) {
-  const rows = [], calls = new Map()
+  const rows = [], calls = new Map(), roots = new Map()
   for (const record of records) {
     const event = record.entry?.event, data = event?.data
     if (!['tool/call', 'tool/result', 'tool/ptc-dispatch-start', 'tool/ptc-dispatch'].includes(event?.type)) {
@@ -95,19 +96,28 @@ function workbenchConversationRows(records) {
     let group = rows.at(-1)
     if (group?.kind !== 'tools') { group = { kind: 'tools', key: `tools:${record.seq}`, items: [], calls: [] }; rows.push(group) }
     group.items.push(record)
-    const identity = (id, parent) => JSON.stringify([data.turn, data.step, parent, id])
-    const settle = (id, parent, tool, status) => {
-      const key = identity(id ?? record.seq, parent)
-      let call = calls.get(key)
-      if (!call) { call = { tool: tool || 'tool', status }; calls.set(key, call); group.calls.push(call) }
-      if (tool) call.tool = tool
-      call.status = status
+    // PTC 没有轮次和步骤字段，根调用的记录序号能区分重复使用的父子调用 ID。
+    if (event.type === 'tool/call') roots.set(data.callId, record.seq)
+    const root = roots.get(data.rootCallId ?? data.parentCallId) ?? data.rootCallId
+    const track = (callId, result, envelope = data) => {
+      const key = JSON.stringify([data.turn, data.step, root, data.parentCallId, callId ?? record.seq])
+      const previous = calls.get(key)
+      const tool = previous?.tool ?? data.name
+      const call = previous ?? { tool: tool || 'tool', status: 'running' }
+      if (!previous) { calls.set(key, call); group.calls.push(call) }
+      if (!result || call.status !== 'running') return
+      // 历史页可能从结果开始，缺少工具名时不能根据输出推断命令状态。
+      if (!tool && !result.isError) { call.status = 'returned'; return }
+      const last = event.type === 'tool/result' ? result.content?.findLast(block => block.type === 'text') : result.content?.at(-1)
+      call.status = toolOutcome(call.tool, { callId, isError: result.isError === true, errorCode: envelope.error?.code,
+        meta: envelope.meta ?? {}, output: last?.type === 'text' ? last.text : undefined }).status
     }
-    if (event.type === 'tool/call') settle(data.callId, undefined, data.name, 'running')
-    else if (event.type === 'tool/ptc-dispatch-start') settle(data.subCallId, data.parentCallId, data.name, 'running')
-    else if (event.type === 'tool/ptc-dispatch') settle(data.subCallId, data.parentCallId, data.name, data.isError ? 'failed' : 'succeeded')
-    else if (data.message?.role === 'tool') settle(data.message.toolCallId, undefined, undefined, data.message.isError ? 'failed' : 'succeeded')
-    else for (const block of data.message?.content || []) if (block.type === 'tool-result') settle(block.toolCallId, undefined, undefined, block.isError ? 'failed' : 'succeeded')
+    if (event.type === 'tool/call') { track(data.callId); continue }
+    if (event.type === 'tool/ptc-dispatch-start') { track(data.subCallId); continue }
+    if (event.type === 'tool/ptc-dispatch') { track(data.subCallId, data); continue }
+    const results = data.message?.role === 'tool' ? [data.message] : (data.message?.content || []).filter(block => block.type === 'tool-result')
+    // 批量返回时，不能把事件上的退出码或取消原因套用到每个工具。
+    for (const result of results) track(result.toolCallId, result, results.length === 1 ? data : result)
   }
   return rows.map(row => row.kind === 'tools' ? { kind: row.kind, key: row.key, items: row.items, tools: feedbackToolSummary(row.calls) } : row)
 }

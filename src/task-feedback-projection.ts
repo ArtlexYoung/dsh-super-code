@@ -4,13 +4,16 @@ import { z } from 'zod'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
 import { recordedToolResult } from './dsh/adapters/host-messages.js'
+import { isShellTool, toolOutcome, type ToolCompletion, type ToolOutcome } from './task-feedback-outcome.js'
 
 const LIMIT = { activities: 80, files: 160, pending: 64, todos: 200, history: 20 }
 const phaseSchema = z.enum(['idle', 'running', 'waiting', 'error', 'interrupted'])
 const fileSchema = z.object({ path: z.string(), operation: z.enum(['write', 'edit', 'create', 'patch']),
   seq: z.number(), tool: z.string(), callId: z.string() }).strict()
 const activitySchema = z.object({ callId: z.string(), tool: z.string(), description: z.string(), described: z.literal(true).optional(), seq: z.number(),
-  status: z.enum(['running', 'succeeded', 'failed', 'interrupted']), parent: z.string() }).strict()
+  status: z.enum(['running', 'succeeded', 'failed', 'interrupted', 'nonzero', 'returned']), exitCode: z.int().optional(), parent: z.string() }).strict()
+  .refine(row => row.status === 'nonzero' ? row.exitCode !== undefined && row.exitCode !== 0
+    : row.exitCode === undefined || row.status === 'succeeded' && row.exitCode === 0)
 const pendingSchema = z.object({ callId: z.string(), tool: z.string(), turn: z.number(), step: z.number(), seq: z.number(),
   files: z.array(fileSchema.omit({ seq: true, tool: true, callId: true })),
 }).strict()
@@ -32,7 +35,7 @@ const stateSchema = viewSchema.extend({ inherited: z.number(), cursor: z.number(
 }).strict()
 interface FileFact { path: string; operation: 'write' | 'edit' | 'create' | 'patch'; seq: number; tool: string; callId: string }
 interface Activity { callId: string; tool: string; description: string; described?: true; seq: number;
-  status: 'running' | 'succeeded' | 'failed' | 'interrupted'; parent: string }
+  status: 'running' | ToolOutcome['status']; exitCode?: number; parent: string }
 interface TaskProgress { turn: number; seq: number; startedAt: number; updatedAt: number; message: { seq: number; text: string } | null }
 export interface TaskFeedbackView {
   progress: TaskProgress | null
@@ -110,7 +113,7 @@ function fileCandidates(name: string, args: Record<string, any>, cwd: string): T
 }
 function activityLabel(name: string, args: Record<string, unknown>): Pick<Activity, 'description' | 'described'> {
   const description = text(args.description, 240)
-  if (['bash', 'pwsh', 'remote_bash'].includes(name))
+  if (isShellTool(name))
     return description && description !== text(args.command, 240) ? { description, described: true } : { description: '' }
   return { description: description || text(args.file_path ?? args.path, 240) || text(args.query, 240) || text(args.action, 240) }
 }
@@ -118,14 +121,23 @@ function begin(state: TaskFeedbackState, data: Record<string, any>, seq: number,
   const callId = text(nested ? data.subCallId : data.callId, 512), name = text(data.name, 120)
   const turn = data.turn ?? -1, step = data.step ?? -1
   if (!callId || !name || state.pending.some(row => row.callId === callId && row.turn === turn && row.step === step)) return state
+  const parent = nested ? text(data.parentCallId, 512) : ''
+  // A nested start may have aged out of the smaller pending-file window.
+  if (nested && state.activities.some(row => row.status === 'running' && row.callId === callId && row.parent === parent)) return state
   const args = parse(data.arguments)
-  const activity: Activity = { callId, tool: name, ...activityLabel(name, args), seq, status: 'running',
-    parent: nested ? text(data.parentCallId, 512) : '' }
-  const activities = [...state.activities, activity]
-  return { ...state, activities: activities.slice(-LIMIT.activities),
-    omittedActivities: state.omittedActivities + Math.max(0, activities.length - LIMIT.activities),
+  const activity: Activity = { callId, tool: name, ...activityLabel(name, args), seq, status: 'running', parent }
+  return { ...state, activities: [...state.activities, activity],
     pending: [...state.pending, { callId, tool: name, turn, step, seq,
-      files: fileCandidates(name, args, state.cwd) }].slice(-LIMIT.pending) }
+      files: fileCandidates(name, args, state.cwd) }] }
+}
+/** Apply both limits after a complete event, including legacy PTC results without a start. */
+function limitCalls(state: TaskFeedbackState): TaskFeedbackState {
+  if (state.pending.length > LIMIT.pending) state = { ...state, pending: state.pending.slice(-LIMIT.pending) }
+  if (state.activities.length <= LIMIT.activities) return state
+  const activities = [...state.activities]
+  const settled = activities.findIndex(row => row.status !== 'running')
+  activities.splice(Math.max(0, settled), 1)
+  return { ...state, activities, omittedActivities: state.omittedActivities + 1 }
 }
 /** New tools can expose applied diffs through the existing presentation metadata. */
 function metadataFiles(meta: unknown, cwd: string, nativeHunks: boolean): TaskFeedbackState['pending'][number]['files'] {
@@ -150,19 +162,22 @@ function completedFiles(call: TaskFeedbackState['pending'][number], meta: unknow
   if (Array.isArray(data.diffs) && !data.diffs.length && (call.tool === 'edit' || call.tool === 'write' && data.operation === 'update')) return []
   return call.files
 }
-function finish(state: TaskFeedbackState, callId: string, isError: boolean, seq: number, turn = -1, step = -1, meta: unknown = {}): TaskFeedbackState {
+function finish(state: TaskFeedbackState, seq: number, result: ToolCompletion): TaskFeedbackState {
+  const { callId, turn = -1, step = -1, meta } = result
   const call = state.pending.find(row => row.callId === callId && (turn < 0 || row.turn === turn && row.step === step))
   // A display row may outlive the pending-file window. Retain its completion
   // status, but never override a pending instance from a different step.
   const activity = call ? undefined : state.pending.some(row => row.callId === callId) ? undefined
     : [...state.activities].reverse().find(row => row.callId === callId && row.status === 'running')
-  if (!call && !activity) return state
+  const started = call ?? activity
+  if (!started) return state
+  const outcome = toolOutcome(started.tool, result)
   // Model IDs can repeat in later steps, and PTC IDs repeat with their parent.
   // The start event identifies this instance without changing public call IDs.
-  const activities = state.activities.map(row => row.seq === (call?.seq ?? activity!.seq) ? { ...row, status: isError ? 'failed' as const : 'succeeded' as const } : row)
+  const activities = state.activities.map(row => row.seq === started.seq ? { ...row, ...outcome } : row)
   const files = [...state.files]
   // Completion evidence outlives the bounded display window of recent activity.
-  if (!isError && call) for (const file of completedFiles(call, meta, state.cwd)) {
+  if (outcome.status === 'succeeded' && call) for (const file of completedFiles(call, meta, state.cwd)) {
     const index = files.findIndex(row => row.path === file.path)
     if (index >= 0) files.splice(index, 1)
     files.push({ ...file, seq, tool: call.tool, callId })
@@ -196,6 +211,24 @@ function replySummary(value: string): string {
   return text(reply, 800) + '\n…\n' + reply.slice(tail)
 }
 
+function assistantReply(state: TaskFeedbackState, event: SessionEvent): TaskFeedbackState {
+  const data = object(event.data), progress = state.progress
+  if (!progress || progress.turn !== data.turn || !['running', 'waiting'].includes(state.phase)) return state
+  const blocks: unknown[] = Array.isArray(data.message?.content) ? data.message.content : []
+  const publicBlocks = blocks.map(object)
+  const visible = publicBlocks.filter(block => block.type === 'text' && typeof block.text === 'string').map(block => block.text).join('\n').trim()
+  const usesTool = publicBlocks.some(block => ['tool-call', 'tool_use'].includes(block.type))
+  if (!visible && !(usesTool && state.finalReply)) return state
+  const next = { ...state }
+  // A fenced answer belongs in the completed result, never in the progress sentence.
+  const summary = text(visible.split(/\n\s*\n/, 1)[0], 320)
+  if (summary && !summary.startsWith('```') && !summary.startsWith('~~~'))
+    next.progress = { ...progress, message: { seq: event.seq, text: summary } }
+  if (usesTool) delete next.finalReply
+  else next.finalReply = replySummary(visible)
+  return next
+}
+
 /** Pure, bounded and idempotent for repeated event delivery. Fork history is not attributed to a child. */
 export function foldTaskFeedback(state: TaskFeedbackState, event: SessionEvent): TaskFeedbackState {
   if (event.seq < state.inherited || event.seq <= state.cursor) return state
@@ -215,7 +248,10 @@ export function foldTaskFeedback(state: TaskFeedbackState, event: SessionEvent):
   }
   if (type === 'goal/change') {
     if (data.operation === 'clear') next = { ...next, goal: { kind: 'none' } }
-    else if (text(data.goal?.objective)) next = { ...next, goal: { kind: 'recorded', text: text(data.goal.objective, 4000), status: text(data.goal.phase, 40) } }
+    else if (text(data.goal?.objective)) {
+      const phase = text(data.goal.phase, 40)
+      next = { ...next, goal: { kind: 'recorded', text: text(data.goal.objective, 4000), status: phase === 'complete' ? 'completed' : phase } }
+    }
   }
   if (type === 'todo/write' && Array.isArray(data.todos)) {
     const todos = data.todos.slice(0, LIMIT.todos).flatMap((item: unknown) => {
@@ -242,37 +278,31 @@ export function foldTaskFeedback(state: TaskFeedbackState, event: SessionEvent):
     next = { ...next, approvals, phase: approvals.length ? 'waiting' : state.phase === 'waiting' ? 'running' : state.phase }
   }
   if (type === 'tool/call' || type === 'tool/ptc-dispatch-start') {
-    next = { ...begin(next, data, event.seq, type === 'tool/ptc-dispatch-start') }
+    next = { ...limitCalls(begin(next, data, event.seq, type === 'tool/ptc-dispatch-start')) }
     delete next.finalReply
   }
   if (type === 'tool/result') {
     const result = recordedToolResult(data.message)
-    if (result.kind === 'record') next = finish(next, result.callId, result.isError, event.seq, data.turn, data.step, data.meta)
+    if (result.kind === 'record') next = finish(next, event.seq, { callId: result.callId, isError: result.isError,
+      turn: data.turn, step: data.step, errorCode: data.error?.code, meta: object(data.meta), output: result.texts.at(-1) })
   }
   if (type === 'tool/ptc-dispatch' && typeof data.subCallId === 'string' && typeof data.isError === 'boolean') {
-    next = begin(next, data, event.seq, true)
-    next = finish(next, data.subCallId, data.isError, event.seq, -1, -1, data.meta)
+    const last = Array.isArray(data.content) ? data.content.at(-1) : undefined
+    next = limitCalls(finish(begin(next, data, event.seq, true), event.seq, { callId: data.subCallId, isError: data.isError,
+      meta: object(data.meta), output: last?.type === 'text' ? last.text : undefined }))
+    if (next !== state) delete next.finalReply
   }
-  if (type === 'assistant/message' && next.progress && next.progress.turn === data.turn && ['running', 'waiting'].includes(next.phase)) {
-    const blocks: unknown[] = Array.isArray(data.message?.content) ? data.message.content : []
-    const visible = blocks.map(object).filter(block => block.type === 'text' && typeof block.text === 'string').map(block => block.text).join('\n')
-    const summary = text(visible.split(/\n\s*\n/)[0], 320)
-    // Only public text is a progress sentence; reasoning and tool payloads stay out.
-    if (summary && !summary.startsWith('```')) {
-      next = { ...next, progress: { ...next.progress, message: { seq: event.seq, text: summary } } }
-      if (blocks.map(object).some(block => ['tool-call', 'tool_use'].includes(block.type))) delete next.finalReply
-      else next.finalReply = replySummary(visible)
-    }
-  }
-  if (next !== state && next.progress && (['running', 'waiting'].includes(next.phase) || type === 'turn/end')) next = { ...next, progress: { ...next.progress, updatedAt: event.time } }
+  if (type === 'assistant/message') next = assistantReply(next, event)
+  const visibleChange = type === 'assistant/message' ? next.progress !== state.progress : next !== state
+  if (visibleChange && next.progress && (['running', 'waiting'].includes(next.phase) || type === 'turn/end')) next = { ...next, progress: { ...next.progress, updatedAt: event.time } }
   return next === state ? state : { ...next, cursor: event.seq }
 }
 
 export const taskFeedbackProjection: ProjectionDefinition<'superCodeFeedback', TaskFeedbackState> & {
   wire: NonNullable<ProjectionDefinition<'superCodeFeedback', TaskFeedbackState>['wire']>
 } = {
-  // Replay to recover public descriptions and multi-paragraph replies from the original events.
-  key: 'superCodeFeedback', stateVersion: 12, stateSchema,
+  // Older checkpoints dropped shell outcomes, fenced replies and still-running activities.
+  key: 'superCodeFeedback', stateVersion: 13, stateSchema,
   init: (header, inherited) => ({ progress: null, request: '', latestRequest: '', goal: { kind: 'none' }, phase: 'idle', todos: [], activities: [], files: [],
     omittedActivities: 0, omittedFiles: 0, omittedTodos: 0, pending: [], approvals: [], history: [], omittedRequests: 0,
     requestSeq: -1, lastTodos: [], lastOmittedTodos: 0, inherited, cursor: -1, cwd: header.cwd ?? '' }),

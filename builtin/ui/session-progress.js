@@ -23,20 +23,24 @@ export function replyPreview(result) {
   return points.slice(0, 120).join('') + ' … ' + points.slice(-100).join('')
 }
 
+// An unfinished ledger entry survives a new request. Reuse it only for an explicit continuation.
+const continuation = /^(?:(?:请)?继续(?:吧|执行|处理|上一个任务)?|continue|resume|keep going)[.!。！]?$/iu
+
 /** Read the same public session facts for the sidebar and workflow. An explicit empty list clears native todos. */
 export function sessionProgress(values) {
   const facts = values.superCodeFeedback
   const current = values.superCodeTasks?.current
   const previous = values.superCodeTasks?.previous
-  const task = current?.kind === 'task' && !(previous && ['completed', 'cancelled'].includes(current.status)) ? current : undefined
+  const requirement = facts?.latestRequest || facts?.request || ''
+  const retain = !previous || (!['completed', 'cancelled'].includes(current?.status) && continuation.test(requirement.trim()))
+  const task = current?.kind === 'task' && retain ? current : undefined
   const recordedGoal = facts?.goal?.kind === 'recorded' ? facts.goal : undefined
   const goal = task?.goal || recordedGoal?.text || ''
-  const requirement = facts?.latestRequest || facts?.request || ''
   const todos = facts?.todos ?? values.todos ?? []
   return {
-    facts, task, goal, requirement, title: previous && requirement ? requirement : task?.title || goal || requirement,
-    source: previous && requirement ? 'request' : task || recordedGoal ? 'record' : requirement ? 'request' : 'none',
-    taskStatus: (previous ? '' : task?.status) || recordedGoal?.status || '',
+    facts, task, goal, requirement, title: task?.title || goal || requirement,
+    source: task || recordedGoal ? 'record' : requirement ? 'request' : 'none',
+    taskStatus: task?.status || recordedGoal?.status || '',
     todos, done: todos.filter(item => item.status === 'completed').length,
     total: todos.length, complete: !facts?.omittedTodos,
     progress: facts?.progress ?? null, phase: facts?.phase || 'idle', result: facts?.result || '',

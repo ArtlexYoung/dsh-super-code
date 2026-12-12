@@ -70,6 +70,47 @@ test('completion status survives the bounded pending-file window without inventi
   assert.deepEqual(state.files, [])
 })
 
+test('the 80 activity slots retain live native and nested calls before the most recent settled calls', () => {
+  const slow = { parentCallId: 'outer', rootCallId: 'outer', subCallId: 'slow', name: 'bash', arguments: {} }
+  let state = fold(initial(), call(0, 1, 1, 'run_code'))
+  state = fold(state, event(1, 'tool/ptc-dispatch-start', slow))
+  for (let i = 0; i < 100; i++) state = fold(state, event(i + 2, 'tool/ptc-dispatch', {
+    ...slow, subCallId: 'read-' + i, name: 'read', isError: false, content: [],
+  }))
+  assert.equal(state.activities.length, 80)
+  assert.deepEqual(state.activities.slice(0, 3).map(row => row.callId), ['reused', 'slow', 'read-22'])
+  assert.equal(state.activities.at(-1)?.callId, 'read-99')
+  assert.equal(state.omittedActivities, 22)
+  assert.deepEqual(state.activities.filter(row => row.status === 'running').map(row => row.seq), [0, 1])
+  const checkpoint = projection.stateSchema.parse(JSON.parse(JSON.stringify(state)))
+  const done = fold(checkpoint, event(102, 'tool/ptc-dispatch', { ...slow, isError: false, content: [{ type: 'text', text: 'partial\n[exit code: 8]' }] }))
+  assert.equal(done.activities[1]?.status, 'nonzero')
+  assert.equal(done.activities[1]?.exitCode, 8)
+  assert.equal(done.activities[1]?.seq, 1)
+  assert.equal(done.omittedActivities, 22)
+  const next = fold(done, event(103, 'tool/ptc-dispatch-start', { ...slow, subCallId: 'next' }))
+  assert.equal(next.activities[0]?.callId, 'reused')
+  assert.equal(next.activities.some(row => row.callId === 'slow'), false)
+  assert.equal(next.omittedActivities, 23)
+})
+
+test('more live calls than the pending and activity limits stay bounded and settle a PTC start only once', () => {
+  const data = (i: number) => ({ parentCallId: 'outer', rootCallId: 'outer', subCallId: 'cmd-' + i, name: 'bash', arguments: {} })
+  let state = initial()
+  for (let i = 0; i < 81; i++) state = fold(state, event(i, 'tool/ptc-dispatch-start', data(i)))
+  assert.equal(state.activities.length, 80)
+  assert.equal(state.omittedActivities, 1)
+  assert.equal(state.pending.length, 64)
+  assert.equal(state.activities[0]?.seq, 1)
+  const done = fold(state, event(81, 'tool/ptc-dispatch', { ...data(1), content: [], isError: false, meta: { exitCode: 4 } }))
+  assert.equal(done.activities[0]?.seq, 1)
+  assert.equal(done.activities[0]?.status, 'nonzero')
+  assert.equal(done.activities[0]?.exitCode, 4)
+  assert.equal(done.omittedActivities, 1)
+  assert.deepEqual(done.pending, state.pending)
+  assert.doesNotThrow(() => projection.stateSchema.parse(done))
+})
+
 test('old cached feedback rebuilds reused IDs and current pending identity survives a checkpoint', async t => {
   const ctx = new Context()
   t.after(() => ctx.fiber.dispose())

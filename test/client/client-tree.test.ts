@@ -828,6 +828,15 @@ test('detail records show user tasks, public replies, tools and execution errors
   assert.equal(failure.kind, 'error')
   assert.equal(failure.label, '工具失败')
   assert.equal(failure.text, 'Unavailable')
+  for (const code of ['ABORTED', 'ABORTED_BEFORE_DISPATCH']) {
+    const result = { isError: true, toolCallId: 'cancelled', content: [{ type: 'text', text: 'Cancelled' }] }
+    for (const message of [{ role: 'tool', ...result }, { content: [{ type: 'tool-result', ...result }] }]) {
+      const cancelled = record('tool/result', { error: { code }, message })
+      assert.equal(cancelled.kind, 'tool')
+      assert.equal(cancelled.label, '已中断')
+      assert.equal(cancelled.text, 'Cancelled')
+    }
+  }
   const reply = record('assistant/message', { message: { content: [
     { type: 'reasoning', text: 'Private reasoning' },
     { type: 'tool-call', name: 'super_code_task', text: 'Internal' },
@@ -1289,7 +1298,7 @@ test('expanded feedback includes every loaded descendant, step, activity and fil
   assert.equal(items.filter(item => item.kind === 'file').length, 260)
   assert.equal(new Set(items.map(item => item.key)).size, items.length)
   const first = items.filter(item => item.row?.id === 'agent0')
-  assert.equal(first.map(item => item.kind).join(','), ['task', 'activity-heading', ...Array(3).fill('step'), 'disclosure', 'activity-heading', ...Array(6).fill('activity'), 'disclosure', 'tools', 'disclosure', 'open'].join(','))
+  assert.equal(first.map(item => item.kind).join(','), ['task', 'disclosure', ...Array(3).fill('step'), 'activity-heading', ...Array(6).fill('activity'), 'disclosure', 'tools', 'disclosure', 'open'].join(','))
   assert.deepEqual(JSON.parse(JSON.stringify(first.find(item => item.kind === 'tools').tools)), [{ tool: 'bash', succeeded: 80, failed: 0, running: false }])
   assert.ok(items.every(item => item.signature.length < 1500), 'measurement identity must not serialize whole session projections')
 })
@@ -1327,23 +1336,97 @@ test('feedback anchors preserve the visible fact through measurement, insertions
   assert.equal(plugin.feedbackListAnchor(previous, { items: [], layout: plugin.feedbackListLayout([]) }, top, 400), 0)
 })
 
-test('长清单和后到的六次成功操作不会挤掉仍在运行的动作，展开后步骤无重复', () => {
-  const todos = Array.from({ length: 20 }, (_, i) => ({ content: 'Step ' + i, status: i === 19 ? 'in_progress' : 'completed' }))
-  const activities = Array.from({ length: 8 }, (_, seq) => ({ seq, tool: 'read', callId: String(seq), status: seq === 0 ? 'running' : seq === 1 ? 'failed' : 'succeeded' }))
+function feedbackWithActions(activities: readonly object[], todos: readonly object[] = []) {
   const view = plugin.buildAgentView({ current: 'root', byId: { root: { id: 'root', running: true, projectionValues: {
     superCodeFeedback: { todos, activities, phase: 'running', progress: { seq: 0 } },
   } } } })
   const model = plugin.taskFeedbackRows(view)
-  const items = plugin.feedbackListItems(model, 'root', false)
+  return (expanded?: Map<string, unknown>) => plugin.feedbackListItems(model, 'root', false, expanded)
+}
+
+test('长清单保留当前动作和被连续读取遮住的失败，展开后按原始顺序显示每个步骤', () => {
+  const todos = Array.from({ length: 20 }, (_, i) => ({ content: 'Step ' + i, status: i === 19 ? 'in_progress' : 'completed' }))
+  const activities = Array.from({ length: 8 }, (_, seq) => ({ seq, tool: 'read', callId: String(seq), status: seq === 0 ? 'running' : seq === 1 ? 'failed' : 'succeeded' }))
+  const rows = feedbackWithActions(activities, todos)
+  const items = rows()
   assert.equal(items.find(row => row.kind === 'activity')?.activity.status, 'running')
   assert.ok(items.findIndex(row => row.kind === 'activity') < items.findIndex(row => row.kind === 'step'))
   assert.equal(items.find(row => row.kind === 'step')?.todo.content, 'Step 19')
-  assert.ok(items.findIndex(row => row.kind === 'step') < items.findIndex(row => row.activity?.status === 'succeeded'))
+  assert.equal(items.find(row => row.activity?.status === 'failed')?.activity.seq, 1)
+  assert.equal(items.some(row => row.activity?.status === 'succeeded'), false)
   const more = items.find(row => row.label === 'feedback.moreSteps')
-  const older = items.find(row => row.label === 'feedback.earlierFailed')
-  assert.ok(more && older)
-  const expanded = plugin.feedbackListItems(model, 'root', false, new Map([[more.key, more.version], [older.key, older.version]]))
-  assert.equal(expanded.filter(row => row.kind === 'step').length, todos.length)
-  assert.equal(expanded.filter(row => row.kind === 'activity').length, activities.length)
+  const reads = items.find(row => row.label === 'feedback.groupedActions')
+  assert.equal(more.count, 19)
+  assert.equal(reads.count, 6)
+  assert.ok(more.focusable && reads.focusable)
+  assert.ok(items.findIndex(row => row.kind === 'step') < items.indexOf(reads))
+  const expanded = rows(new Map([[more.key, more.version], [reads.key, reads.version]]))
+  assert.equal(expanded.find(row => row.key === more.key)?.label, 'feedback.lessSteps')
+  assert.equal(expanded.find(row => row.key === reads.key)?.expanded, true)
+  assert.equal(expanded.filter(row => row.kind === 'step').map(row => row.todo.content).join(','), todos.map(todo => todo.content).join(','))
+  assert.equal(expanded.filter(row => row.activity && row.focusable).map(row => row.activity.seq).sort().join(','), '0,1,2,3,4,5,6,7')
   assert.equal(new Set(expanded.map(row => row.key)).size, expanded.length)
+})
+
+test('非零退出和未知结果分别计数，最近一次失败和非零退出在新操作到达后仍可跳转', () => {
+  const commands = ['running', 'failed', 'nonzero', 'returned', 'failed', 'nonzero', 'succeeded'].map((status, seq) => ({
+    seq, tool: 'bash', status, description: 'raw command', exitCode: status === 'nonzero' ? seq : undefined,
+  }))
+  const edits = Array.from({ length: 9 }, (_, index) => ({ seq: index + commands.length, tool: 'edit', status: 'succeeded' }))
+  const rows = feedbackWithActions([...commands, ...edits])
+  const items = rows()
+  assert.equal(items.some(row => row.kind === 'step'), false)
+  assert.equal(items.filter(row => row.activity && row.focusable).map(row => row.activity.seq).join(','), '0,5,4,15,14,13')
+  assert.equal(items.find(row => row.activity?.status === 'nonzero')?.activity.exitCode, 5)
+  const tools = items.find(row => row.kind === 'tools').tools
+  assert.deepEqual({ ...tools[0] }, { tool: 'bash', succeeded: 1, failed: 2, running: true, nonzero: 2, returned: 1 })
+  const more = items.find(row => row.label === 'feedback.earlierFailed')
+  assert.equal(more.count, 10)
+  const expanded = rows(new Map([[more.key, more.version]]))
+  assert.equal(expanded.filter(row => row.activity && row.focusable).length, commands.length + edits.length)
+  assert.equal(expanded.find(row => row.activity?.status === 'returned')?.activity.description, '')
+  assert.equal(new Set(expanded.map(row => row.key)).size, expanded.length)
+})
+
+test('仅合并连续成功的只读操作，失败和写入都能独立定位，折叠计数按原始操作计算', () => {
+  const tools = ['read', 'read', 'read', 'edit', 'edit', 'edit', 'grep', 'grep', 'grep', 'grep', 'grep', 'grep', 'grep']
+  const activities = tools.map((tool, seq) => ({ seq, callId: 'reused', tool, description: `file-${seq}`, status: seq === 9 ? 'failed' : 'succeeded' }))
+  const rows = feedbackWithActions(activities)
+  const items = rows()
+  const groups = items.filter(row => row.label === 'feedback.groupedActions')
+  assert.equal(groups.map(group => group.count).join(','), '3,3')
+  assert.equal(items.filter(row => row.activity?.tool === 'edit').length, 3)
+  assert.equal(items.find(row => row.activity?.status === 'failed')?.activity.seq, 9)
+  const more = items.find(row => row.label === 'feedback.moreActions')
+  assert.equal(more.count, 3)
+  const expanded = rows(new Map([...groups, more].map(row => [row.key, row.version])))
+  const actions = expanded.filter(row => row.activity)
+  assert.equal(actions.length, activities.length)
+  assert.equal(new Set(actions.map(row => row.key)).size, activities.length)
+  assert.ok(actions.every(row => row.focusable && row.activity.description === `file-${row.activity.seq}`))
+})
+
+test('多条并发调用保留最近的异常，展开后仍能定位较早的操作', () => {
+  const commands = ['nonzero', 'failed', 'interrupted', 'nonzero'].map((status, seq) => ({
+    seq, tool: 'bash', status, exitCode: status === 'nonzero' ? 1 : undefined,
+  }))
+  const running = Array.from({ length: 7 }, (_, i) => ({ seq: i + 4, tool: 'read', status: 'running' }))
+  const rows = feedbackWithActions([...commands, ...running])
+  const preview = rows()
+  assert.equal(preview.filter(row => row.activity).map(row => row.activity.seq).join(','), '10,9,8,3,2,1')
+  const more = preview.find(row => row.label === 'feedback.moreRunning')
+  assert.equal(more.count, 5)
+  assert.equal(rows(new Map([[more.key, more.version]])).filter(row => row.activity && row.focusable).length, 11)
+  const settled = feedbackWithActions([...commands, ...running.map(item => ({ ...item, tool: 'edit', status: 'succeeded' }))])()
+  assert.equal(settled.find(row => row.label === 'feedback.earlierNonzero')?.count, 5)
+})
+
+test('连续读取从两次增加到三次才折叠，展开后新到的记录沿用当前组', () => {
+  const reads = Array.from({ length: 4 }, (_, seq) => ({ seq, tool: 'glob', status: 'succeeded', description: 'src/' + seq }))
+  assert.equal(feedbackWithActions(reads.slice(0, 2))().filter(row => row.activity).length, 2)
+  const group = feedbackWithActions(reads.slice(0, 3))().find(row => row.label === 'feedback.groupedActions')
+  assert.equal(group.content, 'src/2')
+  const next = feedbackWithActions(reads)(new Map([[group.key, group.version]]))
+  assert.equal(next.find(row => row.key === group.key)?.content, 'src/3')
+  assert.equal(next.filter(row => row.activity && row.focusable).map(row => row.activity.seq).join(','), '3,2,1,0')
 })

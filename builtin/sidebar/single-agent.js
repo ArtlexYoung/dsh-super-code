@@ -65,7 +65,7 @@ export function SingleAgent({ node, openDetail, refresh, onToggle, t, visible, r
       message && React.createElement('p', null, message),
       action && React.createElement('p', { className: 'dsh-super-code-single-action', 'data-state': action.status },
         React.createElement('span', null, actionLabel(t, action.tool), action.description && ' · ' + action.description),
-        React.createElement('small', null, text(t, 'feedback.activity.' + action.status))),
+        React.createElement('small', null, text(t, 'feedback.activity.' + action.status, { code: action.exitCode }))),
       React.createElement(ActionButton, { type: 'button', className: 'dsh-super-code-feedback-open', disabled: node.unavailable, onClick: open },
         text(t, 'feedback.open'), React.createElement(Glyph, { type: 'arrow' })),
       error && React.createElement('p', { className: 'dsh-super-code-tree-error', role: 'alert' }, text(t, error)),

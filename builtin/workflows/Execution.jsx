@@ -10,7 +10,7 @@ export function Execution({ facts, openFile, inspectCall, openChat, attachedFile
   return <section className="sc-flow-execution" aria-label={t('execution')}>
     <header><h2>{t('execution')}</h2><span className="sc-flow-state" data-state={facts.phase}>{t('execution.' + facts.phase)}</span></header>
     <p className="sc-flow-source-note">{t('executionSource')}</p>
-    {facts.title && <div className="sc-flow-current-task"><span>{t('recordedTask')}</span><strong>{facts.title}</strong><small>{t('task.' + facts.taskStatus)}</small></div>}
+    {facts.title && <div className="sc-flow-current-task"><span>{t('recordedTask')}</span><strong>{facts.title}</strong>{facts.taskStatus && <small>{t('task.' + facts.taskStatus)}</small>}</div>}
     <div className="sc-flow-task-heading"><h3>{t('tasks')}</h3>{facts.todos.length > 0 && <span>{completed} / {facts.todos.length}{!facts.complete && '+'}</span>}</div>
     {facts.todos.length > 0 && facts.complete && <progress aria-label={t('taskProgress')} value={completed} max={facts.todos.length} />}
     <ol className="sc-flow-tasks">{facts.todos.map((todo, index) => <li key={index} data-state={todo.status}>
@@ -19,7 +19,7 @@ export function Execution({ facts, openFile, inspectCall, openChat, attachedFile
     {!facts.todos.length && <p className="sc-flow-empty">{t(facts.available ? 'noTasks' : 'noExecution')}</p>}
     {facts.next && <p className="sc-flow-next-record"><strong>{t('recordedNext')}</strong>{facts.next}</p>}
     {activities.length > 0 && <div className="sc-flow-activities"><h3>{t('activity')}</h3>{activities.map(item => <button type="button" key={item.seq ?? item.callId} disabled={!inspectCall} onClick={() => inspectCall(item.callId)}>
-      <span>{item.description || item.tool}</span><small data-state={item.status}>{t('activity.' + item.status)}</small></button>)}</div>}
+      <span>{item.description || item.tool}</span><small data-state={item.status}>{t('activity.' + item.status).replace('{code}', item.exitCode)}</small></button>)}</div>}
     <div className="sc-flow-task-heading"><h3>{t('files')}</h3><span>{facts.files.length}</span></div>
     <p className="sc-flow-source-note">{t('filesHint')}</p>
     {!facts.files.length && <p className="sc-flow-empty">{t('noFiles')}</p>}

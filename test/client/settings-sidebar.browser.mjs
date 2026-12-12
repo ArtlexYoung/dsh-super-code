@@ -90,7 +90,7 @@ const strengthProps = location.search === '?strengthScroll' ? { strengthStore, s
 const workspaceStates = new Map(), treeStates = new Map(), memoryStates = new Map();
 const tab = {signal:new AbortController().signal,contentId:'',visible:true};
 const state = {current:'demo',byId:{demo:{id:'demo',title:'整理项目设置',projectionValues:{superCodeTasks:{current:{kind:'task',title:'统一侧栏与设置页面',goal:'采用同一套设置行、开关和导航样式',status:'active'}},superCodeFeedback:{result:'设置和侧栏已统一。后续另有两项检查。',todos:[{content:'核对设置与侧栏',status:'completed'},{content:'完成页面适配',status:'in_progress'},{content:'检查实际界面',status:'pending'}],files:[]}}}},subagentsByParent:{demo:{state:'ready',entries:[]}}};
-if(location.search==='?tools')state.byId.demo.projectionValues.superCodeFeedback.activities=[{tool:'read',status:'succeeded'},{tool:'edit',status:'failed'},{tool:'bash',status:'running'}];
+if(location.search==='?tools')state.byId.demo.projectionValues.superCodeFeedback.activities=[{tool:'read',status:'succeeded'},{tool:'edit',status:'failed'},{tool:'bash',status:'running'},{tool:'pwsh',status:'interrupted'}];
 if(location.search==='?agents'){state.byId.demo.running=true;state.subagentsByParent.demo.entries=['核对翻译','检查界面','更新文档','验证构建'].map((label,index)=>({id:'worker-'+index,label,activity:'inactive',mode:'continuable'}))}
 if (location.search === '?taskRefresh') {
   state.subagentsByParent.demo.entries = [{ id: 'worker', label: '核对结果', activity: 'inactive', mode: 'continuable' }];
@@ -263,6 +263,16 @@ if (['?taskProgress', '?taskChecklist', '?delegate'].includes(location.search)) 
       {seq:5,callId:'edit',tool:'edit',description:'src/export.ts',status:actionStatus}] };
 }
 
+if (location.search === '?shellStatus') {
+  window.setActionStatus = setActionStatus;
+  catalog.byId.demo.projectionValues = { superCodeFeedback: { phase:'running', files:[], latestRequest:'验证导出格式',
+    progress:{seq:1,message:null}, activities:[
+      {seq:2,callId:'test',tool:'bash',description:'运行导出测试',described:true,status:'nonzero',exitCode:127},
+      {seq:3,callId:'check',tool:'bash',description:'检查项目环境',described:true,status:'returned'},
+      ...['README.md','settings.ts','export.ts'].map((description,i)=>({seq:4+i,callId:'read-'+i,tool:'read',description,status:i===2?actionStatus:'succeeded'})),
+      ...(actionStatus==='nonzero'?[{seq:7,callId:'retry',tool:'bash',description:'重新运行',described:true,status:'nonzero',exitCode:2}]:[])
+    ] } };
+}
 if (location.search === '?longReply') {
   catalog.byId.demo.projectionValues = { superCodeFeedback: { phase:'idle', files:[], latestRequest:'检查导出结果',
     result:['已完成导出。', ...Array.from({length:40}, (_,i)=>'已检查第 '+(i+1)+' 个文件。'), '但旧版兼容性验证失败。'].join('\\n') } };
@@ -386,9 +396,10 @@ try {
     try{
       await page.goto('http://127.0.0.1:'+server.address().port+'/?tools');
       const tools=page.getByRole('list',{name:'工具调用汇总'});
-      for(const [label,tones] of [['read · 成功 1 次',['success']],['edit · 失败 1 次',['warning']],['bash · 进行中',[]]]){
-        const item=tools.getByRole('listitem',{name:label,exact:true});await item.waitFor();
-        assert.deepEqual(await item.locator('b').evaluateAll(items=>items.map(el=>el.dataset.tone)),tones);
+      for (const label of ['read · 成功 1 次', 'edit · 失败 1 次', 'bash · 进行中', 'pwsh · 中断 1 次']) {
+        const item = tools.getByRole('listitem', {name:label, exact:true});
+        await item.waitFor({ timeout:2500 });
+        assert.equal((await item.innerText()).replace(/\s+/g,' '), label.replace(' · ', ' '));
       }
       await capture(page,'任务-工具调用',tools);
     }finally{await page.close()}
@@ -737,15 +748,63 @@ try {
       await capture(page, '长任务-正在执行', panel);
       await more.press('Enter');
       await panel.getByText('核对第 1 项要求',{exact:true}).waitFor();
-      await more.press('Space');
-      await panel.getByRole('button', { name:/含失败记录/ }).press('Enter');
+      await panel.getByRole('button', { name: '收起清单' }).press('Space');
+      await more.waitFor();
       await panel.locator('[data-activity-state=failed]').getByText(/默认导出路径/).waitFor();
+      const reads = panel.locator('button[data-activity-group=read]');
+      assert.match(await reads.innerText(), /读取文件 · 6 次/);
+      await reads.press('Enter');
+      await panel.locator('[data-activity-state=succeeded]').getByText(/README.md/).waitFor();
+      await reads.press('Space');
+      assert.equal(await reads.getAttribute('aria-expanded'), 'false');
       await page.evaluate(()=>{ window.test.locale('en'); window.test.theme(true); });
+      const counts = panel.getByRole('listitem', {name:'read · 6 succeeded · 1 failed'});
+      assert.match(await counts.innerText(), /6 succeeded\s+1 failed/);
       await capture(page, '长任务-早期失败-en', panel);
+      await panel.evaluate(node => { node.style.width = '240px'; });
+      await page.waitForFunction(() => document.querySelector('main>aside').offsetWidth === 240);
+      assert.ok(await panel.evaluate(node => [...node.querySelectorAll('[data-feedback-kind=activity], .dsh-super-code-feedback-tools')]
+        .every(row => row.scrollWidth <= row.clientWidth + 1)));
+      await capture(page, '长任务-窄栏-en', panel);
       await active.press('Enter');
       await panel.locator('[data-message-seq="4"]:focus details[open]').waitFor();
       assert.deepEqual(await page.evaluate(()=>window.detailPage), {address:{kind:'session',sessionId:'demo'},throughSeq:92,beforeSeq:5,maxMessages:40});
       await panel.getByText(/src\/file-4\.ts/).waitFor();
+    } finally { await page.close(); }
+  });
+  await test('命令退出码和未知结果分别显示，读取操作归组时保留键盘焦点', async () => {
+    const page = await browser.newPage({ viewport: { width: 360, height: 900 }, reducedMotion: 'reduce' });
+    page.setDefaultTimeout(3500);
+    try {
+      await page.goto('http://127.0.0.1:' + server.address().port + '/?shellStatus');
+      const panel = page.locator('[data-task-feedback]');
+      await panel.getByRole('img', { name: '退出码 127' }).waitFor();
+      await panel.getByRole('img', { name: '已返回' }).waitFor();
+      const summary = panel.getByRole('listitem', { name: /bash/ });
+      assert.doesNotMatch(await summary.getAttribute('aria-label'), /成功|失败/);
+      await panel.locator('[data-activity-state=running]').focus();
+      await page.evaluate(() => window.setActionStatus('succeeded'));
+      const group = panel.locator('[data-activity-group=read]');
+      await panel.locator('[data-activity-group=read]:focus').waitFor();
+      await capture(page, '任务-退出码与合并读取', page.locator('main>aside'));
+      await page.evaluate(() => { window.test.locale('en'); window.test.theme(true); });
+      await panel.getByRole('img', { name: 'Exit code 127' }).waitFor();
+      await panel.getByRole('img', { name: 'Returned' }).waitFor();
+      await panel.evaluate(node => { node.style.zoom = '2'; });
+      await group.press('Enter');
+      await panel.locator('[data-activity-state=succeeded]').last().waitFor();
+      await page.waitForFunction(() => {
+        const rows = [...document.querySelectorAll('[data-task-feedback] [data-activity-state=succeeded]')];
+        return rows.length === 3 && rows.slice(1).every((row, i) => {
+          const gap = row.getBoundingClientRect().top - rows[i].getBoundingClientRect().bottom;
+          return gap >= -2 && gap < 32;
+        });
+      });
+      await group.press('Space');
+      await panel.evaluate(node => { node.style.zoom = ''; });
+      await page.locator('main>aside [data-workspace-section=tree]').click();
+      await page.evaluate(() => window.setActionStatus('nonzero'));
+      await page.locator('.dsh-super-code-single-action').getByText('Exit code 2').waitFor();
     } finally { await page.close(); }
   });
   await test('窄栏长要求保留两行标题，进度、清单和最新动作同时可见，展开状态随标签保存', async () => {

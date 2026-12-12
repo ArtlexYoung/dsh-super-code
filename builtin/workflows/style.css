@@ -74,7 +74,7 @@
 .sc-flow-activities button>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sc-flow-activities small{flex:none;color:var(--flow-muted)}
 .sc-flow-activities small[data-state=succeeded]{color:var(--flow-good)}
-.sc-flow-activities small[data-state=failed]{color:var(--flow-warn)}
+.sc-flow-activities small:is([data-state=failed],[data-state=nonzero]){color:var(--flow-warn)}
 .sc-flow-files{list-style:none;margin:8px 0 16px;padding:0;max-height:240px;overflow:auto}
 .sc-flow-files li{display:flex;gap:8px;align-items:center;border-bottom:1px solid var(--flow-line);padding:6px 0}
 .sc-flow-files button{font-size:12px;padding:4px 7px}

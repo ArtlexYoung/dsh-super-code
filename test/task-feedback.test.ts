@@ -147,7 +147,7 @@ test('pending native calls match turn and step and parallel results may finish o
   assert.equal(state.pending.length, 0)
 })
 
-test('slow successful calls retain file evidence after their activity leaves the display window', () => {
+test('slow successful calls retain file evidence both in the live window and with a legacy evicted row', () => {
   for (const modern of [true, false]) for (const metadata of [true, false]) {
     let seq = 1
     let state = fold(initial(), call(seq++, 'slow', metadata ? 'future_editor' : 'edit', { file_path: 'slow.ts' }))
@@ -157,12 +157,18 @@ test('slow successful calls retain file evidence after their activity leaves the
       state = fold(state, event(seq++, 'tool/ptc-dispatch-start', data))
       state = fold(state, event(seq++, 'tool/ptc-dispatch', { ...data, isError: false }))
     }
-    assert.equal(state.activities.some(row => row.callId === 'slow'), false)
+    assert.deepEqual(state.activities.filter(row => row.status === 'running').map(row => row.callId), ['slow', 'outer'])
     assert.equal(state.pending.length, 2)
     state = projection.stateSchema.parse(JSON.parse(JSON.stringify(state)))
     const meta = metadata ? { diffs: [{ path: 'applied.ts', oldText: 'before', newText: 'after' }] } : {}
+    const live = fold(state, result(seq, 'slow', false, modern, meta))
+    assert.equal(live.activities.find(row => row.callId === 'slow')?.status, 'succeeded')
+    // v12 dropped the oldest rows before the pending file facts expired.
+    state = { ...state, activities: state.activities.filter(row => row.callId !== 'slow') }
+    assert.equal(state.activities.some(row => row.callId === 'slow'), false)
     assert.deepEqual(fold(state, result(seq, 'slow', true, modern, meta)).files, [], 'failed calls never claim file changes')
     const completed = fold(state, result(seq++, 'slow', false, modern, meta))
+    assert.deepEqual(live.files, completed.files)
     assert.deepEqual(completed.files, [{ path: metadata ? '/project/applied.ts' : '/project/slow.ts',
       operation: metadata ? 'patch' : 'edit', seq: seq - 1, tool: metadata ? 'future_editor' : 'edit', callId: 'slow' }])
     assert.equal(completed.pending.length, 1)
@@ -171,7 +177,7 @@ test('slow successful calls retain file evidence after their activity leaves the
   }
 })
 
-test('slow PTC completion does not duplicate pending calls after its activity is evicted', () => {
+test('slow PTC completion consumes one pending call both in the live window and with a legacy evicted row', () => {
   const data = { subCallId: 'slow-ptc', parentCallId: 'outer', rootCallId: 'outer', name: 'str_replace_editor',
     arguments: { command: 'create', path: 'slow-ptc.ts' } }
   let seq = 1
@@ -182,9 +188,15 @@ test('slow PTC completion does not duplicate pending calls after its activity is
     state = fold(state, event(seq++, 'tool/ptc-dispatch-start', read))
     state = fold(state, event(seq++, 'tool/ptc-dispatch', { ...read, isError: false }))
   }
+  const live = fold(state, event(seq, 'tool/ptc-dispatch', { ...data, isError: false }))
+  assert.equal(live.activities.filter(row => row.callId === data.subCallId).length, 1)
+  assert.equal(live.activities.find(row => row.callId === data.subCallId)?.status, 'succeeded')
+  state = { ...state, activities: state.activities.filter(row => row.callId !== data.subCallId) }
   assert.equal(state.activities.some(row => row.callId === data.subCallId), false)
   assert.equal(state.pending.length, 2)
   const completed = fold(state, event(seq++, 'tool/ptc-dispatch', { ...data, isError: false }))
+  assert.deepEqual(live.files, completed.files)
+  assert.deepEqual(live.pending, completed.pending)
   assert.deepEqual(completed.pending.map(row => row.callId), ['outer'], 'the final PTC event must consume the existing pending call exactly once')
   assert.equal(fold(completed, result(seq++, 'outer')).pending.length, 0)
   assert.equal(completed.files[0]?.path, '/project/slow-ptc.ts')

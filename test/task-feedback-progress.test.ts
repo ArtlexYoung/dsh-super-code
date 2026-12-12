@@ -23,7 +23,9 @@ test('only a real turn starts progress; only public model text becomes its bound
   assert.deepEqual(state.progress?.message, { seq: 4, text: '已复现问题，正在检查保存函数。' })
   assert.equal(state.progress?.updatedAt, 4000)
   assert.equal(fold(state, message(5, [{ type: 'text', text: 'Other turn' }], 0)), state)
-  assert.equal(fold(state, message(6, [{ type: 'text', text: '```json\n{"x":1}\n```' }])), state)
+  const withCode = fold(state, message(6, [{ type: 'text', text: '```json\n{"x":1}\n```' }]))
+  assert.deepEqual(projection.wire.view(withCode), projection.wire.view(state), 'code cannot replace a public progress sentence')
+  assert.equal(withCode.progress, state.progress, 'a private result candidate must not advance public progress')
   state = fold(state, message(7, [{ type: 'text', text: '长'.repeat(319) + '😀尾部' }]))
   assert.equal(state.progress?.message?.text, '长'.repeat(319), 'bounded summary preserves Unicode')
   assert.doesNotThrow(() => projection.stateSchema.parse(state))
@@ -105,4 +107,30 @@ test('a new request ends the previous goal display without forgetting a goal upd
   const next = fold(before, request)
   assert.deepEqual(next.goal, { kind: 'none' })
   assert.equal(fold(next, goal(4)).goal.kind, 'recorded')
+})
+
+test('a reply starting with a code fence is only published as the final result of a completed turn', () => {
+  const reply = '```ts\nconst result = 1\n```\n\n请注意，验证没有通过。'
+  const working = fold(fold(initial(), start(1)), message(2, [{ type: 'text', text: '正在检查。' }]))
+  const blocks = [{ type: 'reasoning', text: 'hidden' }, { type: 'text', text: reply }]
+  const candidate = fold(working, message(3, blocks))
+  assert.deepEqual(projection.wire.view(candidate), projection.wire.view(working))
+  assert.doesNotMatch(JSON.stringify(candidate), /hidden/)
+  const end = (kind: string) => event(5, 'turn/end', { turn: 1, reason: { kind } })
+  assert.equal(fold(projection.stateSchema.parse(JSON.parse(JSON.stringify(candidate))), end('completed')).result, reply)
+  assert.equal(fold(candidate, end('aborted')).result, undefined)
+  for (const type of ['tool-call', 'tool_use']) {
+    assert.equal(fold(fold(working, message(3, [...blocks, { type }])), end('completed')).result, undefined)
+    assert.equal(fold(fold(candidate, message(4, [{ type }])), end('completed')).result, undefined)
+  }
+})
+
+test('the official complete phase is displayed as completed and expires at the next request', () => {
+  const goal = event(1, 'goal/change', { operation: 'update', goal: { objective: '导出日志', phase: 'complete' } })
+  const original = structuredClone(goal)
+  const state = fold(initial(), goal)
+  assert.deepEqual(projection.wire.view(state).goal, { kind: 'recorded', text: '导出日志', status: 'completed' })
+  assert.deepEqual(goal, original)
+  const request = event(2, 'user/message', { source: { kind: 'user' }, content: [{ type: 'text', text: '另一项工作' }] })
+  assert.deepEqual(fold(state, request).goal, { kind: 'none' })
 })

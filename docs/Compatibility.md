@@ -8,7 +8,7 @@
 
 插件的 18 项可选 DSH peer 增加精确版本 `0.3.0-rc.1`，旧版本范围保留。工具方案识别新版 `document_render`、`document_convert`、`document_recalculate` 和合并后的 `cordis_inspect`，同时保留旧版 Office 与 Cordis 工具名。加载 Office Skill 后，文档工具会在该会话的下一回合出现。代码工作台恢复带历史的会话时向新版宿主提供 `parentSource`。该版本要求 Node.js `^24.22.3 || >=26.13.1`。
 
-macOS ARM64 上的官方 npm CLI/Web `0.3.0-rc.1` 已使用隔离配置和受控模型通过 20 项安装、设置、Skill、工具、记忆、MCP、冷启动及卸载恢复检查；四次宿主进程均正常退出。此结果只覆盖 Web。官方同版本 Desktop 安装包尚未取得，Linux、Windows 和原生桌面尚未验证，因此未加入原有跨平台统一验收矩阵。
+macOS ARM64 上的官方 npm CLI/Web `0.3.0-rc.1` 已使用隔离配置和受控模型通过 21 项安装、设置、Skill、工具、记忆、MCP、冷启动及卸载恢复检查；四次宿主进程均正常退出。此结果只覆盖 Web。官方同版本 Desktop 安装包尚未取得，Linux、Windows 和原生桌面尚未验证，因此未加入原有跨平台统一验收矩阵。
 
 ## Harness 0.2.3-alpha.4（2026-12-08）
 

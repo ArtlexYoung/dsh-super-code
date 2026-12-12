@@ -8,7 +8,7 @@ The original cross-platform acceptance scope is in [the 2026-12-03 matrix](#curr
 
 All 18 optional DSH peers now accept the exact `0.3.0-rc.1` version while retaining their older ranges. Tool profiles recognize the new `document_render`, `document_convert`, and `document_recalculate` tools and the consolidated `cordis_inspect` tool; the older Office and Cordis names remain available for older hosts. After loading the Office Skill, the document tools appear in that conversation's next turn. When the code workbench recovers a conversation with history, it supplies the new host's required `parentSource`. This DSH release requires Node.js `^24.22.3 || >=26.13.1`.
 
-On macOS ARM64, the official npm CLI/Web `0.3.0-rc.1` passed 20 installation, settings, Skill, tool, memory, MCP, cold-start, and uninstall recovery checks with an isolated profile and controlled model. All four host processes exited normally. This result covers Web only. The matching official Desktop package was unavailable; Linux, Windows, and native desktop remain untested, so this version has not been added to the original cross-platform acceptance matrix.
+On macOS ARM64, the official npm CLI/Web `0.3.0-rc.1` passed 21 installation, settings, Skill, tool, memory, MCP, cold-start, and uninstall recovery checks with an isolated profile and controlled model. All four host processes exited normally. This result covers Web only. The matching official Desktop package was unavailable; Linux, Windows, and native desktop remain untested, so this version has not been added to the original cross-platform acceptance matrix.
 
 ## Harness 0.2.3-alpha.4 (2026-12-08)
 

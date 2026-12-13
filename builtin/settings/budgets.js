@@ -16,6 +16,7 @@ const budgetFields = [
   { key: 'summaryMaxTokens', group: 'context', factor: 1, min: 1, step: 1 },
   { key: 'ptcTimeoutMs', group: 'execution', factor: 1000, min: 0.001, step: 0.001 },
   { key: 'ptcMaxTimeoutMs', group: 'execution', factor: 1000, min: 0.001, step: 0.001 },
+  { key: 'headroomTokens', group: 'advanced', factor: 1, min: 0, step: 1 },
   { key: 'compactionRetries', group: 'advanced', factor: 1, min: 0, max: 10, step: 1 },
   { key: 'maxOverflowRetries', group: 'advanced', factor: 1, min: 0, max: 10, step: 1 },
   { key: 'maxTasks', group: 'superCode', root: true, factor: 1, min: 1, max: 128, step: 1 },
@@ -242,7 +243,7 @@ function BudgetSettings({ api, t, active, section = 'context', presetStatus, onS
   const numberRow = field => {
     const id = `super-code-budget-${field.key}`, execution = field.group === 'execution', fallback = defaultOf(field)
     return React.createElement(SettingRow, { key: field.key, id, label: t(`budget.${field.key}`), error: fieldError(field),
-      hint: text(t, 'budget.defaultHint', { value: fallback || t('budget.managed') }) }, described =>
+      hint: field.key === 'headroomTokens' ? t('budget.headroomHint') : text(t, 'budget.defaultHint', { value: fallback || t('budget.managed') }) }, described =>
       React.createElement('input', { id, type: 'number', inputMode: 'decimal', value: draft[field.key], min: field.min,
         max: execution && snapshot?.ptcMaxTimeoutMs ? snapshot.ptcMaxTimeoutMs / 1000 : field.max, step: field.step,
         placeholder: fallback || t('budget.inherit'), 'aria-invalid': fieldError(field) ? true : undefined, 'aria-describedby': described,
@@ -326,7 +327,7 @@ function BudgetSettings({ api, t, active, section = 'context', presetStatus, onS
           React.createElement(ConnectionSwitch, { id: 'super-code-budget-official', checked: draft.applyToOfficialPresets, disabled, 'aria-describedby': described,
             onChange: value => edit('applyToOfficialPresets', value) }))),
       React.createElement(SettingsSection, { id: 'super-code-budget-context', title: t('budget.context'), description: t('budget.contextHint') },
-        React.createElement(SettingRow, { id: 'super-code-budget-basis', label: t('budget.pressureBasis'), hint: text(t, 'budget.defaultHint', { value: t('budget.host') }) },
+        React.createElement(SettingRow, { id: 'super-code-budget-basis', label: t('budget.pressureBasis'), hint: text(t, 'budget.defaultHint', { value: t('budget.window') }) },
           React.createElement(SelectControl, { id: 'super-code-budget-basis', label: t('budget.pressureBasis'), value: draft.pressureBasis, disabled,
             choices: [['', t('budget.inherit')], ['host', t('budget.host')], ['window', t('budget.window')]], onChange: value => edit('pressureBasis', value) })),
         ...rows('context'),

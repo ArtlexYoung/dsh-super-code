@@ -136,7 +136,8 @@ export async function applyBudgetSettings(ctx: Context, config: Configuration): 
 }
 
 export async function applyBudgetRemote(ctx: Context): Promise<void> {
-  await ctx.inject(['settings', 'superCodeConfiguration'], async owner => {
+  const projections = 'sessionProjections' in ctx ? ['sessionProjections'] : []
+  await ctx.inject(['settings', 'superCodeConfiguration', ...projections], async owner => {
     let disposed = false
     owner.effect(() => () => { disposed = true })
     const source = owner.superCodeConfiguration

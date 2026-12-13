@@ -92,11 +92,12 @@ test('budget UI settings persist, restore composition defaults and reject stale 
   const { settings, scope, api } = await fixture(t, { maxTasks: 20 })
   const first = api.read()
   const saved = await api.save(JSON.stringify({ applyToOfficialPresets: true, budgets: { pressureBasis: 'window', thresholdRatio: 0.8,
-    retainRatio: 0.16, summaryMaxTokens: 8192, ptcTimeoutMs: 600000 } }), String(first.revision))
+    retainRatio: 0.16, headroomTokens: 32768, summaryMaxTokens: 8192, ptcTimeoutMs: 600000 } }), String(first.revision))
   assert.equal(saved.ok, true)
   assert.equal(scope.get().applyToOfficialPresets, true)
   assert.equal((settings.stored['super-code-budgets'] as Configuration).applyToOfficialPresets, true)
   assert.equal(scope.get().budgets?.summaryMaxTokens, 8192)
+  assert.equal(scope.get().budgets?.headroomTokens, 32768)
   assert.equal((settings.stored['super-code-budgets'] as Configuration).budgets?.ptcTimeoutMs, 600000)
   assert.deepEqual(await api.reset(String(first.revision)), { ok: false, error: 'conflict' })
   const reset = await api.reset(String(api.read().revision))

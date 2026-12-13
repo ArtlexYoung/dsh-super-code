@@ -541,6 +541,28 @@ try {
       assert.deepEqual(await page.evaluate(() => window.presetCalls.map(([action]) => action)), ['status', 'apply', 'reinstall', 'status', 'apply']);
     } finally { await page.close(); }
   });
+  await test('窗口模式的额外预留空间可以保存为零、修改和清空', async () => {
+    const page = await browser.newPage({ viewport: { width: 1360, height: 900 }, reducedMotion: 'reduce' });
+    page.setDefaultTimeout(3500);
+    try {
+      await page.goto('http://127.0.0.1:' + server.address().port + '/');
+      await page.locator('#super-code-tab-context').click();
+      await page.locator('.dsh-super-code-section-more summary').click();
+      const input = page.getByRole('spinbutton', { name: '额外预留空间（Token）' });
+      await input.fill('0');
+      await input.blur();
+      await page.waitForFunction(() => window.test.configuration().budgets?.headroomTokens === 0);
+      await input.fill('32768');
+      await input.blur();
+      await page.waitForFunction(() => window.test.configuration().budgets?.headroomTokens === 32768);
+      await page.evaluate(() => window.test.locale('en'));
+      const translated = page.getByRole('spinbutton', { name: 'Extra headroom (tokens)' });
+      assert.equal(await translated.inputValue(), '32768');
+      await translated.fill('');
+      await translated.blur();
+      await page.waitForFunction(() => window.test.configuration().budgets?.headroomTokens === undefined);
+    } finally { await page.close(); }
+  });
   await test('工作流开关先响应，保存后显示自动同步结果，旧结果不会覆盖新选项', async () => {
     const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: 'reduce' });
     page.setDefaultTimeout(2200);

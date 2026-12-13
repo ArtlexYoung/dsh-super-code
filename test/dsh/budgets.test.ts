@@ -11,7 +11,7 @@ import TokenMeter from '@deepseek-ai/dsh-token-meter'
 import { BasicCompactionEngine } from '@deepseek-ai/dsh-compaction-basic'
 import { AgentBudgetCompaction, BudgetCompactionEngine, compactableRange } from '../../src/dsh/compaction.js'
 import { configurationOf, validateConfiguration } from '../../src/dsh/budgets.js'
-import type { Configuration } from '../../src/dsh/budgets.js'
+import type { Budgets, Configuration } from '../../src/dsh/budgets.js'
 import { applyOfficialBudgets } from '../../src/dsh/official-budgets.js'
 import { CONTEXT_WINDOW_EXCEEDED_CODE } from '@deepseek-ai/dsh-llm'
 import { applyPtcBudget } from '../../src/dsh/ptc-budget.js'
@@ -20,7 +20,8 @@ import { applyBudgetSettings } from '../../src/dsh/budget-settings.js'
 test('budget validation rejects invalid and contradictory overrides without adding defaults', () => {
   assert.deepEqual(validateConfiguration({}), {})
   for (const budgets of [{ thresholdRatio: NaN }, { summaryMaxTokens: -1 }, { retainRatio: 0.9 },
-    { ptcTimeoutMs: 500, ptcMaxTimeoutMs: 100 }, { compactionRetries: 1.5 }, { unknown: true }]) {
+    { ptcTimeoutMs: 500, ptcMaxTimeoutMs: 100 }, { compactionRetries: 1.5 }, { headroomTokens: -1 },
+    { headroomTokens: 1.5 }, { unknown: true }]) {
     assert.throws(() => validateConfiguration({ budgets }))
   }
 })
@@ -28,8 +29,10 @@ test('budget validation rejects invalid and contradictory overrides without addi
 class Adapter extends LlmAdapter {
   calls: number[] = []
   fail = false
+  contextWindow = 100_000
+  defaultMaxTokens = 38_400
   async resolveModel(provider: string, model: string) {
-    return { provider, id: model, name: model, context: { contextWindow: 100_000 }, defaultMaxTokens: 38_400 }
+    return { provider, id: model, name: model, context: { contextWindow: this.contextWindow }, defaultMaxTokens: this.defaultMaxTokens }
   }
   async *stream(options: any) {
     this.calls.push(options.maxTokens)
@@ -41,7 +44,7 @@ class Adapter extends LlmAdapter {
   }
 }
 
-function conversation(chars: number) {
+function conversation(chars: number, maxTokens: number | null = 38_400) {
   const session = Session.create(SessionId(`budget-${Math.random()}`))
   const text = 'x'.repeat(chars)
   for (let turn = 1; turn <= 32; turn++) {
@@ -49,7 +52,8 @@ function conversation(chars: number) {
     if (turn === 1) session.append('system/message', { turn, step: 1, message: createSystemMessage('SYSTEM PREFIX', 'fixture') }, { surfaceOp: 'append' })
     session.append('user/message', createUserMessage({ content: [{ type: 'text', text: `user ${turn} ${text}` }], source: { kind: 'user' } }), { surfaceOp: 'append' })
     session.append('step/start', { turn, step: 1 })
-    if (turn === 1) session.append('request/header', { header: { config: { provider: 'fixture', model: 'fixture', maxTokens: 38_400 } }, reason: 'initial' })
+    if (turn === 1) session.append('request/header', { header: { config: { provider: 'fixture', model: 'fixture',
+      ...(maxTokens === null ? {} : { maxTokens }) } }, reason: 'initial' })
     const callId = ToolCallId(`call-${turn}`)
     session.append('assistant/message', { stream: [], turn, step: 1, message: createMessage({ role: 'assistant', content: [{ type: 'text', text }, { type: 'tool-call', id: callId, name: 'echo', arguments: '{}' }], source: { kind: 'model', provider: 'fixture', model: 'fixture' } }) }, { surfaceOp: 'append' })
     session.append('tool/call', { turn, step: 1, callId, name: 'echo', arguments: '{}' })
@@ -61,7 +65,7 @@ function conversation(chars: number) {
   return session
 }
 
-test('window policy preserves legacy pressure, retention and summary cap using host transactions', async t => {
+test('window pressure reserves request output and scales retained history before summarizing', async t => {
   const ctx = new Context()
   t.after(() => ctx.fiber.dispose())
   await ctx.plugin(LlmRuntime)
@@ -80,17 +84,17 @@ test('window policy preserves legacy pressure, retention and summary cap using h
   }
   const signal = new AbortController().signal
   const owner = (session: Session) => ({ session, options: { provider: 'fixture', model: 'fixture' } }) as Agent
-  const below = priced(79_900)
+  const below = priced(45_000)
   assert.equal(await engine.compactIfNeeded(owner(below), 'pressure', signal), null)
   assert.equal(adapter.calls.length, 0)
-  const above = priced(85_000)
+  const above = priced(74_372)
   const result = await engine.compactIfNeeded(owner(above), 'pressure', signal)
   assert.ok(result)
   assert.equal(adapter.calls.at(-1), 8192)
   assert.deepEqual(above.deriveMessages().filter(m => m.content.some(b => b.type === 'text' && b.text.startsWith('user ')))
-    .map(m => (m.content[0] as { text: string }).text.split(' ')[1]), ['27', '28', '29', '30', '31', '32'])
+    .map(m => (m.content[0] as { text: string }).text.split(' ')[1]), ['29', '30', '31', '32'])
   const retained = ctx.tokenMeter.measure(above).surfaceTokens
-  assert.ok(retained >= 16_000 && retained < 20_000)
+  assert.ok(retained >= 9_856 && retained < 13_000)
   assert.equal(above.deriveMessages()[0]?.content[0]?.type, 'text')
   const failed = priced(85_000), nodes = [...failed.surface.nodes]
   adapter.fail = true
@@ -107,7 +111,8 @@ test('window policy preserves legacy pressure, retention and summary cap using h
   const incompatible = ctx.tokenMeter.measure(above)
   assert.throws(() => compactableRange(above, { ...incompatible, nodes: [] }, 100), /surface/)
   const auto = priced(85_000), before = adapter.calls.length
-  await agentEvents(engine['ctx'], owner(auto)).waterfall('agent/pre-step', { messages: [], turn: 33, step: 1, signal }, async () => ({ kind: 'enter', messages: [] }))
+  const step = { messages: [], turn: 33, step: 1, signal, modelSelection: { provider: 'fixture', model: 'fixture' } }
+  await agentEvents(engine['ctx'], owner(auto)).waterfall('agent/pre-step', step, async () => ({ kind: 'enter', messages: [] }))
   assert.equal(adapter.calls.length, before + 1)
 })
 
@@ -394,7 +399,7 @@ test('the first pressure check preserves host failure recovery while an Agent en
   assert.deepEqual([...session.surface.nodes], nodes)
 })
 
-async function officialFixture(t: test.TestContext, foreignModule = false) {
+async function compactionFixture(t: test.TestContext) {
   const ctx = new Context()
   t.after(() => ctx.fiber.dispose())
   await ctx.plugin(LlmRuntime)
@@ -403,6 +408,11 @@ async function officialFixture(t: test.TestContext, foreignModule = false) {
   new TokenMeter(ctx)
   const adapter = new Adapter()
   ctx.llm.registerAdapter(['fixture'], adapter)
+  return { ctx, adapter }
+}
+
+async function officialFixture(t: test.TestContext, foreignModule = false) {
+  const { ctx, adapter } = await compactionFixture(t)
   const Engine = foreignModule
     ? (await import(import.meta.resolve('@deepseek-ai/dsh-compaction-basic') + '?foreign-module')).BasicCompactionEngine
     : BasicCompactionEngine
@@ -438,6 +448,68 @@ async function officialFixture(t: test.TestContext, foreignModule = false) {
   })
   return { ctx, engine, adapter, nativeConfig, original, originalResolve, runtime, fiber, agent, deadline }
 }
+
+async function presetFixture(t: test.TestContext, preset: string, budgets: Budgets) {
+  if (preset === 'standard') {
+    const f = await officialFixture(t)
+    return { ...f, agent: f.agent(preset, { applyToOfficialPresets: true, budgets }) }
+  }
+  const { ctx, adapter } = await compactionFixture(t)
+  const agent = { session: conversation(5000), options: { provider: 'fixture', model: 'fixture' } } as Agent
+  const router = new AgentBudgetCompaction(ctx.isolate('compaction'), budgets)
+  const engine = await router.forAgent(agent)
+  return { ctx, adapter, agent, engine }
+}
+
+for (const route of [
+  { window: 1_000_000, maxTokens: 384_000, modelDefault: 8_192, threshold: 550_464, messages: 743_722 },
+  { window: 1_048_576, maxTokens: 256_000, modelDefault: 8_192, threshold: 727_040, messages: 847_821 },
+  { window: 1_000_000, maxTokens: null, modelDefault: 384_000, threshold: 550_464, messages: 743_722 },
+  { window: 1_000_000, maxTokens: 8_192, modelDefault: 384_000, threshold: 800_000, messages: 810_000 },
+  { window: 1_000_000, maxTokens: 384_000, modelDefault: 8_192, headroomTokens: 32_768, threshold: 583_232, messages: 743_722 },
+  { window: 100_000, maxTokens: 38_400, modelDefault: 8_192, threshold: 49_280, messages: 74_372 },
+]) test(`issue #7: both presets start pruning at ${route.threshold} tokens (output ${route.maxTokens ?? 'inherited'})`, async t => {
+  const budgets: Budgets = { pressureBasis: 'window', thresholdRatio: 0.8, retainRatio: 0.16, headroomTokens: route.headroomTokens }
+  for (const preset of ['super-code', 'standard']) {
+    const { ctx, adapter, agent, engine } = await presetFixture(t, preset, budgets)
+    adapter.contextWindow = route.window
+    adapter.defaultMaxTokens = route.modelDefault
+    Object.assign(agent, { session: conversation(100, route.maxTokens) })
+    const measurement = ctx.tokenMeter.measure(agent.session)
+    let messages = 0
+    t.mock.method(ctx.tokenMeter, 'measure', () => ({ ...measurement, totalTokens: messages }))
+    const pruned: number[] = []
+    ctx.provide('toolResultPruner', { pruneSession() { pruned.push(messages); messages = 100 } })
+    for (const count of [route.threshold - 1, route.threshold, route.messages]) {
+      messages = count
+      await engine.compactIfNeeded(agent, 'pressure', new AbortController().signal)
+    }
+    assert.deepEqual(pruned, [route.threshold, route.messages])
+    assert.deepEqual(adapter.calls, [], 'successful pruning avoids a summary request')
+  }
+})
+
+test('explicit window headroom accepts zero and impossible budgets fail before pruning', async t => {
+  const f = await officialFixture(t)
+  const agent = f.agent('standard', { applyToOfficialPresets: true, budgets: { pressureBasis: 'window', headroomTokens: 0 } })
+  const signal = new AbortController().signal
+  let prunes = 0
+  f.ctx.provide('toolResultPruner', { pruneSession() { prunes++ } })
+  const measurement = f.ctx.tokenMeter.measure(agent.session)
+  t.mock.method(f.ctx.tokenMeter, 'measure', () => ({ ...measurement, totalTokens: prunes ? 100 : 61_600 }))
+  await f.engine.compactIfNeeded(agent, 'pressure', signal)
+  assert.equal(prunes, 1)
+  for (const [maxTokens, headroomTokens, error] of [
+    [100_000, 0, /message budget/i], [38_400, 61_600, /pressure budget/i], [38_400, 65_536, /pressure budget/i],
+    [38_400, 60_000, /retention/i],
+  ] as const) {
+    const engine = new BudgetCompactionEngine(f.ctx.isolate('compaction'), { pressureBasis: 'window', headroomTokens })
+    Object.assign(agent, { session: conversation(100, maxTokens) })
+    await assert.rejects(engine.compactIfNeeded(agent, 'pressure', signal), error)
+  }
+  assert.equal(prunes, 1)
+  assert.deepEqual(f.adapter.calls, [])
+})
 
 test('official budgets are opt-in for all four presets and leave custom and Super Code policies alone', async t => {
   const f = await officialFixture(t)
@@ -508,6 +580,8 @@ test('official shared engines isolate concurrent snapshots, manual compaction an
 
 test('official budget unload preserves a later plugin wrapper and deactivates a captured budget method', async t => {
   const f = await officialFixture(t)
+  // After unload the native host needs room for both its output and fixed headroom.
+  f.adapter.contextWindow = 200_000
   const agent = f.agent('standard', { applyToOfficialPresets: true,
     budgets: { pressureBasis: 'window', thresholdRatio: 0.001, retainRatio: 0, summaryMaxTokens: 2048 } })
   Object.assign(agent, { session: conversation(20) })
@@ -529,9 +603,7 @@ test('official budget unload preserves a later plugin wrapper and deactivates a 
 
 for (const mode of ['pressure', 'region', 'manual'] as const) test(`retired official budget wrappers preserve a reloaded ${mode} policy`, async t => {
   const f = await officialFixture(t)
-  const resolve = f.adapter.resolveModel.bind(f.adapter)
-  // Recent hosts also reserve output and headroom; keep this routed model viable.
-  f.adapter.resolveModel = async (provider, model) => ({ ...await resolve(provider, model), context: { contextWindow: 200_000 } })
+  f.adapter.contextWindow = 200_000
   f.agent('standard', { applyToOfficialPresets: true, budgets: { summaryMaxTokens: 1024 } })
   const config = Object.getOwnPropertyDescriptor(f.engine, 'config')!
   const laterConfig = function (this: BasicCompactionEngine) { return config.get!.call(this) }
@@ -571,6 +643,65 @@ for (const mode of ['pressure', 'region', 'manual'] as const) test(`retired offi
   for (const name of ['compactIfNeeded', 'compactRegion', 'compactNow'] as const) assert.equal(f.engine[name], later[name])
   assert.equal(Object.getOwnPropertyDescriptor(f.engine, 'config')?.get, laterConfig)
   assert.deepEqual(f.engine.config, f.nativeConfig)
+})
+
+const gatewayOverflow = Object.freeze({ code: 'INVALID_REQUEST', status: 400,
+  message: '400 invalid_request_error\nInput too long: model limit 1048576 tokens, requested 1127722 tokens' })
+
+for (const preset of ['super-code', 'standard']) test(`issue #7: ${preset} shares the host retry limit for gateway overflows`, async t => {
+  const budgets = { pressureBasis: 'window' as const, maxOverflowRetries: 1, summaryMaxTokens: 2048 }
+  const { ctx, adapter, agent } = await presetFixture(t, preset, budgets)
+  const failure = gatewayOverflow
+  const dispatch = (error: { code: string; message: string; status?: number }, signal = new AbortController().signal) =>
+    agentEvents(ctx, agent).waterfall('agent/request-error', {
+      turn: 33, step: 1, provider: 'fixture', failure: error, retryPolicy: undefined, signal,
+    }, async () => undefined)
+  for (const other of [{ ...failure, message: 'Input too long' }, { ...failure, status: 429 },
+    { ...failure, code: 'UNAUTHORIZED' }, { ...failure, message: 'Input too long: model limit 200 tokens, requested 100 tokens' }]) {
+    assert.equal(await dispatch(other), undefined)
+  }
+  assert.equal(await dispatch(failure, AbortSignal.abort()), undefined)
+  assert.deepEqual(adapter.calls, [])
+  const before = agent.session.surface.replaceGeneration
+  assert.deepEqual(await dispatch(failure), { kind: 'retry' })
+  assert.ok(agent.session.surface.replaceGeneration > before)
+  assert.equal(await dispatch({ ...failure, code: CONTEXT_WINDOW_EXCEEDED_CODE }), undefined)
+  assert.deepEqual(adapter.calls, [2048])
+})
+
+test('issue #7: opt-out, host policy and zero retries leave gateway failures alone', async t => {
+  const f = await officialFixture(t)
+  for (const config of [
+    { applyToOfficialPresets: false, budgets: { pressureBasis: 'window' } },
+    { applyToOfficialPresets: true, budgets: { pressureBasis: 'host' } },
+    { applyToOfficialPresets: true, budgets: { pressureBasis: 'window', maxOverflowRetries: 0 } },
+  ] as const) {
+    const agent = f.agent('standard', config)
+    const result = await agentEvents(f.ctx, agent).waterfall('agent/request-error', {
+      turn: 33, step: 1, provider: 'fixture', failure: gatewayOverflow, retryPolicy: undefined, signal: new AbortController().signal,
+    }, async () => undefined)
+    assert.equal(result, undefined)
+  }
+  assert.deepEqual(f.adapter.calls, [])
+})
+
+test('issue #7: a failed summary preserves both the original gateway error and conversation', async t => {
+  const { ctx, adapter, agent } = await presetFixture(t, 'super-code', { pressureBasis: 'window' })
+  const nodes = [...agent.session.surface.nodes]
+  adapter.fail = true
+  let observed: unknown
+  ctx.on('agent/request-error', async (payload, next) => {
+    const result = await next()
+    observed = payload.failure
+    return result
+  }, true)
+  const result = await agentEvents(ctx, agent).waterfall('agent/request-error', {
+    turn: 33, step: 1, provider: 'fixture', failure: gatewayOverflow, retryPolicy: undefined, signal: new AbortController().signal,
+  }, async () => undefined)
+  assert.equal(result, undefined)
+  assert.equal(observed, gatewayOverflow)
+  assert.equal(adapter.calls.length, 1)
+  assert.deepEqual([...agent.session.surface.nodes], nodes)
 })
 
 test('official overflow retry limits are read in the calling Agent policy before compaction', async t => {

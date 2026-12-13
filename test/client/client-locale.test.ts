@@ -87,17 +87,19 @@ test('preset settings registration does not wait on the Remote mount lifecycle',
 test('budget fields round-trip units, retain blank defaults and reject contradictory limits', () => {
   const { plugin } = fixture()
   const config = { deletionProtection: 'strict', deletionProtectionForOfficialPresets: false, applyToOfficialPresets: true, maxTasks: 48, maxContextBytes: 65536, budgets: { pressureBasis: 'window',
-    thresholdRatio: 0.8, retainRatio: 0.16, summaryMaxTokens: 8192, compactionRetries: 0,
+    thresholdRatio: 0.8, retainRatio: 0.16, headroomTokens: 0, summaryMaxTokens: 8192, compactionRetries: 0,
     ptcTimeoutMs: 123, ptcMaxTimeoutMs: 600000 } }
   const draft = plugin.budgetDraft(config)
   assert.equal(draft.thresholdRatio, '80')
+  assert.equal(draft.headroomTokens, '0')
   assert.equal(draft.ptcTimeoutMs, '0.123')
   assert.equal(draft.ptcMaxTimeoutMs, '600')
   assert.equal(draft.compactionRetries, '0')
   assert.deepEqual(JSON.parse(JSON.stringify(plugin.budgetConfiguration(draft))), { ok: true, configuration: config })
   assert.deepEqual(JSON.parse(JSON.stringify(plugin.budgetConfiguration(plugin.budgetDraft({})))), { ok: true, configuration: { deletionProtection: 'relaxed', deletionProtectionForOfficialPresets: false, applyToOfficialPresets: false } })
   for (const [key, value, error] of [['retainRatio', '90', 'retain'], ['ptcTimeoutMs', '601', 'ptc-order'],
-    ['summaryMaxTokens', '-1', 'invalid'], ['maxTasks', '1.5', 'invalid'], ['thresholdRatio', 'NaN', 'invalid'], ['applyToOfficialPresets', 'true', 'invalid']]) {
+    ['headroomTokens', '-1', 'invalid'], ['headroomTokens', '0.5', 'invalid'], ['summaryMaxTokens', '-1', 'invalid'],
+    ['maxTasks', '1.5', 'invalid'], ['thresholdRatio', 'NaN', 'invalid'], ['applyToOfficialPresets', 'true', 'invalid']]) {
     assert.equal(plugin.budgetConfiguration({ ...draft, [key!]: value }).error, error)
   }
 })

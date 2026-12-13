@@ -247,11 +247,11 @@ The current fixes have been checked in Android emulators with dsh-Go `1.0.16` ov
 
 ## Runtime budgets
 
-Under the **Context settings** tab. The plugin already uses the better-performing legacy budgets, so you usually don't need to touch this. Values in parentheses are the host's own defaults, for comparison.
+Open **Settings → Super Code → Context settings** to adjust runtime budgets. The default window mode reserves room for the response automatically.
 
 | Type | Includes | Applies to |
 |---|---|---|
-| Common budgets | Compression ratios, summary cap, PTC deadlines, retries | Super Code by default; also Standard, PTC, Minimal, and Create when "Also apply to official presets" is on |
+| Common budgets | Compression ratios, extra headroom, summary cap, PTC deadlines, retries | Super Code by default; also Standard, PTC, Minimal, and Create when "Also apply to official presets" is on |
 | Super Code only | Active task record limit, task-memory capacity | Super Code only |
 
 - "Also apply to official presets" is off by default. It only changes budgets, not official tools or prompts, and never touches custom presets.
@@ -260,13 +260,20 @@ Under the **Context settings** tab. The plugin already uses the better-performin
 - A failed save keeps your input. If it says budgets were changed elsewhere, reload first.
 - On Harness versions without `ptcRuntime`, PTC deadline fields are disabled; other budgets still work.
 
-Plugin defaults (no need to add them to your config; only write the fields you want to change):
+Window mode subtracts the request's output limit (`maxTokens`) from the context window to get the message budget. If omitted, the limit falls back to the model default, then to zero. Compression starts at the smaller of the window times the trigger ratio and the message budget minus extra headroom, rounded down. The retention ratio applies to the message budget.
+
+For example, a 1,000,000-token window with a 384,000-token output limit leaves 616,000 tokens for messages. With the default ratios and 65,536 tokens of headroom, compression starts at 550,464 tokens and keeps about 98,560 tokens of recent messages verbatim.
+
+Set **Extra headroom** (`headroomTokens`) under **More budgets**. Leave it blank to use the DSH margin, typically 65,536 tokens. If this default leaves too little room for retained messages on a small model, the trigger ratio applies to the message budget instead. Setting `0` still reserves the model output. An explicit margin must leave more room than the retained messages need. In `host` mode, DSH controls the trigger and ignores the plugin's extra headroom setting.
+
+The plugin defaults are shown below. Only include fields you want to change in your configuration.
 
 ```yaml
 budgets:
-  pressureBasis: window      # use the full context window; "host" follows the host policy
-  thresholdRatio: 0.8        # start compressing at 80%
-  retainRatio: 0.16          # keep the latest 16% verbatim; must be below thresholdRatio
+  pressureBasis: window      # reserve room for model output
+  thresholdRatio: 0.8        # trigger at most at 80% of the window
+  retainRatio: 0.16          # keep 16% of the message budget verbatim, below thresholdRatio
+  # headroomTokens: 32768    # optional example, automatic when omitted
   summaryMaxTokens: 8192     # summary cap
   compactionRetries: 1       # extra compression attempts
   maxOverflowRetries: 1      # overflow retries

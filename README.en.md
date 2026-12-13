@@ -107,6 +107,7 @@ Enable the corresponding workflow under **Settings → Super Code → Preset Ski
 
 **0.5.3**
 
+- Fixed long conversations exceeding the context window when the output limit is high. Super Code reserves room for the response and compresses earlier when needed. Adjust extra headroom in [Context settings](docs/en/UsageGuide.md#runtime-budgets). [#7](https://github.com/ArtlexYoung/dsh-super-code/issues/7)
 - The Super Code sidebar shows current progress and recent tool actions without a todo list. Task, workflow, team, and memory states are easier to follow, and Settings shows current collaboration and memory records.
 - The default tool profile adds todos, scheduled tasks, goals, plan mode, subagents, file presentation, and the new document tools. When teamwork is enabled, guidance follows the host's delegation policy. Ordinary conversations can include manually selected project rules.
 - Fixed draft recovery across pages, large-file drafts, saved workflow results, tool-result attribution, and index recovery. Background reads caused by hidden file panels and changes in other projects have been reduced.
@@ -236,7 +237,7 @@ M means one million tokens, including reasoning tokens. Time includes some in-ru
 
 1. **DSH `0.1.5-rc.2` baseline** (`Evaluation model B`, high): the Super Code `0.3.0` candidate passed 56 tasks, the official Standard preset passed 51, and Minimal passed 46. Compared with Minimal, Super Code used 47.6% less time and 44.9% fewer tokens.
 2. **Drop after moving to DSH `0.2.1-rc.2`**: with `Evaluation model B` and default budgets, Standard dropped to 46 and Super Code `0.3.4` to 41. Investigation found that DSH `0.2.1-rc.2` had reduced the context budgets: the compression threshold fell from 800,000 to 550,464 tokens, and retained verbatim context from 160,000 to 98,560 tokens.
-3. **Retest with legacy budgets**: Standard remained at 46 with 14.2% more tokens. Super Code `0.3.5` rose to 49 with only 0.4% more tokens and 19.4% less net time. The plugin therefore uses legacy budgets by default from `0.3.6`.
+3. **Retest with legacy budgets**: Standard remained at 46 with 14.2% more tokens. Super Code `0.3.5` rose to 49 with only 0.4% more tokens and 19.4% less net time. Version `0.3.6` made these budgets the default. Starting with `0.5.3`, compression also accounts for the output limit and extra headroom.
 4. **Cross-model check** (`glm-5.3-flash`, max): Super Code `0.3.4` passed 45 tasks and native ZCode passed 29. Super Code used less net time per task (32.9 vs 52.3 min) and more tokens (5.50 M vs 3.61 M).
 
 ## 5.4 Historical summary

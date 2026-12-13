@@ -5,6 +5,8 @@ import { CompactionEngine, toolPairingBalancedBefore } from '@deepseek-ai/dsh-co
 import { createScope } from '@deepseek-ai/dsh-scope'
 import type { CompactionResult, CompactionTrigger } from '@deepseek-ai/dsh-compaction'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import { CONTEXT_WINDOW_EXCEEDED_CODE } from '@deepseek-ai/dsh-llm'
+import type { LlmCallConfig, LlmFailure } from '@deepseek-ai/dsh-llm'
 import type { Session, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { TokenMeasurement } from '@deepseek-ai/dsh-token-meter'
 import type { CommandId } from '@deepseek-ai/dsh-commands/brand'
@@ -12,7 +14,8 @@ import { budgetSchema, configurationOf, validateConfiguration } from './budgets.
 import type { Budgets } from './budgets.js'
 
 export const name = 'super-code-compaction'
-export const inject: readonly string[] = ['llm', 'tokenMeter', 'sessions']
+// Newer engines also read sessionProjections when they are constructed.
+export const inject: readonly string[] = [...BasicCompactionEngine.inject]
 export const Config: typeof budgetSchema = budgetSchema
 
 /** Preserve the system head and extend the retained tail to a balanced tool boundary. */
@@ -41,12 +44,62 @@ export class BudgetCompactionEngine extends BasicCompactionEngine {
       compactionRetries: budgets.compactionRetries,
       maxOverflowRetries: budgets.maxOverflowRetries,
     })
+    if (budgets.pressureBasis === 'window') ctx.on('agent/request-error', withWindowOverflow, true)
   }
 
   override async compactIfNeeded(agent: Agent, trigger: CompactionTrigger, signal: AbortSignal): Promise<CompactionResult | null> {
     if (this.budgets.pressureBasis !== 'window' || trigger !== 'pressure') return super.compactIfNeeded(agent, trigger, signal)
     return compactByWindow(this, this.budgets, agent, signal)
   }
+}
+
+// Some gateways report a numeric context overflow as a generic HTTP 400.
+// Let the host own recovery, including its progress check and per-Agent retry limit.
+export async function withWindowOverflow<T>(payload: { failure: LlmFailure; signal: AbortSignal }, next: () => Promise<T>): Promise<T> {
+  const { failure, signal } = payload
+  if (signal.aborted || failure.code !== 'INVALID_REQUEST' || (failure.status !== undefined && failure.status !== 400)) return next()
+  const match = /\bInput too long:\s*model limit (\d+) tokens, requested (\d+) tokens\b/i.exec(failure.message)
+  if (!match || Number(match[1]) <= 0 || Number(match[2]) <= Number(match[1])) return next()
+  payload.failure = { ...failure, code: CONTEXT_WINDOW_EXCEEDED_CODE }
+  try { return await next() }
+  finally { payload.failure = failure }
+}
+
+// The oldest supported compaction engines predate the headroom setting.
+function hostHeadroom(policy: object | undefined): number | undefined {
+  if (policy && 'headroomTokens' in policy && typeof policy.headroomTokens === 'number') return policy.headroomTokens
+  return undefined
+}
+
+type EngineConfig = BasicCompactionEngine['config']
+const defaultHeadroom = 65_536
+
+function retainedTokens(config: EngineConfig, target: EngineConfig['modelPolicies'][number] | undefined, messages: number, ratio?: number) {
+  if (ratio !== undefined) return Math.floor(messages * ratio)
+  const policy = target?.retainTokens !== undefined || target?.retainRatio !== undefined ? target : config
+  return policy.retainTokens ?? Math.floor(messages * (policy.retainRatio ?? 0.16))
+}
+
+function pressureCapacity(messages: number, retain: number, ratio: number, override: number | undefined, config: EngineConfig) {
+  const headroom = override ?? hostHeadroom(config) ?? defaultHeadroom
+  const capacity = messages - headroom
+  // On small models the standard margin can leave less room than the retained tail.
+  if (override === undefined && headroom === defaultHeadroom && capacity <= retain) return messages * ratio
+  if (capacity <= 0) throw new Error(`Compression has no pressure budget: ${headroom} headroom tokens for ${messages} message tokens`)
+  return capacity
+}
+
+function windowLimits(config: EngineConfig, budgets: Budgets, route: LlmCallConfig, window: number, reserved: number) {
+  if (!Number.isSafeInteger(reserved) || reserved < 0) throw new Error('Compression requires a non-negative output reservation')
+  const messages = window - reserved
+  if (messages <= 0) throw new Error(`Compression has no message budget: ${reserved} output tokens in a ${window}-token window`)
+  const target = config.modelPolicies.find(policy => policy.provider === route.provider && policy.model === route.model)
+  const ratio = budgets.thresholdRatio ?? target?.thresholdRatio ?? config.thresholdRatio
+  const retain = retainedTokens(config, target, messages, budgets.retainRatio)
+  const capacity = pressureCapacity(messages, retain, ratio, budgets.headroomTokens ?? hostHeadroom(target), config)
+  const threshold = Math.floor(Math.min(window * ratio, capacity))
+  if (retain >= threshold) throw new Error(`Compression retention (${retain}) must be below the effective threshold (${threshold})`)
+  return { threshold, retain }
 }
 
 /** Share the window policy with an official engine without replacing its transaction or listeners. */
@@ -59,8 +112,7 @@ export async function compactByWindow(engine: BasicCompactionEngine, budgets: Bu
   signal.throwIfAborted()
   const window = info.context?.contextWindow
   if (!Number.isSafeInteger(window) || !window || window < 1) throw new Error('Compression requires the routed model context window')
-  const threshold = Math.floor(window * (budgets.thresholdRatio ?? engine.config.thresholdRatio))
-  const retain = Math.floor(window * (budgets.retainRatio ?? engine.config.retainRatio ?? 0.16))
+  const { threshold, retain } = windowLimits(engine.config, budgets, config, window, config.maxTokens ?? info.defaultMaxTokens ?? 0)
   let measurement = ctx.tokenMeter.measure(agent.session)
   if (measurement.totalTokens < threshold) return null
   const pruner = ctx.get('toolResultPruner') as { pruneSession(session: Session): void } | undefined

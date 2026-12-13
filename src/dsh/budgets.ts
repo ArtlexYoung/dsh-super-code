@@ -14,6 +14,7 @@ export interface Budgets {
   readonly pressureBasis?: 'host' | 'window'
   readonly thresholdRatio?: number
   readonly retainRatio?: number
+  readonly headroomTokens?: number
   readonly summaryMaxTokens?: number
   readonly compactionRetries?: number
   readonly maxOverflowRetries?: number
@@ -43,9 +44,10 @@ export interface Configuration {
 }
 
 export const budgetSchema: z<Budgets> = z.object({
-  pressureBasis: z.union(['host', 'window']).description('Compression budget basis: host policy or full context window.'),
-  thresholdRatio: z.number().min(0.01).max(1).description('Context fraction at which compression starts.'),
-  retainRatio: z.number().min(0).max(1).description('Recent context fraction retained verbatim.'),
+  pressureBasis: z.union(['host', 'window']).description('Compression budget basis: host policy or window with reserved output.'),
+  thresholdRatio: z.number().min(0.01).max(1).description('Upper limit for compression pressure as a fraction of the context window.'),
+  retainRatio: z.number().min(0).max(1).description('Fraction of the message budget retained verbatim.'),
+  headroomTokens: z.number().step(1).min(0).description('Extra tokens reserved after output in window mode. Zero reserves output only.'),
   summaryMaxTokens: z.number().step(1).min(1).description('Maximum summary output tokens.'),
   compactionRetries: z.number().step(1).min(0).max(10),
   maxOverflowRetries: z.number().step(1).min(0).max(10),
@@ -68,7 +70,7 @@ export const settingsConfigurationSchema: z<Configuration> = z.object({
   applyToOfficialPresets: z.boolean().description('Apply common runtime budgets to Standard, PTC, Minimal and Create presets (default: off).'),
   deletionProtection: z.union(['off', 'relaxed', 'strict', z.boolean()]).description('Deletion protection: off, relaxed (default; prefer trash, honor explicit rm requests), or strict (one-time confirmation). Legacy false/true mean off/strict.'),
   deletionProtectionForOfficialPresets: z.boolean().description('Also protect official presets, independently of budget settings (default: off).'),
-  budgets: budgetSchema.description('Optional runtime budgets; leave blank to follow the host.'),
+  budgets: budgetSchema.description('Optional runtime budgets. Leave blank to use the plugin defaults.'),
   maxTasks: z.number().step(1).min(1).max(128),
   maxContextBytes: z.number().step(1).min(1024).max(262144),
 })
@@ -110,6 +112,7 @@ const validConfiguration = json.object({
     pressureBasis: json.enum(['host', 'window']).optional(),
     thresholdRatio: json.number().min(0.01).max(1).optional(),
     retainRatio: json.number().min(0).max(1).optional(),
+    headroomTokens: json.number().int().nonnegative().safe().optional(),
     summaryMaxTokens: json.number().int().positive().safe().optional(),
     compactionRetries: json.number().int().min(0).max(10).optional(),
     maxOverflowRetries: json.number().int().min(0).max(10).optional(),

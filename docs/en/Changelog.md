@@ -4,7 +4,7 @@
 
 Versions are `major.performance.maintenance`. The second number changes when coding results or efficiency improve; the third covers fixes, UI, and compatibility. See [Compatibility](Compatibility.md) for what each release was tested on.
 
-## 0.5.3 · 2026-12-13
+## 0.5.3 · 2026-12-14
 
 - Fixed [#7](https://github.com/ArtlexYoung/dsh-super-code/issues/7). Window mode reserves space for model output and extra headroom, and bases retention on the message budget. When a gateway reports the requested token count and the lower model limit as `INVALID_REQUEST`, DSH can compress and retry within its overflow retry limit.
 - Expanded the default Super Code tool profile with todos, scheduled tasks, goals, plan mode, subagents, file presentation, and document tools. Corrected the plan-mode tool availability indicator.

@@ -105,6 +105,13 @@ Enable the corresponding workflow under **Settings → Super Code → Preset Ski
 
 # 2 Recent releases
 
+**0.5.3**
+
+- The Super Code sidebar shows current progress and recent tool actions without a todo list. Task, workflow, team, and memory states are easier to follow, and Settings shows current collaboration and memory records.
+- The default tool profile adds todos, scheduled tasks, goals, plan mode, subagents, file presentation, and the new document tools. When teamwork is enabled, guidance follows the host's delegation policy. Ordinary conversations can include manually selected project rules.
+- Fixed draft recovery across pages, large-file drafts, saved workflow results, tool-result attribution, and index recovery. Background reads caused by hidden file panels and changes in other projects have been reduced.
+- Added DSH `0.3.0-rc.1` support for document and Cordis tools and conversation recovery. Document tools become available in the turn after loading the Office Skill. [Compatibility record](docs/en/Compatibility.md)
+
 **0.5.2**
 
 - **Code Workbench**
@@ -127,12 +134,13 @@ Versions follow `major.performance.maintenance`. The second number changes for c
 
 # 3 Install
 
-Compatibility checks cover 17 DeepSeek Harness versions.
+Cross-platform unified acceptance covers 17 DeepSeek Harness versions. DSH `0.3.0-rc.1` has also been verified on macOS ARM64 Web.
 
 - `0.1.5-rc.3`, `0.1.7-rc.2`, and `0.2.0-rc.2`
 - `0.2.1-rc.1` through `0.2.1-rc.5`
 - `0.2.2-rc.1` through `0.2.2-rc.5`
 - `0.2.3-alpha.1` through `0.2.3-alpha.4`
+- `0.3.0-rc.1` (macOS ARM64 Web acceptance only so far)
 
 [Compatibility record](docs/en/Compatibility.md)
 
@@ -144,7 +152,7 @@ Open **Plugins → Add plugin** in the left sidebar, enter `dsh-super-code`, the
 
 ## 3.2 Web / CLI
 
-Harness `0.2.2-rc.1` through `0.2.3-alpha.1` requires Node.js `24.9.0` or later. For `0.2.3-alpha.2` through `0.2.3-alpha.4`, use `24.22.3` or later in the 24.x series, or `26.13.1` or later. The plugin itself supports Node.js `22.0.0`.
+Harness `0.2.2-rc.1` through `0.2.3-alpha.1` requires Node.js `24.9.0` or later. For `0.2.3-alpha.2` through `0.2.3-alpha.4` and `0.3.0-rc.1`, use `24.22.3` or later in the 24.x series, or `26.13.1` or later. The plugin itself supports Node.js `22.0.0`.
 
 ```bash
 npm install -g @deepseek-ai/dsh            # skip if dsh is already installed
@@ -163,13 +171,13 @@ Desktop: enter the full path of the package in "Package name or address", then c
 Web: run the following command (use the actual file name):
 
 ```bash
-dsh plugin --profile web add ./dsh-super-code-0.5.2.tgz
+dsh plugin --profile web add ./dsh-super-code-0.5.3.tgz
 ```
 
 For offline installation, download the `.tgz` and install Harness in advance. For Web, add `--offline` to prevent the installer from making network requests.
 
 ```bash
-dsh plugin --profile web add ./dsh-super-code-0.5.2.tgz --offline
+dsh plugin --profile web add ./dsh-super-code-0.5.3.tgz --offline
 ```
 
 </details>

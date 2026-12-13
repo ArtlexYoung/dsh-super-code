@@ -104,6 +104,13 @@
 
 # 2 最近更新
 
+**0.5.3**
+
+- Super Code 侧边栏无需待办清单也能显示本轮进度和最近的工具动作；任务、工作流、团队分工与记忆记录的状态更清楚。设置页可查看当前协作和记忆内容。
+- 默认工具方案加入待办、定时任务、目标、计划模式、子代理、内容展示及新版文档工具。团队协作开启时按宿主策略引导可并行的工作，普通对话可带入手动指定的项目约定。
+- 修复跨页草稿、大文件草稿、工作流保存、工具结果关联和项目索引恢复等问题；减少非当前文件面板和其他项目变更引起的重复读取。
+- 适配 DSH `0.3.0-rc.1` 的文档工具、Cordis 工具和历史会话接口；Office Skill 加载后可在下一回合使用文档工具。[兼容性记录](docs/Compatibility.md)
+
 **0.5.2**
 
 - 代码工作台：
@@ -126,12 +133,13 @@
 
 # 3 安装
 
-兼容性检查覆盖 17 个 DeepSeek Harness 版本。
+跨平台统一验收覆盖 17 个 DeepSeek Harness 版本；另外已在 macOS ARM64 Web 验证 `0.3.0-rc.1`。
 
 - `0.1.5-rc.3`、`0.1.7-rc.2`、`0.2.0-rc.2`
 - `0.2.1-rc.1` ～ `0.2.1-rc.5`
 - `0.2.2-rc.1` ～ `0.2.2-rc.5`
 - `0.2.3-alpha.1` ～ `0.2.3-alpha.4`
+- `0.3.0-rc.1`（目前仅有 macOS ARM64 Web 验收）
 
 [兼容性记录](docs/Compatibility.md)
 
@@ -143,7 +151,7 @@
 
 ## 3.2 Web / 命令行版
 
-Harness `0.2.2-rc.1` 至 `0.2.3-alpha.1` 要求 Node.js `24.9.0` 或更新版本。`0.2.3-alpha.2` 至 `0.2.3-alpha.4` 需要 24.x 中的 `24.22.3` 及以上版本，或 `26.13.1` 及以上版本。插件单独运行时支持 Node.js `22.0.0`。
+Harness `0.2.2-rc.1` 至 `0.2.3-alpha.1` 要求 Node.js `24.9.0` 或更新版本。`0.2.3-alpha.2` 至 `0.2.3-alpha.4` 以及 `0.3.0-rc.1` 需要 24.x 中的 `24.22.3` 及以上版本，或 `26.13.1` 及以上版本。插件单独运行时支持 Node.js `22.0.0`。
 
 ```bash
 npm install -g @deepseek-ai/dsh            # 已安装 dsh 命令可跳过
@@ -162,13 +170,13 @@ dsh plugin --profile web add dsh-super-code
 Web 版：运行以下命令（文件名以实际下载的为准）：
 
 ```bash
-dsh plugin --profile web add ./dsh-super-code-0.5.2.tgz
+dsh plugin --profile web add ./dsh-super-code-0.5.3.tgz
 ```
 
 离线安装：安装前，请先下载 `.tgz` 并安装 Harness。Web 版还需要显式添加 `--offline`，避免安装器尝试联网：
 
 ```bash
-dsh plugin --profile web add ./dsh-super-code-0.5.2.tgz --offline
+dsh plugin --profile web add ./dsh-super-code-0.5.3.tgz --offline
 ```
 
 </details>

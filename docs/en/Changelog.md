@@ -4,6 +4,16 @@
 
 Versions are `major.performance.maintenance`. The second number changes when coding results or efficiency improve; the third covers fixes, UI, and compatibility. See [Compatibility](Compatibility.md) for what each release was tested on.
 
+## 0.5.3 · 2026-12-13
+
+- Expanded the default Super Code tool profile with todos, scheduled tasks, goals, plan mode, subagents, file presentation, and document tools. Corrected the plan-mode tool availability indicator.
+- The sidebar shows current progress and recent tool actions even without a todo list. Task, workflow, and team panels distinguish running, completed, failed, and interrupted work. Settings shows current collaboration and memory records.
+- When teamwork is enabled, guidance follows the host's policy for parallel delegation. The sidebar shows delegation capability and shared assignments. Prompts reflect the available tools and preserve the selected model configuration.
+- Ordinary conversations can include manually selected project rules. The memory panel distinguishes records from the current turn from inherited context summaries. Direct calls inside tool batches are linked to their results.
+- Fixed draft recovery across pages and for large files, preservation of saved workflow results, checks after dependency changes and edit conflicts, and missing files after interrupted indexing. Hidden file panels do less background reading, and changes in other projects do not refresh the current sidebar's Git view.
+- Added support for official DSH `0.3.0-rc.1`: the optional peers accept its exact version, the new document tools and consolidated Cordis inspection tool are recognized, document tools appear in the turn after a successful Office Skill load, and workbench conversation recovery supplies `parentSource`. Older version ranges and tool names remain available. [Tested scope](Compatibility.md)
+- Acceptance and packaging reuse valid results by platform and batch, isolate npm caches for candidate packaging, and record package listings separately from diagnostics. See the [compatibility record](Compatibility.md) for test results.
+
 ## 0.5.2 · 2026-12-08
 
 - On DSH versions that support embedded conversations, Code Workbench uses the host's messages and input box, with agent teamwork available in the model menu. Quick questions now stream answers, show progress and elapsed time, and can be stopped. Fixed lost keystrokes during UI refreshes and lost focus when retrying failed drafts.

@@ -1,0 +1,15 @@
+{
+  "description": "桌面验收成功后仅清理本次用例内格式已核实的私有图形缓存。含保留失败现场和未知文件的测试。",
+  "files": [
+    {
+      "path": "cleanup-success.mjs",
+      "before": "56858755021f4dbafcad9563b5dc1652cd6a3daa5315fdbaa42d95afdcd07636",
+      "after": "30b62aa753e36df4ba7e7598ab73f0375b41a17179d29e73aa9cf797e4fbd73a"
+    },
+    {
+      "path": "cleanup-graphics.test.mjs",
+      "before": null,
+      "after": "d7809ade6ac35eb9d52be959106de322d7ec0f9bdc3ad26a061e0eb5cd145b71"
+    }
+  ]
+}

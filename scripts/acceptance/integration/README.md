@@ -21,6 +21,18 @@ node "$runner/check-platforms.mjs"
 
 使用 `node --test "$runner/runtime-inputs.test.mjs" "$runner/pool-export.test.mjs"` 核对缺失输入、容器停止时的行为和安装位置。检查平台只验证输入和现有安装，正式验收仍需指定候选包并运行用例。
 
+## 验收成功后的图形缓存
+
+`graphics-cache` 单独更新成功用例的清理脚本和测试。先按[文件清单](Graphics-cache-manifest.json)核对当前内容。
+
+```sh
+runner='../source/unified-acceptance/dsh-super-code/acceptance'
+node scripts/acceptance/integration/apply.mjs --bundle graphics-cache --root "$runner"
+node --test "$runner/cleanup-graphics.test.mjs"
+```
+
+显示 `ready` 时给第一条 Node 命令加 `--apply` 后再运行测试。桌面驱动退出且用例通过后，清理器只检查本次用例的 `electron-data` 和 `home/electron-user-data`。它先核对缓存格式、文件名和文件身份，再逐项删除。发现锁、链接、未知格式或其他资料时保留相应目录。结果写入 `Cache-cleanup.json`。失败用例、共享配置、会话和用户数据保留。
+
 ## 以前的增量
 
 批次常开与请求队列使用单独的 `batch-session` 补丁包。先应用原来的 `acceptance` 补丁，再执行 `node scripts/acceptance/integration/apply.mjs --bundle batch-session --root /实际的/acceptance` 核对，准备写入时加 `--apply`。独立补丁保留此前的大补丁及其他会话差异；前摘要不匹配时拒绝覆盖。实现范围、使用方式和实测限制见 [批次会话说明](../../../docs/testing/Acceptance-batch-session.md)。

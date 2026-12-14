@@ -1,0 +1,293 @@
+diff --git a/windows/vm.py b/windows/vm.py
+--- a/windows/vm.py
++++ b/windows/vm.py
+@@ -17,2 +17 @@
+-PROJECT = HERE.parents[4]
+-VALIDATION = PROJECT / 'source/validation/dsh-super-code'
++RUNTIME = HERE.parents[1] / 'resources/platforms/windows/runtime'
+@@ -21,3 +20,2 @@
+-APP = VALIDATION / 'release-matrix-20261119/windows/tools/utm5-mount/UTM.app'
+-FRAMEWORKS = APP / 'Contents/Frameworks'
+-LAUNCHER = VALIDATION / 'task-records-20261114-JgLoKw/vm/qemu-launcher'
++FRAMEWORKS = RUNTIME / 'Frameworks'
++LAUNCHER = RUNTIME / 'qemu-launcher'
+@@ -25,2 +23,2 @@
+-FIRMWARE = PROJECT / 'dsh-super-code/.development/tasks/windows-bash-backends-20261101/container-windows/hvf/windows.rom'
+-QEMU_RESOURCES = APP / 'Contents/Resources/qemu'
++FIRMWARE = RUNTIME / 'windows.rom'
++QEMU_RESOURCES = RUNTIME / 'qemu'
+diff --git a/runtime-inputs.test.mjs b/runtime-inputs.test.mjs
+--- a/runtime-inputs.test.mjs
++++ b/runtime-inputs.test.mjs
+@@ -11,5 +11,5 @@
+-  const root = join(project, 'source/compatibility_package/dsh-super-code/acceptance');
+-  const app = join(project, 'source/validation/dsh-super-code/release-matrix-20261119/windows/tools/utm5-mount/UTM.app');
+-  const qemu = join(app, 'Contents/Frameworks/qemu-aarch64-softmmu.framework/Versions/A/qemu-aarch64-softmmu');
+-  const launcher = join(project, 'source/validation/dsh-super-code/task-records-20261114-JgLoKw/vm/qemu-launcher');
+-  const files = [launcher, join(project, 'dsh-super-code/.development/tasks/windows-bash-backends-20261101/container-windows/hvf/windows.rom'), ...['system.qcow2', 'work.qcow2', 'windows.vars', 'offline.sb'].map(name => join(root, 'windows', name))];
++  const root = join(project, 'source/unified-acceptance/dsh-super-code/acceptance');
++  const runtime = join(root, '../resources/platforms/windows/runtime');
++  const qemu = join(runtime, 'Frameworks/qemu-aarch64-softmmu.framework/Versions/A/qemu-aarch64-softmmu');
++  const launcher = join(runtime, 'qemu-launcher');
++  const files = [launcher, join(runtime, 'windows.rom'), ...['system.qcow2', 'work.qcow2', 'windows.vars', 'offline.sb'].map(name => join(root, 'windows', name))];
+@@ -18 +18 @@
+-  await mkdir(join(app, 'Contents/Resources/qemu'), {recursive: true});
++  await mkdir(join(runtime, 'qemu'), {recursive: true});
+@@ -55,0 +56,14 @@
++
++test('desktop preparation refuses missing platform storage before unpacking', {skip: process.platform !== 'darwin'}, async t => {
++  const parent = await realpath(await mkdtemp(join(tmpdir(), 'dsh-platforms-')));
++  t.after(() => rm(parent, {recursive:true, force:true}));
++  const root = join(parent, 'acceptance');
++  await mkdir(root);
++  for (const name of ['desktop-package.mjs', 'desktop-host.mjs']) {
++    await copyFile(new URL(name, import.meta.url), join(root, name));
++  }
++  const {prepareDesktopHost} = await import(join(root,'desktop-package.mjs'));
++  const desktop = {version:'0.2.2-rc.5', sha256:'a'.repeat(64)};
++  assert.throws(() => prepareDesktopHost(root, desktop), /Restore the shared resources/);
++  await assert.rejects(realpath(join(parent, 'resources')), {code:'ENOENT'});
++});
+diff --git a/desktop-package.mjs b/desktop-package.mjs
+--- a/desktop-package.mjs
++++ b/desktop-package.mjs
+@@ -6 +5,0 @@
+-import {homedir} from 'node:os';
+@@ -47 +46,2 @@
+-export const macDesktopCache = join(homedir(), 'Library', 'Caches', 'dsh-super-code-acceptance', 'desktop');
++const platforms = resolve(import.meta.dirname, '../resources/platforms');
++export const macDesktopCache = join(existsSync(platforms) ? realpathSync(platforms) : platforms, 'macos', 'desktop');
+@@ -55,0 +56,7 @@
++  if (cache === macDesktopCache) {
++    assert(existsSync(platforms) && lstatSync(platforms).isSymbolicLink(),
++      'Restore the shared resources/platforms link before preparing Desktop');
++    assert.equal(join(realpathSync(platforms), 'macos', 'desktop'), cache, 'Desktop storage changed during preparation');
++    assert.equal(realpathSync(join(platforms, 'macos')), join(realpathSync(platforms), 'macos'));
++    if (existsSync(cache)) assert.equal(realpathSync(cache), cache, 'Desktop storage must stay in the platform directory');
++  }
+diff --git a/android/prune-sdk-downloads.py b/android/prune-sdk-downloads.py
+--- a/android/prune-sdk-downloads.py
++++ b/android/prune-sdk-downloads.py
+@@ -24,2 +24,2 @@
+-SDK = ANDROID / "sdk"
+-EVIDENCE = PROJECT / "source/validation/dsh-super-code/main-full-20261125/simulated-devices/AndroidSDK.json"
++SDK = (ANDROID / "sdk").resolve(strict=True)
++EVIDENCE = (ANDROID.parents[1] / "resources/platforms/android/AndroidSDK.json").resolve(strict=True)
+diff --git a/linux-pool.mjs b/linux-pool.mjs
+--- a/linux-pool.mjs
++++ b/linux-pool.mjs
+@@ -8 +8,2 @@
+-export function ensureLinuxPool({root,project,resources,fixed,prepare=false}) {
++export function ensureLinuxPool({root,project,resources,fixed,prepare=false,inspectOnly=false}) {
++ assert(!(prepare && inspectOnly), 'Inspection cannot prepare a Linux pool');
+@@ -21,0 +23 @@
++  if(inspectOnly)return {name,container:info.Id,volume,digest,identity,running:info.State.Running};
+diff --git a/pool-export.test.mjs b/pool-export.test.mjs
+--- a/pool-export.test.mjs
++++ b/pool-export.test.mjs
+@@ -2,0 +3 @@
++import {createHash} from 'node:crypto';
+@@ -84,0 +86,29 @@
++
++test('inventory validates a stopped Linux pool without starting it or creating a volume', t => {
++  const project = realpathSync(mkdtempSync(join(tmpdir(), 'inspect-linux-pool-')));
++  t.after(() => rmSync(project, {recursive: true, force: true}));
++  const log = join(project, 'docker.log'), docker = join(project, 'docker');
++  const resources = {docker, linuxImage:'existing-image', pnpm:project, cache:project};
++  const fixed = {kind:'volume', volume:'canonical', volumeIdentity:{label:'fixture'}};
++  const identity = {schema:1, image:resources.linuxImage, hosts:fixed.volume, hostsIdentity:fixed.volumeIdentity, pnpm:project, project};
++  const digest = createHash('sha256').update(JSON.stringify(identity)).digest('hex');
++  const name = 'dsh-acceptance-pool-' + digest.slice(0, 16);
++  const info = {
++    Id:'stopped', Image:resources.linuxImage, Config:{Labels:{'dsh.acceptance.pool':digest}},
++    HostConfig:{NetworkMode:'none'}, State:{Running:false}, Mounts:[
++      {Destination:'/dsh-acceptance-hosts', Name:fixed.volume, RW:false},
++      {Destination:'/acceptance-work', Name:name + '-work', RW:true},
++      {Destination:'/installed-profiles', Source:join(project, 'installed-profiles'), RW:true},
++    ],
++  };
++  writeFileSync(docker, '#!' + process.execPath + '\n' +
++    "require('fs').appendFileSync(" + JSON.stringify(log) + ",process.argv[2]+'\\n');" +
++    "if(process.argv[2]==='ps')console.log('stopped');else if(process.argv[2]==='inspect')console.log(" +
++    JSON.stringify(JSON.stringify([info])) + ");else process.exit(10);", {mode:0o700});
++  const input = {project, root:project, resources, fixed, inspectOnly:true};
++  const pool = ensureLinuxPool(input);
++  assert.equal(pool.running, false);
++  assert.equal(pool.name, name);
++  assert.throws(() => ensureLinuxPool({...input, prepare:true}), /cannot prepare/);
++  assert.equal(readFileSync(log, 'utf8'), 'ps\ninspect\n');
++});
+diff --git a/README.md b/README.md
+--- a/README.md
++++ b/README.md
+@@ -19,0 +20,14 @@
++## 查看统一存放的镜像和虚拟机
++
++从项目根目录运行以下命令。第一条检查 [平台目录](../resources/platforms/README.md)、Windows 两盘和启动器、Android 现用快照、macOS 安装签名、Docker 引擎、镜像和挂载。第二条还在已运行的 Linux 容器里读取每个版本的安装清单、依赖版本和命令路径。容器停用时第二条会报错。这两条命令都不会启动虚拟机或容器，也不会解包应用。
++
++```sh
++checker='source/unified-acceptance/dsh-super-code/acceptance/check-platforms.mjs'
++node "$checker"
++node "$checker" --verify-linux-hosts
++```
++
++在本机更换 Docker 环境后，先用 `node "$checker" --docker-inventory` 查看新登记值，逐项核对引擎、镜像、容器、挂载和版本。确认变更符合预期后再更新 `resources/platforms/linux/Docker.json`。这个选项只显示 Docker 清单，不能代替上面的完整检查。
++
++Windows 同一台虚拟机使用系统盘与工作盘，启动器和固件在 `windows/runtime`。Android SDK 的配置路径参与快照识别，保留原路径指向平台目录。macOS 的官方安装统一写入 `macos/desktop`。如入口链接丢失，先找回原平台目录，禁止在每轮结果中重新建一套。原镜像清单、签名与安装记录留在平台目录，候选和结果写进各轮输出。
++
+@@ -25 +39 @@
+-runner='source/compatibility_package/dsh-super-code/acceptance/run.mjs'
++runner='source/unified-acceptance/dsh-super-code/acceptance/run.mjs'
+diff --git a/check-platforms.mjs b/check-platforms.mjs
+new file mode 100644
+--- /dev/null
++++ b/check-platforms.mjs
+@@ -0,0 +1,148 @@
++/** Inspect the registered macOS controller without starting a VM or changing Docker state. */
++import assert from 'node:assert/strict';
++import {execFileSync} from 'node:child_process';
++import {lstatSync, readFileSync, realpathSync, statSync} from 'node:fs';
++import {createRequire} from 'node:module';
++import {join, resolve, sep} from 'node:path';
++import {readPreparedDesktopHost} from './desktop-package.mjs';
++import {readAndroidBase} from './mobile/android-base.mjs';
++import {readLinuxHostLayer, checkLinuxHostLayer} from './linux-host-image.mjs';
++import {ensureLinuxPool} from './linux-pool.mjs';
++import {preflight} from './preflight.mjs';
++
++const root = import.meta.dirname;
++const project = resolve(root, '../../../..');
++const entry = resolve(root, '../resources/platforms');
++const read = file => JSON.parse(readFileSync(resolve(root, file), 'utf8'));
++const suite = read('Suite.json'), resources = read('Resources.json');
++const flags = process.argv.slice(2);
++assert(flags.length === 0 || (flags.length === 1 && ['--docker-inventory', '--verify-linux-hosts'].includes(flags[0])),
++       'Usage: node check-platforms.mjs [--docker-inventory | --verify-linux-hosts]');
++assert.equal(process.platform, 'darwin', 'Use the macOS acceptance controller');
++assert(lstatSync(entry).isSymbolicLink(), 'Restore the shared resources/platforms link');
++const base = realpathSync(entry);
++assert(!base.startsWith(project + sep) && base !== project, 'Do not store platform images in the project tree');
++function verifyPath(file, relative) {
++  const actual = realpathSync(resolve(root, file));
++  assert.equal(actual, join(base, relative), 'Unexpected platform path for ' + file);
++  return actual;
++}
++const hosts = {};
++for (const name of ['Mac', 'Linux', 'Windows']) {
++  hosts[name] = read(name + '-hosts.json');
++  assert.deepEqual(Object.keys(hosts[name]).sort(), [...suite.versions].sort(), name + ' version map changed');
++}
++
++// Use the executor's own receipt and pool identity checks. Do not call prepare or start.
++const receipt = verifyPath(resources.linuxHosts, 'linux/Linux-host-volume.json');
++if (resources.mobile.linuxHosts) verifyPath(resources.mobile.linuxHosts, 'linux/Linux-host-volume.json');
++const fixed = readLinuxHostLayer(receipt, resources.linuxImage, hosts.Linux);
++assert.equal(fixed.kind, 'volume');
++await checkLinuxHostLayer(resources.docker, fixed);
++const pool = ensureLinuxPool({root, project, resources, fixed, inspectOnly: true});
++const docker = args => execFileSync(resources.docker, args, {encoding: 'utf8', timeout: 15000}).trim();
++const {aa, relay} = resources.mobile.channels;
++const images = {linux: resources.linuxImage, postgres: aa.postgresImage, redis: aa.redisImage, relay: relay.image};
++for (const id of Object.values(images)) {
++  assert.match(id, /^sha256:[a-f0-9]{64}$/);
++  assert.equal(docker(['image', 'inspect', id, '--format', '{{.Id}}']), id);
++}
++const inventory = {
++  engine: docker(['info', '--format', '{{.ID}}']), images, pool: pool.name, container: pool.container,
++  mounts: [
++    {source: fixed.volume, target: '/dsh-acceptance-hosts', writable: false},
++    {source: pool.volume, target: '/acceptance-work', writable: true},
++    {source: join(resources.cache, 'installed-profiles'), target: '/installed-profiles', writable: true},
++  ],
++  versions: suite.versions,
++};
++assert(inventory.engine && inventory.container);
++if (flags[0] === '--docker-inventory') {
++  console.log(JSON.stringify(inventory, null, 2));
++  process.exit(0);
++}
++assert.deepEqual(inventory, read(join(base, 'linux/Docker.json')), 'Review Docker identity, images and mounts before updating the local inventory');
++assert.equal(realpathSync(join(base, 'linux/installed-profiles')), realpathSync(join(resources.cache, 'installed-profiles')));
++
++// Only the explicit deep check runs a read-only script in the already running pool.
++// It resolves paths and reads package metadata without loading any plugin code.
++let linuxVersionsChecked = 0;
++if (flags[0] === '--verify-linux-hosts') {
++  assert(pool.running, 'The registered pool is stopped. Inspection never starts it.');
++  const inspect = String.raw`
++    const assert = require('node:assert/strict'), fs = require('node:fs');
++    const {createRequire} = require('node:module'), {createHash} = require('node:crypto');
++    const hosts = JSON.parse(process.argv[1]);
++    for (const [version, host] of Object.entries(hosts)) {
++      assert.match(version, /^[0-9.rcalph-]+$/);
++      const path = '/dsh-acceptance-hosts/' + version;
++      assert.equal(host.path, path);
++      const manifest = path + '/package.json';
++      assert.equal(fs.realpathSync(manifest), manifest);
++      assert.equal(createHash('sha256').update(fs.readFileSync(manifest)).digest('hex'), host.manifestSha256);
++      const load = createRequire(manifest);
++      for (const name of ['dsh-session', 'dsh-llm']) {
++        const file = fs.realpathSync(load.resolve('@deepseek-ai/' + name + '/package.json'));
++        assert(file.startsWith(path + '/'));
++        assert.equal(JSON.parse(fs.readFileSync(file)).version, version);
++      }
++      assert(fs.realpathSync(load.resolve('@deepseek-ai/dsh/lib/bin.js')).startsWith(path + '/'));
++    }
++    console.log(Object.keys(hosts).length);
++  `;
++  linuxVersionsChecked = Number(docker(['exec', pool.container, 'node', '-e', inspect, JSON.stringify(fixed.hosts)]));
++  assert.equal(linuxVersionsChecked, suite.versions.length);
++}
++
++const windows = read('windows/Resources.json');
++const tools = {'windows-controller': 'vm.py', 'windows-agent': 'agent.mjs', 'windows-offline-policy': 'offline.sb'};
++for (const [id, file] of Object.entries(tools)) {
++  const path = windows.paths.find(row => row.id === id)?.path;
++  assert(path && statSync(path).isFile(), 'Missing Windows controller input: ' + id);
++  assert.equal(realpathSync(path), join(root, 'windows', file));
++}
++for (const [key, file] of [['system', 'system.qcow2'], ['work', 'work.qcow2'], ['vars', 'windows.vars']]) {
++  const path = verifyPath('windows/' + file, 'windows/disks/' + file);
++  assert(statSync(path).size > 0);
++  if (key !== 'vars') verifyPath(resources.windows[key], 'windows/disks/' + file);
++  verifyPath(windows.paths.find(row => row.id === 'windows-canonical-' + key).path, 'windows/disks/' + file);
++}
++verifyPath(join(resources.cache, 'windows'), 'windows/preparation');
++const inputs = JSON.parse(execFileSync('python3', [join(root, 'windows/vm.py'), 'inputs', join(root, 'windows')]));
++for (const file of inputs.slice(0, 4)) assert(realpathSync(file).startsWith(join(base, 'windows/runtime') + sep));
++const qemu = execFileSync(inputs[0], [inputs[1], '--version'], {
++  encoding: 'utf8', timeout: 15000, env: {...process.env, DYLD_FRAMEWORK_PATH: join(base, 'windows/runtime/Frameworks')},
++}).split('\n')[0];
++assert.match(qemu, /QEMU emulator version/);
++verifyPath(resources.android.sdk, 'android/sdk');
++verifyPath(resources.android.artifactsEvidence, 'android/AndroidSDK.json');
++verifyPath(join(resources.cache, 'android'), 'android/snapshots');
++const snapshot = readAndroidBase(root, resources);
++assert(snapshot, 'No prepared snapshot matches the registered Android environment');
++assert(realpathSync(snapshot.avd).startsWith(join(base, 'android/snapshots') + sep));
++
++const desktops = new Map();
++for (const row of suite.cases.filter(row => row.platform === 'darwin' && row.desktopArchiveSha256)) {
++  const previous = desktops.get(row.version);
++  assert(!previous || previous === row.desktopArchiveSha256, 'Conflicting desktop releases');
++  desktops.set(row.version, row.desktopArchiveSha256);
++}
++for (const [version, host] of Object.entries(hosts.Mac)) {
++  if (desktops.has(version)) {
++    const installed = readPreparedDesktopHost({version, sha256: desktops.get(version)});
++    verifyPath(installed.directory, join('macos/desktop', version));
++    continue;
++  }
++  const path = verifyPath(host, join('macos/hosts', version));
++  const load = createRequire(join(path, 'package.json'));
++  for (const name of ['dsh-session', 'dsh-llm']) {
++    assert.equal(load('@deepseek-ai/' + name + '/package.json').version, version);
++  }
++  assert(load.resolve('@deepseek-ai/dsh/lib/bin.js').startsWith(path + sep));
++}
++const checked = await preflight(root, resources, suite.cases.filter(row => row.channel !== 'next'));
++console.log(JSON.stringify({
++  passed: checked.passed, platforms: base, versions: suite.versions.length,
++  windows: {disks: 2, qemu}, android: snapshot.id, desktops: [...desktops.keys()],
++  linux: {pool: pool.name, running: pool.running, registeredImages: Object.keys(images).length, linuxVersionsChecked},
++}, null, 2));

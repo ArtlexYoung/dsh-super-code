@@ -2,6 +2,27 @@
 
 外层 acceptance 和本机 skill 不属于插件仓库 Git。本目录保存本轮补丁、逐文件前后 SHA 以及保守应用入口，避免只有本机修改而无法交付。
 
+## 统一验收平台目录
+
+`platform-layout` 保存 2026-12-15 基于本机执行器的独立改动。它更新 Windows 启动路径、Android SDK 检查、macOS 安装位置和 Linux 容器只读检查。适用于 [清单](Platform-layout-manifest.json) 中对应的基线。请在插件仓库根目录检查。
+
+```sh
+runner='../source/unified-acceptance/dsh-super-code/acceptance'
+node scripts/acceptance/integration/apply.mjs --bundle platform-layout --root "$runner"
+node "$runner/check-platforms.mjs"
+```
+
+核对结果为 `ready` 且已备好下列资源时，给第一条 Node 命令加 `--apply`。已有修改会被保留。补丁不携带本机配置、磁盘或应用。目标机器需将 `resources/platforms` 链接到项目外的统一目录，并核对执行器的 `Resources.json`、平台版本清单和 Windows 控制文件登记。
+
+- `windows/disks` 保存一台虚拟机的两盘和 UEFI 文件。`windows/runtime` 保存启动器、QEMU、Frameworks 和固件。`windows/preparation` 保存准备记录。执行器旁的三项磁盘链接应指向该目录里的对应文件。
+- `android/sdk`、`android/snapshots` 和 `android/AndroidSDK.json` 保存 SDK、现用快照和安装说明。保留执行器原 SDK 逻辑路径及缓存入口，防止路径变化使快照失效。
+- `macos/hosts` 和 `macos/desktop` 以版本号区分安装。未登记平台目录时，准备命令会停止。
+- `linux/Linux-host-volume.json` 登记预装卷。`linux/installed-profiles` 指向现有绑定路径。用 `node "$runner/check-platforms.mjs" --docker-inventory` 查看引擎、镜像和挂载，核实后登记为 `linux/Docker.json`。实际镜像和卷留在 Docker。可加 `--verify-linux-hosts` 单独核对运行中容器内的版本。
+
+使用 `node --test "$runner/runtime-inputs.test.mjs" "$runner/pool-export.test.mjs"` 核对缺失输入、容器停止时的行为和安装位置。检查平台只验证输入和现有安装，正式验收仍需指定候选包并运行用例。
+
+## 以前的增量
+
 批次常开与请求队列使用单独的 `batch-session` 补丁包。先应用原来的 `acceptance` 补丁，再执行 `node scripts/acceptance/integration/apply.mjs --bundle batch-session --root /实际的/acceptance` 核对，准备写入时加 `--apply`。独立补丁保留此前的大补丁及其他会话差异；前摘要不匹配时拒绝覆盖。实现范围、使用方式和实测限制见 [批次会话说明](../../../docs/testing/Acceptance-batch-session.md)。
 
 第二轮优化使用 `throughput` 增量，必须在 `batch-session` 之后应用：`node scripts/acceptance/integration/apply.mjs --bundle throughput --root /实际的/acceptance`。核对后加 `--apply`。它包含保存结果核对、Unix 逐用例取锁、依赖与等待记录，以及启动和睡眠计时；实测范围见 [吞吐优化说明](../../../docs/testing/Acceptance-throughput.md)。
@@ -11,7 +32,7 @@
 在 `reuse-scope` 之后应用 `batch-reuse`，可在同一活跃批次内沿用已成功退出的 Windows 生命周期用例。使用 `node scripts/acceptance/integration/apply.mjs --bundle batch-reuse --root /实际的/acceptance` 核对，准备写入时加 `--apply`。清单同时登记上一版补丁及已知本地维护版本的前后摘要，两种状态都已重放。用法见[Windows 开机期间复用验收结果](../../../docs/testing/Acceptance-batch-reuse.md)。
 
 ```sh
-node scripts/acceptance/integration/apply.mjs --bundle acceptance --root /外层/source/compatibility_package/dsh-super-code/acceptance
+node scripts/acceptance/integration/apply.mjs --bundle acceptance --root /外层/source/unified-acceptance/dsh-super-code/acceptance
 node scripts/acceptance/integration/apply.mjs --bundle skill --root /技能目录/dsh-super-code-test
 ```
 
@@ -22,7 +43,7 @@ node scripts/acceptance/integration/apply.mjs --bundle skill --root /技能目�
 原统一验收补丁应用后，可按下列顺序核对并应用单容器增量。每次省略 `--apply` 可以先核对文件摘要。Linux 离线用例、手机 DSH 宿主和 SSH 工作区服务共用一个断网容器，复用原镜像、预装卷和工作卷。手机与 SSH 用例只在运行期间打开本机测试端口。
 
 ```sh
-node scripts/acceptance/integration/apply.mjs --bundle single-linux --root /外层/source/compatibility_package/dsh-super-code/acceptance --apply
+node scripts/acceptance/integration/apply.mjs --bundle single-linux --root /外层/source/unified-acceptance/dsh-super-code/acceptance --apply
 node scripts/acceptance/integration/apply.mjs --bundle single-linux-skill --root /技能目录/dsh-super-code-test --apply
 ```
 
@@ -38,7 +59,7 @@ Windows 用例的可写目录使用登记的来宾工作盘。系统磁盘上的
 版本范围配置与代码补丁分开处理，避免把本机路径和历史日志复制进仓库：
 
 ```sh
-node scripts/acceptance/integration/support-scope.mjs --root /外层/source/compatibility_package/dsh-super-code/acceptance
+node scripts/acceptance/integration/support-scope.mjs --root /外层/source/unified-acceptance/dsh-super-code/acceptance
 ```
 
 核对待调整文件后加 `--apply`，会从当前矩阵和三系统宿主映射移除三个退役版本，并登记 `retiredVersions`；同时按用户要求登记 NEXT 的 `excludedChannels` 和 `excludedCaseIds`，从当前与历史队列排除 NEXT；保留历史用例、其它配置及已安装程序。先结束正在运行的队列，再调整配置。重新执行不会产生额外改动。

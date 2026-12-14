@@ -1,0 +1,45 @@
+{
+  "description": "统一平台目录、现有容器的只读核对和缺少资源时的保护。仅包含执行器改动。机器配置及镜像由本机单独管理。",
+  "files": [
+    {
+      "path": "windows/vm.py",
+      "before": "e4ca91c6e405ffc404bf89f5b19a6c80761e0f64b619bd596ebeaadcaa1445f9",
+      "after": "07f48dff792c271fc04d8ab56af5f617b59196842f9cdf6ed3be1aeab3c1a11c"
+    },
+    {
+      "path": "runtime-inputs.test.mjs",
+      "before": "3696ef1540a924a0d5ad2c01a1385539f7fd4e94d7b9a4e3c79cb6984da7c852",
+      "after": "773b37e90a3bdecb48f3c8d61d244754289a62817b57e98cca9d5d6a6433f425"
+    },
+    {
+      "path": "desktop-package.mjs",
+      "before": "529490ad1a7c93f21b6b2f10c06ccf822d7805d81e34a1a4fdb95f8a3a765ffe",
+      "after": "e6db40636966d404da4b96646d6ed65fe197f397a3d543d85de7e92e0a1d4a01"
+    },
+    {
+      "path": "android/prune-sdk-downloads.py",
+      "before": "2a78865816b195c29df160fea5b1443e0df6c84ee1049d7e94e0eb57f5000c36",
+      "after": "68e567757ac34cce193fb48da05fb153f63c270b67b34a32ff5e6ff76ba5674c"
+    },
+    {
+      "path": "linux-pool.mjs",
+      "before": "327340d2fc2e1ec39a0c4588ef1785e07b94856c413548bf22b9169aa3d8b686",
+      "after": "7fd68832e05386cf36a1ee3f5e76267c49c54e1b48d6197d8ec5b88cdf533826"
+    },
+    {
+      "path": "pool-export.test.mjs",
+      "before": "29eef34935dd13b7e89f8347bbb2ba04535d60d752ea7c8224a5e907fd2a25d8",
+      "after": "52fce9649bf6216c86065b3c21d20025cc4dd17b1a493b352f182ef2884ec11d"
+    },
+    {
+      "path": "README.md",
+      "before": "de5e234c676575e6c0304a1738c74a6a3560721de6faa5c4c3424711287334c0",
+      "after": "558fc1fdef61e89231ce5e713f207375209a6c3c6036f0f2138670bafb0c45ad"
+    },
+    {
+      "path": "check-platforms.mjs",
+      "before": null,
+      "after": "a442ce49e4486005f379bd7c190e174485fdd43f3ae4b9b2022fa0dc7f85fe5c"
+    }
+  ]
+}

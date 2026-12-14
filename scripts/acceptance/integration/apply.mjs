@@ -16,10 +16,11 @@ const manifests = {
   'reuse-scope': 'Reuse-scope-manifest.json',
   'batch-reuse': 'Batch-reuse-manifest.json',
   'platform-layout': 'Platform-layout-manifest.json',
+  'pool-availability': 'Pool-availability-manifest.json',
   'graphics-cache': 'Graphics-cache-manifest.json',
 };
 if (!values.root || !Object.hasOwn(manifests, values.bundle)) {
-  throw new Error('Specify --root and --bundle acceptance|skill|single-linux|single-linux-skill|batch-session|throughput|reuse-scope|batch-reuse|platform-layout|graphics-cache; --apply is optional');
+  throw new Error('Specify --root and --bundle acceptance|skill|single-linux|single-linux-skill|batch-session|throughput|reuse-scope|batch-reuse|platform-layout|pool-availability|graphics-cache; --apply is optional');
 }
 const directory = fileURLToPath(new URL('.', import.meta.url)), root = resolve(values.root);
 const manifest = JSON.parse(await readFile(join(directory, manifests[values.bundle]), 'utf8'));

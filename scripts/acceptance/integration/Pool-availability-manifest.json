@@ -1,0 +1,25 @@
+{
+  "description": "容器被移除后，按现有环境摘要和卷登记核验可复用的 Linux 资源。先应用 platform-layout。",
+  "files": [
+    {
+      "path": "README.md",
+      "before": "558fc1fdef61e89231ce5e713f207375209a6c3c6036f0f2138670bafb0c45ad",
+      "after": "3c4db1007abb80d865e4998cae343415dc865bf0cecb218e5c27225ffd7f8aa0"
+    },
+    {
+      "path": "linux-pool.mjs",
+      "before": "7fd68832e05386cf36a1ee3f5e76267c49c54e1b48d6197d8ec5b88cdf533826",
+      "after": "c062de16272be7a7f1db108bb3f12b3f178c2e8648fbb1fb625ec6b4a93403b2"
+    },
+    {
+      "path": "pool-export.test.mjs",
+      "before": "52fce9649bf6216c86065b3c21d20025cc4dd17b1a493b352f182ef2884ec11d",
+      "after": "4eea2f57f89caf4a5f5c15d9509f8feaf1f17934e879cbb126bfedd53e5cb8ff"
+    },
+    {
+      "path": "check-platforms.mjs",
+      "before": "a442ce49e4486005f379bd7c190e174485fdd43f3ae4b9b2022fa0dc7f85fe5c",
+      "after": "5d8eb10808c33f256a58f78ead5bd70f245605b2d624630c6aec61ac6ff4f60a"
+    }
+  ]
+}

@@ -1,0 +1,133 @@
+diff --git a/README.md b/README.md
+--- a/README.md
++++ b/README.md
+@@ -30 +30,3 @@
+-在本机更换 Docker 环境后，先用 `node "$checker" --docker-inventory` 查看新登记值，逐项核对引擎、镜像、容器、挂载和版本。确认变更符合预期后再更新 `resources/platforms/linux/Docker.json`。这个选项只显示 Docker 清单，不能代替上面的完整检查。
++容器被移除时，默认检查会继续核对其他平台和 Linux 长期资源。看到 `inputsVerified: true`、`preparationRequired: true` 和退出码 2，表示已能读取登记的输入，实际运行 Linux 用例前还要按下节执行一次 `prepare-linux-hosts`。它会检查并复用原工作卷，缺少时才新建。原容器还在但已停止时，普通检查不会启动它。容器编号只在运行时显示，登记文件保存稳定的环境摘要、镜像和预期挂载。
++
++在本机更换 Docker 环境后，先用 `node "$checker" --docker-inventory` 查看新登记值，逐项核对引擎、镜像、环境摘要、挂载和版本。确认变更符合预期后再更新 `resources/platforms/linux/Docker.json`。这个选项只显示 Docker 清单，不能代替上面的完整检查。
+diff --git a/linux-pool.mjs b/linux-pool.mjs
+--- a/linux-pool.mjs
++++ b/linux-pool.mjs
+@@ -14,0 +15,10 @@
++ // A deleted container can leave a valuable work volume in place. Validate its
++ // ownership separately before reporting it or reusing it during preparation.
++ function inspectWorkVolume() {
++  const names=docker(['volume','ls','--filter','name=^'+volume+'$','--format','{{.Name}}']);
++  if(!names)return false;
++  assert.equal(names,volume,'Unexpected Linux work volume name');
++  const [entry]=JSON.parse(docker(['volume','inspect',volume]));
++  assert(entry.Name===volume&&entry.Labels?.['dsh.acceptance.pool']===digest,'Linux work volume ownership changed');
++  return true;
++ }
+@@ -26,0 +37 @@
++ if(inspectOnly)return {name,container:null,volume,digest,identity,running:false,workVolumePresent:inspectWorkVolume()};
+@@ -27,0 +39 @@
++ const reuseWorkVolume=inspectWorkVolume();
+@@ -29 +41,4 @@
+- docker(['volume','create','--label','dsh.acceptance.pool='+digest,volume]);
++ if(!reuseWorkVolume){
++  docker(['volume','create','--label','dsh.acceptance.pool='+digest,volume]);
++  assert(inspectWorkVolume(),'Linux work volume missing after preparation');
++ }
+diff --git a/pool-export.test.mjs b/pool-export.test.mjs
+--- a/pool-export.test.mjs
++++ b/pool-export.test.mjs
+@@ -114,0 +115,67 @@
++
++function absentContainer(t, ownership) {
++  const project = realpathSync(mkdtempSync(join(tmpdir(), 'missing-runtime-')));
++  t.after(() => rmSync(project, {recursive: true, force: true}));
++  const log = join(project, 'operations'), docker = join(project, 'docker');
++  const resources = {docker, linuxImage:'existing-image', pnpm:project, cache:project};
++  const fixed = {kind:'volume', volume:'canonical', volumeIdentity:{label:'test'}};
++  const digest = createHash('sha256').update(JSON.stringify({
++    schema:1, image:resources.linuxImage, hosts:fixed.volume, hostsIdentity:fixed.volumeIdentity, pnpm:project, project,
++  })).digest('hex');
++  const volume = 'dsh-acceptance-pool-' + digest.slice(0,16) + '-work';
++  const state = join(project, 'work-volume');
++  if (ownership) writeFileSync(state, ownership === 'matching' ? digest : 'other-owner');
++  writeFileSync(docker, '#!' + process.execPath + '\n' + `
++    const fs=require('node:fs'), assert=require('node:assert/strict');
++    const [command, action, ...args]=process.argv.slice(2);
++    const state=${JSON.stringify(state)}, volume=${JSON.stringify(volume)};
++    fs.appendFileSync(${JSON.stringify(log)},(command==='volume'?command+' '+action:command)+'\\n');
++    if(command==='ps')process.exit(0);
++    if(command==='create') {
++      assert.equal(action,'--pull=never');
++      assert(args.includes('type=volume,source='+volume+',target=/acceptance-work'));
++      assert(args.includes('type=volume,source=canonical,target=/dsh-acceptance-hosts,readonly'));
++      console.log('prepared');
++    } else if(command==='volume' && action==='ls') {
++      assert(args.includes('name=^'+volume+'$'));
++      if(fs.existsSync(state)) console.log(volume);
++    } else if(command==='volume' && action==='inspect') {
++      assert.deepEqual(args,[volume]);
++      console.log(JSON.stringify([{Name:volume,Labels:{'dsh.acceptance.pool':fs.readFileSync(state,'utf8')}}]));
++    } else if(command==='volume' && action==='create') {
++      assert.equal(args[2],volume);
++      fs.writeFileSync(state,args[1].split('=')[1],{flag:'wx'});
++    } else process.exit(30);
++  `, {mode:0o700});
++  return {
++    inspect: () => ensureLinuxPool({project, root:project, resources, fixed, inspectOnly:true}),
++    prepare: () => ensureLinuxPool({project, root:project, resources, fixed, prepare:true}),
++    commands: () => readFileSync(log, 'utf8').trim().split('\n'),
++  };
++}
++
++test('inspection reports an absent container and verifies its retained volume without creating anything', t => {
++  const f = absentContainer(t, 'matching');
++  const data = f.inspect();
++  assert.equal(data.container, null);
++  assert.equal(data.running, false);
++  assert.equal(data.workVolumePresent, true);
++  assert.deepEqual(f.commands(), ['ps', 'volume ls', 'volume inspect']);
++  assert.equal(f.prepare().container, 'prepared');
++  assert.deepEqual(f.commands().slice(3), ['ps', 'volume ls', 'volume inspect', 'create']);
++});
++
++test('a foreign volume prevents both inspection and preparation from accepting its contents', t => {
++  const f = absentContainer(t, 'unrelated');
++  assert.throws(f.inspect, /ownership changed/);
++  assert.throws(f.prepare, /ownership changed/);
++  assert.deepEqual(f.commands(), ['ps', 'volume ls', 'volume inspect', 'ps', 'volume ls', 'volume inspect']);
++});
++
++test('only explicit preparation may create a missing work volume and it checks the resulting label', t => {
++  const f = absentContainer(t);
++  assert.equal(f.inspect().workVolumePresent, false);
++  assert.deepEqual(f.commands(), ['ps', 'volume ls']);
++  assert.equal(f.prepare().container, 'prepared');
++  assert.deepEqual(f.commands().slice(2), ['ps', 'volume ls', 'volume create', 'volume ls', 'volume inspect', 'create']);
++});
+diff --git a/check-platforms.mjs b/check-platforms.mjs
+--- a/check-platforms.mjs
++++ b/check-platforms.mjs
+@@ -51 +51 @@
+-  engine: docker(['info', '--format', '{{.ID}}']), images, pool: pool.name, container: pool.container,
++  engine: docker(['info', '--format', '{{.ID}}']), images, pool: pool.name, poolDigest: pool.digest,
+@@ -59 +59,3 @@
+-assert(inventory.engine && inventory.container);
++// Container IDs change after explicit preparation. Register the stable pool
++// digest and mounts, and report actual container availability separately.
++assert(inventory.engine && inventory.poolDigest);
+@@ -64 +66,2 @@
+-assert.deepEqual(inventory, read(join(base, 'linux/Docker.json')), 'Review Docker identity, images and mounts before updating the local inventory');
++const registered = read(join(base, 'linux/Docker.json'));
++assert.deepEqual(inventory, registered, 'Review Docker identity, images and mounts before updating the local inventory');
+@@ -70,0 +74 @@
++  assert(pool.container, 'Linux pool is absent. Run prepare-linux-hosts before Linux acceptance.');
+@@ -145 +149 @@
+-  passed: checked.passed, platforms: base, versions: suite.versions.length,
++  passed: checked.passed && Boolean(pool.container), inputsVerified: checked.passed, platforms: base, versions: suite.versions.length,
+@@ -147 +151,5 @@
+-  linux: {pool: pool.name, running: pool.running, registeredImages: Object.keys(images).length, linuxVersionsChecked},
++  linux: {
++    pool: pool.name, container: pool.container, running: pool.running,
++    workVolumePresent: pool.workVolumePresent ?? true, registeredImages: Object.keys(images).length, linuxVersionsChecked,
++    preparationRequired: !pool.container, ...(!pool.container && {next: 'prepare-linux-hosts'}),
++  },
+@@ -148,0 +157,2 @@
++// Missing runtime is actionable even when every persistent resource is intact.
++if (!pool.container) process.exitCode = 2;

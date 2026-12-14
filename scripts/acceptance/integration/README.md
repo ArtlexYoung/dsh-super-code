@@ -9,10 +9,11 @@
 ```sh
 runner='../source/unified-acceptance/dsh-super-code/acceptance'
 node scripts/acceptance/integration/apply.mjs --bundle platform-layout --root "$runner"
+node scripts/acceptance/integration/apply.mjs --bundle pool-availability --root "$runner"
 node "$runner/check-platforms.mjs"
 ```
 
-核对结果为 `ready` 且已备好下列资源时，给第一条 Node 命令加 `--apply`。已有修改会被保留。补丁不携带本机配置、磁盘或应用。目标机器需将 `resources/platforms` 链接到项目外的统一目录，并核对执行器的 `Resources.json`、平台版本清单和 Windows 控制文件登记。
+先核对第一条 Node 命令的结果。如果显示 `ready`，给这条命令加 `--apply`。等它显示 `already-applied` 后，再用同一方法应用第二条命令的[容器检查补丁](Pool-availability-manifest.json)。已有修改会被保留。补丁不携带本机配置、磁盘或应用。目标机器需将 `resources/platforms` 链接到项目外的统一目录，并核对执行器的 `Resources.json`、平台版本清单和 Windows 控制文件登记。
 
 - `windows/disks` 保存一台虚拟机的两盘和 UEFI 文件。`windows/runtime` 保存启动器、QEMU、Frameworks 和固件。`windows/preparation` 保存准备记录。执行器旁的三项磁盘链接应指向该目录里的对应文件。
 - `android/sdk`、`android/snapshots` 和 `android/AndroidSDK.json` 保存 SDK、现用快照和安装说明。保留执行器原 SDK 逻辑路径及缓存入口，防止路径变化使快照失效。
@@ -20,6 +21,12 @@ node "$runner/check-platforms.mjs"
 - `linux/Linux-host-volume.json` 登记预装卷。`linux/installed-profiles` 指向现有绑定路径。用 `node "$runner/check-platforms.mjs" --docker-inventory` 查看引擎、镜像和挂载，核实后登记为 `linux/Docker.json`。实际镜像和卷留在 Docker。可加 `--verify-linux-hosts` 单独核对运行中容器内的版本。
 
 使用 `node --test "$runner/runtime-inputs.test.mjs" "$runner/pool-export.test.mjs"` 核对缺失输入、容器停止时的行为和安装位置。检查平台只验证输入和现有安装，正式验收仍需指定候选包并运行用例。
+
+### 容器移除后怎样检查
+
+`pool-availability` 改用环境摘要、引擎、镜像、挂载和版本登记 Linux 资源。用 `--docker-inventory` 核对本机清单时，第一次从原格式升级需要把单个容器编号换成 `poolDigest`。确认摘要对应工作卷的 `dsh.acceptance.pool` 标签，保留工作卷和预装卷。以后重建同一环境的容器时无需改清单。
+
+默认检查不会启动或重建容器。当长期输入通过但容器缺失时，输出 `inputsVerified: true`、`preparationRequired: true`，并返回退出码 2。等需要运行 Linux 验收时，在项目的统一验收入口用 `prepare-linux-hosts` 准备一次。准备命令会检查原工作卷的归属，并拒绝复用标签不匹配的同名卷。用 `node --test "$runner/pool-export.test.mjs"` 可以检查这些情况，测试使用临时目录和模拟命令。
 
 ## 验收成功后的图形缓存
 

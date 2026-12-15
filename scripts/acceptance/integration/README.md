@@ -4,6 +4,12 @@
 
 ## 统一验收平台目录
 
+实体目录为 `~/Code/images/dsh-plugin/unified-acceptance/dsh-super-code/`。执行器旁的 `resources/platforms` 直接指向它。镜像、固定安装及 `cache/` 随平台保存，项目里的评测入口直接指向 `~/Code/algorithm_library/datasets/dsh-plugin/`。
+
+在插件仓库运行 `python3 -B scripts/acceptance/check_storage.py`。脚本核对模型、数据集、验收平台及 Linux 模板挂载，全程只读，不启动 Docker。数据集清单的 `paths` 记录历史入口与库内相对路径。评测脚本直接读取 `~/Code/algorithm_library/datasets/dsh-plugin/` 下的文件。镜像库沿用现有平台登记方式。
+
+算法库内不得有符号链接或 Finder 替身。项目里也不为模型和数据集创建旧路径入口。运行 `node --test test/scripts/checks/acceptance-storage.test.mjs` 可验证这些规则。
+
 `platform-layout` 保存 2026-12-15 基于本机执行器的独立改动。它更新 Windows 启动路径、Android SDK 检查、macOS 安装位置和 Linux 容器只读检查。适用于 [清单](Platform-layout-manifest.json) 中对应的基线。请在插件仓库根目录检查。
 
 ```sh
@@ -18,7 +24,7 @@ node "$runner/check-platforms.mjs"
 - `windows/disks` 保存一台虚拟机的两盘和 UEFI 文件。`windows/runtime` 保存启动器、QEMU、Frameworks 和固件。`windows/preparation` 保存准备记录。执行器旁的三项磁盘链接应指向该目录里的对应文件。
 - `android/sdk`、`android/snapshots` 和 `android/AndroidSDK.json` 保存 SDK、现用快照和安装说明。保留执行器原 SDK 逻辑路径及缓存入口，防止路径变化使快照失效。
 - `macos/hosts` 和 `macos/desktop` 以版本号区分安装。未登记平台目录时，准备命令会停止。
-- `linux/Linux-host-volume.json` 登记预装卷。`linux/installed-profiles` 指向现有绑定路径。用 `node "$runner/check-platforms.mjs" --docker-inventory` 查看引擎、镜像和挂载，核实后登记为 `linux/Docker.json`。实际镜像和卷留在 Docker。可加 `--verify-linux-hosts` 单独核对运行中容器内的版本。
+- `linux/Linux-host-volume.json` 登记预装卷。安装模板存放在 `cache/installed-profiles`，按该实际路径绑定到容器。用 `node "$runner/check-platforms.mjs" --docker-inventory` 查看引擎、镜像和挂载，核实后登记为 `linux/Docker.json`。实际镜像和卷留在 Docker。可加 `--verify-linux-hosts` 单独核对运行中容器内的版本。
 
 使用 `node --test "$runner/runtime-inputs.test.mjs" "$runner/pool-export.test.mjs"` 核对缺失输入、容器停止时的行为和安装位置。检查平台只验证输入和现有安装，正式验收仍需指定候选包并运行用例。
 

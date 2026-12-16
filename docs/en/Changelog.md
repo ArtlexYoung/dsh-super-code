@@ -4,7 +4,7 @@
 
 Versions are `major.performance.maintenance`. The second number changes when coding results or efficiency improve; the third covers fixes, UI, and compatibility. See [Compatibility](Compatibility.md) for what each release was tested on.
 
-## 0.5.4 · Unreleased
+## 0.5.4 · 2026-12-16
 
 - **Tasks** now uses the active DSH timeline when it changes during the current turn. It shows parent and child tasks, status, and blockers. When neither a timeline nor a checklist is available, the panel numbers actions in execution order if the full history is available.
 - **Checks** groups recognized test, type check, lint, and build commands. It shows exit status and extracts pass and failure counts from supported Node.js and pytest summaries.

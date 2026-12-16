@@ -950,6 +950,12 @@ body[data-ds-dark-theme] .sc-workbench:is([data-palette=idea],[data-palette=idea
 .sc-wb-git :is(input,textarea){width:100%;min-width:0;border:1px solid var(--wb-input-line);border-radius:var(--wb-radius);padding:7px 9px;background:var(--wb-input);color:var(--wb-text);font:inherit;box-sizing:border-box}
 .sc-wb-git textarea{resize:vertical;min-height:62px;max-height:180px;line-height:1.6}
 .sc-wb-git-author{display:flex;gap:6px}.sc-wb-git-author>input{width:50%;font-size:11px}
+.sc-wb-review-notes{padding:4px 10px;border-bottom:1px solid var(--wb-border);max-height:40%;overflow:auto;font-size:12px}
+.sc-wb-review-editor{display:grid;gap:6px;padding:5px 0;overflow-wrap:anywhere;grid-template-columns:minmax(0,1fr)}
+.sc-wb-review-editor textarea{box-sizing:border-box;display:block;width:100%;margin-top:5px;resize:vertical;background:var(--wb-bg);color:inherit;font:inherit;padding:6px;border:1px solid var(--wb-border);border-radius:4px}
+.sc-wb-review-row{display:flex;align-items:center;gap:8px}
+.sc-wb-review-row span{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.sc-wb-review-editor>[role=alert]{margin:0;color:var(--wb-error,currentColor)}
 .sc-wb-git-diff{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;background:var(--wb-bg)}
 .sc-wb-file-compare{display:flex;flex-direction:column;flex:1;min-width:0;min-height:0;height:100%}
 .sc-wb-compare-picker{display:flex;align-items:center;gap:8px;padding:10px;border-bottom:1px solid var(--wb-line);flex:none}

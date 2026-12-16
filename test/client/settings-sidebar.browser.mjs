@@ -252,18 +252,23 @@ if (location.search === '?memoryActivity') {
   if (memoryContext && typeof memoryContext === 'object') usage.context = memoryContext;
   catalog.byId.outside = { id:'outside', projectionValues:{superCodeMemoryUsage:{ rows:[{seq:20, action:'read', topic:'其他', scope:'project', id:'unknown', summary:'其他项目内容'}] }} };
 }
-if (['?taskProgress', '?taskChecklist', '?delegate'].includes(location.search)) {
+if (['?taskProgress', '?taskChecklist', '?taskTimeline', '?delegate'].includes(location.search)) {
   window.setActionStatus = setActionStatus;
   catalog.byId.demo.running = true;
-  const checklist = location.search === '?taskChecklist';
+  const timeline = location.search === '?taskTimeline';
+  const checklist = location.search === '?taskChecklist' || timeline;
+  if (timeline) catalog.byId.demo.projectionValues.timeline = {activeTreeId:'export',trees:[{
+    id:'export', title:'交付导出功能',tasks:[{id:'parent', title:'修改导出', status:'active', updatedAt:4},
+      {id:'child',title:'验证结果',parent:'parent',status:'blocked',note:'等待数据',updatedAt:5}]}]};
   delete catalog.byId.demo.projectionValues.superCodeTasks;
   catalog.byId.demo.projectionValues.superCodeFeedback = { phase:'running', files:[],
-    request: '先更新安装文档', latestRequest: checklist ? '单独修复导出功能。' + '保留这段完整说明。'.repeat(300) : '检查导出规则',
+    request: '先更新安装文档', latestRequest: checklist && !timeline ? '单独修复导出功能。' + '保留这段完整说明。'.repeat(300) : '检查导出规则',
     todos: checklist ? [{content:'核对导出规则',status:'completed'},{content:'修改导出文件',status:'in_progress'}] : [],
     history: checklist ? [{seq:1,request:'先更新安装文档',todos:[{content:'更新安装示例',status:'completed'}]}] : [],
     progress:{seq:2,message:{seq:3,text:'已核对导出规则，正在修改导出文件。'}},
     activities:[{seq:4,callId:'read',tool:'read',description:'src/export.ts',status:'succeeded'},
       {seq:5,callId:'edit',tool:'edit',description:'src/export.ts',status:actionStatus},
+      ...(timeline ? [{seq:7,callId:'test',tool:'bash',description:'',status:'nonzero',exitCode:1,check:'tests',counts:{passed:8,failed:2}}] : []),
       ...(location.search === '?delegate' && delegateAttempt ? [{seq:6,callId:'delegate',tool:delegateAttempt.tool || 'subagent',description:'检查导出测试',status:delegateAttempt.status}] : [])] };
 }
 
@@ -697,17 +702,32 @@ try {
       await page.goto('http://127.0.0.1:' + server.address().port + '/?taskProgress');
       const panel = page.locator('[data-task-feedback]');
       await panel.getByText('已核对导出规则，正在修改导出文件。', { exact: false }).waitFor();
-      await panel.getByRole('heading', { name: '最近执行' }).waitFor();
+      await panel.getByRole('heading', { name: '本轮操作步骤' }).waitFor();
       const actions = panel.locator('[data-feedback-kind=activity]');
       await actions.nth(1).getByRole('img', { name: '执行成功' }).waitFor();
       await actions.nth(0).getByRole('img', { name: '执行中' }).waitFor();
       assert.equal(await actions.count(), 2);
-      assert.match(await actions.nth(0).textContent(), /编辑文件.*src\/export\.ts/);
+      assert.match(await actions.nth(0).textContent(), /2\. 编辑文件.*src\/export\.ts/);
       assert.equal(await panel.locator('progress').count(), 0);
       assert.equal(await panel.locator('[data-feedback-kind=step]').count(), 0);
       await page.evaluate(() => window.setActionStatus('failed'));
       await actions.nth(0).getByRole('img', { name: '执行失败' }).waitFor();
       assert.equal(await actions.nth(0).locator('[data-activity-state]').getAttribute('data-activity-state'), 'failed');
+    } finally { await page.close(); }
+  });
+  await test('时间线展示父子任务和受阻原因，测试计数独立显示，不重复展示待办', async () => {
+    const page = await browser.newPage({ viewport: { width: 360, height: 900 } });
+    page.setDefaultTimeout(4000);
+    try {
+      await page.goto('http://127.0.0.1:' + server.address().port + '/?taskTimeline');
+      const panel = page.locator('[data-task-feedback]');
+      await panel.getByRole('heading', { name: '任务时间线 · 交付导出功能' }).waitFor();
+      await panel.getByText('修改导出 › 验证结果').waitFor();
+      await panel.getByText('受阻 · 等待数据').waitFor();
+      await panel.getByRole('heading', { name: '检查结果' }).waitFor();
+      await panel.getByText('通过 8，失败或出错 2', { exact: false }).last().waitFor();
+      assert.equal(await panel.locator('[data-feedback-kind=step]').count(), 0);
+      assert.equal(await panel.locator('progress').count(), 0);
     } finally { await page.close(); }
   });
   await test('文件定位失败时保留目标供重试，返回最新后不重复翻页，找不到时提示用户', async () => {
@@ -1070,7 +1090,9 @@ try {
       }
       await capture(page, '协作执行-委派已返回未确认', panel);
       await page.evaluate(() => window.setDelegateAttempt(null));
-      await hint.getByText(/当前会话/).waitFor();
+      // Once the attempt disappears the fixture reports that delegation is disabled.
+      await hint.getByText(/当前工具方案关闭了子 Agent/).waitFor();
+      assert.equal(await hint.getByRole('button', {name:'查看委派记录'}).count(), 0);
       await page.evaluate(() => { window.setDelegateAttempt({status:'running',tool:'subagent_fork'}); window.setAgentCatalog({state:'ready',entries:[{id:'worker',label:'检查导出',activity:'running',mode:'continuable'}]}); });
       await panel.locator('[data-agent-id=worker]').waitFor();
       assert.equal(await panel.locator('.dsh-super-code-single-agent').count(), 0);

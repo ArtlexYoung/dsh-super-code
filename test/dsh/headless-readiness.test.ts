@@ -17,7 +17,7 @@ test('headless peer inspection distinguishes shared, missing, duplicate and unsu
     const path = join(root, 'shared', name)
     await mkdir(path, { recursive: true })
     await writeFile(join(path, 'index.js'), 'export default {}')
-    await writeFile(join(path, 'package.json'), JSON.stringify({ name, version: name.endsWith('/cordis') ? '4.0.2' : '0.2.1-rc.2', exports: { '.': './index.js', './package.json': './package.json' } }))
+    await writeFile(join(path, 'package.json'), JSON.stringify({ name, version: name.endsWith('/cordis') ? '4.0.2' : '0.2.1-rc.5', exports: { '.': './index.js', './package.json': './package.json' } }))
     for (const anchor of [host, plugin]) await symlink(path, join(anchor, 'node_modules', name))
   }
   const inspect = () => inspectHeadlessPeers(join(host, 'package.json'), join(plugin, 'package.json'))
@@ -33,6 +33,20 @@ test('headless peer inspection distinguishes shared, missing, duplicate and unsu
     host=nextHost;plugin=nextPlugin
   }
   assert.ok(inspect().every(row => row.state === 'shared'))
+  const tools = '@deepseek-ai/dsh-tools'
+  const writeVersion = (version: string) => writeFile(join(root, 'shared', tools, 'package.json'),
+    JSON.stringify({ name: tools, version, main: 'index.js' }))
+  for (const version of ['0.2.3-alpha.1', '0.2.3-alpha.4', '0.2.3-rc.1', '0.2.3', '0.3.0-alpha.1',
+    '0.3.0-alpha.2', '0.3.0-rc.1', '0.3.0-rc.2', '0.3.0-rc.3']) {
+    await writeVersion(version)
+    assert.equal(inspect().find(row => row.name === tools)?.state, 'shared', version)
+  }
+  for (const version of ['0.2.1-rc.1', '0.2.1-rc.2', '0.2.1-rc.3', '0.2.1-rc.4', '0.2.4', '0.3.0-alpha.0',
+    '0.3.0-beta.1', '0.3.0-rc.4', '0.3.0']) {
+    await writeVersion(version)
+    assert.equal(inspect().find(row => row.name === tools)?.state, 'version-mismatch', version)
+  }
+  await writeVersion('0.2.1-rc.5')
   const metadataAlias = join(root, 'metadata-alias')
   await mkdir(metadataAlias)
   await symlink(join(root, 'shared/@deepseek-ai/dsh-tools/index.js'), join(metadataAlias, 'index.js'))
@@ -47,7 +61,7 @@ test('headless peer inspection distinguishes shared, missing, duplicate and unsu
   const duplicate = join(root, 'duplicate')
   await mkdir(duplicate)
   await writeFile(join(duplicate, 'index.js'), 'export default {}')
-  await writeFile(join(duplicate, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh-scope', version: '0.2.1-rc.2', main: 'index.js' }))
+  await writeFile(join(duplicate, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh-scope', version: '0.2.1-rc.5', main: 'index.js' }))
   await rm(join(plugin, 'node_modules/@deepseek-ai/dsh-scope'))
   await symlink(duplicate, join(plugin, 'node_modules/@deepseek-ai/dsh-scope'))
   await fresh('identity')

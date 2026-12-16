@@ -140,10 +140,18 @@ try {
         await tab(popup, 'window.ts').waitFor();
         await page.waitForFunction(() => [...document.querySelectorAll('.sc-wb-editor-group:not([hidden])')].every(group => group.querySelector('[data-file-tab="window.ts"]')));
         const content = popup.locator('.sc-wb-editor .cm-content').first();
+        const original = await page.evaluate(() => window.test.controller.documents.get('window.ts').text);
         await content.click(); await popup.keyboard.press('ControlOrMeta+Home'); await popup.keyboard.type('// window ');
-        await page.waitForFunction(() => window.test.controller.documents.get('window.ts').text.includes('// window'));
+        // Wait for the trailing space too. The popup may still be sending the last keystroke.
+        await page.waitForFunction(text => window.test.controller.documents.get('window.ts').text === text, '// window ' + original);
         await capture(popup, 'move-window');
-        await page.evaluate(async () => { const c = window.test.controller; await c.undo(); await c.undo(); });
+        await page.evaluate(() => window.test.controller.undo());
+        await popup.waitForFunction(() => {
+          const editor = document.querySelector('.sc-wb-editor .cm-content');
+          return editor && !editor.textContent.includes('// window');
+        });
+        assert.equal(await page.evaluate(() => window.test.controller.documents.get('window.ts').text), original);
+        await page.evaluate(() => window.test.controller.undo());
         await tab(popup, 'b.ts').waitFor();
       } finally { await popup.close(); }
     });

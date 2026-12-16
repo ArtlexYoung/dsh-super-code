@@ -1137,7 +1137,7 @@ test('task sidebar shows recorded progress and individual actions without a todo
   append('tool/call', { callId: 'check', name: 'bash', arguments: { command: 'npm test' } })
   append('turn/end', { reason: { kind: 'interrupted' } })
   const interrupted = items()
-  assert.equal(summarize(interrupted), 'bash:interrupted,edit:failed,read:succeeded,run_code:interrupted')
+  assert.equal(summarize(interrupted), 'bash:interrupted,edit:failed,run_code:interrupted,read:succeeded')
   assert.equal(interrupted.find(row => row.activity?.tool === 'bash').activity.description, '')
   const activeEdit = active.find(row => row.activity?.tool === 'edit')
   const interruptedEdit = interrupted.find(row => row.activity?.tool === 'edit')
@@ -1436,4 +1436,25 @@ test('连续读取从两次增加到三次才折叠，展开后新到的记录�
   const next = feedbackWithActions(reads)(new Map([[group.key, group.version]]))
   assert.equal(next.find(row => row.key === group.key)?.content, 'src/3')
   assert.equal(next.filter(row => row.activity && row.focusable).map(row => row.activity.seq).join(','), '3,2,1,0')
+})
+
+test('only a valid current root timeline replaces its duplicate todo list', () => {
+  const parent = { id: 'first', title: 'Export', status: 'active', updatedAt: 10 }
+  const child = { id: 'verify', parent: 'first', title: 'Verify', status: 'blocked', note: 'Inputs', updatedAt: 11 }
+  function rows(tasks: object[], activeTreeId = 'a') {
+    const view = plugin.buildAgentView({ current: 'root', byId: { root: { id: 'root', projectionValues: {
+      superCodeFeedback: { progress: { startedAt: 10 }, todos: [{ content: 'Export', status: 'in_progress' }] },
+      timeline: { activeTreeId, trees: [{ id: 'a', title: 'Release', tasks }] },
+    } } } })
+    return plugin.feedbackListItems(plugin.taskFeedbackRows(view), view.root, false)
+  }
+  const active = rows([parent, child, { ...child, id: 'old', status: 'retired' }])
+  assert.ok(Number.isFinite(plugin.feedbackListLayout(active).height))
+  assert.deepEqual(Array.from(active.filter(item => item.kind === 'timeline'), item => item.timeline.title), ['Export', 'Verify'])
+  assert.equal(active.find(item => item.timeline?.id === 'verify').timeline.parent, 'Export')
+  assert.equal(active.some(item => item.kind === 'step'), false)
+  for (const fallback of [rows([parent], 'removed'), rows([]), rows([parent, parent]), rows([{ ...parent, updatedAt: 9 }])]) {
+    assert.equal(fallback.some(item => item.kind === 'timeline'), false)
+    assert.equal(fallback.find(item => item.kind === 'step').todo.content, 'Export')
+  }
 })

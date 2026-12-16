@@ -2,7 +2,9 @@
 
 [中文](../Compatibility.md) · English
 
-The original cross-platform acceptance scope is in [the 2026-12-03 matrix](#current-support-and-acceptance-scope-2026-12-03). The added DSH `0.3.0-rc.1` support is described below. Each dated record applies only to its tested scope and does not restore retired versions.
+## Development branch (2026-12-16)
+
+The [installation list](../../README.en.md#3-install) covers 17 versions. Only `0.2.1-rc.5` remains in the 0.2.1 series. The Web matrix now includes `0.3.0-alpha.1` and `0.3.0-rc.1` through `0.3.0-rc.3` on macOS, Linux, and Windows. Their CLI requires Node.js `^24.22.3 || >=26.13.1`. The 18 optional DSH peer ranges allow later alpha builds, which need individual verification when released. The records below cover only their dated builds and platforms.
 
 ## DSH 0.3.0-rc.1 (2026-12-13)
 

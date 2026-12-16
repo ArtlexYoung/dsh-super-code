@@ -70,6 +70,7 @@ export function Comparison({ comparison, workbench, Button, t, palette }) {
   }
   if (comparison.conflict) return <Conflict workbench={workbench} path={comparison.path} Button={Button} t={t} palette={palette} close={() => workbench.panel(null)} />;
   return comparison.diff ? <>{error && <p role="alert" className="sc-wb-error">{error}</p>}<GitDiff diff={comparison.diff} labels={[t('gitHead'), t('gitDisk')]} palette={palette} t={t} Button={Button}
+    review={{ workbench, side: 'total', version: comparison.version, current: snapshot.state?.version }}
     restore={comparison.version ? restore : undefined} restoring={busy || !snapshot.state?.writable || comparison.version !== snapshot.state?.version}
     open={workbench.view() && comparison.exists ? () => { workbench.panel(null); void workbench.visit({ file: comparison.path }).catch(workbench.fail); } : undefined} /></>
     : <div className="sc-wb-git-empty">{comparison.error ? <><span role="alert">{comparison.error}</span>

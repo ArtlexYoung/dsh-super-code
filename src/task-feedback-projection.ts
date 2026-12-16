@@ -4,13 +4,16 @@ import { z } from 'zod'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
 import { recordedToolResult } from './dsh/adapters/host-messages.js'
-import { isShellTool, toolOutcome, type ToolCompletion, type ToolOutcome } from './task-feedback-outcome.js'
+import { checkKind, testCounts, isShellTool, toolOutcome, type ToolCompletion, type ToolOutcome } from './task-feedback-outcome.js'
 
 const LIMIT = { activities: 80, files: 160, pending: 64, todos: 200, history: 20 }
 const phaseSchema = z.enum(['idle', 'running', 'waiting', 'error', 'interrupted'])
 const fileSchema = z.object({ path: z.string(), operation: z.enum(['write', 'edit', 'create', 'patch']),
   seq: z.number(), tool: z.string(), callId: z.string() }).strict()
-const activitySchema = z.object({ turn: z.number().optional(), step: z.number().optional(), callId: z.string(), tool: z.string(), description: z.string(), described: z.literal(true).optional(), seq: z.number(),
+const activitySchema = z.object({
+  check: z.enum(['tests', 'types', 'lint', 'build']).optional(),
+  counts: z.object({ passed: z.int().nonnegative(), failed: z.int().nonnegative() }).strict().optional(),
+  turn: z.number().optional(), step: z.number().optional(), callId: z.string(), tool: z.string(), description: z.string(), described: z.literal(true).optional(), seq: z.number(),
   status: z.enum(['running', 'succeeded', 'failed', 'interrupted', 'nonzero', 'returned']), exitCode: z.int().optional(), parent: z.string() }).strict()
   .refine(row => row.status === 'nonzero' ? row.exitCode !== undefined && row.exitCode !== 0
     : row.exitCode === undefined || row.status === 'succeeded' && row.exitCode === 0)
@@ -34,7 +37,9 @@ const stateSchema = viewSchema.extend({ inherited: z.number(), cursor: z.number(
   finalReply: z.string().optional(), requestSeq: z.number(), lastTodos: z.array(todoSchema).max(LIMIT.todos), lastOmittedTodos: z.number(),
 }).strict()
 interface FileFact { path: string; operation: 'write' | 'edit' | 'create' | 'patch'; seq: number; tool: string; callId: string }
-interface Activity { turn?: number; step?: number; callId: string; tool: string; description: string; described?: true; seq: number;
+interface Activity {
+  check?: ReturnType<typeof checkKind>; counts?: ReturnType<typeof testCounts>
+  turn?: number; step?: number; callId: string; tool: string; description: string; described?: true; seq: number;
   status: 'running' | ToolOutcome['status']; exitCode?: number; parent: string }
 interface TaskProgress { turn: number; seq: number; startedAt: number; updatedAt: number; message: { seq: number; text: string } | null }
 export interface TaskFeedbackView {
@@ -111,10 +116,13 @@ function fileCandidates(name: string, args: Record<string, any>, cwd: string): T
   }
   return []
 }
-function activityLabel(name: string, args: Record<string, unknown>): Pick<Activity, 'description' | 'described'> {
+function activityLabel(name: string, args: Record<string, unknown>): Pick<Activity, 'description' | 'described' | 'check'> {
   const description = text(args.description, 240)
-  if (isShellTool(name))
-    return description && description !== text(args.command, 240) ? { description, described: true } : { description: '' }
+  if (isShellTool(name)) {
+    const check = checkKind(args.command)
+    const visible = description && description !== text(args.command, 240)
+    return { description: visible ? description : '', ...(visible ? { described: true } : {}), ...(check ? { check } : {}) }
+  }
   return { description: description || text(args.file_path ?? args.path, 240) || text(args.query, 240) || text(args.action, 240) }
 }
 function begin(state: TaskFeedbackState, data: Record<string, any>, seq: number, nested: boolean): TaskFeedbackState {
@@ -186,7 +194,12 @@ function finish(state: TaskFeedbackState, seq: number, result: ToolCompletion, p
   const outcome = toolOutcome(started.tool, result)
   // Model IDs can repeat in later steps, and PTC IDs repeat with their parent.
   // The start event identifies this instance without changing public call IDs.
-  const activities = state.activities.map(row => row.seq === started.seq ? { ...row, ...outcome } : row)
+  const activities = state.activities.map(row => {
+    if (row.seq !== started.seq) return row
+    const counts = row.check === 'tests' && (outcome.status === 'succeeded' || outcome.status === 'nonzero')
+      ? testCounts(result.output) : undefined
+    return { ...row, ...outcome, ...(counts ? { counts } : {}) }
+  })
   const files = [...state.files]
   // Completion evidence outlives the bounded display window of recent activity.
   if (outcome.status === 'succeeded' && call) for (const file of completedFiles(call, meta, state.cwd)) {
@@ -313,8 +326,8 @@ export function foldTaskFeedback(state: TaskFeedbackState, event: SessionEvent):
 export const taskFeedbackProjection: ProjectionDefinition<'superCodeFeedback', TaskFeedbackState> & {
   wire: NonNullable<ProjectionDefinition<'superCodeFeedback', TaskFeedbackState>['wire']>
 } = {
-  // Rebuild call identities and per-turn omissions from the original events.
-  key: 'superCodeFeedback', stateVersion: 14, stateSchema,
+  // Rebuild check labels and test summaries from the original events.
+  key: 'superCodeFeedback', stateVersion: 15, stateSchema,
   init: (header, inherited) => ({ progress: null, request: '', latestRequest: '', goal: { kind: 'none' }, phase: 'idle', todos: [], activities: [], files: [],
     omittedActivities: 0, omittedFiles: 0, omittedTodos: 0, pending: [], approvals: [], history: [], omittedRequests: 0,
     requestSeq: -1, lastTodos: [], lastOmittedTodos: 0, inherited, cursor: -1, cwd: header.cwd ?? '' }),

@@ -133,15 +133,20 @@ Enable the corresponding workflow under **Settings → Super Code → Preset Ski
 
 Versions follow `major.performance.maintenance`. The second number changes for coding-result or efficiency improvements; the third covers fixes, UI, and compatibility. Releases go through regression testing, so intervals may be longer.
 
+## On the development branch
+
+- In **Super Code → Tasks**, an active DSH Timeline plan updated this turn shows parent tasks and blockers. Otherwise the panel shows todos or numbered actions from the current turn. Recognized checks show their exit status. Node and pytest summaries can also show pass and failure counts.
+- In **Code Workbench → Git**, select a change and add a comment. Collect comments across files and add them to the conversation draft together. Review and send the draft yourself. Comments stay in the open workbench. If the repository changes, review the diff again before adding comments.
+
 # 3 Install
 
-Cross-platform unified acceptance covers 17 DeepSeek Harness versions. DSH `0.3.0-rc.1` has also been verified on macOS ARM64 Web.
+The development branch targets 17 DeepSeek Harness versions. For the 0.2.1 series, only rc.5 is supported.
 
 - `0.1.5-rc.3`, `0.1.7-rc.2`, and `0.2.0-rc.2`
-- `0.2.1-rc.1` through `0.2.1-rc.5`
+- `0.2.1-rc.5`
 - `0.2.2-rc.1` through `0.2.2-rc.5`
 - `0.2.3-alpha.1` through `0.2.3-alpha.4`
-- `0.3.0-rc.1` (macOS ARM64 Web acceptance only so far)
+- `0.3.0-alpha.1` and `0.3.0-rc.1` through `0.3.0-rc.3`
 
 [Compatibility record](docs/en/Compatibility.md)
 
@@ -153,7 +158,7 @@ Open **Plugins → Add plugin** in the left sidebar, enter `dsh-super-code`, the
 
 ## 3.2 Web / CLI
 
-Harness `0.2.2-rc.1` through `0.2.3-alpha.1` requires Node.js `24.9.0` or later. For `0.2.3-alpha.2` through `0.2.3-alpha.4` and `0.3.0-rc.1`, use `24.22.3` or later in the 24.x series, or `26.13.1` or later. The plugin itself supports Node.js `22.0.0`.
+Harness `0.2.2-rc.1` through `0.2.3-alpha.1` requires Node.js `24.9.0` or later. For `0.2.3-alpha.2` through `0.2.3-alpha.4` and the 0.3.0 versions listed above, use `24.22.3` or later in the 24.x series, or `26.13.1` or later. The plugin itself supports Node.js `22.0.0`.
 
 ```bash
 npm install -g @deepseek-ai/dsh            # skip if dsh is already installed

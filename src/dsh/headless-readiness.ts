@@ -28,6 +28,15 @@ export interface HeadlessPeerStatus {
   pluginVersion?: string
 }
 
+// Harness ships its modules together. Recognize the two release lines in the
+// peer declaration alongside the pinned RCs, including the legacy registry.
+const harnessVersions = manifest.peerDependencies['@deepseek-ai/dsh-tools']!.split(' || ')
+function supportsHarness(version: string): boolean {
+  if (harnessVersions.includes(version)) return true
+  if (/^0\.3\.0-alpha\.[1-9]\d*$/.test(version)) return harnessVersions.includes('>=0.3.0-alpha.1 <0.3.0-beta')
+  return /^0\.2\.3(?:-(?:alpha|beta|rc)\.[1-9]\d*)?$/.test(version) && harnessVersions.includes('>=0.2.3-alpha.1 <0.2.4-0')
+}
+
 /** Only inspect modules used by the preset; never install or link packages here. */
 export function inspectHeadlessPeers(hostAnchor: string, pluginAnchor: string | URL = new URL('../../package.json', import.meta.url)): HeadlessPeerStatus[] {
   const host = createRequire(hostAnchor), plugin = createRequire(pluginAnchor)
@@ -45,9 +54,7 @@ export function inspectHeadlessPeers(hostAnchor: string, pluginAnchor: string | 
       const versions = { hostVersion: hostManifest.version, pluginVersion: pluginManifest.version }
       if (hostEntry !== pluginEntry) return { name, state: 'identity-mismatch', ...versions }
       if (hostManifest.version !== pluginManifest.version) return { name, state: 'version-mismatch', ...versions }
-      // Harness peers are published as one cohort; package.json pins exact supported releases.
-      const supported = manifest.peerDependencies['@deepseek-ai/dsh-tools']!.split(' || ')
-      if (name.startsWith('@deepseek-ai/dsh-') && !supported.includes(hostManifest.version)) return { name, state: 'version-mismatch', ...versions }
+      if (name.startsWith('@deepseek-ai/dsh-') && !supportsHarness(hostManifest.version)) return { name, state: 'version-mismatch', ...versions }
       return { name, state: 'shared', ...versions }
     } catch (error) {
       if (error && typeof error === 'object' && 'code' in error && ['MODULE_NOT_FOUND', 'ENOENT', 'ERR_PACKAGE_PATH_NOT_EXPORTED'].includes(String(error.code))) return { name, state: 'missing' }

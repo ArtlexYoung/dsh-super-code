@@ -2,6 +2,7 @@ import { feedbackStatus } from './status.js'
 import { agentSessionState, buildAgentView, visibleAgentRows } from './agents.js'
 import React, { useRef, useState, useMemo, useLayoutEffect, useSyncExternalStore } from '../ui/react.js'
 import { replyPreview, sessionProgress } from '../ui/session-progress.js'
+import { activeTimeline } from './timeline.js'
 import { sharedTasks } from './team.js'
 import { actionLabel, localeCode, text } from '../ui/locale.js'
 import { ActionButton, Glyph, IconRefreshOutline16 } from '../ui/controls.js'
@@ -12,7 +13,11 @@ function taskFeedbackRows(view) {
   const { rows, more } = visibleAgentRows(view, () => true, view.nodes.size)
   const tasks = rows.map(row => {
     const node = view.nodes.get(row.id)
-    return { ...row, node, owner: node.title || node.displayTitle || '', ...sessionProgress(node.projectionValues || {}) }
+    const progress = sessionProgress(node.projectionValues || {})
+    const timeline = row.id === view.root ? activeTimeline(node.projectionValues) : undefined
+    // A single plan is visible at a time. Do not combine the host's weighted steps with Todo counts.
+    return { ...row, node, owner: node.title || node.displayTitle || '', ...progress, timeline,
+      ...(timeline ? { todos: [], total: 0, done: 0 } : {}) }
   })
   const files = new Map(), prefixes = new Map()
   // File identity remains independent of the virtual viewport.
@@ -84,6 +89,7 @@ function groupedActions(activities) {
   const groups = []
   for (let start = 0; start < actions.length; start++) {
     const latest = actions[start], { tool, status } = latest.activity
+    if (latest.activity.check) continue
     let end = start + 1
     if (status === 'succeeded' && ['read', 'read_image', 'glob', 'grep'].includes(tool)) {
       while (actions[end]?.activity.tool === tool && actions[end].activity.status === status) end++
@@ -119,17 +125,28 @@ function moreActionsLabel(earlier) {
 
 function actionRows(row, add, disclosure) {
   const longList = row.todos.length > 5
+  const steps = !row.timeline && !row.total
+  const checks = row.activities.map((activity, index) => ({ activity, index })).filter(item => item.activity.check).reverse()
   const { active, settled, earlier } = actionPreview(row.activities)
   const show = ({ activity, index }) => add('activity', [row.id, 'activity', activity.seq ?? 'index-' + index], {
-    activity, focusable: Number.isSafeInteger(activity.seq) && !row.node.unavailable,
+    activity, ordinal: steps && !row.facts?.omittedActivities ? index + 1 : undefined,
+    focusable: Number.isSafeInteger(activity.seq) && !row.node.unavailable,
   }, row)
+  if (checks.length) {
+    add('activity-heading', [row.id, 'checks'], { label: 'feedback.checks' }, row)
+    const results = [...checks.filter(item => item.activity.status === 'running'), ...checks.filter(item => item.activity.status !== 'running')]
+    results.slice(0, 3).forEach(show)
+    if (results.length > 3 && disclosure('checks-more', 'feedback.moreChecks', row.progress?.seq ?? row.requirement,
+      results.length - 3, { actions: results.slice(3) })) results.slice(3).forEach(show)
+  }
   if (longList && active.length) {
     add('activity-heading', [row.id, 'running-heading'], { label: 'feedback.runningActions' }, row)
     active.forEach(show)
   }
   if (longList) checklistRows(row, add, disclosure)
   const recent = longList ? settled : [...active, ...settled]
-  if (recent.length || earlier.length) add('activity-heading', [row.id, 'activity-heading'], { label: 'feedback.recentActions' }, row)
+  if (recent.length || earlier.length) add('activity-heading', [row.id, 'activity-heading'],
+    { label: steps ? 'feedback.workSteps' : 'feedback.recentActions' }, row)
   const version = row.progress?.seq ?? row.requirement
   for (const item of recent) {
     if (!item.members) { show(item); continue }
@@ -166,7 +183,7 @@ function replyRows(row, add, expanded) {
 function feedbackListItems(model, root, partial, expanded = new Map()) {
   const items = []
   const add = (kind, key, data = {}, row) => items.push({ kind, key: JSON.stringify(key), row, ...data,
-    signature: JSON.stringify([kind, data.content, data.todo, data.shared, data.historical, data.tools, data.activity, data.label, data.count, data.expanded, data.tool, data.heading,
+    signature: JSON.stringify([kind, data.content, data.ordinal, data.timeline, data.todo, data.shared, data.historical, data.tools, data.activity, data.label, data.count, data.expanded, data.tool, data.heading,
       data.file && [data.file.name, data.file.directory, [...data.file.operations]], kind === 'task' &&
       [row.title, row.owner, row.done, row.total, row.complete, row.taskStatus, row.facts?.phase, row.node.running]]) })
   for (const row of model.tasks) {
@@ -182,8 +199,16 @@ function feedbackListItems(model, root, partial, expanded = new Map()) {
     const progress = row.phase !== 'idle' && row.progress?.message?.text
     if (progress) add('progress', [row.id, 'progress'], { content: progress }, row)
     if (row.result) replyRows(row, add, expanded)
+    if (row.timeline) {
+      const { id, title, tasks } = row.timeline
+      add('activity-heading', [row.id, 'timeline', id], { label: 'feedback.timeline', content: title }, row)
+      const priority = tasks.filter(task => task.status === 'active' || task.status === 'blocked')
+      const preview = tasks.length <= 5 ? tasks : [...priority, ...tasks.filter(task => task.status !== 'active' && task.status !== 'blocked')].slice(0, 4)
+      const all = tasks.length > preview.length && disclosure('timeline-more', 'feedback.moreSteps', id, tasks.length - preview.length)
+      for (const task of all ? tasks : preview) add('timeline', [row.id, 'timeline', id, task.id], { timeline: task }, row)
+    }
     const board = row.id === root ? model.shared : undefined
-    const next = !row.total && !board?.tasks.length && row.next && ![row.title, row.goal, row.requirement, progress, row.result].includes(row.next)
+    const next = !row.timeline && !row.total && !board?.tasks.length && row.next && ![row.title, row.goal, row.requirement, progress, row.result].includes(row.next)
     if (next) add('text', [row.id, 'next'], { label: 'feedback.next', content: replyPreview(row.next) }, row)
     const prioritize = row.todos.length > 5 || board?.tasks.length
     if (prioritize) actionRows(row, add, disclosure)
@@ -198,7 +223,7 @@ function feedbackListItems(model, root, partial, expanded = new Map()) {
     if (!prioritize) actionRows(row, add, disclosure)
     const tools = feedbackToolSummary(row.activities)
     if (tools.length) add('tools', [row.id, 'tools'], { tools }, row)
-    if (!row.total && !tools.length && !next && !progress && !row.result && !board?.tasks.length && !board?.unavailable) add('note', [row.id, 'empty'], { label: facts ? 'feedback.noSteps' : 'feedback.loading' }, row)
+    if (!row.timeline && !row.total && !tools.length && !next && !progress && !row.result && !board?.tasks.length && !board?.unavailable) add('note', [row.id, 'empty'], { label: facts ? 'feedback.noSteps' : 'feedback.loading' }, row)
     if (facts?.omittedActivities) add('note', [row.id, 'recent'], { label: 'feedback.recentOnly' }, row)
     if (row.goal && row.goal !== row.title && row.goal !== row.requirement) add('text', [row.id, 'goal'], { content: row.goal }, row)
     if (row.requirement && disclosure('latest', 'feedback.latest', row.progress?.seq ?? row.requirement)) {
@@ -225,7 +250,7 @@ function feedbackListItems(model, root, partial, expanded = new Map()) {
 /** Prefix heights allow binary-search windows without mounting offscreen rows. */
 function feedbackListLayout(items, heights = new Map()) {
   const estimates = { task: 70, disclosure: 28, text: 48, request: 70, result: 56, step: 28, progress: 56, 'activity-heading': 24, activity: 28,
-    'shared-heading': 24, shared: 46, tools: 32, open: 34, files: 40, file: 30, note: 26 }
+    'shared-heading': 24, timeline: 46, shared: 46, tools: 32, open: 34, files: 40, file: 30, note: 26 }
   const offsets = [0], byKey = new Map()
   items.forEach((item, index) => {
     const measured = heights.get(item.key)
@@ -300,7 +325,17 @@ function FeedbackRowContent({ item, root, openDetail, toggle, t }) {
       React.createElement(FeedbackMark, { tone: { completed: 'success', pending: 'pending', in_progress: 'active' }[task.status], label }),
       React.createElement('span', null, task.subject || task.id, React.createElement('small', null, owner, ' · ', label)))
   }
-  if (item.kind === 'activity-heading') return React.createElement('h4', { className: 'dsh-super-code-feedback-activity-heading' }, text(t, item.label))
+  if (item.kind === 'timeline') {
+    const { title, status, parent, note } = item.timeline
+    const label = text(t, 'feedback.timeline.' + status)
+    const tone = { active: 'active', blocked: 'warning', done: 'success', pending: 'pending', paused: 'pending' }[status]
+    return React.createElement('div', { className: 'dsh-super-code-feedback-step dsh-super-code-shared' },
+      React.createElement(FeedbackMark, { tone, label }),
+      React.createElement('span', null, parent ? parent + ' › ' + title : title,
+        React.createElement('small', null, label, note && ' · ' + note)))
+  }
+  if (item.kind === 'activity-heading') return React.createElement('h4', { className: 'dsh-super-code-feedback-activity-heading' },
+    text(t, item.label), item.content && ' · ' + item.content)
   if (item.kind === 'activity') return React.createElement(FeedbackRecordButton, { item, openDetail, t })
   if (item.kind === 'tools') return React.createElement(FeedbackTools, { tools: item.tools, t })
   if (item.kind === 'open' || item.kind === 'file') return React.createElement(FeedbackRecordButton, { item, openDetail, t })
@@ -328,15 +363,17 @@ function FeedbackRecordButton({ item, openDetail, t }) {
     }
   }
   if (item.activity) {
-    const { status, tool, description, exitCode } = item.activity
+    const { status, tool, description, exitCode, check, counts } = item.activity
     const tone = { running: 'active', succeeded: 'success', failed: 'error', interrupted: 'pending', nonzero: 'warning', returned: 'returned' }[status]
-    const outcome = text(t, 'feedback.activity.' + status, { code: exitCode })
+    const outcome = check && status === 'succeeded' ? text(t, 'feedback.exitZero')
+      : text(t, 'feedback.activity.' + status, { code: exitCode })
     const shell = description && (tool === 'bash' ? 'Bash' : tool === 'pwsh' ? 'PowerShell' : '')
     return React.createElement(item.focusable ? ActionButton : 'div', {
       className: 'dsh-super-code-feedback-step dsh-super-code-feedback-activity', 'data-activity-state': status,
       ...(item.focusable ? { type: 'button', onClick: open, title: label } : {}),
     }, React.createElement(FeedbackMark, { tone, label: outcome }),
-    React.createElement('span', { title: tool }, shell || actionLabel(t, tool), description && ' · ' + description),
+    React.createElement('span', { title: tool }, item.ordinal && item.ordinal + '. ', check ? text(t, 'feedback.check.' + check) : shell || actionLabel(t, tool),
+      description && ' · ' + description, counts && ' · ' + text(t, 'feedback.testCounts', counts)),
     React.createElement('small', { 'aria-hidden': !failed }, failed ? label : outcome))
   }
   return React.createElement(React.Fragment, null,

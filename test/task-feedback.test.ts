@@ -491,3 +491,27 @@ test('registering, reading and replaying feedback leaves model inputs, tools and
   assert.deepEqual(session.deriveMessages(), messages)
   assert.equal(session.seq, resultEvent.seq + 1)
 })
+
+test('check summaries report observed exit and counts for direct and nested calls without saving the command or output', () => {
+  let state = fold(initial(), call(1, 'a', 'bash', { command: 'npm test -- private-argument' }))
+  assert.equal(state.activities[0]?.check, 'tests')
+  assert.equal(state.activities[0]?.status, 'running')
+  state = fold(state, event(2, 'tool/result', { turn: 1, step: 1, message: { role: 'tool', toolCallId: 'a',
+    isError: false, content: [{ type: 'text', text: 'private-output\n# pass 8\n# fail 1\n[exit code: 1]' }] } }))
+  state = fold(state, event(3, 'tool/ptc-dispatch', { parentCallId: 'outer', subCallId: 'inner', name: 'pwsh',
+    arguments: { command: 'python -m pytest private-argument' }, isError: false, meta: { exitCode: 0 },
+    content: [{ type: 'text', text: 'private-output\n=== 11 passed, 2 skipped in 0.95s ===' }] }))
+  const view = projection.wire.view(state)
+  assert.deepEqual(view.activities.map(({ status, counts }) => [status, counts]), [
+    ['nonzero', { passed: 8, failed: 1 }], ['succeeded', { passed: 11, failed: 0 }],
+  ])
+  assert.doesNotMatch(JSON.stringify(state), /private-argument|private-output/)
+  assert.ok(projection.stateSchema.safeParse(state).success)
+  for (const [index, meta] of [{}, { timedOut: true }].entries()) {
+    state = fold(state, event(4 + index, 'tool/ptc-dispatch', { parentCallId: 'outer', subCallId: 'other' + index,
+      name: 'bash', arguments: { command: 'pytest' }, isError: false, meta,
+      content: [{ type: 'text', text: '20 passed in 0.95s' }] }))
+    assert.equal(state.activities.at(-1)?.counts, undefined)
+    assert.equal(state.activities.at(-1)?.status, index ? 'interrupted' : 'returned')
+  }
+})

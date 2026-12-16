@@ -44,8 +44,11 @@ test('local tgz installs offline with empty cache and default peer resolution', 
   assert.deepEqual(pkg.peerDependencies, lockfile.packages[''].peerDependencies)
   for (const [name, range] of Object.entries<string>(pkg.peerDependencies)) {
     if (!name.startsWith('@deepseek-ai/dsh-')) continue
-    assert.ok(range.split(' || ').includes('>=0.2.3-alpha.1 <0.2.4-0'), `${name} must allow the 0.2.3 release series`)
-    assert.ok(range.split(' || ').includes('0.3.0-rc.1'), `${name} must allow the verified 0.3.0-rc.1 host`)
+    const versions = range.split(' || ')
+    assert.deepEqual(versions.filter(version => version.includes('0.2.1-')), ['0.2.1-rc.5'], name)
+    for (const supported of ['>=0.2.3-alpha.1 <0.2.4-0', '>=0.3.0-alpha.1 <0.3.0-beta', '0.3.0-rc.1', '0.3.0-rc.2', '0.3.0-rc.3']) {
+      assert.ok(versions.includes(supported), `${name} must allow ${supported}`)
+    }
   }
   assert.ok(pkg.peerDependencies['@deepseek-ai/cordis'].split(' || ').includes('~4.2.0-alpha.1'))
   assert.ok(pkg.peerDependencies['@deepseek-ai/schemastery'].split(' || ').includes('~3.20.0-alpha.1'))

@@ -47,12 +47,14 @@ const query=new URLSearchParams(location.search),language=query.get('language'),
 const sheet=document.createElement('style');sheet.textContent=stylesheet;document.head.append(sheet);
 if(query.has('dark'))document.body.setAttribute('data-ds-dark-theme','');
 async function call(method,input,signal){const response=await fetch('/rpc',{method:'POST',signal,body:JSON.stringify({backend:query.get('backend'),method,input})}),value=await response.json();if(value.error)throw new Error(value.error);return value.result}
-const api={git:(input,signal)=>call('git',input,signal),list:(path,signal)=>call('list',path,signal),read:(path,signal)=>call('read',path,signal),project:signal=>call('project',null,signal),save:(input,signal)=>call('save',input,signal),fileOperation:async()=>({path:'/demo'}),models:async()=>[]};
+const api={browser:{},git:(input,signal)=>call('git',input,signal),list:(path,signal)=>call('list',path,signal),read:(path,signal)=>call('read',path,signal),project:signal=>call('project',null,signal),save:(input,signal)=>call('save',input,signal),fileOperation:async()=>({path:'/demo'}),models:async()=>[]};
 const controller=createWorkbench(api,t),root=createRoot(document.getElementById('root'));
+window.draft='原有草稿';
+const useInput=select=>select({phase:'plain',draft:window.draft}),inputActions={setDraft:value=>{window.draft=value}};
 function Button({children,...props}){return <button type='button' {...props}>{children}</button>}
 function Select({label,value,choices,onChange}){return <select aria-label={label} value={value} onChange={event=>onChange(event.target.value)}>{choices.map(([v,label])=><option key={v} value={v}>{label}</option>)}</select>}
 function Conversation(){return <p>演示对话</p>}
-root.render(<Workbench workbench={controller} Button={Button} Select={Select} Conversation={Conversation} sessionId='demo' fileContext={()=>({cwd:'/demo'})} t={t}/>);
+root.render(<Workbench workbench={controller} useInput={useInput} inputActions={inputActions} Button={Button} Select={Select} Conversation={Conversation} sessionId='demo' fileContext={()=>({cwd:'/demo'})} t={t}/>);
 window.test={controller,api,ready:()=>controller.snapshot().directories.has(''),dispose:()=>{root.unmount();controller.dispose()}};`;
 const worker = await build({ entryPoints: [join(repo, 'builtin/workbench/analysis/worker.js')], bundle: true, write: false, format: 'iife', platform: 'browser' });
 const app = await build({ stdin: { contents: fixture, loader: 'jsx', resolveDir: repo }, bundle: true, write: false, format: 'esm', platform: 'browser', loader: { '.css': 'text' }, define: { __WORKBENCH_ANALYSIS_WORKER__: JSON.stringify(worker.outputFiles[0].text) } });
@@ -186,7 +188,19 @@ try {
         await mark.click(); assert.equal(await mark.getAttribute('aria-pressed'), 'true');
         assert.equal(await status.textContent(), '已查看 1 / 2');
         assert.equal((await project.state()).changes.find(file => file.path === 'a.ts').stage, 1);
+        const notes = diff.locator('.sc-wb-review-notes');
+        const comment = async text => {
+          const toggle = notes.getByRole('button', { name: /^本段批注/ });
+          if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
+          await notes.getByRole('textbox').fill(text);
+        };
+        await comment('补充导出判断');
         await next.click(); await diff.locator('header > strong[title="review.txt"]').waitFor();
+        await comment('核对文档');
+        await notes.getByRole('button', { name: '将 2 条批注加入对话草稿' }).click();
+        await notes.getByRole('button', { name: '本段批注', exact: true }).waitFor();
+        const draft = await page.evaluate(() => window.draft);
+        assert.match(draft, /^原有草稿.*a\.ts:\d+.*补充导出判断.*review\.txt:1.*核对文档/s);
         await page.getByRole('button', { name: '上一文件', exact: true }).click();
         await diff.locator('header > strong[title="a.ts"]').waitFor();
         assert.equal(await mark.getAttribute('aria-pressed'), 'true');
@@ -200,6 +214,15 @@ try {
         const state = await project.state(); assert.equal(state.head, head);
         const result = await project.act({ action: 'diff', path: 'a.ts', side: 'staged' });
         assert.equal(result.diff.after, base.replace('last = 1', 'last = 2'));
+        await page.locator('.sc-wb-git-file>button[title="review.txt"]').click();
+        await diff.locator('header > strong[title="review.txt"]').waitFor();
+        await comment('版本变化后保留');
+        await writeFile(join(project.root, second), 'updated edit\n');
+        await notes.getByRole('button', { name: '将 1 条批注加入对话草稿' }).click();
+        await notes.getByRole('alert').filter({ hasText: '仓库已变化' }).waitFor();
+        assert.equal(await page.evaluate(() => window.draft), draft);
+        assert.equal(await notes.getByRole('textbox').inputValue(), '版本变化后保留');
+        await notes.locator('.sc-wb-review-row button').click();
         await project.act({ action: 'unstage', paths: ['a.ts'] }); await rm(join(project.root, second)); await refresh();
       });
       await t.test('点击右箭头只还原选中段，编辑器共享文本立即同步', async () => {

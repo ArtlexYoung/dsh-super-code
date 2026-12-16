@@ -5,6 +5,7 @@ import { EditorView, Decoration, GutterMarker, gutter, WidgetType, lineNumbers, 
 import { search, searchKeymap } from '@codemirror/search';
 import { editorTheme } from '../editor/theme.js';
 import { loadLanguage } from '../editor/languages.js';
+import { ReviewNotes } from './ReviewNotes.jsx';
 import { Icon } from '../components/Icon.jsx';
 import { message } from '../locales.js';
 import { diffBlocks } from '../../../src/workbench/git/text-diff.ts';
@@ -24,7 +25,7 @@ class RestoreMarker extends GutterMarker {
   destroy(node) { this.mount(node, this.index, true); }
 }
 
-export function GitDiff({ diff, palette, t, Button, labels, open, loading, emptyLabel = t('gitChooseFile'), restore, stage, restoring = false }) {
+export function GitDiff({ diff, review, palette, t, Button, labels, open, loading, emptyLabel = t('gitChooseFile'), restore, stage, restoring = false }) {
   const left = useRef(null), right = useRef(null), views = useRef([]), [selection, setSelection] = useState(null);
   const [arrows, setArrows] = useState([]);
   const { path, binary, before, after, beforeStart, afterStart } = diff || {};
@@ -81,6 +82,8 @@ export function GitDiff({ diff, palette, t, Button, labels, open, loading, empty
     <Button title={t('gitPrevious')} aria-label={t('gitPrevious')} disabled={!blocks.length} onClick={() => move(-1)}><Icon name="up" /></Button><Button title={t('gitNext')} aria-label={t('gitNext')} disabled={!blocks.length} onClick={() => move(1)}><Icon name="down" /></Button>
     {stage && !!blocks.length && <Button disabled={restoring || at < 0} onClick={() => stage(at)}>{at < 0 ? t('gitStageHunk') : message(t, 'gitStageNumberedHunk', { number: at + 1 })}</Button>}
     {open && <Button title={t('gitOpenFile')} onClick={open}>{t('gitOpenFile')}</Button>}</span></header>
+    {review?.workbench.browser?.appendDraft && review.version && blocks.length > 0 && !diff.binary &&
+      <ReviewNotes review={review} path={diff.path} block={blocks[at < 0 ? 0 : at]} Button={Button} t={t} />}
     {diff.binary ? <p className="sc-wb-git-muted">{t('gitBinary')}</p> : <div className="sc-wb-git-compare"><section><label>{labels?.[0] || t('gitBefore')}</label><div ref={left} /></section><section><label>{labels?.[1] || t('gitAfter')}</label><div ref={right} /></section></div>}
     {arrows.map(({ node, index }) => createPortal(<Button className="sc-wb-hunk-restore" title={t('gitRestoreHunk')} aria-label={`${t('gitRestoreHunk')} ${index + 1}`} disabled={restoring} onClick={() => restore?.(index)}><Icon name="arrowRight" /></Button>, node, index))}
   </div>;

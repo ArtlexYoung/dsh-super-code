@@ -270,6 +270,8 @@ Right-click a file and choose **Compare** to search for another project file or 
 
 Use **Previous file** and **Next file** to move through the changes under the current source filter. **Previous change** and **Next change** select a block in the diff. **Mark as viewed** records review progress for each entry in the Unstaged and Staged lists. Review markers reset when the repository version changes.
 
+Select a change and choose **Comment on change**. You can switch files and collect more comments while the workbench stays open. Choose **Add N comments to draft** to append them with file paths and line numbers. Review and send the draft yourself. If the repository has changed, reopen the diff, review the affected comments, and remove stale ones before adding them again. Closing the workbench discards comments you have not added to a draft.
+
 In **Unstaged**, select a block and choose **Stage change N** to add it to the index while keeping the working file and other changes intact. Block staging supports regular UTF-8 text files. Use whole-file staging for mode-only changes or when Git reports a content conversion it cannot apply to a block.
 
 Use the right arrow next to a changed block to restore only that block. In **Staged**, it changes only the staging index, preserving working files. In **Unstaged**, it restores working text from the index. The **Changed files** sidebar restores working text from HEAD without changing the index. Unsaved target files, stale repository versions and read-only sessions are protected. Ordinary file comparisons and history remain read-only. If Git finishes but the file view cannot refresh, the separate error lets you refresh without repeating the write.

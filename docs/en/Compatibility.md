@@ -2,9 +2,13 @@
 
 [中文](../Compatibility.md) · English
 
-## Development branch (2026-12-16)
+## Super Code 0.5.4
 
 The [installation list](../../README.en.md#3-install) covers 17 versions. Only `0.2.1-rc.5` remains in the 0.2.1 series. The Web matrix now includes `0.3.0-alpha.1` and `0.3.0-rc.1` through `0.3.0-rc.3` on macOS, Linux, and Windows. Their CLI requires Node.js `^24.22.3 || >=26.13.1`. The 18 optional DSH peer ranges allow later alpha builds, which need individual verification when released. The records below cover only their dated builds and platforms.
+
+On December 16, 2026, the development build, still numbered `0.5.3`, passed 69 of 70 scenarios. Web checks passed on all 17 versions on both Linux and Windows and on 16 versions on macOS. All five desktop scenarios, all 13 Android scenarios, and the SSH scenario passed. All four 0.3.0 builds passed Web checks on all three platforms.
+
+On macOS, the official `0.2.3-alpha.1` Web build failed before plugin loading because Cordis Loader did not export `EntryValidationError`. An isolated installation with components rebuilt from the matching source tag passed 20 checks. This separate run is excluded from the official count.
 
 ## DSH 0.3.0-rc.1 (2026-12-13)
 

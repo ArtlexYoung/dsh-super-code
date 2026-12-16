@@ -4,6 +4,14 @@
 
 Versions are `major.performance.maintenance`. The second number changes when coding results or efficiency improve; the third covers fixes, UI, and compatibility. See [Compatibility](Compatibility.md) for what each release was tested on.
 
+## 0.5.4 · Unreleased
+
+- **Tasks** now uses the active DSH timeline when it changes during the current turn. It shows parent and child tasks, status, and blockers. When neither a timeline nor a checklist is available, the panel numbers actions in execution order if the full history is available.
+- **Checks** groups recognized test, type check, lint, and build commands. It shows exit status and extracts pass and failure counts from supported Node.js and pytest summaries.
+- **Code Workbench → Git** lets you comment on individual changes across files and append the comments to an existing draft. The workbench checks the repository again before adding comments and keeps stale comments for review. You decide when to send the draft.
+- Added support for DSH `0.3.0-alpha.1`, `0.3.0-rc.2`, and `0.3.0-rc.3` alongside `0.3.0-rc.1`. Headless mode now recognizes supported alpha versions. Only `0.2.1-rc.5` remains supported in the 0.2.1 series. See [Compatibility](Compatibility.md).
+- The acceptance tools now check the locations of shared resources and verify that the Linux image and working volume remain available after container removal.
+
 ## 0.5.3 · 2026-12-14
 
 - Fixed [#7](https://github.com/ArtlexYoung/dsh-super-code/issues/7). Window mode reserves space for model output and extra headroom, and bases retention on the message budget. When a gateway reports the requested token count and the lower model limit as `INVALID_REQUEST`, DSH can compress and retry within its overflow retry limit.

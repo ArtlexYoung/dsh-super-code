@@ -49,7 +49,7 @@ One preset for coding tasks.
 > | Test100 · Model requests | 977 | 872 (-10.7%) | 886 (-9.3%) | 962 (-1.5%) |
 > | Test100 · Total solving time | 158.2 min | 144.0 min (-9.0%) | 162.3 min (+2.6%) | 138.3 min (-12.6%) |
 
-[Historical summary](#54-historical-summary) · [Benchmark suites and runner](eval/preset-strength/README.md)
+[Historical summary](#54-historical-summary) · [Benchmark suites and runner](https://github.com/ArtlexYoung/dsh-super-code/blob/main/eval/preset-strength/README.md)
 
 ## 1.2 Extension panels
 
@@ -59,7 +59,7 @@ Read and edit code directly in DSH.
 
 1. **Files and code** support ordinary and large files, JSON formatting, and encoding, line-ending, and indentation conversion.
 2. **Reading and navigation** provide IntelliJ IDEA New, IntelliJ IDEA, and VS Code workbench themes, plus Reader mode, quick navigation, outlines, and keyboard controls.
-3. **Browser and Git** share the tab strip with code, while Git covers diffs, history, staging, and branches.
+3. **Browser and Git** share the tab strip with code, while Git covers diffs, history, staging, and branches. Select a change in a Git diff and choose **Comment on change**. Collect comments across files and add them to your conversation draft together. You can edit the draft before sending it.
 4. **Performance** uses parallel directory and index prefetching, reuses symbol and search caches, and prioritizes foreground file operations.
 5. **Learning mode** explains code and implementation choices using the current project.
 
@@ -105,42 +105,19 @@ Enable the corresponding workflow under **Settings → Super Code → Preset Ski
 
 # 2 Recent releases
 
-**0.5.3**
+**0.5.4** shows parent and child tasks, blockers, and check results in the sidebar, lets you add Git comments from multiple files to one draft, and supports DSH `0.3.0-alpha.1` and `0.3.0-rc.1` through `rc.3`.
 
-- Fixed long conversations exceeding the context window when the output limit is high. Super Code reserves room for the response and compresses earlier when needed. Adjust extra headroom in [Context settings](docs/en/UsageGuide.md#runtime-budgets). [#7](https://github.com/ArtlexYoung/dsh-super-code/issues/7)
-- The Super Code sidebar shows current progress and recent tool actions without a todo list. Task, workflow, team, and memory states are easier to follow, and Settings shows current collaboration and memory records.
-- The default tool profile adds todos, scheduled tasks, goals, plan mode, subagents, file presentation, and the new document tools. When teamwork is enabled, guidance follows the host's delegation policy. Ordinary conversations can include manually selected project rules.
-- Fixed draft recovery across pages, large-file drafts, saved workflow results, tool-result attribution, and index recovery. Background reads caused by hidden file panels and changes in other projects have been reduced.
-- Added DSH `0.3.0-rc.1` support for document and Cordis tools and conversation recovery. Document tools become available in the turn after loading the Office Skill. [Compatibility record](docs/en/Compatibility.md)
+**0.5.3** fixed [context overflow in long conversations](https://github.com/ArtlexYoung/dsh-super-code/issues/7) and expanded the default tools for planning, delegation, and document editing.
 
-**0.5.2**
-
-- **Code Workbench**
-    1. The right-hand conversation panel uses DSH’s native conversation styling and can adjust font size and line spacing automatically based on the sidebar width.
-    2. Drag files into Code Workbench to open them, including files outside the working directory.
-    3. When you switch conversations and reopen Code Workbench, it restores the tabs and reading positions for that conversation.
-    4. Improvements to large-project indexing, file opening, global search, streaming rendering, and sidebar resizing reduce repeated reads and writes and make the interface more responsive.
-- **Bundled Skills** now ship a leaner Taste Skill bundle that keeps the design guidance and text references. This release also refactors Skill resource management, host tool adapters, and conversation record readers.
-- **Compatibility** adds support for Harness `0.2.3-alpha.4` and fixes Code Workbench display issues on older desktop hosts. Unified acceptance reuses preinstalled DSH versions on each operating system. The pre-release candidate passed all 70 cross-platform acceptance cases. [Compatibility record](docs/en/Compatibility.md)
-
-**0.5.1** adds GBK read and write support and plain-text search in large files. It fixes tab and draft recovery, save conflicts, and folder authorization after reconnecting, and checks for busy runtime files before launching bundled Bash on Windows.
-
-**0.5.0** added per-conversation Enhanced mode and browser tabs in Code Workbench, refreshed settings, the sidebar, and workflows, and improved large-file editing and Git operations.
-
-**0.4.4** introduced dedicated Matt, PStack, and OpenSpec workflow pages, enabled Code Workbench by default, and improved remote project and Windows compatibility.
+**0.5.2** added drag-and-drop file opening to Code Workbench, restored tabs and reading positions across conversations, and improved search in large projects.
 
 [Full changelog](docs/en/Changelog.md)
 
 Versions follow `major.performance.maintenance`. The second number changes for coding-result or efficiency improvements; the third covers fixes, UI, and compatibility. Releases go through regression testing, so intervals may be longer.
 
-## On the development branch
-
-- In **Super Code → Tasks**, an active DSH Timeline plan updated this turn shows parent tasks and blockers. Otherwise the panel shows todos or numbered actions from the current turn. Recognized checks show their exit status. Node and pytest summaries can also show pass and failure counts.
-- In **Code Workbench → Git**, select a change and add a comment. Collect comments across files and add them to the conversation draft together. Review and send the draft yourself. Comments stay in the open workbench. If the repository changes, review the diff again before adding comments.
-
 # 3 Install
 
-The development branch targets 17 DeepSeek Harness versions. For the 0.2.1 series, only rc.5 is supported.
+Super Code `0.5.4` supports the following 17 DeepSeek Harness versions. If you use `0.2.1-rc.1` through `rc.4`, upgrade to `0.2.1-rc.5` first.
 
 - `0.1.5-rc.3`, `0.1.7-rc.2`, and `0.2.0-rc.2`
 - `0.2.1-rc.5`
@@ -150,7 +127,7 @@ The development branch targets 17 DeepSeek Harness versions. For the 0.2.1 serie
 
 [Compatibility record](docs/en/Compatibility.md)
 
-> The official `0.2.3-alpha.1` build has a Cordis startup issue. Compatibility was checked with the affected components rebuilt from the matching source tag.
+> On macOS, the official Web build of DSH `0.2.3-alpha.1` can fail to start before loading plugins. We recommend `0.2.3-alpha.4` if you need the 0.2.3 series.
 
 ## 3.1 Desktop
 
@@ -177,13 +154,13 @@ Desktop: enter the full path of the package in "Package name or address", then c
 Web: run the following command (use the actual file name):
 
 ```bash
-dsh plugin --profile web add ./dsh-super-code-0.5.3.tgz
+dsh plugin --profile web add ./dsh-super-code-0.5.4.tgz
 ```
 
 For offline installation, download the `.tgz` and install Harness in advance. For Web, add `--offline` to prevent the installer from making network requests.
 
 ```bash
-dsh plugin --profile web add ./dsh-super-code-0.5.3.tgz --offline
+dsh plugin --profile web add ./dsh-super-code-0.5.4.tgz --offline
 ```
 
 </details>
@@ -203,7 +180,7 @@ If the preset is not listed, check its status in **Settings → Super Code**, or
 
 The **Super Code** right sidebar has three sections.
 
-- **Tasks** shows public updates and actual operations, with individual steps when a checklist is available. Select an operation or file to jump to its execution record.
+- **Tasks** shows parent and child tasks and blockers when the active DSH timeline changes during this turn. Otherwise it shows the checklist or the actions the agent took. **Checks** lists test, type check, lint, and build results. Select an action or file to open its execution record.
 - **Agents** shows the main agent’s work and the session’s delegation status. Once a subagent starts, select a node in the tree to see its details.
 - **Memory** shows what was included, read, or saved this turn. Manage global preferences or save a project note as a rule to give its title priority in new conversations in the same project.
 
@@ -278,7 +255,7 @@ Results can vary between runs with the same configuration. [Historical results a
 - `0.3.6` – `0.3.10` have not been re-evaluated on the 100 tasks.
 - The cross-model comparison is between two complete systems and cannot isolate the plugin's contribution.
 
-[Results and methodology](docs/en/EvaluationResults.md) · [All result tables](eval/results/swebench-pro-final-100/ResultsTables.md)
+[Results and methodology](docs/en/EvaluationResults.md) · [All result tables](https://github.com/ArtlexYoung/dsh-super-code/blob/main/eval/results/swebench-pro-final-100/ResultsTables.md)
 
 # 6 Trends
 

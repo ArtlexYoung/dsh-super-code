@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { dsh030Versions, updateSupportScope } from '../../../scripts/acceptance/integration/support-scope.mjs';
 
-test('replace four retired RCs with four 0.3.0 hosts across platforms, preserving historical results', async t => {
+test('register current 0.3.0 hosts and retire obsolete RCs while preserving historical results', async t => {
   const root = await mkdtemp(join(tmpdir(), 'super-code-scope-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const write = (name, data) => writeFile(join(root, name), JSON.stringify(data));
@@ -31,7 +31,7 @@ test('replace four retired RCs with four 0.3.0 hosts across platforms, preservin
   const suite = await read('Suite.json');
   assert.deepEqual(suite.historicalCases, historicalCases);
   assert.deepEqual(suite.versions, [...versions.slice(4), ...dsh030Versions]);
-  assert.equal(suite.cases.length, cases.length);
+  assert.equal(suite.cases.length, suite.versions.length * Object.keys(platforms).length);
   for (const [platform, name] of Object.entries(platforms)) {
     const hosts = await read(name + '-hosts.json');
     assert.deepEqual(Object.keys(hosts), suite.versions);

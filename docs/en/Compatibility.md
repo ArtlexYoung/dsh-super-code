@@ -2,6 +2,10 @@
 
 [中文](../Compatibility.md) · English
 
+## DSH 0.3.0-rc.4 on main
+
+DSH `0.3.0-rc.4` was published under npm’s `next` tag on December 17, 2026. The CLI requires Node.js `^24.22.3 || >=26.13.1`. All 18 optional DSH peer dependencies on main accept this exact version. The acceptance matrix adds one Web case on each of macOS, Linux, and Windows and retains the previous 17 versions.
+
 ## Super Code 0.5.4
 
 The [installation list](../../README.en.md#3-install) covers 17 versions. Only `0.2.1-rc.5` remains in the 0.2.1 series. The Web matrix now includes `0.3.0-alpha.1` and `0.3.0-rc.1` through `0.3.0-rc.3` on macOS, Linux, and Windows. Their CLI requires Node.js `^24.22.3 || >=26.13.1`. The 18 optional DSH peer ranges allow later alpha builds, which need individual verification when released. The records below cover only their dated builds and platforms.

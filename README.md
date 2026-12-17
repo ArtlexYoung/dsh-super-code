@@ -124,6 +124,8 @@ Super Code `0.5.4` 适配以下 17 个 DeepSeek Harness 版本。如果你使用
 - `0.2.3-alpha.1` ～ `0.2.3-alpha.4`
 - `0.3.0-alpha.1`、`0.3.0-rc.1` ～ `0.3.0-rc.3`
 
+主分支还支持 DSH `0.3.0-rc.4`（npm 的 `next` 标签）。使用该版本的用户可以从主分支构建插件。
+
 [兼容性记录](docs/Compatibility.md)
 
 > 在 macOS 上，官方 DSH `0.2.3-alpha.1` Web 版可能在加载插件前就启动失败。如果需要使用 0.2.3 系列，建议选用 `0.2.3-alpha.4`。

@@ -91,7 +91,7 @@ node scripts/acceptance/integration/support-scope.mjs --root /外层/source/unif
 
 补丁使用零行上下文，并由逐文件前摘要保护；应用时需要 `--unidiff-zero`。前摘要不匹配时必须合并，不能靠减少上下文绕过文件身份校验。
 
-登记 0.3.0 时，同时传入 `--dsh030-macos`、`--dsh030-linux`、`--dsh030-windows`，各自指向存放版本子目录的预装根目录。脚本按版本号拼接目录，为 alpha.1、rc.1、rc.2 和 rc.3 添加三平台 Web 用例，并沿用 alpha.4 的 Node 运行时。先核对路径和变更清单，再加 `--apply`。登记本身不会安装 DSH 或执行验收。
+登记 0.3.0 时，同时传入 `--dsh030-macos`、`--dsh030-linux`、`--dsh030-windows`，各自指向存放版本子目录的预装根目录。脚本按版本号拼接目录，为 alpha.1 和 rc.1 至 rc.4 添加三平台 Web 用例，并沿用 alpha.4 的 Node 运行时。先核对路径和变更清单，再加 `--apply`。登记本身不会安装 DSH 或执行验收。
 
 登记 `0.2.3-alpha.4` 时，在 `support-scope.mjs` 命令同时传入 `--alpha4-macos`、`--alpha4-linux`、`--alpha4-windows`，值为三个规范安装路径。命令添加三条 Web 生命周期用例和相应 Node 运行时登记。有相应的官方桌面包时，传入 `--alpha4-macos-desktop-sha256` 或 `--alpha4-windows-desktop-exe` 登记桌面用例，Web 同时使用该应用内置的 Harness。先停止现有队列，再加 `--apply`。安装程序和 Linux 只读卷收据仍按外层验收入口的准备流程处理。
 

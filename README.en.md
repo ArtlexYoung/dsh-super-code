@@ -125,6 +125,8 @@ Super Code `0.5.4` supports the following 17 DeepSeek Harness versions. If you u
 - `0.2.3-alpha.1` through `0.2.3-alpha.4`
 - `0.3.0-alpha.1` and `0.3.0-rc.1` through `0.3.0-rc.3`
 
+The main branch also supports DSH `0.3.0-rc.4` (the npm `next` tag). Build the plugin from main to use it with this version.
+
 [Compatibility record](docs/en/Compatibility.md)
 
 > On macOS, the official Web build of DSH `0.2.3-alpha.1` can fail to start before loading plugins. We recommend `0.2.3-alpha.4` if you need the 0.2.3 series.

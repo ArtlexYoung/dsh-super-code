@@ -46,7 +46,7 @@ test('local tgz installs offline with empty cache and default peer resolution', 
     if (!name.startsWith('@deepseek-ai/dsh-')) continue
     const versions = range.split(' || ')
     assert.deepEqual(versions.filter(version => version.includes('0.2.1-')), ['0.2.1-rc.5'], name)
-    for (const supported of ['>=0.2.3-alpha.1 <0.2.4-0', '>=0.3.0-alpha.1 <0.3.0-beta', '0.3.0-rc.1', '0.3.0-rc.2', '0.3.0-rc.3']) {
+    for (const supported of ['>=0.2.3-alpha.1 <0.2.4-0', '>=0.3.0-alpha.1 <0.3.0-beta', '0.3.0-rc.1', '0.3.0-rc.2', '0.3.0-rc.3', '0.3.0-rc.4']) {
       assert.ok(versions.includes(supported), `${name} must allow ${supported}`)
     }
   }

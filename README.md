@@ -2,7 +2,7 @@
 
 中文 · [English](README.en.md)
 
-[![npm 总下载量](https://img.shields.io/npm/dt/dsh-super-code?label=npm%20downloads)](https://npmtrends.com/dsh-super-code) [![npm 当前发布版本](https://img.shields.io/npm/v/dsh-super-code)](https://www.npmjs.com/package/dsh-super-code) [![支持 17 个 Harness 版本](https://img.shields.io/badge/Harness-17%20versions-blue)](docs/Compatibility.md) [![许可证：Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+[![npm 总下载量](https://img.shields.io/npm/dt/dsh-super-code?label=npm%20downloads)](https://npmtrends.com/dsh-super-code) [![npm 当前发布版本](https://img.shields.io/npm/v/dsh-super-code)](https://www.npmjs.com/package/dsh-super-code) [![支持 18 个 Harness 版本](https://img.shields.io/badge/Harness-18%20versions-blue)](docs/Compatibility.md) [![许可证：Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
 更聪明、更节省、更好用的 DeepSeek Harness 编程工具，包含 Super Code 编程预设、代码工作台、工作流工作台、Windows 兼容、远程支持以及更多功能。
 
@@ -104,11 +104,11 @@
 
 # 2 最近更新
 
+**0.5.5** 新增对 DSH `0.3.0-rc.4` 的支持，并通过 macOS、Linux 和 Windows 的 Web 验收。
+
 **0.5.4** 在侧栏展示父子任务、受阻原因和检查结果，支持将多个文件的 Git 批注一起加入对话草稿，并适配 DSH `0.3.0-alpha.1` 和 `0.3.0-rc.1` 至 `rc.3`。
 
 **0.5.3** 修复了[长对话超出上下文窗口的问题](https://github.com/ArtlexYoung/dsh-super-code/issues/7)，并在默认工具方案中加入计划、子代理和文档工具。
-
-**0.5.2** 支持拖入文件打开，切换对话后能恢复工作台标签页和阅读位置，并改善了大型项目的搜索体验。
 
 [完整版本记录](docs/Changelog.md)
 
@@ -116,15 +116,13 @@
 
 # 3 安装
 
-Super Code `0.5.4` 适配以下 17 个 DeepSeek Harness 版本。如果你使用的是 `0.2.1-rc.1` 至 `rc.4`，请先升级到 `0.2.1-rc.5`。
+Super Code `0.5.5` 适配以下 18 个 DeepSeek Harness 版本。如果你使用的是 `0.2.1-rc.1` 至 `rc.4`，请先升级到 `0.2.1-rc.5`。
 
 - `0.1.5-rc.3`、`0.1.7-rc.2`、`0.2.0-rc.2`
 - `0.2.1-rc.5`
 - `0.2.2-rc.1` ～ `0.2.2-rc.5`
 - `0.2.3-alpha.1` ～ `0.2.3-alpha.4`
-- `0.3.0-alpha.1`、`0.3.0-rc.1` ～ `0.3.0-rc.3`
-
-主分支还支持 DSH `0.3.0-rc.4`（npm 的 `next` 标签）。使用该版本的用户可以从主分支构建插件。
+- `0.3.0-alpha.1`、`0.3.0-rc.1` ～ `0.3.0-rc.4`
 
 [兼容性记录](docs/Compatibility.md)
 
@@ -155,13 +153,13 @@ dsh plugin --profile web add dsh-super-code
 Web 版：运行以下命令（文件名以实际下载的为准）：
 
 ```bash
-dsh plugin --profile web add ./dsh-super-code-0.5.4.tgz
+dsh plugin --profile web add ./dsh-super-code-0.5.5.tgz
 ```
 
 离线安装：安装前，请先下载 `.tgz` 并安装 Harness。Web 版还需要显式添加 `--offline`，避免安装器尝试联网：
 
 ```bash
-dsh plugin --profile web add ./dsh-super-code-0.5.4.tgz --offline
+dsh plugin --profile web add ./dsh-super-code-0.5.5.tgz --offline
 ```
 
 </details>

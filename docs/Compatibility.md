@@ -2,9 +2,11 @@
 
 中文 · [English](en/Compatibility.md)
 
-## DSH 0.3.0-rc.4（主分支）
+## Super Code 0.5.5
 
-`0.3.0-rc.4` 于 2026 年 12 月 17 日通过 npm 的 `next` 标签发布。CLI 仍要求 Node.js `^24.22.3 || >=26.13.1`。主分支的 18 项可选 DSH 依赖均接受该精确版本，统一验收在 macOS、Linux 和 Windows 各加入一个 Web 用例。此前 17 个版本继续支持。
+DSH `0.3.0-rc.4` 于 2026 年 12 月 17 日通过 npm 的 `next` 标签发布。其 CLI 要求 Node.js `^24.22.3 || >=26.13.1`。18 项可选 DSH 依赖均接受这一精确版本。
+
+12 月 18 日的开发包通过了 macOS、Linux 和 Windows 的 3 个新增 Web 用例。Windows 在共用验收虚拟机的临时差分盘内完成验证。macOS 专项验证了原生 Bash 可以接收省略 `description` 的调用，任务面板也会记录该操作。
 
 ## Super Code 0.5.4
 

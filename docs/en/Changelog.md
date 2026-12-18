@@ -4,6 +4,10 @@
 
 Versions are `major.performance.maintenance`. The second number changes when coding results or efficiency improve; the third covers fixes, UI, and compatibility. See [Compatibility](Compatibility.md) for what each release was tested on.
 
+## 0.5.5 · 2026-12-18
+
+- Added support for DSH `0.3.0-rc.4` across all 18 optional DSH peer dependencies. The existing 17 versions remain supported. Web acceptance passed on macOS, Linux, and Windows. The macOS Bash check also confirmed that a call without `description` runs and appears in the task panel. [Compatibility](Compatibility.md)
+
 ## 0.5.4 · 2026-12-16
 
 - **Tasks** now uses the active DSH timeline when it changes during the current turn. It shows parent and child tasks, status, and blockers. When neither a timeline nor a checklist is available, the panel numbers actions in execution order if the full history is available.

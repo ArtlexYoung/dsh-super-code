@@ -20,6 +20,8 @@ export function projectToolSchemas<T extends ToolSchema>(ctx: Context, tools: re
   return tools.flatMap(tool => {
     const registered = registeredTool(ctx, tool.name, agent ?? scopeOf(ctx))
     const select = registered && shellDefinitions.get(registered)
+    // DSH 按对象身份核对每步声明。保留宿主的可执行定义和动态参数，旧版纯 schema 仍需补齐 output。
+    if (!select && 'execute' in tool) return [tool]
     const selected = select ? select(agent) : registered
     if (!selected) return select ? [] : [tool]
     return [{ ...tool, description: selected.description, parameters: selected.parameters,

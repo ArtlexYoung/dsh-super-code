@@ -8,6 +8,7 @@ import { createScope, scopeOf } from '@deepseek-ai/dsh-scope'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { applyToolRegistries } from '../../src/dsh/tool-registries.js'
+import { projectToolSchemas } from '../../src/dsh/tool-providers.js'
 import { registeredTool, registeredToolSchemas, selectToolPresentation } from '../../src/dsh/tool-access.js'
 import type { ToolSource } from '../../src/dsh/tool-access.js'
 
@@ -36,7 +37,16 @@ test('root registries retain definition identity, filter program bindings and is
     await writeFile(join(directory, 'index.js'), source)
   }
   const definition = { name: 'bash', description: 'Shell', parameters: {} } as ToolDefinition
-  const raw: ToolSource = { get: name => name === 'bash' ? definition : undefined, getAll: () => [definition] }
+  const programTool = () => ({
+    name: 'cua_run_code', description: 'Desktop',
+    get parameters() { return { type: 'object', required: ['code', 'description'] } },
+    output: { schema: { type: 'string' }, render: () => [] }, execute: async () => 'ok',
+  }) as ToolDefinition
+  let cua = programTool()
+  const raw: ToolSource = {
+    get: name => [definition, cua].find(tool => tool.name === name),
+    getAll: () => [definition, cua],
+  }
   const roots = new Map<object | undefined, ToolSource>()
   class Tools extends Service {
     constructor() { super(ctx, 'tools') }
@@ -50,7 +60,8 @@ test('root registries retain definition identity, filter program bindings and is
   ctx.provide('systemPrompt', { getSectionOrder: () => 10, section: () => () => {} })
   const preset = createScope(ctx, {}), parameters = { required: ['command'] }, enhanced = new Set<Agent>()
   await applyToolRegistries(preset.ctx, { native: agent => !!agent && enhanced.has(agent),
-    project: definitions => definitions.map(value => ({ ...value, parameters })) })
+    project: (definitions, agent) => definitions.flatMap(value => value === definition
+      ? [{ ...value, parameters }] : projectToolSchemas(preset.ctx, [value], agent)) })
   const agent = () => {
     const value = { session: {} } as Agent
     Object.assign(value, { ctx: createScope(ctx, value, { parent: scopeOf(preset.ctx) }).ctx })
@@ -64,6 +75,12 @@ test('root registries retain definition identity, filter program bindings and is
   const captured = selected.getAll(first)[0]
   assert.equal(selected.get('bash', first), captured, 'the executed entry must be the exact model-declared definition')
   assert.equal(selected.getAll(first)[0], captured)
+  const declared = selected.getAll(first).find(tool => tool.name === 'cua_run_code')
+  assert.equal(selected.get('cua_run_code', first), declared, 'DSH checks the exact entry declared for the step')
+  assert.equal(declared, cua, 'the program registry must retain its own tool definition')
+  cua = programTool()
+  assert.equal(selected.get('cua_run_code', first), cua, 'a replacement must invalidate the previous declaration')
+  assert.notEqual(cua, declared)
   assert.equal(inherited.getAll(second)[0]!.name, 'run_code')
   assert.equal(registeredTool(preset.ctx, 'bash', second), definition)
   assert.equal(registeredTool(preset.ctx, 'missing', second), undefined)

@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState, useSyncExternalStore } from '../ui/
 import { ActionButton, SelectControl } from '../ui/controls.js'
 import { Callout, ConnectionSwitch, SaveIndicator, SettingRow, SettingsSection } from './controls.js'
 import { autosaveState, createAutosave, settingsRevision } from './editors.js'
-import { text } from '../ui/locale.js'
+import { localeCode, text } from '../ui/locale.js'
 import { toolDescriptions } from '../ui/tool-locale.js'
 
 function toolSummary(tool, t) {
@@ -28,6 +28,33 @@ function toolConfiguration(configuration, operation) {
     if (next.activeId === operation.id) next.activeId = 'builtin:super-code'
   }
   return next
+}
+
+function toolEnabled(profile, tool) {
+  return tool.group === 'external'
+    ? !profile.disabledExternalTools?.includes(tool.name)
+    : profile.tools.includes(tool.name)
+}
+
+function profileDifference(active, selected, catalog, t) {
+  if (!active || !selected || active.id === selected.id) return []
+  const added = [], removed = [], details = []
+  for (const field of ['execution', 'shell']) {
+    if (active[field] === selected[field]) continue
+    details.push(t('tools.' + field + '.' + active[field]) + ' → ' + t('tools.' + field + '.' + selected[field]))
+  }
+  for (const tool of catalog) {
+    const enabled = toolEnabled(selected, tool)
+    if (enabled !== toolEnabled(active, tool)) (enabled ? added : removed).push(tool.name)
+  }
+  const priority = new Set(['subagent', 'super_code_memory', 'workflow', 'subagent_fork'])
+  for (const [key, names] of [['tools.diffAdded', added], ['tools.diffRemoved', removed]]) {
+    if (!names.length) continue
+    names.sort((a, b) => Number(priority.has(b)) - Number(priority.has(a)))
+    const tools = names.slice(0, 5).join(localeCode(t) === 'en-US' ? ', ' : '、')
+    details.push(text(t, key, { tools: tools + (names.length > 5 ? ' …' : ''), count: names.length }))
+  }
+  return details.length ? details : [t('tools.diffNoChange')]
 }
 
 function ToolSettings({ api, editor, t, active }) {
@@ -109,6 +136,8 @@ function ToolSettings({ api, editor, t, active }) {
   const configuration = editing.draft
   const profiles = [...snapshot.builtins, ...configuration.custom]
   const profile = profiles.find(value => value.id === (selected || configuration.activeId)) ?? profiles[0]
+  const activeProfile = profiles.find(value => value.id === configuration.activeId)
+  const differences = profileDifference(activeProfile, profile, snapshot.catalog, t)
   const builtin = profile.id.startsWith('builtin:')
   const editable = !builtin && snapshot.writable && !busy
   const title = value => value.id.startsWith('builtin:') ? t(`tools.mode.${value.name}`) : value.name
@@ -145,6 +174,8 @@ function ToolSettings({ api, editor, t, active }) {
         React.createElement(ActionButton, { disabled: !snapshot.writable || busy || profiles.length >= 30, onClick: () => copy(profile.id) }, t('tools.copy')),
         React.createElement(ActionButton, { disabled: !snapshot.writable || busy || profiles.length >= 30, onClick: () => copy('') }, t('tools.new')),
         !builtin && React.createElement(ActionButton, { disabled: !editable, onClick: () => setConfirmation(profile.id) }, t('tools.delete'))),
+      differences.length > 0 && React.createElement('p', { className: 'dsh-super-code-tools-difference', role: 'status' },
+        differences.join(' · ')),
       builtin ? React.createElement('div', { className: 'dsh-super-code-tools-notice' }, React.createElement(Callout, {}, text(t, 'tools.builtin', { count: 30 - snapshot.builtins.length })))
         : React.createElement(SettingRow, { id: 'super-code-tools-name', label: t('tools.name') },
           React.createElement('input', { id: 'super-code-tools-name', maxLength: 60, value: profile.name, disabled: !editable, onChange: event => edit({ name: event.target.value }) })),
@@ -173,7 +204,7 @@ function ToolSettings({ api, editor, t, active }) {
           (tool.reason === 'not-loaded' || !tool.available) && React.createElement('span', { className: 'dsh-super-code-tool-availability' },
             tool.reason === 'not-loaded' ? t('tools.notLoaded')
               : [t('tools.unavailable'), tool.reason].filter(Boolean).join(' '))),
-      }, React.createElement(ConnectionSwitch, { id: `super-code-tool-${tool.name}`, checked: group === 'external' ? !profile.disabledExternalTools?.includes(tool.name) : profile.tools.includes(tool.name), disabled: !editable,
+      }, React.createElement(ConnectionSwitch, { id: `super-code-tool-${tool.name}`, checked: toolEnabled(profile, tool), disabled: !editable,
         onChange: checked => edit(group === 'external'
           ? { disabledExternalTools: checked ? (profile.disabledExternalTools ?? []).filter(name => name !== tool.name) : [...profile.disabledExternalTools ?? [], tool.name] }
           : { tools: checked ? [...profile.tools, tool.name] : profile.tools.filter(name => name !== tool.name) }) }))))),

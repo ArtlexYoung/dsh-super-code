@@ -172,7 +172,7 @@ dsh plugin --profile web add ./dsh-super-code-0.5.6.tgz --offline
 1. Open **Settings → Agent Presets** and select **Super Code** (identifier `super-code`).
 2. Create a new session and describe the task.
 
-The Code Workbench is on by default. To use a workflow console, enable its Skill pack under **Settings → Super Code → Preset Skills**. Models, reasoning effort, permissions, and tools follow the Harness settings. Child agents use the parent agent's model by default.
+The Code Workbench is on by default. To use a workflow console, enable its Skill pack under **Settings → Super Code → Preset Skills**. Models, reasoning effort, permissions, and tools follow the Harness settings. Child agents use the parent agent's model by default. Preview a tool profile to see which tools it enables or disables and how execution changes.
 
 If the preset is not listed, check its status in **Settings → Super Code**, or see [troubleshooting](docs/en/UsageGuide.md#cant-find-the-preset).
 

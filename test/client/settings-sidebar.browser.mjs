@@ -349,6 +349,9 @@ if (location.search === '?longChecklist') {
       seq:i+4,tool:i?'read':'bash',callId:'action-'+(i+4),description,described:true,status:i===0?'running':i===1?'failed':'succeeded'}))
   } };
 }
+const [patch, setFeedbackPatch] = useState(null);
+window.setFeedbackPatch = setFeedbackPatch;
+if (patch) Object.assign(catalog.byId.demo.projectionValues.superCodeFeedback, patch);
 window.editFile=(child,seq)=>{const path='file-'+seq;changedFiles=[...changedFiles,{path,head:1,worktree:2}];const fact={path,operation:'edit',seq,tool:'edit'};if(child)setWorkerFile(fact);else setRecords([fact])};
 const sidebarValue=available?sidebarWorkbench:null;sidebarLanguage=language;window.test={locale:setLanguage,theme:dark=>document.body.toggleAttribute('data-ds-dark-theme',dark),configuration:()=>configuration,preference:()=>preferenceState,active:()=>workspaceStates.get(tab.signal)?.active,files:setRecords,workbench:setAvailable,sidebarVisible:setTabVisible};const t=key=>(language==='zh'?zh:en)[key]||key;
 return <main style={{display:'grid',gridTemplateColumns:'minmax(0,1fr) 340px',gap:24,padding:24,minHeight:'100vh'}}><div className='settings-host' style={{height:'calc(100vh - 220px)',overflowY:'auto',padding:12,minWidth:0}}><PresetSettings {...strengthProps} workbenchState={workbenchState} api={api} budgetApi={budgetApi} connectionApi={connectionApi} connectionSettings={connectionSettings} watchSettings={watchSettings} t={t}/></div><aside style={{height:760,border:'1px solid var(--sc-line)',minWidth:0}}>{address ? <AgentDetail key={address} useInput={select=>select(draft)} inputActions={{setDraft:text=>setDraft({...draft,draft:text})}} useTabInfo={()=>({tab:{...tab,contentId:address}})} useSessions={selector=>selector(catalog)} sessionId='demo' detailStates={detailStates} createInspector={createInspector} t={t}/> : <SuperCodeWorkspace {...delegationProps} t={t} useTabInfo={()=>({tab:{...tab,visible:tabVisible}})} useSessions={selector=>selector(catalog)} sessionId='demo' workspaceStates={workspaceStates} treeStates={treeStates} memoryStates={memoryStates} api={memoryApi} openDetail={openTask} refresh={refreshTask} watchCatalog={()=>{}} workbenchState={{subscribe:()=>()=>{},snapshot:()=>sidebarValue}} workbenchRemote={{}}/>}</aside></main>}
@@ -403,13 +406,101 @@ try {
       assert.match(await panel.innerText(), /0\.5\.6\s+0\.5\.7/);
     } finally { await page.close(); }
   });
+  await test('检查预览保留异常，按各类检查结束时间提示后续改动，同名检查关联到原记录', async () => {
+    const page = await browser.newPage({viewport:{width:1180,height:1000}});
+    page.setDefaultTimeout(4000);
+    try {
+      await page.goto('http://127.0.0.1:' + server.address().port + '/?verifyList');
+      const panel = page.locator('main>aside');
+      const activities = ['tests','lint','lint','lint'].map((check, i) => ({
+        check, seq:4+i*3, checkedAt:5+i*3, tool:'bash', callId:'check-'+i,
+        status:i ? 'succeeded' : 'nonzero', exitCode:i ? 0 : 1,
+      }));
+      const change = patch => page.evaluate(value => window.setFeedbackPatch(value), patch);
+      const files = [{seq:6,path:'after-test.ts',operation:'edit',tool:'edit'}];
+      await panel.getByText('逐项核对本轮要求 · 2').click();
+      await change({activities,files});
+      const records = panel.locator('[data-feedback-kind=activity]');
+      await records.first().getByText(/本次检查后又有改动.*after-test.ts/).waitFor();
+      assert.equal(await records.count(),3);
+      assert.match(await records.first().innerText(),/1\. 运行测试.*退出码 1/s);
+      assert.doesNotMatch(await records.nth(1).innerText(),/本次检查后/);
+      await panel.getByRole('button',{name:'关联',exact:true}).first().click();
+      const picker = panel.getByLabel('关联检查');
+      assert.deepEqual(await picker.locator('option').allTextContents(), [
+        '未选择','1. 运行测试 · 退出码 1','4. 代码规范检查 · 退出码 0','3. 代码规范检查 · 退出码 0','2. 代码规范检查 · 退出码 0',
+      ]);
+      await picker.selectOption('4');
+      await records.first().locator('button').first().click();
+      assert.equal(await page.evaluate(() => window.lastSeq),4);
+      const retry = {...activities[0],seq:16,checkedAt:17,status:'succeeded',exitCode:0,callId:'retry'};
+      await change({activities:[...activities,retry],files,omittedActivities:1});
+      await records.first().getByText('#16 · 运行测试',{exact:true}).waitFor();
+      assert.equal(await picker.inputValue(),'4');
+      assert.equal(await picker.locator('option[value="4"]').innerText(),'#4 · 运行测试 · 退出码 1');
+      const running = activities.slice(1).map(action => ({...action,status:'running',checkedAt:undefined}));
+      await change({activities:[activities[0],...running],files});
+      await panel.getByRole('button',{name:/其余 1 次检查，含 1 次失败或中断/}).click();
+      await records.last().getByText('退出码 1',{exact:true}).waitFor();
+      await change({activities:running,files});
+      await panel.locator('[data-verdict=missing]').waitFor();
+    } finally { await page.close(); }
+  });
+  await test('独立复查保留完整要求和最近路径，手动清空后不覆盖，超长内容必须先缩短', async () => {
+    const page = await browser.newPage({viewport:{width:1180,height:920}});
+    page.setDefaultTimeout(4000);
+    try {
+      await page.goto('http://127.0.0.1:' + server.address().port + '/?reviewAndRules');
+      const panel = page.locator('main>aside');
+      await panel.locator('[data-workspace-section=tree]').click();
+      const toggle = panel.getByRole('button',{name:'独立复查',exact:true});
+      const scope = panel.getByRole('textbox',{name:'填写复查要求和文件路径'});
+      const start = panel.getByRole('button',{name:'确认并开始复查'});
+      const change = (paths, latestRequest) => page.evaluate(({paths,latestRequest}) => {
+        window.setFeedbackPatch({files:paths.map((path,i)=>({seq:i+5,path,tool:'edit',operation:'edit'})),
+          ...(latestRequest ? { latestRequest } : {})});
+      }, {paths,latestRequest});
+      await toggle.click();
+      await scope.waitFor();
+      const paths = Array.from({length:55},(_,i)=>'src/very-long-module-path-for-this-test/file-'+i+'.ts');
+      await change(paths);
+      const hint = panel.getByText(/还有 .* 个文件未列出/);
+      await hint.waitFor();
+      const [request,...included] = (await scope.inputValue()).split('\n');
+      assert.equal(request,'每次发布前核对兼容版本');
+      assert.ok(included.length > 0 && included.length < paths.length);
+      assert.deepEqual(included,paths.slice(-included.length).reverse());
+      assert.ok((await scope.inputValue()).length <= 2000);
+      assert.match(await hint.innerText(),new RegExp('还有 '+(paths.length-included.length)+' 个文件'));
+      await scope.fill('');
+      await change([...paths,'new.ts']);
+      await panel.getByText(/编辑后新增了 1 个改动文件/).waitFor();
+      assert.equal(await scope.inputValue(),'');
+      assert.ok(await start.isDisabled());
+      const exact = '中'.repeat(1994)+'🙂';
+      await change(['long.ts','a.ts','短文件'],exact);
+      if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
+      await page.waitForFunction(() => document.querySelector('.sc-independent-review textarea')?.value.length === 2000);
+      assert.equal(await scope.inputValue(),exact+'\n短文件');
+      assert.ok(await start.isEnabled());
+      const long = '核'.repeat(1999)+'🙂请核对末尾';
+      await change([],long);
+      if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
+      await panel.getByText(/请将复查范围缩短到 2000/).waitFor();
+      assert.equal(await scope.inputValue(),long);
+      assert.ok(await start.isDisabled());
+      await scope.fill('核对🙂');
+      assert.ok(await start.isEnabled());
+      assert.ok(await page.evaluate(()=>window.reviewActions.every(([,action])=>action==='inspect')));
+    } finally { await page.close(); }
+  });
   await test('从任务查看复验提示，确认后独立复查，保存项目约定前预览被替换的标题', async () => {
     const page = await browser.newPage({ viewport:{width:1180,height:920}, reducedMotion:'reduce' });
     page.setDefaultTimeout(3500);
     try {
       await page.goto('http://127.0.0.1:' + server.address().port + '/?reviewAndRules');
       const panel = page.locator('main>aside');
-      await panel.getByText(/最近一次检查结束后又有改动/).first().waitFor();
+      await panel.getByText(/本次检查后又有改动/).first().waitFor();
       await panel.locator('.dsh-super-code-feedback-activity').filter({hasText:'综合检查'}).first().waitFor();
       assert.equal(await panel.locator('.sc-check-requirements').count(),0);
       await panel.locator('[data-workspace-section=tree]').click();

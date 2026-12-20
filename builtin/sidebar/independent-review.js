@@ -6,9 +6,7 @@ import { text } from '../ui/locale.js'
 function reviewState(saved, facts) {
   const seq = facts?.progress?.seq, request = facts?.latestRequest || ''
   if (saved.review?.seq === seq && saved.review?.request === request) return saved.review
-  const files = (facts?.files || []).filter(file => file.seq >= seq).map(file => file.path)
-  const initial = [request, ...files].filter(Boolean).join('\n')
-  let snapshot = { scope: initial.length <= 2000 ? initial : '', status: { state: 'idle' } }
+  let snapshot = { status: { state: 'idle' } }
   const listeners = new Set()
   saved.review = {
     seq, request,
@@ -22,10 +20,30 @@ function reviewState(saved, facts) {
   return saved.review
 }
 
+const scopeLimit = 2000
+
+function reviewScope(request, files, draft) {
+  if (draft) {
+    const added = files.filter(path => !draft.paths.has(path)).length
+    return { scope: draft.scope, added }
+  }
+  let scope = request, omitted = 0
+  for (const path of files) {
+    const line = scope ? '\n' + path : path
+    if (scope.length + line.length > scopeLimit) { omitted++; continue }
+    scope += line
+  }
+  return { scope, omitted }
+}
+
 /** No model call on open. A lost receipt can only be inspected, never replayed. */
 export function IndependentReview({ node, saved, nodes, openDetail, review, refresh, visible, t }) {
-  const store = reviewState(saved, node.projectionValues.superCodeFeedback)
-  const { scope, status, childId, pending } = useSyncExternalStore(store.subscribe, store.get, store.get)
+  const facts = node.projectionValues.superCodeFeedback
+  const store = reviewState(saved, facts)
+  const { draft, status, childId, pending } = useSyncExternalStore(store.subscribe, store.get, store.get)
+  const files = (facts?.files || []).filter(file => file.seq >= store.seq).map(file => file.path).reverse()
+  const { scope, omitted, added } = reviewScope(store.request, files, draft)
+  const tooLong = scope.length > scopeLimit
   const [expanded, setExpanded] = useState(false)
   const [openError, setOpenError] = useState(false)
   const active = status.state === 'started' || status.state === 'starting'
@@ -67,12 +85,17 @@ export function IndependentReview({ node, saved, nodes, openDetail, review, refr
       } }, text(t, result ? 'review.result' : 'review.record')),
       openError && React.createElement('p', { role: 'alert' }, text(t, 'detail.noAccess')),
       status.refreshFailed && React.createElement('p', { role: 'alert' }, text(t, 'tree.loadError')),
-      !active && status.state !== 'pending' && React.createElement('textarea', {
-        value: scope, rows: 3, maxLength: 2000, 'aria-label': text(t, 'review.scope'),
-        placeholder: text(t, 'review.scope'), onChange: event => store.update({ scope: event.target.value }),
-      }),
+      !active && status.state !== 'pending' && React.createElement(React.Fragment, null,
+        React.createElement('textarea', {
+          value: scope, rows: 3, 'aria-label': text(t, 'review.scope'), 'aria-invalid': tooLong,
+          placeholder: text(t, 'review.scope'),
+          onChange: event => store.update({ draft: { scope: event.target.value, paths: new Set(files) } }),
+        }),
+        tooLong && React.createElement('p', { role: 'alert' }, text(t, 'review.tooLong', { limit: scopeLimit })),
+        omitted > 0 && React.createElement('p', null, text(t, 'review.omitted', { count: omitted })),
+        added > 0 && React.createElement('p', null, text(t, 'review.added', { count: added }))),
       status.state === 'ready' && React.createElement(ActionButton, {
-        type: 'button', disabled: pending || !scope.trim(), onClick: () => { void submit('start', scope.trim()) },
+        type: 'button', disabled: pending || tooLong || !scope.trim(), onClick: () => { void submit('start', scope.trim()) },
       }, text(t, 'review.start')),
       active && React.createElement(ActionButton, {
         type: 'button', disabled: pending, onClick: () => { void submit('cancel', status.childId) },

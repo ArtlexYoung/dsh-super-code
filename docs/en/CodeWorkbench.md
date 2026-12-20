@@ -268,7 +268,7 @@ Right-click a file and choose **Compare** to search for another project file or 
 
 **Working copy** separates staged and unstaged files. Select a file for a side-by-side comparison, synchronized scrolling, and previous/next-change navigation, or open it in the editor. Stage or unstage individual files or all listed files. Confirmation shows all staged files before committing. Session and Agent filters use successful file operations in loaded conversations. These links indicate related operations, not line-by-line authorship; arbitrary shell changes are not attributed.
 
-Use **Previous file** and **Next file** to move through the changes under the current source filter. **Previous change** and **Next change** select a block in the diff. **Mark as viewed** records review progress for each entry in the Unstaged and Staged lists. Review markers reset when the repository version changes.
+Use **Previous file** and **Next file** to move through the changes under the current source filter. **Previous change** and **Next change** select a block in the diff. **Mark as viewed** records review progress for each entry in the Unstaged and Staged lists. When the repository changes, markers stay on files with the same path, comparison side and diff. Review a file again if it has a conflict or the workbench cannot verify the diff.
 
 Select a change and choose **Comment on change**. The main workbench saves comments locally for this conversation and project. If saving fails, copy them before closing. Choose **Add N comments to draft** to append comments with file paths and line numbers. Review and send the draft yourself.
 

@@ -171,7 +171,7 @@ dsh plugin --profile web add ./dsh-super-code-0.5.6.tgz --offline
 1. 打开「设置 → Agent 预设」，选择 **Super Code 模式**（标识符 `super-code`）。
 2. 新建会话，描述任务即可。
 
-需要代码工作台或工作流页面时，再到「设置 → Super Code 模式」开启对应功能。模型、推理等级、权限和工具沿用 Harness 的设置；子 Agent 默认使用父 Agent 的模型。
+代码工作台默认开启。需要工作流页面时，再到「设置 → Super Code 模式 → 预置 Skill」启用对应 Skill。模型、推理等级、权限和工具沿用 Harness 的设置。子 Agent 默认使用父 Agent 的模型。切换工具方案前，可以预览哪些工具会启用或停用，以及执行方式的变化。
 
 若未找到预设，可在「设置 → Super Code 模式」中查看状态，或参阅[排查方法](docs/UsageGuide.md#找不到预设)。
 

@@ -179,7 +179,7 @@ try {
         await writeFile(join(project.root, 'a.ts'), changed);
         await page.evaluate(() => window.test.controller.refresh()); await refresh();
       });
-      await t.test('从文件列表依次审阅，版本变化后需重新标记，选择第二处差异只暂存一段', async () => {
+      await t.test('逐个审阅文件，只重看变化的差异，选择第二处差异只暂存一段', async () => {
         const second = 'review.txt'; await writeFile(join(project.root, second), 'other edit\n'); await refresh();
         const diff = page.locator('.sc-wb-git-diff'), status = page.locator('.sc-wb-git-review').getByRole('status');
         const next = page.getByRole('button', { name: '下一文件', exact: true });
@@ -245,14 +245,21 @@ try {
         };
         for (const path of ['a.ts', second, third]) {
           await selectFile(path);
+          await mark.click();
+          assert.equal(await mark.getAttribute('aria-pressed'), 'true');
           await comment('意见 ' + path);
         }
         const saved = await page.evaluate(() => JSON.parse(localStorage.getItem(window.test.controller.reviewKey())));
         assert.ok(saved.every(row => /^[a-f0-9]{64}$/.test(row.digest)));
         assert.doesNotMatch(JSON.stringify(saved), /third edit|updated edit/);
+        assert.equal(await status.textContent(), '已查看 3 / 3');
         await writeFile(join(project.root, second), 'new edit\n');
         await refresh();
-        await selectFile(second);
+        await status.filter({ hasText: '已查看 2 / 3' }).waitFor();
+        for (const path of ['a.ts', third, second]) {
+          await selectFile(path);
+          assert.equal(await mark.getAttribute('aria-pressed'), String(path !== second));
+        }
         if (await expand.getAttribute('aria-expanded') === 'false') await expand.click();
         await notes.getByRole('button', { name: '将 2 条批注加入对话草稿' }).click();
         await page.waitForFunction(() => window.draft.includes('意见 third.txt'));

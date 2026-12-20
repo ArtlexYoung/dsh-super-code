@@ -629,6 +629,7 @@ button.dsh-super-code-feedback-activity:hover{background:var(--sc-hover)}
 .sc-failure-details{padding:0 0 4px 16px;font-size:12px;overflow-wrap:anywhere}
 .sc-failure-details p{margin:4px 0}
 .sc-check-requirements>div>button{justify-self:start}
+.dsh-super-code-tools-difference{margin:6px 0;padding:6px 8px;border-left:2px solid var(--sc-accent);color:var(--sc-muted);font-size:12px;overflow-wrap:anywhere}
 .sc-failure-details summary,.sc-check-requirements summary{cursor:pointer;color:var(--sc-accent-ink)}
 .sc-check-requirements p{margin:4px 0;color:var(--sc-muted)}
 .sc-check-requirements>div{display:grid;gap:6px;padding:8px 0;border-top:1px solid var(--sc-line)}

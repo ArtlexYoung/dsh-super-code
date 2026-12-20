@@ -24,6 +24,48 @@ export function checkLabel(check, file) {
   return 'zero'
 }
 
+export function hasDiagnostic(activity) {
+  return ['failed', 'nonzero', 'interrupted'].includes(activity.status) || activity.counts?.failed > 0
+}
+
+// Prefer the latest attempt of each kind. Older failures remain visible in history.
+export function orderedChecks(row) {
+  const checks = [], seen = new Set(), completed = new Map(), names = new Set(), repeats = new Set()
+  const numbered = !row.timeline && !row.total && !row.facts?.omittedActivities
+  for (let index = row.activities.length - 1; index >= 0; index--) {
+    const activity = row.activities[index]
+    const { check, status, checkedAt } = activity
+    if (!check) continue
+    const running = status === 'running'
+    const latest = !seen.has(check)
+    seen.add(check)
+    const name = JSON.stringify([check, activity.description || ''])
+    if (names.has(name)) repeats.add(name)
+    names.add(name)
+    const item = { activity, index, name, ordinal: numbered ? index + 1 : undefined,
+      priority: running ? 0 : latest && hasDiagnostic(activity) ? 1 : latest ? 2 : hasDiagnostic(activity) ? 3 : 4 }
+    checks.push(item)
+    if (!running && Number.isSafeInteger(checkedAt) && checkedAt > (completed.get(check)?.activity.checkedAt ?? -1)) completed.set(check, item)
+  }
+  for (const item of completed.values()) {
+    const files = row.facts?.files?.filter(file => file.seq > item.activity.checkedAt)
+    if (files?.length) item.changed = files.slice(-3).map(file => file.path).join(' · ') + (files.length > 3 ? ' …' : '')
+  }
+  for (const item of checks) item.identify = !numbered && repeats.has(item.name) && Number.isSafeInteger(item.activity.seq)
+  return checks.sort((a, b) => a.priority - b.priority)
+}
+
+export function checkTitle({ activity, ordinal, identify }, t) {
+  const prefix = ordinal ? ordinal + '. ' : identify ? '#' + activity.seq + ' · ' : ''
+  return prefix + text(t, 'feedback.check.' + activity.check) + (activity.description ? ' · ' + activity.description : '')
+    + (activity.counts ? ' · ' + text(t, 'feedback.testCounts', activity.counts) : '')
+}
+
+export function activityOutcome(activity, t) {
+  if (activity.check && activity.status === 'succeeded') return text(t, 'feedback.exitZero')
+  return text(t, 'feedback.activity.' + activity.status, { code: activity.exitCode })
+}
+
 function association(label, value, choices, update, t) {
   return React.createElement('label', null, text(t, label),
     React.createElement('select', { value: value ?? '', onChange: event => update(event.target.value) },
@@ -36,22 +78,22 @@ export function RequirementChecks({ row, saved, t }) {
   const [editing, setEditing] = useState(null)
   const [links, setLinks] = useState(() => saved.links?.seq === seq && saved.links.request === row.requirement ? saved.links.items : {})
   const lines = listedRequirements(row.requirement)
-  const checks = row.activities.filter(action => action.check && Number.isSafeInteger(action.seq))
   if (lines.length < 2) return null
+  const checks = orderedChecks(row).filter(item => Number.isSafeInteger(item.activity.seq))
   const files = (row.facts?.files || []).filter(file => file.seq >= seq)
   const change = (index, patch) => {
     const items = { ...links, [index]: { ...links[index], ...patch } }
     saved.links = { seq, request: row.requirement, items }
     setLinks(items)
   }
-  const options = checks.map(action => [String(action.seq), '#' + action.seq + ' · ' + text(t, 'feedback.check.' + action.check)
-    + (action.description ? ' · ' + action.description : '')])
+  const options = checks.map(item => [String(item.activity.seq), checkTitle(item, t) + ' · ' + activityOutcome(item.activity, t)])
   const paths = files.map(file => [file.path, file.path])
   return React.createElement('details', { className: 'sc-check-requirements' },
     React.createElement('summary', null, text(t, 'verify.title', { count: lines.length })),
     lines.map((line, index) => {
       const link = links[index]
-      const check = checks.find(item => String(item.seq) === link?.check)
+      const linked = checks.find(item => String(item.activity.seq) === link?.check)
+      const check = linked?.activity
       const file = files.find(item => item.path === link?.file)
       const label = (link?.file && !file || link?.check && !check) ? 'missing' : checkLabel(check, file)
       return React.createElement('div', { key: index },
@@ -64,6 +106,6 @@ export function RequirementChecks({ row, saved, t }) {
         editing === index && files.length > 0 && association('verify.file', file?.path, paths, value => change(index, { file: value }), t),
         editing === index && checks.length > 0 && association('verify.check', check?.seq, options, value => change(index, { check: value }), t),
         (editing === index || link?.file || link?.check) && React.createElement('span', { role: 'status', 'data-verdict': label },
-          editing !== index && [file?.path, check && '#' + check.seq, ''].filter(value => value != null).join(' · '), text(t, 'verify.' + label)))
+          editing !== index && [file?.path, linked && checkTitle(linked, t), ''].filter(value => value != null).join(' · '), text(t, 'verify.' + label)))
     }))
 }

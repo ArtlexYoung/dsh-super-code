@@ -8,6 +8,29 @@ export async function comparisonDigest(diff, side) {
   return Array.from(new Uint8Array(bytes), value => value.toString(16).padStart(2, '0')).join('');
 }
 
+// A marker applies to one side of a file. Never infer that a staged edit was reviewed on disk.
+export async function checkViewedFiles(markers, workbench, state, signal) {
+  const files = new Map(state.changes.map(file => [file.path, file]));
+  const kept = [];
+  for (const entry of markers) {
+    if (signal.aborted) break;
+    if (entry.version === state.version) { kept.push(entry); continue; }
+    if (!entry.digest) continue;
+    const separator = entry.key.indexOf(':');
+    const side = entry.key.slice(0, separator), path = entry.key.slice(separator + 1);
+    const file = files.get(path);
+    if (!file || file.conflict || !['worktree', 'staged'].includes(side)) continue;
+    if (side === 'staged' ? file.head === file.stage : file.worktree === file.stage) continue;
+    try {
+      const { diff } = await workbench.git({ action: 'diff', path, side, version: state.version }, signal);
+      if (diff?.path === path && await comparisonDigest(diff, side) === entry.digest) {
+        kept.push({ ...entry, version: state.version });
+      }
+    } catch { /* Changed and unreadable comparisons require another look. */ }
+  }
+  return kept;
+}
+
 function coordinates(note) {
   if (!note.digest) return;
   let data;

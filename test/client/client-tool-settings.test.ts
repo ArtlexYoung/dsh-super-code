@@ -154,7 +154,7 @@ function viewFixture(statusAvailable = true) {
       return { ok: true, value: { ok: true, snapshot: stored } }
     } }
   const editor = plugin.createToolAutosave(api); editor.receive(stored)
-  const render = (active = true) => { cursor = 0; effects.length = 0; return walk(View({ api, editor, t: (key: string) => key, active })) }
+  const render = (active = true, t = (key: string) => key) => { cursor = 0; effects.length = 0; return walk(View({ api, editor, t, active })) }
   return { render, effects, editor, scheduled, reads: () => reads, writes: () => writes, stored: () => stored,
     failSave: (error: string) => { failure = error },
     writable: (value: boolean) => { stored = { ...stored, writable: value }; editor.permissions(value) } }
@@ -176,6 +176,23 @@ test('fresh tool settings default to Super Code and picker preserves the server 
   const picker = nodes.find(node => node.props.id === 'super-code-tool-profile' && node.props.onChange)
   assert.deepEqual(Array.from(picker.props.choices, (choice: any) => choice[0]),
     ['builtin:super-code', 'builtin:standard', 'builtin:ptc', 'builtin:minimal', 'builtin:create', 'custom:one'])
+})
+test('preview shows execution, shell and tool changes without saving or activating the profile', () => {
+  const f = viewFixture()
+  const draft = f.stored()
+  draft.catalog.push({ name: 'workflow', group: 'other', available: true })
+  Object.assign(draft.configuration.custom[0], { shell: 'persistent', tools: ['workflow'], disabledExternalTools: ['third_party'] })
+  f.editor.receive(structuredClone(draft))
+  const picker = f.render().find(node => node.props.id === 'super-code-tool-profile' && node.props.onChange)
+  const preview = () => f.render(true, key => key.startsWith('tools.diff') ? key + ' {tools} ({count})' : key)
+    .find(node => node.props.className === 'dsh-super-code-tools-difference')?.children[0]
+  assert.equal(preview(), undefined)
+  picker.props.onChange('custom:one')
+  assert.equal(preview(), 'tools.execution.ptc → tools.execution.native · tools.shell.standard → tools.shell.persistent · tools.diffAdded workflow (1) · tools.diffRemoved ask_user_question、third_party (2)')
+  picker.props.onChange('builtin:ptc')
+  assert.equal(preview(), undefined)
+  assert.equal(f.editor.getSnapshot().draft.activeId, 'builtin:ptc')
+  assert.equal(f.writes(), 0)
 })
 test('delete confirmation opens above a long list, focuses cancel and Escape closes only the confirmation', async () => {
   const f = viewFixture(), nodes = openDelete(f)

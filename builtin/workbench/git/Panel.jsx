@@ -9,6 +9,7 @@ import { uniqueId } from '../id.js';
 import { Icon } from '../components/Icon.jsx';
 import { FileIcon } from '../components/FileIcon.jsx';
 import { isGitRead } from './changes.js';
+import { comparisonDigest, checkViewedFiles } from './review-files.js';
 
 const DISK_ACTIONS = ['checkout', 'pull', 'merge', 'abortMerge'];
 export function GitPanel({ workbench, Button, Select, palette, t }) {
@@ -100,7 +101,18 @@ export function GitPanel({ workbench, Button, Select, palette, t }) {
     return [{ key: side, side, files }, ...files.map(file => ({ key: `${side}:${file.path}`, side, file }))];
   }), [state?.changes, source, sourcesByFile]);
   const reviewRows = useMemo(() => rows.filter(row => row.file), [rows]);
-  const viewed = useMemo(() => new Set(review?.version === state?.version ? review?.viewed : []), [review, state?.version]);
+  const markers = useMemo(() => (review?.viewed || []).map(entry =>
+    typeof entry === 'string' ? { key: entry, version: review.version } : entry), [review]);
+  const viewed = useMemo(() => new Set(markers.filter(entry => entry.version === state?.version).map(entry => entry.key)), [markers, state?.version]);
+  useEffect(() => {
+    if (tab !== 'changes' || !state?.version || markers.length === viewed.size) return;
+    const controller = new AbortController();
+    void checkViewedFiles(markers, workbench, state, controller.signal).then(kept => {
+      if (controller.signal.aborted || workbench.changes.snapshot().state?.version !== state.version) return;
+      setReview(previous => previous === review ? { viewed: kept } : previous);
+    });
+    return () => controller.abort();
+  }, [tab, markers, state?.version, workbench]);
   const currentRow = conflict ? `worktree:${conflict}` : selected;
   const rowIndex = reviewRows.findIndex(row => row.key === currentRow);
   const viewCurrent = diff?.side && diff.version === state?.version && rowIndex >= 0;
@@ -109,11 +121,17 @@ export function GitPanel({ workbench, Button, Select, palette, t }) {
     if (active.current?.reading) active.current.abort.abort();
     setRead(null); setConflict(file.path); setDiff(null); setSelected('');
   };
-  const toggleViewed = () => setReview(previous => {
-    const version = state.version, keys = new Set(previous?.version === version ? previous.viewed : []);
-    if (!keys.delete(selected)) keys.add(selected);
-    return { version, viewed: [...keys] };
-  });
+  const toggleViewed = () => {
+    const remaining = markers.filter(entry => entry.key !== selected);
+    if (viewed.has(selected)) { setReview({ viewed: remaining }); return; }
+    const marker = { key: selected, version: state.version };
+    setReview({ viewed: [...remaining, marker] });
+    void comparisonDigest(diff, diff.side).then(digest => {
+      if (!digest) return;
+      setReview(previous => previous?.viewed.includes(marker)
+        ? { viewed: previous.viewed.map(entry => entry === marker ? { ...entry, digest } : entry) } : previous);
+    }).catch(() => { /* Without a digest the marker only applies to this version. */ });
+  };
   const commitFiles = useMemo(() => commit?.files.map(path => ({ key: path, path })) || [], [commit]);
   const comparison = (history = false) => <GitDiff diff={diff} loading={busy && !!selected} palette={palette} t={t} Button={Button}
     review={!history && diff?.side ? { workbench, side: diff.side, version: diff.version, current: state?.version } : undefined}

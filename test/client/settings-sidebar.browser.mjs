@@ -47,7 +47,13 @@ const budgetApi = createBudgetEditors({ readConfig: async () => ok(budgetSnapsho
 const connectionSnapshot = { revision:1, writable:true, state:'disabled', configuration:{enabled:false,port:23457,maxConnections:5,allowedDirectories:[],directoriesConfigured:true} };
 let connectionGate;
 window.holdConnection=()=>{let release;const promise=new Promise(resolve=>{release=resolve});connectionGate=promise;window.releaseConnection=()=>{connectionGate=null;release()}};
-const connectionApi = { readConfig:async()=>{await connectionGate;return ok(connectionSnapshot)}, overview:async()=>ok({connections:[],sessions:[]}), directories:async()=>ok({items:[],picker:'unavailable'}), revealToken:async()=>ok({token:''}) };
+window.overviews=0;
+const watchSettings = refresh => {window.refreshHome = enabled => {
+  connectionSnapshot.configuration.enabled = enabled;
+  connectionSnapshot.state = enabled ? 'listening' : 'disabled';
+  refresh();
+};return ()=>{delete window.refreshHome}};
+const connectionApi = { readConfig:async()=>{await connectionGate;return ok(structuredClone(connectionSnapshot))}, overview:async()=>{window.overviews++;return ok({connections:[],sessions:[]})}, directories:async()=>ok({items:[],picker:'unavailable'}), revealToken:async()=>ok({token:''}) };
 const connectionSettings = createSettingsEditors(connectionApi, {connection:createConnectionAutosave});
 const preferenceListeners = new Set(); let preferenceState = {enabled:true,openFiles:true};
 const preference = { subscribe:fn=>{preferenceListeners.add(fn);return()=>preferenceListeners.delete(fn)}, snapshot:()=>preferenceState, save:patch=>{preferenceState={...preferenceState,...patch};for(const fn of preferenceListeners)fn()} };
@@ -118,7 +124,9 @@ async function refreshTask(id) {
 const detailStates = new Map();
 const record = seq => ({event:{seq,time:seq*1000,type:'tool/call',data:{callId:'action-'+seq,name:'read',arguments:JSON.stringify({path:'src/file-'+seq+'.ts'})}}});
 const createInspector = (address, initial) => createAgentInspector((_target, stream) => ({
-  open:async()=>stream.publish({type:'replace',entries:location.search === '?fileJump' ? Array.from({length:40}, (_,i)=>record(53+i)) : [record(90),record(92)],hasMore:true,page:{}}),
+  open:async()=>stream.publish({type:'replace',entries:location.search === '?reviewAndRules' ? [
+    {event:{seq:90,time:90000,type:'assistant/message',data:{message:{content:[{type:'text',text:'建议补充测试。导出路径有误。'}]}}}}
+  ] : location.search === '?fileJump' ? Array.from({length:40}, (_,i)=>record(53+i)) : [record(90),record(92)],hasMore:true,page:{}}),
   dispose:()=>{},
 }),address,async request=>{
   window.detailPage = request;
@@ -127,7 +135,7 @@ const createInspector = (address, initial) => createAgentInspector((_target, str
   return ok({records:[record(3),record(4)],hasMore:true});
 },initial);
 function openTask(node, seq) {
-  if (['?longChecklist','?fileJump'].includes(location.search)) window.openInspector(agentDetailAddress(node, seq));
+  if (['?longChecklist','?fileJump','?reviewAndRules'].includes(location.search)) window.openInspector(agentDetailAddress(node, seq));
   if (window.failTaskOpen) throw Error('Cannot open ' + node.id);
   window.lastAgent = node.id; window.lastSeq = seq;
 }
@@ -257,10 +265,16 @@ if (['?verifyList','?verifyVersions'].includes(location.search)) {
     ],
   }};
 }
+const [turn, setTurn] = useState(1);
+const [draft, setDraft] = useState({phase:'plain',draft:'原有草稿'});
+window.setReviewTurn=setTurn;
+window.updateDraft=setDraft;
+window.readDraft=()=>draft;
 if (location.search === '?reviewAndRules') {
+  catalog.byId['review-1']={id:'review-1',projectionValues:{superCodeFeedback:{phase:'idle', result:'建议补充测试。导出路径有误。'}}};
   catalog.byId.demo.projectionValues = {
     agentTeam: {enabled:true,tasks:[]},
-    superCodeFeedback: {latestRequest:'每次发布前核对兼容版本', phase:'idle', todos:[], progress:{seq:1},
+    superCodeFeedback: {latestRequest:'每次发布前核对兼容版本', phase:'idle', todos:[], progress:{seq:turn},
       files:[{seq:5,path:'src/index.ts',operation:'edit',tool:'edit'}],
       activities:[{seq:2,checkedAt:3,tool:'bash',callId:'c',check:'combined',description:'',status:'succeeded',exitCode:0}]},
   };
@@ -337,10 +351,10 @@ if (location.search === '?longChecklist') {
 }
 window.editFile=(child,seq)=>{const path='file-'+seq;changedFiles=[...changedFiles,{path,head:1,worktree:2}];const fact={path,operation:'edit',seq,tool:'edit'};if(child)setWorkerFile(fact);else setRecords([fact])};
 const sidebarValue=available?sidebarWorkbench:null;sidebarLanguage=language;window.test={locale:setLanguage,theme:dark=>document.body.toggleAttribute('data-ds-dark-theme',dark),configuration:()=>configuration,preference:()=>preferenceState,active:()=>workspaceStates.get(tab.signal)?.active,files:setRecords,workbench:setAvailable,sidebarVisible:setTabVisible};const t=key=>(language==='zh'?zh:en)[key]||key;
-return <main style={{display:'grid',gridTemplateColumns:'minmax(0,1fr) 340px',gap:24,padding:24,minHeight:'100vh'}}><div className='settings-host' style={{height:'calc(100vh - 220px)',overflowY:'auto',padding:12,minWidth:0}}><PresetSettings {...strengthProps} workbenchState={workbenchState} api={api} budgetApi={budgetApi} connectionApi={connectionApi} connectionSettings={connectionSettings} t={t}/></div><aside style={{height:760,border:'1px solid var(--sc-line)',minWidth:0}}>{address ? <AgentDetail key={address} useTabInfo={()=>({tab:{...tab,contentId:address}})} useSessions={selector=>selector(catalog)} sessionId='demo' detailStates={detailStates} createInspector={createInspector} t={t}/> : <SuperCodeWorkspace {...delegationProps} t={t} useTabInfo={()=>({tab:{...tab,visible:tabVisible}})} useSessions={selector=>selector(catalog)} sessionId='demo' workspaceStates={workspaceStates} treeStates={treeStates} memoryStates={memoryStates} api={memoryApi} openDetail={openTask} refresh={refreshTask} watchCatalog={()=>{}} workbenchState={{subscribe:()=>()=>{},snapshot:()=>sidebarValue}} workbenchRemote={{}}/>}</aside></main>}
+return <main style={{display:'grid',gridTemplateColumns:'minmax(0,1fr) 340px',gap:24,padding:24,minHeight:'100vh'}}><div className='settings-host' style={{height:'calc(100vh - 220px)',overflowY:'auto',padding:12,minWidth:0}}><PresetSettings {...strengthProps} workbenchState={workbenchState} api={api} budgetApi={budgetApi} connectionApi={connectionApi} connectionSettings={connectionSettings} watchSettings={watchSettings} t={t}/></div><aside style={{height:760,border:'1px solid var(--sc-line)',minWidth:0}}>{address ? <AgentDetail key={address} useInput={select=>select(draft)} inputActions={{setDraft:text=>setDraft({...draft,draft:text})}} useTabInfo={()=>({tab:{...tab,contentId:address}})} useSessions={selector=>selector(catalog)} sessionId='demo' detailStates={detailStates} createInspector={createInspector} t={t}/> : <SuperCodeWorkspace {...delegationProps} t={t} useTabInfo={()=>({tab:{...tab,visible:tabVisible}})} useSessions={selector=>selector(catalog)} sessionId='demo' workspaceStates={workspaceStates} treeStates={treeStates} memoryStates={memoryStates} api={memoryApi} openDetail={openTask} refresh={refreshTask} watchCatalog={()=>{}} workbenchState={{subscribe:()=>()=>{},snapshot:()=>sidebarValue}} workbenchRemote={{}}/>}</aside></main>}
 createRoot(document.getElementById('root')).render(<App/>);
 `;
-const app = await build({ stdin: { contents: fixture, loader: 'jsx', resolveDir: repo }, bundle: true, write: false, format: 'esm', platform: 'browser', loader: { '.css': 'text' }, plugins: [{ name: 'host-icons', setup(b) { b.onResolve({ filter: /^@deepseek-ai\/dsh-client-ui-primitives$/ }, () => ({ path: 'icons', namespace: 'host-stub' })); b.onLoad({ filter: /.*/, namespace: 'host-stub' }, () => ({ contents: 'module.exports={ CodeBlock: ({ code }) => code }', loader: 'js' })); } }] });
+const app = await build({ stdin: { contents: fixture, loader: 'jsx', resolveDir: repo }, bundle: true, write: false, format: 'esm', platform: 'browser', loader: { '.css': 'text' }, plugins: [{ name: 'host-icons', setup(b) { b.onResolve({ filter: /^@deepseek-ai\/dsh-client-ui-primitives$/ }, () => ({ path: 'icons', namespace: 'host-stub' })); b.onLoad({ filter: /.*/, namespace: 'host-stub' }, () => ({ contents: 'module.exports={ CodeBlock: ({ code }) => code, MarkdownText: ({ text }) => text }', loader: 'js' })); } }] });
 const server = createServer((req, res) => { res.setHeader('content-type', req.url === '/app.js' ? 'text/javascript' : 'text/html'); res.end(req.url === '/app.js' ? app.outputFiles[0].contents : '<!doctype html><meta charset="utf-8"><style>html,body{margin:0}body{background:#fff}body[data-ds-dark-theme]{background:rgb(20,22,30)}*{box-sizing:border-box}@media(max-width:760px){main{display:block!important;padding:12px!important}main>aside{margin-top:24px}}</style><div id="root"></div><script type="module" src="/app.js"></script>'); });
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const browser = await chromium.launch({ headless: true, ...(process.env.SC_TEST_EXECUTABLE ? { executablePath: process.env.SC_TEST_EXECUTABLE } : {}) });
@@ -357,10 +371,14 @@ try {
       await rows.first().waitFor();
       assert.deepEqual(await rows.locator('strong').allTextContents(), ['核对导出金额','更新使用说明']);
       const first = rows.first(), second = rows.last();
+      assert.equal(await rows.locator('select').count(), 0);
+      await first.getByRole('button', {name:'关联'}).click();
       assert.deepEqual(await first.getByLabel('关联文件').locator('option').allTextContents(), ['未选择','export.ts','guide.md']);
       assert.equal(await first.getByLabel('关联检查').locator('option[value="1"]').count(),0);
       await first.getByLabel('关联文件').selectOption('export.ts');
       await first.getByLabel('关联检查').selectOption('4');
+      await second.getByRole('button', {name:'关联'}).click();
+      assert.equal(await rows.locator('select').count(), 2);
       await second.getByLabel('关联文件').selectOption('guide.md');
       const check = second.getByLabel('关联检查');
       for (const [value, verdict] of [['4','overlap'],['7','failed'],['9','unknown'],['','unlinked']]) {
@@ -368,15 +386,21 @@ try {
         assert.equal(await second.getByRole('status').getAttribute('data-verdict'), verdict);
         assert.equal(await first.getByRole('status').getAttribute('data-verdict'), 'zero');
       }
-      await panel.getByText('最近一次失败或中断').click();
-      const details = panel.locator('details').filter({hasText:'最近一次失败或中断'});
+      const failure = panel.locator('[data-feedback-kind=activity]').filter({hasText:'查看原因'});
+      assert.equal(await failure.count(),1);
+      await failure.locator('button').first().focus();
+      await page.keyboard.press('Tab');
+      assert.equal(await failure.locator('summary').evaluate(node=>node===document.activeElement),true);
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('Tab');
+      const details = failure.locator('details');
       await details.getByRole('button',{name:'复制诊断摘要'}).waitFor();
       assert.match(await details.innerText(), /#7 · bash · 直接调用 · TIMEOUT/);
       assert.doesNotMatch(await details.innerText(), /private-argument/);
       await page.goto('http://127.0.0.1:' + server.address().port + '/?verifyVersions');
-      await panel.getByText('逐项核对本轮要求 · 1').click();
-      await rows.first().waitFor();
-      assert.deepEqual(await rows.locator('strong').allTextContents(), ['0.5.6\n0.5.7']);
+      await panel.getByText('检查结果',{exact:true}).waitFor();
+      assert.equal(await panel.locator('.sc-check-requirements').count(),0);
+      assert.match(await panel.innerText(), /0\.5\.6\s+0\.5\.7/);
     } finally { await page.close(); }
   });
   await test('从任务查看复验提示，确认后独立复查，保存项目约定前预览被替换的标题', async () => {
@@ -387,30 +411,103 @@ try {
       const panel = page.locator('main>aside');
       await panel.getByText(/最近一次检查结束后又有改动/).first().waitFor();
       await panel.locator('.dsh-super-code-feedback-activity').filter({hasText:'综合检查'}).first().waitFor();
-      await panel.getByText(/逐项核对本轮要求/).click();
-      await panel.getByLabel('关联文件').selectOption('src/index.ts');
-      await panel.getByLabel('关联检查').selectOption('2');
-      await panel.getByText('检查后文件又有改动，需复验').waitFor();
+      assert.equal(await panel.locator('.sc-check-requirements').count(),0);
       await panel.locator('[data-workspace-section=tree]').click();
       await panel.getByRole('button',{name:'独立复查',exact:true}).click();
       const scope = panel.getByRole('textbox',{name:'填写复查要求和文件路径'});
       assert.equal(await scope.inputValue(),'每次发布前核对兼容版本\nsrc/index.ts');
       assert.equal(await page.evaluate(() => window.reviewActions.length), 1);
+      const revisit = async () => {
+        await panel.locator('[data-workspace-section=tasks]').click();
+        await panel.locator('[data-workspace-section=tree]').click();
+        await panel.getByRole('button',{name:'独立复查',exact:true}).click();
+        await scope.waitFor();
+      };
+      await scope.fill('');
+      await revisit();
+      assert.equal(await scope.inputValue(),'');
       await scope.fill('只读检查 src/index.ts');
+      await revisit();
+      assert.equal(await scope.inputValue(),'只读检查 src/index.ts');
+      assert.ok(await page.evaluate(()=>window.reviewActions.every(([,action])=>action==='inspect')));
       await panel.getByRole('button',{name:'确认并开始复查'}).click();
       await panel.getByRole('button',{name:'停止此次复查'}).click();
-      assert.deepEqual(await page.evaluate(() => window.reviewActions.slice(1)), [
+      assert.deepEqual(await page.evaluate(() => window.reviewActions.filter(([,action])=>action!=='inspect')), [
         ['demo','start','只读检查 src/index.ts'],['demo','cancel','review-1'],
       ]);
       await panel.locator('[data-workspace-section=memory]').click();
       await panel.getByRole('button',{name:'记为项目约定'}).click();
       await panel.getByText(/原约定1.*不再自动带入/).waitFor();
-      assert.deepEqual(await panel.locator('.sc-rule-preview li').allTextContents(),
-        ['原约定2','原约定3','原约定4','每次发布前核对兼容版本']);
+      const editor = panel.locator('form');
+      assert.equal(await editor.getByRole('textbox').count(),1);
+      await editor.locator('textarea').fill('每次发布前核对兼容版本' + '🙂'.repeat(29));
+      const title = editor.locator('input:not([type=checkbox])');
+      assert.equal(Array.from(await title.inputValue()).length,30);
+      await title.fill('自定义约定');
+      await editor.locator('textarea').fill('新的内容');
+      assert.equal(await title.inputValue(),'自定义约定');
       assert.equal(await page.evaluate(() => window.memorySaves.length),0);
       await panel.locator('form button[type=submit]').click();
       assert.equal(await page.evaluate(() => window.memorySaves[0].topic),'project-rules');
     } finally { await page.close(); }
+  });
+  await test('复查按回合保留草稿，按子会话定位结果，只向原主对话追加所选内容',async()=>{
+    const page=await browser.newPage({viewport:{width:1180,height:920}});
+    page.setDefaultTimeout(4000);
+    try {
+      await page.goto('http://127.0.0.1:'+server.address().port+'/?reviewAndRules');
+      const panel=page.locator('main>aside');
+      await panel.locator('[data-workspace-section=tree]').click();
+      const toggle=panel.getByRole('button',{name:'独立复查',exact:true});
+      await toggle.click();
+      const scope=panel.getByRole('textbox',{name:'填写复查要求和文件路径'});
+      await scope.fill('不要带到下一轮');
+      await page.evaluate(()=>window.setReviewTurn(8));
+      await panel.locator('.sc-independent-review button[aria-expanded=false]').waitFor();
+      await toggle.click();
+      assert.equal(await scope.inputValue(),'每次发布前核对兼容版本');
+      await panel.getByRole('button',{name:'确认并开始复查'}).click();
+      await page.evaluate(()=>window.setAgentCatalog({state:'ready',entries:['unrelated','review-1'].map(id=>({id,label:'Review',activity:'inactive',mode:'continuable'}))}));
+      await panel.getByRole('button',{name:'查看复查记录'}).waitFor();
+      await toggle.click();
+      await toggle.click();
+      await panel.getByRole('button',{name:'查看复查结果'}).click();
+      assert.equal(await page.evaluate(()=>window.lastAgent),'review-1');
+      const quote=panel.getByRole('button',{name:'引用到主对话'});
+      await quote.waitFor();
+      await page.evaluate(()=>window.updateDraft(prev=>({...prev,phase:'editing'})));
+      await panel.locator('button.sc-wb-reply-action:disabled').waitFor();
+      await page.evaluate(()=>window.updateDraft(prev=>({...prev,phase:'plain'})));
+      await panel.locator('.dsh-super-code-detail-content').first().evaluate(node=>{
+        const text=node.querySelector('p')?.firstChild||node.firstChild;
+        const selection=window.getSelection();
+        selection.setBaseAndExtent(text,0,text,7);
+      });
+      await quote.click();
+      await panel.getByText(/已加入主对话草稿/).waitFor();
+      assert.equal(await page.evaluate(()=>window.readDraft().draft),'原有草稿\n\n子 Agent 回复 [review-1 #90]\n> 建议补充测试。\n\n');
+      await page.evaluate(()=>window.getSelection().removeAllRanges());
+      await quote.click();
+      assert.match(await page.evaluate(()=>window.readDraft().draft),/导出路径有误。/);
+      await page.evaluate(()=>window.openInspector('dsh-resource://super-agent/review-1?parent=other&mode=continuable'));
+      await panel.locator('[data-agent-detail=review-1]').waitFor();
+      await quote.waitFor({state:'detached'});
+    } finally {await page.close()}
+  });
+  await test('首页关闭 MCP 时不查询概览，收到其他窗口的配置变化后恢复刷新',async()=>{
+    const page=await browser.newPage();
+    try {
+      await page.goto('http://127.0.0.1:'+server.address().port);
+      await page.waitForFunction(()=>typeof window.refreshHome==='function');
+      await page.waitForTimeout(2150);
+      assert.equal(await page.evaluate(()=>window.overviews),0);
+      await page.evaluate(()=>window.refreshHome(true));
+      await page.waitForFunction(()=>window.overviews>0);
+      await page.evaluate(()=>window.refreshHome(false));
+      const count=await page.evaluate(()=>window.overviews);
+      await page.waitForTimeout(2150);
+      assert.equal(await page.evaluate(()=>window.overviews),count);
+    } finally {await page.close()}
   });
   await test('首页直接更新旧预设，确认前不写入，取消后回到更新按钮', async () => {
     const page = await browser.newPage({viewport: {width: 1360, height: 1000}});
@@ -509,13 +606,15 @@ try {
     try{
       await page.goto('http://127.0.0.1:'+server.address().port+'/?tools');
       const tools=page.getByRole('list',{name:'工具调用汇总'});
+      await page.getByRole('button',{name:'工具调用汇总'}).click();
       for (const label of ['read · 成功 1 次', 'edit · 失败 1 次', 'bash · 进行中', 'pwsh · 中断 1 次']) {
         const item = tools.getByRole('listitem', {name:label, exact:true});
         await item.waitFor({ timeout:2500 });
         assert.equal((await item.innerText()).replace(/\s+/g,' '), label.replace(' · ', ' '));
       }
       await capture(page,'任务-工具调用',tools);
-      await page.getByText('最近一次失败或中断', {exact:true}).click();
+      assert.equal(await page.locator('.sc-failure-details').count(),2);
+      await page.getByText('查看原因', {exact:true}).first().click();
       await page.getByRole('button', {name:'复制诊断摘要'}).waitFor();
     }finally{await page.close()}
   });
@@ -840,6 +939,7 @@ try {
       const sidebar = page.locator('main>aside');
       await sidebar.locator('[data-task-feedback]').waitFor();
       await page.evaluate(() => { window.editFile(false, 4); window.failHistory = true; });
+      await sidebar.getByRole('button', {name:/对话中的文件操作/}).click();
       await sidebar.getByRole('button', {name:'查看文件操作记录 file-4'}).click();
       const retry = sidebar.getByRole('button', {name:'重试读取更早记录'});
       await retry.waitFor();
@@ -910,6 +1010,7 @@ try {
       await reads.press('Space');
       assert.equal(await reads.getAttribute('aria-expanded'), 'false');
       await page.evaluate(()=>{ window.test.locale('en'); window.test.theme(true); });
+      await panel.getByRole('button', {name:'Tool call summary'}).press('Enter');
       const counts = panel.getByRole('listitem', {name:'read · 6 succeeded · 1 failed'});
       assert.match(await counts.innerText(), /6 succeeded\s+1 failed/);
       await capture(page, '长任务-早期失败-en', panel);
@@ -932,6 +1033,7 @@ try {
       const panel = page.locator('[data-task-feedback]');
       await panel.getByRole('img', { name: '退出码 127' }).waitFor();
       await panel.getByRole('img', { name: '已返回' }).waitFor();
+      await panel.getByRole('button', {name:'工具调用汇总'}).click();
       const summary = panel.getByRole('listitem', { name: /bash/ });
       assert.doesNotMatch(await summary.getAttribute('aria-label'), /成功|失败/);
       await panel.locator('[data-activity-state=running]').focus();
@@ -1055,6 +1157,7 @@ try {
       assert.equal(await row.getByRole('alert').count(), 0);
       await page.evaluate(() => { window.editFile(false, 1); window.failTaskOpen = true; });
       await page.locator('.dsh-super-code-feedback-scroll').evaluate(node => { node.scrollTop = node.scrollHeight; });
+      await page.getByRole('button', {name:/对话中的文件操作/}).click();
       const fileRow = page.locator('[data-feedback-kind=file]');
       await fileRow.getByRole('button', { name: '查看文件操作记录 file-1', exact: true }).press('Enter');
       await fileRow.getByRole('alert').waitFor();
@@ -1810,8 +1913,11 @@ try {
       assert.equal(await changes.getByRole('button',{name:'修改文件',exact:true}).getAttribute('aria-expanded'),'true');
       await page.evaluate(()=>window.test.files([{path:'/project/src/agent.ts',operation:'edit',seq:2,tool:'edit'}]));
       await sidebar.getByRole('heading',{name:'对话中的文件操作 1',exact:true}).waitFor();
+      assert.equal(await sidebar.getByRole('button',{name:'查看文件操作记录 /project/src/agent.ts'}).count(),0);
+      await sidebar.getByRole('button',{name:/对话中的文件操作/}).click();
       assert.equal(await sidebar.getByRole('button',{name:'查看文件操作记录 /project/src/agent.ts'}).count(),1);
       await page.evaluate(()=>window.test.workbench(false));
+      await changes.waitFor({state:'detached'});
       assert.equal(await changes.count(),0);
       assert.equal(await sidebar.locator('.dsh-super-code-feedback-files-heading').count(),1,'records remain available without the workbench');
       await page.evaluate(()=>{window.test.files([]);window.test.workbench(true)});

@@ -51,22 +51,40 @@ function synchronizePresetDisplay(api, locale, reload, onError, preferenceScope)
   changed()
   return () => { disposed = true; unsubscribe(); unsubscribePreference() }
 }
-function SettingsHome({ budgetApi, connectionApi, connectionSettings, t, active, revision, navigate, children }) {
+function SettingsHome({ budgetApi, connectionApi, connectionSettings, watchSettings, t, active, revision, navigate, children }) {
   const [budget, setBudget] = useState(null), [connection, setConnection] = useState(null), [overview, setOverview] = useState({ connections: [], sessions: [] })
   // Keep the choice visible until the save is acknowledged.
   const [saving, setSaving] = useState(null), [failure, setFailure] = useState('')
   const [refreshing, setRefreshing] = useState({})
   const alive = useRef(false), request = useRef(0), loading = useRef({}), writing = useRef(false)
-  const sequences = useRef({ budget: 0, connection: 0, overview: 0 }), readErrors = useRef(new Set())
-  const load = async (force = false, blockControls = false) => {
+  const sequences = useRef({ budget: 0, connection: 0 }), readErrors = useRef(new Set())
+  const enabledRef = useRef(false), overviewRequest = useRef(0)
+  const refreshOverview = async (generation, force) => {
+    if (!force && loading.current.overview) return
+    loading.current.overview = true
+    const id = ++overviewRequest.current
+    const current = () => alive.current && request.current === generation && id === overviewRequest.current
+    try {
+      const response = await connectionApi.overview()
+      if (!response.ok) throw new Error('Overview unavailable')
+      if (!current()) return
+      setOverview(response.value)
+      readErrors.current.delete('overview')
+    } catch {
+      if (current()) readErrors.current.add('overview')
+    }
+    if (!current()) return
+    delete loading.current.overview
+    setFailure(value => readErrors.current.size ? 'load' : value === 'load' ? '' : value)
+  }
+  const load = async (force = false, blockControls = false, live = false) => {
     if (!force && writing.current) return
     const generation = request.current
     await Promise.allSettled([
       ['budget', () => budgetApi.readConfig(), setBudget],
       ['connection', () => connectionSettings.readConfig(), setConnection],
-      ['overview', () => connectionApi.overview(), setOverview],
     ].map(async ([key, read, accept]) => {
-      if (!force && loading.current[key]) return
+      if ((live && key === 'budget') || (!force && loading.current[key])) return
       const sequence = ++sequences.current[key]
       loading.current[key] = true
       if (blockControls) setRefreshing(value => ({ ...value, [key]: true }))
@@ -77,6 +95,17 @@ function SettingsHome({ budgetApi, connectionApi, connectionSettings, t, active,
         if (!current()) return
         accept(response.value)
         readErrors.current.delete(key)
+        if (key === 'connection') {
+          enabledRef.current = response.value.configuration.enabled
+          if (!enabledRef.current) {
+            overviewRequest.current++
+            delete loading.current.overview
+            readErrors.current.delete('overview')
+            setOverview({ connections: [], sessions: [] })
+            return
+          }
+          void refreshOverview(generation, force)
+        }
       } catch {
         if (current()) readErrors.current.add(key)
       } finally {
@@ -89,7 +118,23 @@ function SettingsHome({ budgetApi, connectionApi, connectionSettings, t, active,
     }))
   }
   useEffect(() => { alive.current = true; return () => { alive.current = false } }, [budgetApi, connectionApi])
-  useLayoutEffect(() => { if (!active) return; load(true, true); const timer = setInterval(load, 2000); return () => clearInterval(timer) }, [active, revision, budgetApi, connectionApi])
+  useLayoutEffect(() => {
+    if (!active) return
+    const refresh = () => { if (!window.document?.hidden && !writing.current) void load(true) }
+    if (!writing.current) void load(true, true)
+    const release = watchSettings?.(refresh)
+    window.addEventListener('focus', refresh)
+    window.document?.addEventListener('visibilitychange', refresh)
+    // Older hosts may not notify this window about changes made elsewhere.
+    const fallback = setInterval(() => { if (!window.document?.hidden) void load() }, 30000)
+    const live = setInterval(() => { if (enabledRef.current && !window.document?.hidden) void load(false, false, true) }, 2000)
+    return () => {
+      release?.()
+      window.removeEventListener('focus', refresh)
+      window.document?.removeEventListener('visibilitychange', refresh)
+      clearInterval(fallback); clearInterval(live)
+    }
+  }, [active, revision, budgetApi, connectionApi, connectionSettings, watchSettings])
   const change = async (kind, value) => {
     const current = kind === 'protection' ? budget : connection
     if (refreshing[kind === 'protection' ? 'budget' : 'connection'] || writing.current || !current?.writable) return
@@ -161,7 +206,7 @@ function WorkbenchSettings({ preference, workbenchUi, workbenchRemote, t }) {
     workbenchUi && workbenchRemote && featureView(workbenchUi.Settings, { remote: workbenchRemote, t }))
 }
 
-function PresetSettings({ strengthStore, strengthSessions, workbenchState, workbenchRemote, api, budgetApi: budgets, connectionApi, connectionSettings, toolApi, toolEditor, openSession = () => {}, t }) {
+function PresetSettings({ strengthStore, strengthSessions, workbenchState, workbenchRemote, api, budgetApi: budgets, connectionApi, connectionSettings, watchSettings, toolApi, toolEditor, openSession = () => {}, t }) {
   const workbench = useSyncExternalStore(workbenchState.subscribe, workbenchState.snapshot, workbenchState.snapshot)
   const workbenchPreference = workbench?.preference, workbenchUi = workbench?.ui
   const tabs = ['home', 'preset', 'tools', 'skills', ...(workbenchPreference ? ['workbench'] : []), 'context', 'protection', 'connection']
@@ -312,7 +357,7 @@ function PresetSettings({ strengthStore, strengthSessions, workbenchState, workb
       React.createElement('span', { className: 'dsh-super-code-settings-tab-copy' }, t(`settings.nav.${value}`)))))),
     React.createElement('div', { className: 'dsh-super-code-settings-body', ref: body },
       panel('home',
-        featureView(SettingsHome, { budgetApi: budgets, connectionApi, connectionSettings, t, active: visible.includes('home'), revision: overviewRevision, navigate: setTab },
+        featureView(SettingsHome, { budgetApi: budgets, connectionApi, connectionSettings, watchSettings, t, active: visible.includes('home'), revision: overviewRevision, navigate: setTab },
       // Healthy state collapses to one status line; problems expand into a notice with its fix.
       React.createElement('header', { className: 'dsh-super-code-settings-header' },
         React.createElement('span', { className: 'dsh-super-code-settings-mark', 'aria-hidden': true }, React.createElement(Glyph, { type: 'code' })),

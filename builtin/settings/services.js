@@ -13,7 +13,12 @@ function createSettingsServices(ctx) {
   const connectionSettings = createSettingsEditors(connectionApi, { connection: createConnectionAutosave })
   const toolApi = connectRemote(ctx, toolRemoteContribution)
   const toolEditor = createToolAutosave(toolApi)
-  return { api, budgetApi, connectionApi, connectionSettings, toolApi, toolEditor }
+  const watchSettings = refresh => {
+    const off = ctx.remote.$on?.('settings/document-updated', refresh)
+    const reset = ctx.on?.('connection/reset', refresh)
+    return () => { off?.(); reset?.() }
+  }
+  return { api, budgetApi, connectionApi, connectionSettings, toolApi, toolEditor, watchSettings }
 }
 
 export { createSettingsServices }

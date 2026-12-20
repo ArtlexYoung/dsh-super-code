@@ -131,7 +131,7 @@ function actionRows(row, add, disclosure) {
   const checks = row.activities.map((activity, index) => ({ activity, index })).filter(item => item.activity.check).reverse()
   const { active, settled, earlier } = actionPreview(row.activities)
   const show = ({ activity, index }) => add('activity', [row.id, 'activity', activity.seq ?? 'index-' + index], {
-    activity, ordinal: steps && !row.facts?.omittedActivities ? index + 1 : undefined,
+    activity, diagnostic: ['failed', 'nonzero', 'interrupted'].includes(activity.status) || activity.counts?.failed > 0, ordinal: steps && !row.facts?.omittedActivities ? index + 1 : undefined,
     focusable: Number.isSafeInteger(activity.seq) && !row.node.unavailable,
   }, row)
   if (checks.length) {
@@ -146,8 +146,6 @@ function actionRows(row, add, disclosure) {
     if (results.length > 3 && disclosure('checks-more', 'feedback.moreChecks', row.progress?.seq ?? row.requirement,
       results.length - 3, { actions: results.slice(3) })) results.slice(3).forEach(show)
   }
-  const failure = row.activities.findLast(item => item.status === 'failed' || item.status === 'nonzero' || item.status === 'interrupted')
-  if (failure) add('failure', [row.id, 'failure', failure.seq], { failure }, row)
   if (longList && active.length) {
     add('activity-heading', [row.id, 'running-heading'], { label: 'feedback.runningActions' }, row)
     active.forEach(show)
@@ -192,7 +190,7 @@ function replyRows(row, add, expanded) {
 function feedbackListItems(model, root, partial, expanded = new Map()) {
   const items = []
   const add = (kind, key, data = {}, row) => items.push({ kind, key: JSON.stringify(key), row, ...data,
-    signature: JSON.stringify([kind, data.content, data.ordinal, data.timeline, data.todo, data.shared, data.historical, data.tools, data.activity, data.failure, data.label, data.count, data.expanded, data.tool, data.heading,
+    signature: JSON.stringify([kind, data.content, data.ordinal, data.timeline, data.todo, data.shared, data.historical, data.tools, data.activity, data.label, data.count, data.expanded, data.tool, data.heading,
       data.file && [data.file.name, data.file.directory, [...data.file.operations]], kind === 'task' &&
       [row.title, row.owner, row.done, row.total, row.complete, row.taskStatus, row.facts?.phase, row.node.running]]) })
   for (const row of model.tasks) {
@@ -230,9 +228,10 @@ function feedbackListItems(model, root, partial, expanded = new Map()) {
       if (board.tasks.length > 3 && disclosure('shared-more', 'feedback.moreShared', true)) board.tasks.slice(3).forEach(show)
     }
     if (!prioritize) actionRows(row, add, disclosure)
-    const tools = feedbackToolSummary(row.activities)
-    if (tools.length) add('tools', [row.id, 'tools'], { tools }, row)
-    if (!row.timeline && !row.total && !tools.length && !next && !progress && !row.result && !board?.tasks.length && !board?.unavailable) add('note', [row.id, 'empty'], { label: facts ? 'feedback.noSteps' : 'feedback.loading' }, row)
+    if (row.activities.length && disclosure('tool-counts', 'feedback.tools', true)) {
+      add('tools', [row.id, 'tools'], { tools: feedbackToolSummary(row.activities) }, row)
+    }
+    if (!row.timeline && !row.total && !row.activities.length && !next && !progress && !row.result && !board?.tasks.length && !board?.unavailable) add('note', [row.id, 'empty'], { label: facts ? 'feedback.noSteps' : 'feedback.loading' }, row)
     if (facts?.omittedActivities) add('note', [row.id, 'recent'], { label: 'feedback.recentOnly' }, row)
     if (row.goal && row.goal !== row.title && row.goal !== row.requirement) add('text', [row.id, 'goal'], { content: row.goal }, row)
     if (row.requirement && disclosure('latest', 'feedback.latest', row.progress?.seq ?? row.requirement)) {
@@ -248,9 +247,12 @@ function feedbackListItems(model, root, partial, expanded = new Map()) {
     if (facts?.omittedRequests || facts?.history?.some(previous => previous.omittedTodos)) add('note', [row.id, 'historyPartial'], { label: 'feedback.historyPartial' }, row)
   }
   if (root && model.files.length) {
-    add('files', ['files'], { count: model.files.length })
-    add('note', ['filesHint'], { label: 'feedback.filesHint' })
-    for (const file of model.files) add('file', ['file', file.path], { file, focusable: !file.sources[0].node.unavailable })
+    const open = expanded.get(JSON.stringify(['files'])) === root
+    add('files', ['files'], { count: model.files.length, version: root, expanded: open, focusable: true })
+    if (open) {
+      add('note', ['filesHint'], { label: 'feedback.filesHint' })
+      for (const file of model.files) add('file', ['file', file.path], { file, focusable: !file.sources[0].node.unavailable })
+    }
   }
   if (partial) add('note', ['partial'], { label: 'feedback.partial' })
   return items
@@ -259,7 +261,7 @@ function feedbackListItems(model, root, partial, expanded = new Map()) {
 /** Prefix heights allow binary-search windows without mounting offscreen rows. */
 function feedbackListLayout(items, heights = new Map()) {
   const estimates = { task: 70, disclosure: 28, text: 48, request: 70, result: 56, step: 28, progress: 56, 'activity-heading': 24, activity: 28,
-    'shared-heading': 24, timeline: 46, shared: 46, tools: 32, open: 34, files: 40, file: 30, note: 26, failure: 34 }
+    'shared-heading': 24, timeline: 46, shared: 46, tools: 32, open: 34, files: 40, file: 30, note: 26 }
   const offsets = [0], byKey = new Map()
   items.forEach((item, index) => {
     const measured = heights.get(item.key)
@@ -345,11 +347,15 @@ function FeedbackRowContent({ item, root, openDetail, toggle, t }) {
   }
   if (item.kind === 'activity-heading') return React.createElement('h4', { className: 'dsh-super-code-feedback-activity-heading' },
     text(t, item.label), item.content && ' · ' + item.content)
-  if (item.kind === 'activity') return React.createElement(FeedbackRecordButton, { item, openDetail, t })
-  if (item.kind === 'failure') return React.createElement(FailureDetails, { activity: item.failure, t })
+  if (item.kind === 'activity') return React.createElement(React.Fragment, null,
+    React.createElement(FeedbackRecordButton, { item, openDetail, t }),
+    item.diagnostic && React.createElement(FailureDetails, { activity: item.activity, t }))
   if (item.kind === 'tools') return React.createElement(FeedbackTools, { tools: item.tools, t })
   if (item.kind === 'open' || item.kind === 'file') return React.createElement(FeedbackRecordButton, { item, openDetail, t })
-  if (item.kind === 'files') return React.createElement('h3', { className: 'dsh-super-code-feedback-files-heading' }, text(t, 'feedback.files'), React.createElement('span', null, item.count))
+  if (item.kind === 'files') return React.createElement('h3', { className: 'dsh-super-code-feedback-files-heading' },
+    React.createElement(ActionButton, { type: 'button', className: 'dsh-super-code-feedback-disclosure',
+      'aria-expanded': item.expanded, onClick: () => toggle(item) },
+    React.createElement(Glyph, { type: 'chevron' }), text(t, 'feedback.files'), ' ', item.count))
   if (item.label === 'tree.empty') return React.createElement('p', { className: 'dsh-super-code-state', 'data-tone': 'empty' }, React.createElement(Glyph, { type: 'context' }), text(t, item.label))
   if (item.kind === 'result') return React.createElement('p', { className: 'dsh-super-code-feedback-text' },
     React.createElement('small', null, text(t, 'feedback.result')), item.content)
@@ -407,7 +413,7 @@ function collapsedActionOwner(items, key) {
 }
 
 function FeedbackVirtualList({ items, root, saved, openDetail, toggle, t, watchCatalog, label = 'feedback.title' }) {
-  const viewport = useRef(null), list = useRef(null), pendingFocus = useRef('')
+  const viewport = useRef(null), list = useRef(null), pendingFocus = useRef(null)
   const language = localeCode(t)
   const [scroll, setScroll] = useState({ top: saved.feedbackTop || 0, height: 640, width: saved.feedbackWidth || 0 })
   const measurements = useRef(saved.feedbackHeights || new Map())
@@ -472,11 +478,12 @@ function FeedbackVirtualList({ items, root, saved, openDetail, toggle, t, watchC
     return () => { active = false; observer.disconnect() }
   }, [items, renderKey, scroll.width, language, saved])
   useLayoutEffect(() => {
-    const target = redirect || pendingFocus.current
+    const target = redirect || pendingFocus.current?.key
     if (!target) return
     const element = [...list.current.children].find(row => row.dataset.feedbackKey === target)
-    const button = element?.querySelector('button')
-    if (button) { button.focus({ preventScroll: !redirect }); pendingFocus.current = '' }
+    const controls = element && [...element.querySelectorAll('button,summary')].filter(node => node.getClientRects().length)
+    const button = !redirect && pendingFocus.current?.backwards ? controls?.at(-1) : controls?.[0]
+    if (button) { button.focus({ preventScroll: !redirect }); pendingFocus.current = null }
   }, [renderKey, items, layout, focused, redirect])
   const updateScrollPosition = element => {
     const top = element.scrollTop
@@ -489,10 +496,14 @@ function FeedbackVirtualList({ items, root, saved, openDetail, toggle, t, watchC
     if (event.key !== 'Tab') return
     const current = layout.byKey.get(focused)
     if (current === undefined) return
+    const row = event.target.closest('[data-feedback-key]')
+    if (!row) return
+    const controls = [...row.querySelectorAll('button,summary')].filter(node => node.getClientRects().length)
+    if (event.target !== (event.shiftKey ? controls[0] : controls.at(-1))) return
     const direction = event.shiftKey ? -1 : 1
     for (let index = current + direction; index >= 0 && index < items.length; index += direction) {
-      if (!items[index].focusable) continue
-      event.preventDefault(); pendingFocus.current = items[index].key; setFocused(items[index].key)
+      if (!items[index].focusable && !items[index].diagnostic) continue
+      event.preventDefault(); pendingFocus.current = { key: items[index].key, backwards: event.shiftKey }; setFocused(items[index].key)
       const top = Math.max(0, Math.min(layout.offsets[index], Math.max(0, layout.height - viewport.current.clientHeight)))
       viewport.current.scrollTop = top
       updateScrollPosition(viewport.current)

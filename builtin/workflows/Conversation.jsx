@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { usePageState } from './page-state.js';
-import { draftLocked } from './Compose.jsx';
+import { draftLocked, quotedDraft } from '../ui/quote.js';
 
 export function WorkflowConversation(props) {
   const { Conversation, useInput, inputActions, agent, sessionId, selectAgent, t } = props;
@@ -18,10 +18,10 @@ function QuotedConversation({ Conversation, memory, agents, selectAgent, replyAc
   useEffect(() => setError(''), [agent.id]);
   const quote = ({ text, seq }) => {
     if (locked) return;
-    if (text.length > 12000) { setError(t('quoteTooLong')); return; }
     const title = agent.title || agent.displayTitle || agent.id;
-    const citation = `${t('quoteSource')}${title} [${agent.id} #${seq}]\n${text.replace(/^/gm, '> ')}`;
-    try { inputActions.setDraft(`${input.draft}${input.draft ? '\n\n' : ''}${citation}\n\n`); }
+    const draft = quotedDraft(input.draft, t('quoteSource'), agent.id, title, { text, seq });
+    if (!draft) { setError(t('quoteTooLong')); return; }
+    try { inputActions.setDraft(draft); }
     catch { setError(t('draftFailed')); return; }
     setError(''); setSource({ id: agent.id, title, seq }); selectAgent(sessionId, true);
   };

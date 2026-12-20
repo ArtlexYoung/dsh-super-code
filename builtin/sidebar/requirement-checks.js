@@ -1,4 +1,5 @@
 import React, { useState } from '../ui/react.js'
+import { ActionButton } from '../ui/controls.js'
 import { text } from '../ui/locale.js'
 
 // Split only explicit top-level lists. Retain the full request for prose or code.
@@ -32,11 +33,11 @@ function association(label, value, choices, update, t) {
 
 export function RequirementChecks({ row, saved, t }) {
   const seq = row.progress.seq
-  const [expanded, setExpanded] = useState(false)
+  const [editing, setEditing] = useState(null)
   const [links, setLinks] = useState(() => saved.links?.seq === seq && saved.links.request === row.requirement ? saved.links.items : {})
   const lines = listedRequirements(row.requirement)
   const checks = row.activities.filter(action => action.check && Number.isSafeInteger(action.seq))
-  if (!lines.length || (!checks.length && lines.length === 1)) return null
+  if (lines.length < 2) return null
   const files = (row.facts?.files || []).filter(file => file.seq >= seq)
   const change = (index, patch) => {
     const items = { ...links, [index]: { ...links[index], ...patch } }
@@ -46,18 +47,23 @@ export function RequirementChecks({ row, saved, t }) {
   const options = checks.map(action => [String(action.seq), '#' + action.seq + ' · ' + text(t, 'feedback.check.' + action.check)
     + (action.description ? ' · ' + action.description : '')])
   const paths = files.map(file => [file.path, file.path])
-  return React.createElement('details', { className: 'sc-check-requirements', onToggle: event => setExpanded(event.currentTarget.open) },
+  return React.createElement('details', { className: 'sc-check-requirements' },
     React.createElement('summary', null, text(t, 'verify.title', { count: lines.length })),
-    React.createElement('p', null, text(t, 'verify.hint')),
-    expanded && lines.map((line, index) => {
+    lines.map((line, index) => {
       const link = links[index]
       const check = checks.find(item => String(item.seq) === link?.check)
       const file = files.find(item => item.path === link?.file)
       const label = (link?.file && !file || link?.check && !check) ? 'missing' : checkLabel(check, file)
       return React.createElement('div', { key: index },
         React.createElement('strong', null, line),
-        files.length > 0 && association('verify.file', file?.path, paths, value => change(index, { file: value }), t),
-        checks.length > 0 && association('verify.check', check?.seq, options, value => change(index, { check: value }), t),
-        React.createElement('span', { role: 'status', 'data-verdict': label }, text(t, 'verify.' + label)))
+        (files.length > 0 || checks.length > 0) && React.createElement(ActionButton, {
+          type: 'button', 'aria-expanded': editing === index,
+          onClick: () => setEditing(editing === index ? null : index),
+        }, text(t, editing === index ? 'verify.close' : 'verify.link')),
+        editing === index && React.createElement('p', null, text(t, 'verify.hint')),
+        editing === index && files.length > 0 && association('verify.file', file?.path, paths, value => change(index, { file: value }), t),
+        editing === index && checks.length > 0 && association('verify.check', check?.seq, options, value => change(index, { check: value }), t),
+        (editing === index || link?.file || link?.check) && React.createElement('span', { role: 'status', 'data-verdict': label },
+          editing !== index && [file?.path, check && '#' + check.seq, ''].filter(value => value != null).join(' · '), text(t, 'verify.' + label)))
     }))
 }

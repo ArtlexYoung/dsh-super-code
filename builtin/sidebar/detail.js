@@ -1,4 +1,5 @@
 import { agentDetailTarget, agentPath, detailSequence } from './address.js'
+import { draftLocked, quotedDraft } from '../ui/quote.js'
 import { toolOutcome } from '../../src/task-feedback-outcome.ts'
 import { featureView } from '../ui/boundary.js'
 import { localeCode, text, zh } from '../ui/locale.js'
@@ -122,11 +123,32 @@ function workbenchConversationRows(records) {
   return rows.map(row => row.kind === 'tools' ? { kind: row.kind, key: row.key, items: row.items, tools: feedbackToolSummary(row.calls) } : row)
 }
 
-function AgentDetail({ useTabInfo, useSessions, useSessionStatus, sessionId, createInspector, detailStates, openMemory, compact = false, historyTarget, fileMentions, replyActions, t = key => zh[key] || key }) {
+function useParentQuote(target, sessionId, useInput, inputActions, t) {
+  const input = useInput(value => value)
+  const [notice, setNotice] = useState(null)
+  const child = target.childSessionId
+  if (!input || !inputActions?.setDraft || !child || target.parentSessionId !== sessionId) return {}
+  const locked = draftLocked(input)
+  const quote = {
+    id: 'quote', label: text(t, 'review.quote'), disabled: locked,
+    title: text(t, locked ? 'review.locked' : 'review.hint'),
+    run: reply => {
+      if (locked) return
+      const draft = quotedDraft(input.draft, '', child, text(t, 'review.source'), reply)
+      if (!draft) { setNotice({ child, key: 'review.long' }); return }
+      try { inputActions.setDraft(draft); setNotice({ child, key: 'review.quoted' }) }
+      catch { setNotice({ child, key: 'review.quoteError' }) }
+    },
+  }
+  return { quote, quoteNotice: notice?.child === child && notice.key }
+}
+
+function AgentDetail({ useInput = () => undefined, inputActions, useTabInfo, useSessions, useSessionStatus, sessionId, createInspector, detailStates, openMemory, compact = false, historyTarget, fileMentions, replyActions, t = key => zh[key] || key }) {
   const { tab } = useTabInfo()
   const catalog = useSessions(s => s)
   const statuses = useSessionStatus ? useSessionStatus(s => s) : undefined
   const target = agentDetailTarget(tab.contentId), id = target.childSessionId || target.sessionId
+  const { quote, quoteNotice } = useParentQuote(target, sessionId, useInput, inputActions, t)
   const selected = id || sessionId
   const state = useMemo(() => agentSessionState(catalog, selected, statuses), [catalog, selected, statuses])
   const saved = useMemo(() => {
@@ -242,7 +264,7 @@ function AgentDetail({ useTabInfo, useSessions, useSessionStatus, sessionId, cre
     const data = record.entry?.event?.data
     const key = JSON.stringify([data?.turn, data?.step, record.parentCallId, record.callId])
     if (record.toolName && record.callId) toolNames.set(key, record.toolName)
-    return React.createElement(AgentMessage, { key: record.seq, record, saved, t, compact, replyActions, fileMentions: fileMentions?.get(record.seq), toolName: toolNames.get(key) })
+    return React.createElement(AgentMessage, { key: record.seq, record, saved, t, compact, replyActions: !compact && quote ? [quote] : replyActions, fileMentions: fileMentions?.get(record.seq), toolName: toolNames.get(key) })
   }
   const task = tasks?.current?.kind === 'task' ? tasks.current : undefined
   const title = node?.title || node?.displayTitle || text(t, 'detail.title')
@@ -251,6 +273,7 @@ function AgentDetail({ useTabInfo, useSessions, useSessionStatus, sessionId, cre
     [text(t, 'detail.cacheRead'), totals?.cacheReadTokens], [text(t, 'detail.cacheWrite'), totals?.cacheWriteTokens],
   ]
   return React.createElement('section', { className: 'dsh-super-code-detail', 'data-agent-detail': id },
+    quoteNotice && React.createElement('div', { role: 'status', className: 'sc-action-result' }, text(t, quoteNotice)),
     React.createElement('header', { className: 'dsh-super-code-detail-header' },
       path.length > 1 && React.createElement('nav', { 'aria-label': text(t, 'detail.path'), title: path.map(part => part.title).join(' / ') },
         path.slice(0, -1).map((part, index) => React.createElement('span', { key: part.id }, index > 0 ? ' / ' : '', part.title))),

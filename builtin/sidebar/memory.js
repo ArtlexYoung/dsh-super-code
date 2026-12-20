@@ -150,18 +150,24 @@ function RulePreview({ draft, list, t }) {
     return React.createElement('p', { className: hint }, text(t, 'memory.ruleHint'))
   const preview = previewProjectRules(list.items, draft)
   return React.createElement('div', { className: 'sc-rule-preview' },
-    React.createElement('strong', null, text(t, 'memory.preview')),
-    React.createElement('ul', null, preview.titles.map((title, index) =>
+    !draft.suggested && React.createElement('strong', null, text(t, 'memory.preview')),
+    !draft.suggested && React.createElement('ul', null, preview.titles.map((title, index) =>
       React.createElement('li', { key: index }, title || text(t, 'memory.summaryLabel')))),
     preview.displaced && React.createElement('p', { role: 'status' }, text(t, 'memory.displaced', { title: preview.displaced })),
     preview.excluded && React.createElement('p', { role: 'status' }, text(t, 'memory.excluded')),
-    React.createElement('small', null, text(t, 'memory.ruleHint')))
+    React.createElement('small', null, text(t, draft.suggested ? 'memory.ruleDestination' : 'memory.ruleHint')))
 }
 
 function MemoryEditor({ store, state, list, t }) {
   const draft = state.draft
   const validTopic = draft.projectRule || /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}$/.test(draft.topic)
-  const set = (key, value) => store.update({ draft: { ...draft, [key]: value }, error: '' })
+  const automatic = draft.suggested && draft.projectRule && !draft.customTitle
+  const set = (key, value) => {
+    const next = { ...draft, [key]: value }
+    if (draft.suggested && key === 'summary') next.customTitle = true
+    if (automatic && key === 'detail') next.summary = Array.from(value.trim()).slice(0, 30).join('')
+    store.update({ draft: next, error: '' })
+  }
   return React.createElement('form', { className: 'dsh-super-code-memory-editor', 'aria-label': text(t, draft.expected ? 'memory.edit' : 'memory.add'),
     onSubmit: event => { event.preventDefault(); void store.save() } },
     React.createElement('div', { className: 'dsh-super-code-memory-editor-heading' },
@@ -178,7 +184,9 @@ function MemoryEditor({ store, state, list, t }) {
       !draft.expected && draft.scope !== 'global' && React.createElement('small', null, text(t, 'memory.topicHint'))),
     !draft.projectRule && React.createElement(SelectControl, { label: text(t, 'memory.kind'), value: draft.kind, disabled: state.busy || draft.scope === 'global',
       choices: ['constraint', 'fact', 'experience'].map(kind => [kind, text(t, `memory.${kind}`)]), onChange: kind => set('kind', kind) }),
-    React.createElement('label', null, text(t, 'memory.summaryLabel'), React.createElement('small', null, `${Array.from(draft.summary).length}/30`),
+    automatic && Array.from(draft.detail.trim()).length <= 30
+      ? React.createElement(ActionButton, { type: 'button', disabled: state.busy, onClick: () => set('customTitle', true) }, text(t, 'memory.editTitle'))
+      : React.createElement('label', null, text(t, 'memory.summaryLabel'), React.createElement('small', null, `${Array.from(draft.summary).length}/30`),
       React.createElement('input', { value: draft.summary, 'aria-label': text(t, 'memory.summaryLabel'), required: true, disabled: state.busy, onChange: event => set('summary', event.target.value) })),
     React.createElement('label', null, text(t, 'memory.detailLabel'), React.createElement('small', null, `${draft.detail.length}/1000`),
       React.createElement('textarea', { value: draft.detail, 'aria-label': text(t, 'memory.detailLabel'), required: true, maxLength: 1000, rows: 5, disabled: state.busy, onChange: event => set('detail', event.target.value) })),
@@ -221,7 +229,7 @@ function RuleSuggestion({ useSessions, sessionId, saved, editor, items, t }) {
     React.createElement('p', { title: detail }, detail),
     React.createElement(ActionButton, { type: 'button', onClick: () => editor.update({ error: '', notice: '', draft: {
       sessionId, scope: 'project', projectRule: true, topic: 'notes', id: window.crypto.randomUUID(),
-      expected: '', kind: 'constraint', summary, detail,
+      expected: '', kind: 'constraint', summary, detail, suggested: true,
     } }) }, text(t, 'memory.suggest')),
     React.createElement(ActionButton, { type: 'button', onClick: () => {
       saved.ignoredRule = { sessionId, detail }; setIgnored(saved.ignoredRule)

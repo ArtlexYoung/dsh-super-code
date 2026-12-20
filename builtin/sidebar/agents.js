@@ -346,7 +346,8 @@ function AgentTree({ useSessions, useSessionStatus, sessionId, useTabInfo, treeS
   // Keep the root subscription alive when the first child replaces the single-agent view.
   return React.createElement(canReview ? 'div' : React.Fragment, canReview ? { className: 'sc-review-tree' } : null,
     view.root && React.createElement(AgentCatalogWatch, { id: view.root, watchCatalog }),
-    canReview && React.createElement(IndependentReview, { key: 'review-' + view.root, node: lead, review, refresh, visible: tab.visible, t }),
+    canReview && React.createElement(IndependentReview, { key: JSON.stringify([view.root, lead.projectionValues.superCodeFeedback?.progress?.seq, lead.projectionValues.superCodeFeedback?.latestRequest]),
+      node: lead, saved, nodes: view.nodes, openDetail, review, refresh, visible: tab.visible, t }),
     single ? React.createElement(SingleAgent, { key: view.root, node: view.nodes.get(view.root), openDetail, refresh, onToggle, t,
       visible: tab.visible, readDelegation, watchDelegation })
       : React.createElement(AgentTreeBody, { key: view.root, state, view, saved, openDetail, refresh, watchCatalog, onToggle, t }))

@@ -83,7 +83,7 @@ export function GitDiff({ diff, review, palette, t, Button, labels, open, loadin
     {stage && !!blocks.length && <Button disabled={restoring || at < 0} onClick={() => stage(at)}>{at < 0 ? t('gitStageHunk') : message(t, 'gitStageNumberedHunk', { number: at + 1 })}</Button>}
     {open && <Button title={t('gitOpenFile')} onClick={open}>{t('gitOpenFile')}</Button>}</span></header>
     {review?.workbench.browser?.appendDraft && review.version && blocks.length > 0 && !diff.binary &&
-      <ReviewNotes review={review} path={diff.path} block={blocks[at < 0 ? 0 : at]} Button={Button} t={t} />}
+      <ReviewNotes review={review} diff={diff} block={blocks[at < 0 ? 0 : at]} Button={Button} t={t} />}
     {diff.binary ? <p className="sc-wb-git-muted">{t('gitBinary')}</p> : <div className="sc-wb-git-compare"><section><label>{labels?.[0] || t('gitBefore')}</label><div ref={left} /></section><section><label>{labels?.[1] || t('gitAfter')}</label><div ref={right} /></section></div>}
     {arrows.map(({ node, index }) => createPortal(<Button className="sc-wb-hunk-restore" title={t('gitRestoreHunk')} aria-label={`${t('gitRestoreHunk')} ${index + 1}`} disabled={restoring} onClick={() => restore?.(index)}><Icon name="arrowRight" /></Button>, node, index))}
   </div>;

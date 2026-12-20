@@ -235,7 +235,36 @@ try {
         assert.equal(await notes.getByRole('button', { name: '将 1 条批注加入对话草稿' }).isEnabled(), true);
         assert.equal(await page.evaluate(() => window.draft), draft);
         await notes.locator('.sc-wb-review-row button').click();
-        await project.act({ action: 'unstage', paths: ['a.ts'] }); await rm(join(project.root, second)); await refresh();
+        await project.act({ action: 'unstage', paths: ['a.ts'] });
+        const third = 'third.txt';
+        await writeFile(join(project.root, third), 'third edit\n');
+        await refresh();
+        const selectFile = async path => {
+          await page.locator('.sc-wb-git-file>button[title="' + path + '"]').click();
+          await diff.locator('header > strong[title="' + path + '"]').waitFor();
+        };
+        for (const path of ['a.ts', second, third]) {
+          await selectFile(path);
+          await comment('意见 ' + path);
+        }
+        const saved = await page.evaluate(() => JSON.parse(localStorage.getItem(window.test.controller.reviewKey())));
+        assert.ok(saved.every(row => /^[a-f0-9]{64}$/.test(row.digest)));
+        assert.doesNotMatch(JSON.stringify(saved), /third edit|updated edit/);
+        await writeFile(join(project.root, second), 'new edit\n');
+        await refresh();
+        await selectFile(second);
+        if (await expand.getAttribute('aria-expanded') === 'false') await expand.click();
+        await notes.getByRole('button', { name: '将 2 条批注加入对话草稿' }).click();
+        await page.waitForFunction(() => window.draft.includes('意见 third.txt'));
+        const added = (await page.evaluate(() => window.draft)).slice(draft.length);
+        assert.match(added, /意见 a\.ts/);
+        assert.match(added, /意见 third\.txt/);
+        assert.doesNotMatch(added, /意见 review\.txt/);
+        assert.equal(await notes.locator('.sc-wb-review-row').count(),1);
+        await notes.getByRole('button', { name: '移到本段' }).click();
+        assert.equal(await notes.getByRole('textbox').inputValue(),'意见 review.txt');
+        await notes.locator('.sc-wb-review-row button').click();
+        await rm(join(project.root, third)); await rm(join(project.root, second)); await refresh();
       });
       await t.test('点击右箭头只还原选中段，编辑器共享文本立即同步', async () => {
         await page.locator('.sc-wb-git-file>button[title="a.ts"]').click();

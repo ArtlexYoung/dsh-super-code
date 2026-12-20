@@ -3,6 +3,7 @@ import { z } from 'zod/mini';
 const notesSchema = z.lazy(() => z.array(z.strictObject({
   id: z.string().check(z.maxLength(8192)),
   version: z.string().check(z.minLength(1), z.maxLength(256)),
+  digest: z.optional(z.string().check(z.regex(/^[0-9a-f]{64}$/))),
   location: z.string().check(z.maxLength(8192)),
   value: z.string().check(z.maxLength(3000)),
 })).check(z.maxLength(100)));

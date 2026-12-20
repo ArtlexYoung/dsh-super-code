@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { message } from '../locales.js';
+import { checkReviewFiles, comparisonDigest } from './review-files.js';
 import { createReviewStore } from './review-store.js';
 
 // Keep in-progress comments while the diff is unmounted between file selections.
@@ -14,13 +15,30 @@ function reviewFor(workbench) {
   return store;
 }
 
-export function ReviewNotes({ review, path, block, Button, t }) {
+export function ReviewNotes({ review, diff, block, Button, t }) {
+  const path = diff.path;
   const { workbench, version, side } = review;
   const store = reviewFor(workbench);
   const notes = useSyncExternalStore(store.subscribe, store.snapshot);
   const [expanded, setExpanded] = useState(false), [error, setError] = useState('');
+  const [verified, setVerified] = useState(null);
+  const checking = expanded && version === review.current && (verified?.diff !== diff || verified.side !== side || verified.version !== version);
   const [pending, setPending] = useState(false), sending = useRef(null);
   useEffect(() => () => sending.current?.abort(), []);
+  useEffect(() => {
+    if (!expanded || version !== review.current) { setVerified(null); return; }
+    const controller = new AbortController();
+    const state = workbench.changes.snapshot().state;
+    const verify = async () => {
+      const digest = await comparisonDigest(diff, side).catch(() => undefined);
+      if (state?.version === version && store.snapshot().some(item => item.version !== version && item.digest)) {
+        await checkReviewFiles(store, workbench, state, controller.signal);
+      }
+      if (!controller.signal.aborted) setVerified({ diff, side, version, digest });
+    };
+    void verify();
+    return () => controller.abort();
+  }, [expanded, version, review.current, store, workbench, diff, side]);
   const line = block.added ? block.after : block.before;
   const location = path + ':' + line + ' · ' + t(side === 'staged' ? 'gitIndex' : side === 'total' ? 'gitReviewTotal' : 'gitDisk')
     + (block.added ? '' : ' · ' + t('gitBefore'));
@@ -28,10 +46,13 @@ export function ReviewNotes({ review, path, block, Button, t }) {
   const note = notes.find(item => item.id === id);
   const current = notes.filter(item => item.version === review.current);
   const outdated = current.length !== notes.length;
+  function createNote(value) {
+    return { id, location, value, version, digest: verified?.digest };
+  }
   function edit(value) {
     setError('');
     const others = notes.filter(item => item.id !== id);
-    store.update(value ? [...others, { id, location, value, version }] : others);
+    store.update(value ? [...others, createNote(value)] : others);
   }
   async function append() {
     if (sending.current || !current.length) return;
@@ -60,20 +81,20 @@ export function ReviewNotes({ review, path, block, Button, t }) {
     <Button aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{t('gitNotes')}{notes.length ? ' (' + notes.length + ')' : ''}</Button>
     {expanded && <div className="sc-wb-review-editor">
       <label>{location}<textarea aria-label={t('gitNotes')} rows={2} maxLength={3000} placeholder={t('gitNotesHint')}
-        disabled={pending || version !== review.current} value={note?.value || ''} onChange={event => edit(event.target.value)} /></label>
+        disabled={checking || pending || version !== review.current} value={note?.value || ''} onChange={event => edit(event.target.value)} /></label>
       {notes.map(item => <div className="sc-wb-review-row" key={item.id}>
         <span title={item.value}>{item.version !== review.current && t('gitNotesOld') + ' · '}{item.location} · {item.value}</span>
         {item.version !== review.current && version === review.current && !note &&
-          <Button disabled={pending} onClick={() => {
-            store.update(notes.map(other => other === item ? { id, location, value: item.value, version } : other));
+          <Button disabled={checking || pending} onClick={() => {
+            store.update(notes.map(other => other === item ? createNote(item.value) : other));
             setError('');
           }}>{t('gitNotesMove')}</Button>}
-        <Button disabled={pending} onClick={() => { store.update(notes.filter(other => other !== item)); setError(''); }}
+        <Button disabled={checking || pending} onClick={() => { store.update(notes.filter(other => other !== item)); setError(''); }}
           aria-label={t('gitRemoveNote') + ' ' + item.location}>{t('gitRemoveNote')}</Button>
       </div>)}
-      {(outdated || error || version !== review.current) && <p role="alert">{error || t('gitNotesStale')}</p>}
+      {checking ? <p role="status">{t('gitNotesChecking')}</p> : (outdated || error || version !== review.current) && <p role="alert">{error || t('gitNotesStale')}</p>}
       {store.failed() && <p role="alert">{t('gitNotesUnsaved')}</p>}
-      <Button className="sc-wb-primary" disabled={pending || !current.length || current.some(item => !item.value.trim())}
+      <Button className="sc-wb-primary" disabled={checking || pending || !current.length || current.some(item => !item.value.trim())}
         onClick={append}>{message(t, 'gitNotesAppend', { count: current.length })}</Button>
     </div>}
   </div>;

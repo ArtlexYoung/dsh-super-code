@@ -4,6 +4,14 @@
 
 Versions are `major.performance.maintenance`. The second number changes when coding results or efficiency improve; the third covers fixes, UI, and compatibility. See [Compatibility](Compatibility.md) for what each release was tested on.
 
+## 0.5.7
+
+- **Tasks** lets you link individual requirements to files and checks from the current turn. Running checks and recent failures are easier to find. Each check type shows subsequent file changes, and failure details can be expanded and copied.
+- **Teamwork** offers an independent read-only review after confirmation. The draft keeps the current request and complete file paths that fit. You can open the child conversation and quote its reply in the parent draft.
+- **Project rules** previews the titles that would be replaced before you confirm saving them to memory.
+- **Code Workbench → Git** supports adding comments from multiple files to the draft together. Viewed markers and verifiable comments stay attached to unchanged diffs after repository changes.
+- **Tool settings** previews changes in execution, shell and enabled tools before you apply a profile.
+
 ## 0.5.6 · 2026-12-20
 
 - Fixed [#9](https://github.com/ArtlexYoung/dsh-super-code/issues/9). The Super Code preset could list `cua_run_code` and then return `UNKNOWN_TOOL` when the model called it. Super Code now keeps the original tool definition when DSH generates parameters dynamically. This works for direct calls and for calls through `run_code` in PTC mode. [Compatibility](Compatibility.md)

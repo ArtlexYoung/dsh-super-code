@@ -104,6 +104,8 @@
 
 # 2 最近更新
 
+**0.5.7** 可以逐项关联本轮要求、改动文件和检查结果，确认后可启动独立只读复查。Git 保留未变化文件的已查看标记，切换工具方案前可以预览差异。
+
 **0.5.6** 修复了 Super Code 预设下[电脑操作工具调用失败的问题](https://github.com/ArtlexYoung/dsh-super-code/issues/9)，模型调用已列出的 `cua_run_code` 时不再误报 `UNKNOWN_TOOL`。
 
 **0.5.5** 新增对 DSH `0.3.0-rc.4` 的支持，并通过 macOS、Linux 和 Windows 的 Web 验收。
@@ -116,7 +118,7 @@
 
 # 3 安装
 
-Super Code `0.5.6` 适配以下 18 个 DeepSeek Harness 版本。如果你使用的是 `0.2.1-rc.1` 至 `rc.4`，请先升级到 `0.2.1-rc.5`。
+Super Code `0.5.7` 适配以下 18 个 DeepSeek Harness 版本。如果你使用的是 `0.2.1-rc.1` 至 `rc.4`，请先升级到 `0.2.1-rc.5`。
 
 - `0.1.5-rc.3`、`0.1.7-rc.2`、`0.2.0-rc.2`
 - `0.2.1-rc.5`
@@ -153,13 +155,13 @@ dsh plugin --profile web add dsh-super-code
 Web 版：运行以下命令（文件名以实际下载的为准）：
 
 ```bash
-dsh plugin --profile web add ./dsh-super-code-0.5.6.tgz
+dsh plugin --profile web add ./dsh-super-code-0.5.7.tgz
 ```
 
 离线安装：安装前，请先下载 `.tgz` 并安装 Harness。Web 版还需要显式添加 `--offline`，避免安装器尝试联网：
 
 ```bash
-dsh plugin --profile web add ./dsh-super-code-0.5.6.tgz --offline
+dsh plugin --profile web add ./dsh-super-code-0.5.7.tgz --offline
 ```
 
 </details>

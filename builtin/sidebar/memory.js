@@ -3,6 +3,7 @@ import React, { useRef, useLayoutEffect, useMemo, useSyncExternalStore, useState
 import { localeCode, text, zh } from '../ui/locale.js'
 import { ActionButton, Glyph, IconRefreshOutline16, SelectControl } from '../ui/controls.js'
 import { WorkspaceSectionToggle } from './controls.js'
+import { previewProjectRules, suggestedRule } from './rule-preview.js'
 
 function MemoryActivity({ usage, openMemory, sessionId, t, heading, summaryRef, contextNote, notices }) {
   const rows = [...(usage?.rows || [])].reverse()
@@ -141,7 +142,23 @@ function createMemoryEditor(saved, api) {
   return saved.editorStore
 }
 
-function MemoryEditor({ store, state, t }) {
+function RulePreview({ draft, list, t }) {
+  if (draft.scope !== 'project') return null
+  const hint = 'dsh-super-code-memory-rule-hint'
+  if (!draft.projectRule) return React.createElement('p', { className: hint }, text(t, 'memory.noteScope'))
+  if (!list.loaded || list.loading || list.error || list.items.some(item => item.topic === PROJECT_RULES_TOPIC && item.projectRule === undefined))
+    return React.createElement('p', { className: hint }, text(t, 'memory.ruleHint'))
+  const preview = previewProjectRules(list.items, draft)
+  return React.createElement('div', { className: 'sc-rule-preview' },
+    React.createElement('strong', null, text(t, 'memory.preview')),
+    React.createElement('ul', null, preview.titles.map((title, index) =>
+      React.createElement('li', { key: index }, title || text(t, 'memory.summaryLabel')))),
+    preview.displaced && React.createElement('p', { role: 'status' }, text(t, 'memory.displaced', { title: preview.displaced })),
+    preview.excluded && React.createElement('p', { role: 'status' }, text(t, 'memory.excluded')),
+    React.createElement('small', null, text(t, 'memory.ruleHint')))
+}
+
+function MemoryEditor({ store, state, list, t }) {
   const draft = state.draft
   const validTopic = draft.projectRule || /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}$/.test(draft.topic)
   const set = (key, value) => store.update({ draft: { ...draft, [key]: value }, error: '' })
@@ -153,7 +170,7 @@ function MemoryEditor({ store, state, t }) {
     draft.scope === 'project' && !draft.expected && React.createElement('label', { className: 'dsh-super-code-memory-rule' },
       React.createElement('input', { type: 'checkbox', checked: Boolean(draft.projectRule), disabled: state.busy,
         onChange: event => set('projectRule', event.target.checked) }), text(t, 'memory.asRule')),
-    draft.projectRule && React.createElement('p', { className: 'dsh-super-code-memory-rule-hint' }, text(t, 'memory.ruleHint')),
+    React.createElement(RulePreview, { draft, list, t }),
     draft.copy && React.createElement('p', { className: 'dsh-super-code-memory-rule-hint' }, text(t, 'memory.copyHint')),
     !draft.projectRule && React.createElement('label', null, text(t, 'memory.topic'),
       React.createElement('input', { value: draft.topic, 'aria-label': text(t, 'memory.topic'), required: true, maxLength: 96,
@@ -191,6 +208,25 @@ function MemoryDeleteConfirmation({ store, state, t }) {
 }
 
 const emptyMemoryList = { key: '', items: [], loaded: false, loading: true, error: false, manualRefresh: false }
+
+function RuleSuggestion({ useSessions, sessionId, saved, editor, items, t }) {
+  const request = useSessions(state => (state.projectionsBySession?.[sessionId]?.values
+    ?? state.byId?.[sessionId]?.projectionValues)?.superCodeFeedback?.latestRequest)
+  const [ignored, setIgnored] = useState(saved.ignoredRule)
+  const detail = suggestedRule(request)
+  const summary = Array.from(detail).slice(0, 30).join('')
+  if (!detail || (ignored?.sessionId === sessionId && ignored.detail === detail)
+    || items.some(item => item.projectRule && item.summary === summary)) return null
+  return React.createElement('div', { className: 'sc-rule-suggestion' },
+    React.createElement('p', { title: detail }, detail),
+    React.createElement(ActionButton, { type: 'button', onClick: () => editor.update({ error: '', notice: '', draft: {
+      sessionId, scope: 'project', projectRule: true, topic: 'notes', id: window.crypto.randomUUID(),
+      expected: '', kind: 'constraint', summary, detail,
+    } }) }, text(t, 'memory.suggest')),
+    React.createElement(ActionButton, { type: 'button', onClick: () => {
+      saved.ignoredRule = { sessionId, detail }; setIgnored(saved.ignoredRule)
+    } }, text(t, 'memory.dismiss')))
+}
 
 function MemoryLibrary({ useTabInfo, useSessions, sessionId: scopeSessionId, api, memoryStates, onToggle, t = key => zh[key] || key }) {
   const { tab } = useTabInfo(), current = useSessions(state => scopeSessionId || state.current)
@@ -359,6 +395,8 @@ function MemoryLibrary({ useTabInfo, useSessions, sessionId: scopeSessionId, api
           ? React.createElement('span', { className: tab.visible ? 'sc-action-wait' : undefined }, text(t, 'memory.refreshing'))
           : React.createElement('span', { className: 'sc-action-result' }, text(t, 'memory.refreshed')))),
       selected && !editing.draft && listRetry),
+    sessionId && !selected && !editing.draft && scope === 'project' && visibleState.loaded && !visibleState.error &&
+      React.createElement(RuleSuggestion, { key: sessionId, sessionId, useSessions, saved, editor, items: visibleState.items, t }),
     sessionId && !selected && !editing.draft && React.createElement(LibraryActivity, { key: sessionId, sessionId, useSessions, openMemory: openActivity, summaryRef: activitySummary, t,
       noRules: scope === 'project' && visibleState.loaded && !visibleState.error && visibleState.items.length > 0
         && !visibleState.items.some(item => item.projectRule || item.topic === PROJECT_RULES_TOPIC && item.projectRule === undefined) }),
@@ -373,7 +411,7 @@ function MemoryLibrary({ useTabInfo, useSessions, sessionId: scopeSessionId, api
           if (event.key === 'Escape' && query) { event.preventDefault(); event.stopPropagation(); changeQuery('') }
           if (event.key === 'Enter' && query.trim() && visibleState.loaded && page.count === 1) { event.preventDefault(); openResult(page.rows[0], true) }
         } }))),
-    !sessionId ? React.createElement('p', { className: 'dsh-super-code-memory-empty' }, text(t, 'memory.selectSession')) : editing.draft ? React.createElement(MemoryEditor, { store: editor, state: editing, t }) : selected
+    !sessionId ? React.createElement('p', { className: 'dsh-super-code-memory-empty' }, text(t, 'memory.selectSession')) : editing.draft ? React.createElement(MemoryEditor, { store: editor, state: editing, list: visibleState, t }) : selected
       ? React.createElement('div', { ref: detailBody, onKeyDown: event => {
         if (event.key === 'Escape' && !editing.confirmation && !event.nativeEvent.isComposing) { event.preventDefault(); event.stopPropagation(); choose(null) }
       }, className: 'dsh-super-code-memory-body', onScroll: event => { saved.detailTop = event.currentTarget.scrollTop } },

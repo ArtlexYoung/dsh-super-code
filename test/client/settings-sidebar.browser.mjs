@@ -154,6 +154,9 @@ const finishMemoryRead = async key => {
 const memoryApi = {
   async list(session, scope) {
     if (await finishMemoryRead('list')) return { ok: false };
+    if (location.search === '?reviewAndRules') return ok({items:Array.from({length:4},(_,i)=>({
+      id:'old-'+i,topic:'project-rules',kind:'constraint',summary:'原约定'+(i+1),projectRule:true,
+    }))});
     if (location.search === '?memoryActivity') return ok({items:memories.filter(item => item.id === (scope === 'project' ? 'build' : 'layout'))});
     return ok({ items: location.search === '?memories' ? memories : [] });
   },
@@ -198,7 +201,16 @@ window.notifyDelegation = value => {
   capability = value;
   for (const refresh of delegationWatchers) refresh();
 };
-const delegationProps = location.search !== '?delegate' ? {} : {
+window.reviewActions = [];
+const delegationProps = location.search === '?reviewAndRules' ? {
+  readDelegation: async () => 'registered',
+  review: async (id, action, content) => {
+    window.reviewActions.push([id, action, content]);
+    if (action === 'inspect') return {state:'ready'};
+    if (action === 'start') return {state:'started',childId:'review-1'};
+    return {state:'cancelled'};
+  },
+} : location.search !== '?delegate' ? {} : {
   readDelegation: async id => {
     window.delegationCalls.push(id);
     if (capability === 'lost') throw new Error('Disconnected');
@@ -232,6 +244,27 @@ window.setAgentCatalog = setChildren;
 const [team, setTeam] = useState(null);
 window.setTeam = setTeam;
 if (team) catalog.byId.demo.projectionValues.agentTeam = team;
+if (['?verifyList','?verifyVersions'].includes(location.search)) {
+  const lines = location.search === '?verifyVersions' ? ['0.5.6','0.5.7'] : ['1. 核对导出金额','2、更新使用说明'];
+  catalog.byId.demo.projectionValues = {superCodeFeedback:{
+    latestRequest:lines.join('\\n'),phase:'idle',todos:[],progress:{seq:2},
+    files:[{seq:1,path:'old.ts'},{seq:3,path:'export.ts'},{seq:5,path:'guide.md'}],
+    activities:[
+      {seq:1,tool:'bash',callId:'past',check:'tests',status:'succeeded',exitCode:0},
+      {seq:4,checkedAt:6,tool:'bash',callId:'test',check:'tests',status:'succeeded',exitCode:0},
+      {seq:7,checkedAt:8,tool:'bash',callId:'lint',check:'lint',status:'failed',description:'private-argument',errorCode:'TIMEOUT'},
+      {seq:9,checkedAt:10,tool:'bash',callId:'unknown',check:'build',status:'returned'},
+    ],
+  }};
+}
+if (location.search === '?reviewAndRules') {
+  catalog.byId.demo.projectionValues = {
+    agentTeam: {enabled:true,tasks:[]},
+    superCodeFeedback: {latestRequest:'每次发布前核对兼容版本', phase:'idle', todos:[], progress:{seq:1},
+      files:[{seq:5,path:'src/index.ts',operation:'edit',tool:'edit'}],
+      activities:[{seq:2,checkedAt:3,tool:'bash',callId:'c',check:'combined',description:'',status:'succeeded',exitCode:0}]},
+  };
+}
 if (children) catalog.subagentsByParent = {demo: children};
 const [memoryTurn, setMemoryTurn] = useState(10);
 window.setMemoryTurn = setMemoryTurn;
@@ -313,6 +346,72 @@ await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const browser = await chromium.launch({ headless: true, ...(process.env.SC_TEST_EXECUTABLE ? { executablePath: process.env.SC_TEST_EXECUTABLE } : {}) });
 const capture = async (page, name, region = page) => { if (process.env.SC_TEST_ARTIFACTS) { await mkdir(process.env.SC_TEST_ARTIFACTS, {recursive:true}); await page.mouse.move(0,0); await region.screenshot({path:join(process.env.SC_TEST_ARTIFACTS,name+'.png'),animations:'disabled'}); } };
 try {
+  await test('无待办时分别关联两条要求，保留检查时序、失败和未知结果', async () => {
+    const page = await browser.newPage({viewport:{width:1180,height:1000}});
+    page.setDefaultTimeout(3500);
+    try {
+      await page.goto('http://127.0.0.1:' + server.address().port + '/?verifyList');
+      const panel = page.locator('main>aside');
+      await panel.getByText('逐项核对本轮要求 · 2').click();
+      const rows = panel.locator('.sc-check-requirements>div');
+      await rows.first().waitFor();
+      assert.deepEqual(await rows.locator('strong').allTextContents(), ['核对导出金额','更新使用说明']);
+      const first = rows.first(), second = rows.last();
+      assert.deepEqual(await first.getByLabel('关联文件').locator('option').allTextContents(), ['未选择','export.ts','guide.md']);
+      assert.equal(await first.getByLabel('关联检查').locator('option[value="1"]').count(),0);
+      await first.getByLabel('关联文件').selectOption('export.ts');
+      await first.getByLabel('关联检查').selectOption('4');
+      await second.getByLabel('关联文件').selectOption('guide.md');
+      const check = second.getByLabel('关联检查');
+      for (const [value, verdict] of [['4','overlap'],['7','failed'],['9','unknown'],['','unlinked']]) {
+        await check.selectOption(value);
+        assert.equal(await second.getByRole('status').getAttribute('data-verdict'), verdict);
+        assert.equal(await first.getByRole('status').getAttribute('data-verdict'), 'zero');
+      }
+      await panel.getByText('最近一次失败或中断').click();
+      const details = panel.locator('details').filter({hasText:'最近一次失败或中断'});
+      await details.getByRole('button',{name:'复制诊断摘要'}).waitFor();
+      assert.match(await details.innerText(), /#7 · bash · 直接调用 · TIMEOUT/);
+      assert.doesNotMatch(await details.innerText(), /private-argument/);
+      await page.goto('http://127.0.0.1:' + server.address().port + '/?verifyVersions');
+      await panel.getByText('逐项核对本轮要求 · 1').click();
+      await rows.first().waitFor();
+      assert.deepEqual(await rows.locator('strong').allTextContents(), ['0.5.6\n0.5.7']);
+    } finally { await page.close(); }
+  });
+  await test('从任务查看复验提示，确认后独立复查，保存项目约定前预览被替换的标题', async () => {
+    const page = await browser.newPage({ viewport:{width:1180,height:920}, reducedMotion:'reduce' });
+    page.setDefaultTimeout(3500);
+    try {
+      await page.goto('http://127.0.0.1:' + server.address().port + '/?reviewAndRules');
+      const panel = page.locator('main>aside');
+      await panel.getByText(/最近一次检查结束后又有改动/).first().waitFor();
+      await panel.locator('.dsh-super-code-feedback-activity').filter({hasText:'综合检查'}).first().waitFor();
+      await panel.getByText(/逐项核对本轮要求/).click();
+      await panel.getByLabel('关联文件').selectOption('src/index.ts');
+      await panel.getByLabel('关联检查').selectOption('2');
+      await panel.getByText('检查后文件又有改动，需复验').waitFor();
+      await panel.locator('[data-workspace-section=tree]').click();
+      await panel.getByRole('button',{name:'独立复查',exact:true}).click();
+      const scope = panel.getByRole('textbox',{name:'填写复查要求和文件路径'});
+      assert.equal(await scope.inputValue(),'每次发布前核对兼容版本\nsrc/index.ts');
+      assert.equal(await page.evaluate(() => window.reviewActions.length), 1);
+      await scope.fill('只读检查 src/index.ts');
+      await panel.getByRole('button',{name:'确认并开始复查'}).click();
+      await panel.getByRole('button',{name:'停止此次复查'}).click();
+      assert.deepEqual(await page.evaluate(() => window.reviewActions.slice(1)), [
+        ['demo','start','只读检查 src/index.ts'],['demo','cancel','review-1'],
+      ]);
+      await panel.locator('[data-workspace-section=memory]').click();
+      await panel.getByRole('button',{name:'记为项目约定'}).click();
+      await panel.getByText(/原约定1.*不再自动带入/).waitFor();
+      assert.deepEqual(await panel.locator('.sc-rule-preview li').allTextContents(),
+        ['原约定2','原约定3','原约定4','每次发布前核对兼容版本']);
+      assert.equal(await page.evaluate(() => window.memorySaves.length),0);
+      await panel.locator('form button[type=submit]').click();
+      assert.equal(await page.evaluate(() => window.memorySaves[0].topic),'project-rules');
+    } finally { await page.close(); }
+  });
   await test('首页直接更新旧预设，确认前不写入，取消后回到更新按钮', async () => {
     const page = await browser.newPage({viewport: {width: 1360, height: 1000}});
     try {
@@ -416,6 +515,8 @@ try {
         assert.equal((await item.innerText()).replace(/\s+/g,' '), label.replace(' · ', ' '));
       }
       await capture(page,'任务-工具调用',tools);
+      await page.getByText('最近一次失败或中断', {exact:true}).click();
+      await page.getByRole('button', {name:'复制诊断摘要'}).waitFor();
     }finally{await page.close()}
   });
   await test('重新读取连接时显示状态，减少动态效果仍可辨认',async()=>{

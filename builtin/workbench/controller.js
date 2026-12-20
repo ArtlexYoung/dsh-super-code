@@ -53,7 +53,7 @@ function collectBuffers(project, paths) {
   }
 }
 
-export function createWorkbench(api, t, { projects = new Map(), translationLanguage, settings: preference = createEditorPreference(localStorage), layout = createLayoutPreference(localStorage), sharedIndex, historyOwner, sharedBrowser, pane = false, session, draftStore, draftRecovery, stopRecovery, closedTabs = createClosedTabs(), studyStore, studyScope = studyStore } = {}) {
+export function createWorkbench(api, t, { projects = new Map(), translationLanguage, settings: preference = createEditorPreference(localStorage), layout = createLayoutPreference(localStorage), sharedIndex, historyOwner, sharedBrowser, pane = false, session, reviewSession = session, draftStore, draftRecovery, stopRecovery, closedTabs = createClosedTabs(), studyStore, studyScope = studyStore } = {}) {
   const analyzer = createAnalyzer(), documents = new Map(), states = new Map(), subscribers = new Set(), directories = new Map(), listings = new Map();
   const index = sharedIndex || new SymbolIndex(analyzer.analyze, { read: async (file, signal) => project.documents.get(file)?.text ?? (await api.read(file, signal)).text,
     external: async (file, name, offset, source, signal) => {
@@ -1257,6 +1257,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
   const controller = {
     subscribe(listener) { subscribers.add(listener); return () => subscribers.delete(listener); },
     snapshot: () => snapshot, editorSnapshot: () => editorSnapshot, documents, index, assistant, reading, changes, files, layout, t,
+    reviewKey: () => reviewSession?.reviewKey?.(projectPath),
     git,
     browser,
     openBrowser: () => visit({ file: BROWSER_TAB, kind: 'browser' }),
@@ -1576,7 +1577,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
         return failures;
       } finally { signal.removeEventListener('abort', cancel); if (resuming === abort) resuming = null; }
     },
-    createPane: () => createWorkbench(api, t, { projects, translationLanguage, settings: preference, layout, sharedIndex: index, historyOwner: owner, sharedBrowser: browser, draftRecovery: drafts, closedTabs, pane: true, stopRecovery: () => recovery?.stop(), studyScope }),
+    createPane: () => createWorkbench(api, t, { projects, translationLanguage, settings: preference, layout, sharedIndex: index, historyOwner: owner, reviewSession, sharedBrowser: browser, draftRecovery: drafts, closedTabs, pane: true, stopRecovery: () => recovery?.stop(), studyScope }),
     hasUnsavedFiles: () => project && [...project.documents.values()].some(doc => doc.dirty),
     keepPaneEdits(pane) {
       for (const [path, doc] of pane.documents) if (doc.dirty && project?.documents.get(path) === doc) autosave.change(path);
@@ -1596,7 +1597,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
   const windowRoute = createWindowRoute(controller, api.windows, t, presentation => {
     if (presentation.kind === 'closeFile') return { workbench: controller, dispose() {} };
     if (presentation.kind === 'panel') return createPanelWindowView(controller);
-    return createWindowView(createWorkbench(api, t, { projects, translationLanguage, settings: preference, layout, sharedIndex: index, historyOwner: owner, sharedBrowser: browser, draftRecovery: drafts, studyScope }), controller, presentation);
+    return createWindowView(createWorkbench(api, t, { projects, translationLanguage, settings: preference, layout, sharedIndex: index, historyOwner: owner, reviewSession, sharedBrowser: browser, draftRecovery: drafts, studyScope }), controller, presentation);
   });
   function launchWindow(presentation, native) {
     if (snapshot.error === t('WORKBENCH_WINDOW_FALLBACK')) publish({ error: '' });

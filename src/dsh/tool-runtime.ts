@@ -10,6 +10,7 @@ import { creatorOf, applyShellLifecycle } from './windows-shell-lifecycle.js'
 import { toolExecution } from './tool-presentation.js'
 import * as presentation from './tool-presentation.js'
 import { releaseWindowsShell, selectWindowsShell } from './windows-shell.js'
+import { IndependentReviews } from './independent-review.js'
 
 export const name = 'super-code-tool-runtime'
 export const inject: string[] = ['tools', 'systemPrompt', 'agents', 'superCodeTools']
@@ -29,10 +30,12 @@ export class ToolSelections implements ToolRuntime {
   constructor(private readonly current: () => ToolProfile,
     private readonly select: (agent: Agent, profile: ToolProfile) => void,
     private readonly execution = (_agent: Agent, profile: ToolProfile): Pick<ToolRuntimeStatus, 'execution' | 'reason'> => ({ execution: profile.execution }),
-    private readonly registered?: (agent: Agent, tool: string) => boolean) {}
+    private readonly registered?: (agent: Agent, tool: string) => boolean,
+    private readonly review?: Pick<IndependentReviews, 'allows' | 'isReviewer'> | undefined) {}
   profile(agent?: Agent): ToolProfile { return agent ? this.selections.get(agent)?.profile ?? this.current() : this.current() }
   allows(agent: Agent | undefined, name: string): boolean {
     if (!agent) return true
+    if (this.review && !this.review.allows(agent, name)) return false
     const profile = this.selections.get(agent)?.profile
     return isManagedTool(name) ? profile?.tools.includes(name) === true : !profile?.disabledExternalTools?.includes(name)
   }
@@ -63,8 +66,8 @@ export class ToolSelections implements ToolRuntime {
   status(): ToolRuntimeStatus[] {
     const registered = this.registered
     return [...this.selections].map(([agent, selection]) => {
-      const mode = this.execution(agent, selection.profile)
-      const allowed = delegationTools.filter(tool => selection.profile.tools.includes(tool))
+      const mode = this.review?.isReviewer(agent) ? { execution: 'native' as const, reason: 'review' } : this.execution(agent, selection.profile)
+      const allowed = delegationTools.filter(tool => this.allows(agent, tool))
       const delegation = mode.reason === 'remote' ? 'remote' : !allowed.length ? 'disabled'
         : !registered ? undefined : allowed.some(tool => registered(agent, tool)) ? 'registered' : 'unavailable'
       return { sessionId: String(agent.id), profileId: selection.profile.id, desiredProfileId: selection.desired.id,
@@ -114,14 +117,15 @@ export async function apply(ctx: Context): Promise<void> {
   await ctx.plugin(presentation)
   const source = ctx.get('superCodeTools')!
   let providers: Awaited<ReturnType<typeof mountToolProviders>> | undefined
-  const runtime = new ToolSelections(() => source.profile(), (agent, profile) => {
+  const reviews = new IndependentReviews(ctx, () => runtime.status())
+  const runtime: ToolSelections = new ToolSelections(() => source.profile(), (agent, profile) => {
     if (profile.tools.some(name => name === 'bash' || name === 'pwsh') && !providers?.shellAvailable(profile.shell))
       throw new Error('The selected host shell is unavailable')
-    selectToolPresentation(ctx, agent, profile.execution)
+    selectToolPresentation(ctx, agent, reviews.isReviewer(agent) ? 'native' : profile.execution)
     selectWindowsShell(ctx, agent, profile.shell)
   }, (agent, profile) => toolExecution(ctx, agent, profile.execution),
-  (agent, tool) => Boolean(registeredTool(ctx, tool, agent)))
-  ctx.effect(() => source.attach({ status: () => runtime.status(), catalog: () => providers?.catalog() ?? [] }))
+  (agent, tool) => Boolean(registeredTool(ctx, tool, agent)), reviews)
+  ctx.effect(() => source.attach({ status: () => runtime.status(), catalog: () => providers?.catalog() ?? [], reviews }))
   ctx.tools.guard(exec => !runtime.allows(exec.agent, exec.name) ? 'This tool is disabled by the applied Super Code tool profile. No tool was executed.' : undefined)
   const scope = scopeOf(ctx)
   const belongs = (agent: Agent): boolean => scopeChainOf(agent).includes(scope!)
@@ -131,6 +135,7 @@ export async function apply(ctx: Context): Promise<void> {
     runtime.add(agent, creator ? runtime.profile(creator) : undefined)
   }
   ctx.systemPrompt.section({ name: 'super-code:tool-profile', order: 93, text: ({ agent }) => {
+    if (agent && reviews.isReviewer(agent)) return 'Review saved files using only the available native read and search tools.'
     const profile = runtime.profile(agent)
     const execution = agent ? toolExecution(ctx, agent, profile.execution) : { execution: profile.execution }
     if (execution.reason === 'remote' || !profile.tools.some(name => name === 'bash' || name === 'pwsh'))
@@ -143,7 +148,7 @@ export async function apply(ctx: Context): Promise<void> {
     if (!agent || !belongs(agent)) return assembled
     const profile = runtime.profile(agent)
     return { ...assembled,
-      ...assembled.tools ? { tools: assembled.tools.filter(tool => tool.name === 'run_code' || runtime.allows(agent, tool.name)) } : {},
+      ...assembled.tools ? { tools: assembled.tools.filter(tool => runtime.allows(agent, tool.name) || (tool.name === 'run_code' && !reviews.isReviewer(agent))) } : {},
       sections: assembled.sections.filter(section => {
         if (section.name === 'super-code:windows-shell' && (profile.shell !== 'standard' || !profile.tools.includes('bash'))) return false
         const name = section.name.replace(/^tool:/, '').split(':')[0]!

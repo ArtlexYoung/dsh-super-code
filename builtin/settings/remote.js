@@ -44,9 +44,9 @@ const connectionRemoteContribution = {
 }
 
 const toolRemoteContribution = {
-  package: 'dsh-super-code', descriptors: ['readConfig', 'saveConfig', 'copyProfile', 'status'].map(method => ({
+  package: 'dsh-super-code', descriptors: ['readConfig', 'saveConfig', 'copyProfile', 'status', 'review'].map(method => ({
     id: `dsh-super-code:superCodeToolSettings/${method}`, service: 'superCodeToolSettings', namespace: 'superCodeToolSettings', method, invocation: { kind: 'direct' },
-    parameters: (method === 'saveConfig' ? ['content', 'expected'] : method === 'copyProfile' ? ['sourceId', 'expected'] : [])
+    parameters: (method === 'saveConfig' ? ['content', 'expected'] : method === 'copyProfile' ? ['sourceId', 'expected'] : method === 'review' ? ['sessionId', 'action', 'content'] : [])
       .map(name => ({ name, wire: name, source: 'json', codec: remoteStringCodec })), result: { mode: 'src-json' },
   })),
 }

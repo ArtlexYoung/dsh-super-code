@@ -7,6 +7,7 @@ import { activeToolProfile, builtinToolProfiles, defaultToolConfiguration, maxim
 import type { ToolConfiguration, ToolProfile } from './tool-profiles.js'
 import type { ToolAvailability } from './tool-providers.js'
 import type { ToolRuntimeStatus } from './tool-access.js'
+import type { IndependentReviews, ReviewState } from './independent-review.js'
 
 const settingsSchema: schema<ToolConfiguration> = schema.object({ version: schema.const(1).default(1),
   activeId: schema.string().default('builtin:super-code'),
@@ -39,7 +40,7 @@ export interface ToolSettingsSnapshot {
 }
 export type ToolSettingsResult = { readonly ok: true; readonly snapshot: ToolSettingsSnapshot }
   | { readonly ok: false; readonly error: 'invalid' | 'conflict' | 'read-only' | 'save-failed' | 'limit' }
-interface RuntimeReader { status(): ToolRuntimeStatus[]; catalog(): ToolAvailability[] }
+interface RuntimeReader { status(): ToolRuntimeStatus[]; catalog(): ToolAvailability[]; reviews?: IndependentReviews }
 
 export class ToolSettings {
   private readonly generation = randomUUID()
@@ -53,6 +54,11 @@ export class ToolSettings {
   changed(): void { for (const listener of this.listeners) listener() }
   attach(runtime: RuntimeReader): () => void { this.runtimes.add(runtime); return () => { this.runtimes.delete(runtime) } }
   status(): readonly ToolRuntimeStatus[] { return [...this.runtimes].flatMap(runtime => runtime.status()) }
+  async review(sessionId: string, action: string, content: string): Promise<ReviewState> {
+    const owners = [...this.runtimes].filter(runtime => runtime.status().some(row => row.sessionId === sessionId))
+    if (owners.length !== 1 || !owners[0]?.reviews) return { state: 'unavailable' }
+    return owners[0].reviews.action(sessionId, action, content)
+  }
   read(): ToolSettingsSnapshot {
     const descriptor = this.writer.describe({ redactSecrets: true }).find(row => row.ns === this.namespace)
     if (!descriptor) throw new Error('Tool settings are unavailable')
@@ -105,6 +111,8 @@ export class SuperCodeTools extends TypertRemoteService {
   copyProfile(sourceId: string, expected: string): Promise<ToolSettingsResult> { return this.source.copy(sourceId, expected) }
   @Remote
   status(): readonly ToolRuntimeStatus[] { return this.source.status() }
+  @Remote
+  review(sessionId: string, action: string, content: string): Promise<ReviewState> { return this.source.review(sessionId, action, content) }
 }
 
 /** 独立Loader入口使新旧宿主都能持久化工具配置，不扩大预算文档。 */

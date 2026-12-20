@@ -27,6 +27,11 @@ function applySidebar(ctx, t, state) {
   const tools = connectRemote(ctx, toolRemoteContribution)
   const treeActions = {
     treeStates,
+    review: async (sessionId, action, content = '') => {
+      const result = await tools.review(sessionId, action, content)
+      if (!result.ok) throw new Error('Review unavailable')
+      return result.value
+    },
     readDelegation: async id => {
       const result = await tools.status()
       if (!result.ok) return

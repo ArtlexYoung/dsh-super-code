@@ -11,7 +11,9 @@ const phaseSchema = z.enum(['idle', 'running', 'waiting', 'error', 'interrupted'
 const fileSchema = z.object({ path: z.string(), operation: z.enum(['write', 'edit', 'create', 'patch']),
   seq: z.number(), tool: z.string(), callId: z.string() }).strict()
 const activitySchema = z.object({
-  check: z.enum(['tests', 'types', 'lint', 'build']).optional(),
+  check: z.enum(['tests', 'types', 'lint', 'build', 'combined']).optional(),
+  checkedAt: z.int().nonnegative().optional(),
+  errorCode: z.string().optional(),
   counts: z.object({ passed: z.int().nonnegative(), failed: z.int().nonnegative() }).strict().optional(),
   turn: z.number().optional(), step: z.number().optional(), callId: z.string(), tool: z.string(), description: z.string(), described: z.literal(true).optional(), seq: z.number(),
   status: z.enum(['running', 'succeeded', 'failed', 'interrupted', 'nonzero', 'returned']), exitCode: z.int().optional(), parent: z.string() }).strict()
@@ -38,7 +40,7 @@ const stateSchema = viewSchema.extend({ inherited: z.number(), cursor: z.number(
 }).strict()
 interface FileFact { path: string; operation: 'write' | 'edit' | 'create' | 'patch'; seq: number; tool: string; callId: string }
 interface Activity {
-  check?: ReturnType<typeof checkKind>; counts?: ReturnType<typeof testCounts>
+  check?: ReturnType<typeof checkKind>; counts?: ReturnType<typeof testCounts>; checkedAt?: number; errorCode?: string
   turn?: number; step?: number; callId: string; tool: string; description: string; described?: true; seq: number;
   status: 'running' | ToolOutcome['status']; exitCode?: number; parent: string }
 interface TaskProgress { turn: number; seq: number; startedAt: number; updatedAt: number; message: { seq: number; text: string } | null }
@@ -198,7 +200,10 @@ function finish(state: TaskFeedbackState, seq: number, result: ToolCompletion, p
     if (row.seq !== started.seq) return row
     const counts = row.check === 'tests' && (outcome.status === 'succeeded' || outcome.status === 'nonzero')
       ? testCounts(result.output) : undefined
-    return { ...row, ...outcome, ...(counts ? { counts } : {}) }
+    const code = result.isError && typeof result.errorCode === 'string' &&
+      ['UNKNOWN_TOOL', 'INVALID_ARGUMENTS', 'PERMISSION_DENIED', 'ABORTED', 'ABORTED_BEFORE_DISPATCH', 'TIMEOUT'].includes(result.errorCode)
+      ? result.errorCode : undefined
+    return { ...row, ...outcome, ...(code ? { errorCode: code } : {}), ...(row.check ? { checkedAt: seq } : {}), ...(counts ? { counts } : {}) }
   })
   const files = [...state.files]
   // Completion evidence outlives the bounded display window of recent activity.
@@ -327,7 +332,7 @@ export const taskFeedbackProjection: ProjectionDefinition<'superCodeFeedback', T
   wire: NonNullable<ProjectionDefinition<'superCodeFeedback', TaskFeedbackState>['wire']>
 } = {
   // Rebuild check labels and test summaries from the original events.
-  key: 'superCodeFeedback', stateVersion: 15, stateSchema,
+  key: 'superCodeFeedback', stateVersion: 16, stateSchema,
   init: (header, inherited) => ({ progress: null, request: '', latestRequest: '', goal: { kind: 'none' }, phase: 'idle', todos: [], activities: [], files: [],
     omittedActivities: 0, omittedFiles: 0, omittedTodos: 0, pending: [], approvals: [], history: [], omittedRequests: 0,
     requestSeq: -1, lastTodos: [], lastOmittedTodos: 0, inherited, cursor: -1, cwd: header.cwd ?? '' }),

@@ -5,7 +5,7 @@ import type { Session } from '@deepseek-ai/dsh-session'
 import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
 import type { DomainTableSpec, KvTable } from '@deepseek-ai/dsh-storage-domain'
 import { z } from 'zod'
-import { isProjectRule, PROJECT_RULES_TOPIC } from './core/project-rules.js'
+import { isProjectRule, PROJECT_RULES_TOPIC, PROJECT_SUMMARY_LIMIT } from './core/project-rules.js'
 import type { TaskMemory } from './core/task-memory.js'
 
 const id = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}$/)
@@ -205,7 +205,7 @@ function boundedContext(main: ReturnType<typeof overview>, maxBytes: number, tas
 }
 
 export function longMemoryContext(topic: LongMemoryTopic | undefined, maxBytes = 2048, currentVersion?: string): string {
-  return topic ? boundedContext(overview(topic, 4, currentVersion), maxBytes) : ''
+  return topic ? boundedContext(overview(topic, topic.workspace === GLOBAL_MEMORY_NAMESPACE ? 4 : PROJECT_SUMMARY_LIMIT, currentVersion), maxBytes) : ''
 }
 
 /** A rule and a task entry can share an id. Each topic keeps its own revision and read arguments. */
@@ -213,10 +213,10 @@ export function projectMemoryContext(store: LongMemoryStore, workspace: string, 
   const found = store.read(workspace, PROJECT_RULES_TOPIC)
   const rules = found.kind === 'found' ? { ...found.value, entries: found.value.entries.filter(isProjectRule) } : undefined
   const topic = task?.status === 'active' ? task.topic : undefined
-  if (!topic || topic === PROJECT_RULES_TOPIC || (rules && rules.entries.length >= 4))
+  if (!topic || topic === PROJECT_RULES_TOPIC || (rules && rules.entries.length >= PROJECT_SUMMARY_LIMIT))
     return rules?.entries.length ? longMemoryContext(rules) : ''
   const focused = store.read(workspace, topic)
   if (!rules?.entries.length) return focused.kind === 'found' ? longMemoryContext(focused.value, 2048, task?.sourceVersion) : ''
-  const extra = focused.kind === 'found' ? overview(focused.value, 4 - rules.entries.length, task?.sourceVersion) : undefined
-  return boundedContext(overview(rules, 4), 2048, extra)
+  const extra = focused.kind === 'found' ? overview(focused.value, PROJECT_SUMMARY_LIMIT - rules.entries.length, task?.sourceVersion) : undefined
+  return boundedContext(overview(rules, PROJECT_SUMMARY_LIMIT), 2048, extra)
 }

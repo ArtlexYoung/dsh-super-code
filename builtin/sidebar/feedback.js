@@ -4,6 +4,8 @@ import React, { useRef, useState, useMemo, useLayoutEffect, useSyncExternalStore
 import { replyPreview, sessionProgress } from '../ui/session-progress.js'
 import { activeTimeline } from './timeline.js'
 import { sharedTasks } from './team.js'
+import { RequirementChecks } from './requirement-checks.js'
+import { FailureDetails } from './failure-details.js'
 import { actionLabel, localeCode, text } from '../ui/locale.js'
 import { ActionButton, Glyph, IconRefreshOutline16 } from '../ui/controls.js'
 import { AgentCatalogWatch, WorkspaceSectionToggle } from './controls.js'
@@ -134,11 +136,18 @@ function actionRows(row, add, disclosure) {
   }, row)
   if (checks.length) {
     add('activity-heading', [row.id, 'checks'], { label: 'feedback.checks' }, row)
+    const latest = Math.max(...checks.map(({ activity }) => activity.checkedAt ?? -1))
+    const later = latest >= 0 && row.facts?.files?.filter(file => file.seq > latest)
+    if (later?.length) add('text', [row.id, 'after-check'], {
+      label: 'feedback.afterCheck', content: later.slice(-3).map(file => file.path).join(' · ') + (later.length > 3 ? ' …' : ''),
+    }, row)
     const results = [...checks.filter(item => item.activity.status === 'running'), ...checks.filter(item => item.activity.status !== 'running')]
     results.slice(0, 3).forEach(show)
     if (results.length > 3 && disclosure('checks-more', 'feedback.moreChecks', row.progress?.seq ?? row.requirement,
       results.length - 3, { actions: results.slice(3) })) results.slice(3).forEach(show)
   }
+  const failure = row.activities.findLast(item => item.status === 'failed' || item.status === 'nonzero' || item.status === 'interrupted')
+  if (failure) add('failure', [row.id, 'failure', failure.seq], { failure }, row)
   if (longList && active.length) {
     add('activity-heading', [row.id, 'running-heading'], { label: 'feedback.runningActions' }, row)
     active.forEach(show)
@@ -183,7 +192,7 @@ function replyRows(row, add, expanded) {
 function feedbackListItems(model, root, partial, expanded = new Map()) {
   const items = []
   const add = (kind, key, data = {}, row) => items.push({ kind, key: JSON.stringify(key), row, ...data,
-    signature: JSON.stringify([kind, data.content, data.ordinal, data.timeline, data.todo, data.shared, data.historical, data.tools, data.activity, data.label, data.count, data.expanded, data.tool, data.heading,
+    signature: JSON.stringify([kind, data.content, data.ordinal, data.timeline, data.todo, data.shared, data.historical, data.tools, data.activity, data.failure, data.label, data.count, data.expanded, data.tool, data.heading,
       data.file && [data.file.name, data.file.directory, [...data.file.operations]], kind === 'task' &&
       [row.title, row.owner, row.done, row.total, row.complete, row.taskStatus, row.facts?.phase, row.node.running]]) })
   for (const row of model.tasks) {
@@ -250,7 +259,7 @@ function feedbackListItems(model, root, partial, expanded = new Map()) {
 /** Prefix heights allow binary-search windows without mounting offscreen rows. */
 function feedbackListLayout(items, heights = new Map()) {
   const estimates = { task: 70, disclosure: 28, text: 48, request: 70, result: 56, step: 28, progress: 56, 'activity-heading': 24, activity: 28,
-    'shared-heading': 24, timeline: 46, shared: 46, tools: 32, open: 34, files: 40, file: 30, note: 26 }
+    'shared-heading': 24, timeline: 46, shared: 46, tools: 32, open: 34, files: 40, file: 30, note: 26, failure: 34 }
   const offsets = [0], byKey = new Map()
   items.forEach((item, index) => {
     const measured = heights.get(item.key)
@@ -337,6 +346,7 @@ function FeedbackRowContent({ item, root, openDetail, toggle, t }) {
   if (item.kind === 'activity-heading') return React.createElement('h4', { className: 'dsh-super-code-feedback-activity-heading' },
     text(t, item.label), item.content && ' · ' + item.content)
   if (item.kind === 'activity') return React.createElement(FeedbackRecordButton, { item, openDetail, t })
+  if (item.kind === 'failure') return React.createElement(FailureDetails, { activity: item.failure, t })
   if (item.kind === 'tools') return React.createElement(FeedbackTools, { tools: item.tools, t })
   if (item.kind === 'open' || item.kind === 'file') return React.createElement(FeedbackRecordButton, { item, openDetail, t })
   if (item.kind === 'files') return React.createElement('h3', { className: 'dsh-super-code-feedback-files-heading' }, text(t, 'feedback.files'), React.createElement('span', null, item.count))
@@ -364,7 +374,7 @@ function FeedbackRecordButton({ item, openDetail, t }) {
   }
   if (item.activity) {
     const { status, tool, description, exitCode, check, counts } = item.activity
-    const tone = { running: 'active', succeeded: 'success', failed: 'error', interrupted: 'pending', nonzero: 'warning', returned: 'returned' }[status]
+    const tone = counts?.failed > 0 ? 'error' : { running: 'active', succeeded: 'success', failed: 'error', interrupted: 'pending', nonzero: 'warning', returned: 'returned' }[status]
     const outcome = check && status === 'succeeded' ? text(t, 'feedback.exitZero')
       : text(t, 'feedback.activity.' + status, { code: exitCode })
     const shell = description && (tool === 'bash' ? 'Bash' : tool === 'pwsh' ? 'PowerShell' : '')
@@ -577,6 +587,8 @@ function TaskFeedbackBody({ view, catalogs, saved, openDetail, refresh, watchCat
         refreshButton.current?.focus({ preventScroll: true })
         void reload(true)
       } }, text(t, 'feedback.retryRefresh'))),
+    model.tasks[0]?.id === view.root && model.tasks[0]?.progress && model.tasks[0].requirement &&
+      React.createElement(RequirementChecks, { key: JSON.stringify([model.tasks[0].progress.seq, model.tasks[0].requirement]), row: model.tasks[0], saved, t }),
     React.createElement(FeedbackVirtualList, { items, root: view.root, saved, openDetail, toggle, t, watchCatalog }))
 }
 

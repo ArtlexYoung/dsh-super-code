@@ -10,6 +10,17 @@ const header = { cwd: '/project' } as SessionHeader
 const initial = () => projection.init(header, 0 as SessionLogOffset)
 const event = (seq: number, type: string, data: object) => ({ seq, time: seq, type, data }) as SessionEvent
 const layouts = ['native', 'legacy', 'ptc', 'ptc-without-start'] as const
+test('events preserve only known diagnostic codes and the end sequence of recognized checks', () => {
+  const call = event(3, 'tool/call', { turn: 1, step: 1, name: 'bash', callId: 'check', arguments: '{"command":"npm run check:fast"}' })
+  for (const code of ['UNKNOWN_TOOL', 'private/path', 'secret']) {
+    const result = event(7, 'tool/result', { turn: 1, step: 1, error: { code },
+      message: { role: 'tool', toolCallId: 'check', isError: true, content: [{ type: 'text', text: 'private' }] } })
+    const state = [call, result].reduce(fold, initial())
+    assert.equal(state.activities[0]?.checkedAt, 7)
+    assert.equal(state.activities[0]?.errorCode, code === 'UNKNOWN_TOOL' ? code : undefined)
+    assert.doesNotMatch(JSON.stringify(state.activities), /secret|private/)
+  }
+})
 function eventsFor(layout: typeof layouts[number], name: string, output: string, meta: object = {}, isError = false) {
   const start = event(0, 'turn/start', { turn: 1 })
   const args = { command: 'private command', description: '检查目录' }

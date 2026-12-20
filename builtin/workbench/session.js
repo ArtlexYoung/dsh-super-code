@@ -49,6 +49,7 @@ function parse(value, capacityError = 'WORKBENCH_SESSION_INVALID') {
 export function createWorkspaceSession(storage, sessionId) {
   const key = root => `dsh-super-code-workbench-session:${JSON.stringify([sessionId, root])}`;
   return {
+    reviewKey: root => root && sessionId ? `dsh-super-code-review:${JSON.stringify([sessionId, root])}` : undefined,
     read(root) {
       let text;
       try { text = storage.getItem(key(root)); } catch { throw new Error('WORKBENCH_SESSION_READ'); }

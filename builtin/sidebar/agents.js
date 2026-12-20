@@ -1,6 +1,7 @@
 import { agentSessionState, projectedAgent } from './session-catalog.js'
 import { agentExecutionStatus } from './status.js'
 import { SingleAgent } from './single-agent.js'
+import { IndependentReview } from './independent-review.js'
 import { TeamMode } from './team.js'
 import { agentDetailTarget } from './address.js'
 import { localeCode, text, zh } from '../ui/locale.js'
@@ -325,7 +326,7 @@ function AgentFinder({ view, open, close, t }) {
     (!matches.length || matches.length > 30) && React.createElement('small', { role: 'status' }, text(t, matches.length ? 'tree.findLimit' : 'tree.findEmpty')))
 }
 
-function AgentTree({ useSessions, useSessionStatus, sessionId, useTabInfo, treeStates, openDetail, refresh, watchCatalog, readDelegation, watchDelegation, onToggle, t = key => zh[key] || key }) {
+function AgentTree({ useSessions, useSessionStatus, sessionId, useTabInfo, treeStates, openDetail, refresh, watchCatalog, readDelegation, watchDelegation, review, onToggle, t = key => zh[key] || key }) {
   const catalog = useSessions(s => s)
   const statuses = useSessionStatus ? useSessionStatus(s => s) : undefined
   const state = useMemo(() => agentSessionState(catalog, sessionId, statuses), [catalog, sessionId, statuses])
@@ -340,9 +341,12 @@ function AgentTree({ useSessions, useSessionStatus, sessionId, useTabInfo, treeS
     return value
   }, [treeStates, tab.signal, view.root])
   const single = view.nodes.size === 1 && state.subagentsByParent?.[view.root]?.state === 'ready'
+  const lead = view.nodes.get(view.root)
+  const canReview = review && lead && !lead.unavailable && lead.id === sessionId && lead.projectionValues?.agentTeam?.enabled === true
   // Keep the root subscription alive when the first child replaces the single-agent view.
-  return React.createElement(React.Fragment, null,
+  return React.createElement(canReview ? 'div' : React.Fragment, canReview ? { className: 'sc-review-tree' } : null,
     view.root && React.createElement(AgentCatalogWatch, { id: view.root, watchCatalog }),
+    canReview && React.createElement(IndependentReview, { key: 'review-' + view.root, node: lead, review, refresh, visible: tab.visible, t }),
     single ? React.createElement(SingleAgent, { key: view.root, node: view.nodes.get(view.root), openDetail, refresh, onToggle, t,
       visible: tab.visible, readDelegation, watchDelegation })
       : React.createElement(AgentTreeBody, { key: view.root, state, view, saved, openDetail, refresh, watchCatalog, onToggle, t }))

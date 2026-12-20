@@ -42,13 +42,14 @@ for (const backend of ['native', 'builtin']) {
 }
 const fixture = `import React from 'react';import {createRoot} from 'react-dom/client';
 import {Workbench} from './builtin/workbench/components/Workbench.jsx';import {createWorkbench} from './builtin/workbench/controller.js';
+import {createWorkspaceSession} from './builtin/workbench/session.js';
 import {zh,en} from './builtin/workbench/locales.js';import stylesheet from './builtin/workbench/style.css';
 const query=new URLSearchParams(location.search),language=query.get('language'),t=key=>(language==='en'?en:zh)[key]||key;
 const sheet=document.createElement('style');sheet.textContent=stylesheet;document.head.append(sheet);
 if(query.has('dark'))document.body.setAttribute('data-ds-dark-theme','');
 async function call(method,input,signal){const response=await fetch('/rpc',{method:'POST',signal,body:JSON.stringify({backend:query.get('backend'),method,input})}),value=await response.json();if(value.error)throw new Error(value.error);return value.result}
 const api={browser:{},git:(input,signal)=>call('git',input,signal),list:(path,signal)=>call('list',path,signal),read:(path,signal)=>call('read',path,signal),project:signal=>call('project',null,signal),save:(input,signal)=>call('save',input,signal),fileOperation:async()=>({path:'/demo'}),models:async()=>[]};
-const controller=createWorkbench(api,t),root=createRoot(document.getElementById('root'));
+const controller=createWorkbench(api,t,{reviewSession:createWorkspaceSession(localStorage,'demo')}),root=createRoot(document.getElementById('root'));
 window.draft='原有草稿';
 const useInput=select=>select({phase:'plain',draft:window.draft}),inputActions={setDraft:value=>{window.draft=value}};
 function Button({children,...props}){return <button type='button' {...props}>{children}</button>}
@@ -195,10 +196,13 @@ try {
           await notes.getByRole('textbox').fill(text);
         };
         await comment('补充导出判断');
+        const stored = await page.evaluate(() => JSON.parse(localStorage.getItem(window.test.controller.reviewKey())));
+        assert.deepEqual(stored.map(item => item.value), ['补充导出判断']);
         await next.click(); await diff.locator('header > strong[title="review.txt"]').waitFor();
         await comment('核对文档');
         await notes.getByRole('button', { name: '将 2 条批注加入对话草稿' }).click();
         await notes.getByRole('button', { name: '本段批注', exact: true }).waitFor();
+        assert.equal(await page.evaluate(() => localStorage.getItem(window.test.controller.reviewKey())), null);
         const draft = await page.evaluate(() => window.draft);
         assert.match(draft, /^原有草稿.*a\.ts:\d+.*补充导出判断.*review\.txt:1.*核对文档/s);
         await page.getByRole('button', { name: '上一文件', exact: true }).click();
@@ -222,6 +226,14 @@ try {
         await notes.getByRole('alert').filter({ hasText: '仓库已变化' }).waitFor();
         assert.equal(await page.evaluate(() => window.draft), draft);
         assert.equal(await notes.getByRole('textbox').inputValue(), '版本变化后保留');
+        await refresh();
+        await page.locator('.sc-wb-git-file>button[title="review.txt"]').click();
+        const expand = notes.getByRole('button', { name: /^本段批注/ });
+        if (await expand.getAttribute('aria-expanded') === 'false') await expand.click();
+        await notes.getByRole('button', { name: '移到本段' }).click();
+        assert.equal(await notes.getByRole('textbox').inputValue(), '版本变化后保留');
+        assert.equal(await notes.getByRole('button', { name: '将 1 条批注加入对话草稿' }).isEnabled(), true);
+        assert.equal(await page.evaluate(() => window.draft), draft);
         await notes.locator('.sc-wb-review-row button').click();
         await project.act({ action: 'unstage', paths: ['a.ts'] }); await rm(join(project.root, second)); await refresh();
       });

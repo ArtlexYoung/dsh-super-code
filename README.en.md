@@ -105,11 +105,11 @@ Enable the corresponding workflow under **Settings → Super Code → Preset Ski
 
 # 2 Recent releases
 
+**0.5.6** fixes [an issue](https://github.com/ArtlexYoung/dsh-super-code/issues/9) where the Super Code preset listed the computer use tool `cua_run_code` but returned `UNKNOWN_TOOL` when the model called it.
+
 **0.5.5** adds support for DSH `0.3.0-rc.4`, verified on macOS, Linux, and Windows Web hosts.
 
 **0.5.4** shows parent and child tasks, blockers, and check results in the sidebar, lets you add Git comments from multiple files to one draft, and supports DSH `0.3.0-alpha.1` and `0.3.0-rc.1` through `rc.3`.
-
-**0.5.3** fixed [context overflow in long conversations](https://github.com/ArtlexYoung/dsh-super-code/issues/7) and expanded the default tools for planning, delegation, and document editing.
 
 [Full changelog](docs/en/Changelog.md)
 
@@ -117,7 +117,7 @@ Versions follow `major.performance.maintenance`. The second number changes for c
 
 # 3 Install
 
-Super Code `0.5.5` supports the following 18 DeepSeek Harness versions. If you use `0.2.1-rc.1` through `rc.4`, upgrade to `0.2.1-rc.5` first.
+Super Code `0.5.6` supports the following 18 DeepSeek Harness versions. If you use `0.2.1-rc.1` through `rc.4`, upgrade to `0.2.1-rc.5` first.
 
 - `0.1.5-rc.3`, `0.1.7-rc.2`, and `0.2.0-rc.2`
 - `0.2.1-rc.5`
@@ -154,13 +154,13 @@ Desktop: enter the full path of the package in "Package name or address", then c
 Web: run the following command (use the actual file name):
 
 ```bash
-dsh plugin --profile web add ./dsh-super-code-0.5.5.tgz
+dsh plugin --profile web add ./dsh-super-code-0.5.6.tgz
 ```
 
 For offline installation, download the `.tgz` and install Harness in advance. For Web, add `--offline` to prevent the installer from making network requests.
 
 ```bash
-dsh plugin --profile web add ./dsh-super-code-0.5.5.tgz --offline
+dsh plugin --profile web add ./dsh-super-code-0.5.6.tgz --offline
 ```
 
 </details>

@@ -2,6 +2,12 @@
 
 [中文](../Compatibility.md) · English
 
+## Super Code 0.5.6
+
+The 18 supported DSH versions are unchanged. On a Windows 10 x64 PC, Super Code 0.5.4 reproduced `UNKNOWN_TOOL` on both the official DSH `0.3.0-rc.3` Desktop and Web hosts. The fix passed direct `cua_run_code` calls and calls through `run_code` in PTC mode on both hosts. Both paths also passed on macOS Web with DSH `0.3.0-rc.3` and `0.3.0-rc.4`.
+
+The checks used a controlled model to verify that the program reached the built-in computer use runtime. They did not capture the screen or operate the keyboard or mouse.
+
 ## Super Code 0.5.5
 
 DSH `0.3.0-rc.4` was published under npm’s `next` tag on December 17, 2026. Its CLI requires Node.js `^24.22.3 || >=26.13.1`. All 18 optional DSH peer dependencies accept this exact version.

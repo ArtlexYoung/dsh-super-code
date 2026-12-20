@@ -2,6 +2,12 @@
 
 中文 · [English](en/Compatibility.md)
 
+## Super Code 0.5.6
+
+继续支持原有的 18 个 DSH 版本。在 Windows 10 x64 实机上，Super Code 0.5.4 在官方 DSH `0.3.0-rc.3` 的桌面版和 Web 版均复现了 `UNKNOWN_TOOL`。修复后，两个入口都能直接调用 `cua_run_code`，也能在 PTC 模式下通过 `run_code` 调用它。macOS Web 的 `0.3.0-rc.3` 和 `0.3.0-rc.4` 也通过了这两项检查。
+
+测试使用受控模型，核对了工具调用事件和程序返回值，确认程序进入了 DSH 内置的电脑操作环境。测试没有截屏或操作键鼠。
+
 ## Super Code 0.5.5
 
 DSH `0.3.0-rc.4` 于 2026 年 12 月 17 日通过 npm 的 `next` 标签发布。其 CLI 要求 Node.js `^24.22.3 || >=26.13.1`。18 项可选 DSH 依赖均接受这一精确版本。

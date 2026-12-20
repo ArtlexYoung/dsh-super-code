@@ -4,6 +4,10 @@
 
 版本号格式为「主版本.效果版本.维护版本」。第二位变化表示编码效果或效率有提升；第三位表示修复、界面和兼容性更新。各版本的验证范围见[兼容性](Compatibility.md)。
 
+## 0.5.6 · 2026-12-20
+
+- 修复了 [#9](https://github.com/ArtlexYoung/dsh-super-code/issues/9)。在 Super Code 预设下，模型能看到 `cua_run_code`，调用时却可能收到 `UNKNOWN_TOOL`。对于动态生成参数的工具，插件现在保留 DSH 提供的原始定义。模型可以直接调用该工具，也可以在 PTC 模式下通过 `run_code` 调用它。详见[兼容性记录](Compatibility.md)。
+
 ## 0.5.5 · 2026-12-18
 
 - 18 项可选 DSH 依赖均加入 `0.3.0-rc.4`，保留此前支持的 17 个版本。macOS、Linux 和 Windows 的 Web 验收均通过。macOS 专项还验证了 Bash 省略 `description` 时可以执行，任务面板也能看到该操作。[兼容性记录](Compatibility.md)

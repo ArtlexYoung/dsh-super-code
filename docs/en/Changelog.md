@@ -4,6 +4,10 @@
 
 Versions are `major.performance.maintenance`. The second number changes when coding results or efficiency improve; the third covers fixes, UI, and compatibility. See [Compatibility](Compatibility.md) for what each release was tested on.
 
+## 0.5.6 · 2026-12-20
+
+- Fixed [#9](https://github.com/ArtlexYoung/dsh-super-code/issues/9). The Super Code preset could list `cua_run_code` and then return `UNKNOWN_TOOL` when the model called it. Super Code now keeps the original tool definition when DSH generates parameters dynamically. This works for direct calls and for calls through `run_code` in PTC mode. [Compatibility](Compatibility.md)
+
 ## 0.5.5 · 2026-12-18
 
 - Added support for DSH `0.3.0-rc.4` across all 18 optional DSH peer dependencies. The existing 17 versions remain supported. Web acceptance passed on macOS, Linux, and Windows. The macOS Bash check also confirmed that a call without `description` runs and appears in the task panel. [Compatibility](Compatibility.md)

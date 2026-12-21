@@ -1,23 +1,23 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="320" viewBox="0 0 960 320" role="img" aria-labelledby="title description">
 <title id="title">dsh-super-code Star history</title>
-<desc id="description">ArtlexYoung/dsh-super-code. 92 stars. Through 2026-12-19. Source: GitHub.</desc>
+<desc id="description">ArtlexYoung/dsh-super-code. 93 stars. Through 2026-12-21. Source: GitHub.</desc>
 <style>text{font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;font-size:12px;fill:#59636e;font-variant-numeric:tabular-nums}</style>
 <rect x=".5" y=".5" width="959" height="319" rx="12" fill="#ffffff" stroke="#d8dee4"/>
 <text x="28" y="35" style="font-size:19px;font-weight:600;fill:#1f2328">Star history</text>
 <text x="28" y="58">ArtlexYoung/dsh-super-code</text>
-<text x="932" y="35" text-anchor="end" style="font-size:19px;font-weight:600;fill:#1f2328">92 stars</text>
-<text x="932" y="58" text-anchor="end">Through 2026-12-19</text>
+<text x="932" y="35" text-anchor="end" style="font-size:19px;font-weight:600;fill:#1f2328">93 stars</text>
+<text x="932" y="58" text-anchor="end">Through 2026-12-21</text>
 <path d="M68 260H926" stroke="#e8ecf0"/><text x="56" y="264" text-anchor="end">0</text>
 <path d="M68 216.25H926" stroke="#e8ecf0"/><text x="56" y="220.25" text-anchor="end">25</text>
 <path d="M68 172.5H926" stroke="#e8ecf0"/><text x="56" y="176.5" text-anchor="end">50</text>
 <path d="M68 128.75H926" stroke="#e8ecf0"/><text x="56" y="132.75" text-anchor="end">75</text>
 <path d="M68 85H926" stroke="#e8ecf0"/><text x="56" y="89" text-anchor="end">100</text>
-<polyline points="68,260 85.51,258.25 155.55,256.5 356.92,249.5 365.67,242.5 409.45,240.75 426.96,237.25 470.73,233.75 479.49,228.5 488.24,225 523.27,221.5 532.02,219.75 540.78,218 584.55,216.25 602.06,207.5 610.82,188.25 619.57,181.25 628.33,169 637.08,163.75 645.84,162 654.59,155 663.35,153.25 672.1,139.25 680.86,137.5 698.37,134 724.63,130.5 733.39,125.25 742.14,123.5 768.41,120 785.92,118.25 794.67,114.75 847.2,113 855.96,111.25 864.71,107.75 882.22,104.25 890.98,100.75 899.73,99 926,99" fill="none" stroke="#e3a008" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="926" cy="99" r="3.5" fill="#e3a008"/>
+<polyline points="68,260 85.16,258.25 153.8,256.5 351.14,249.5 359.72,242.5 402.62,240.75 419.78,237.25 462.68,233.75 471.26,228.5 479.84,225 514.16,221.5 522.74,219.75 531.32,218 574.22,216.25 591.38,207.5 599.96,188.25 608.54,181.25 617.12,169 625.7,163.75 634.28,162 642.86,155 651.44,153.25 660.02,139.25 668.6,137.5 685.76,134 711.5,130.5 720.08,125.25 728.66,123.5 754.4,120 771.56,118.25 780.14,114.75 831.62,113 840.2,111.25 848.78,107.75 865.94,104.25 874.52,100.75 883.1,99 917.42,97.25 926,97.25" fill="none" stroke="#e3a008" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="926" cy="97.25" r="3.5" fill="#e3a008"/>
 <text x="68" y="285" text-anchor="middle">09/12</text>
-<text x="278.12" y="285" text-anchor="middle">10/06</text>
-<text x="497" y="285" text-anchor="middle">10/31</text>
-<text x="707.12" y="285" text-anchor="middle">11/24</text>
-<text x="926" y="285" text-anchor="middle">12/19</text>
+<text x="282.5" y="285" text-anchor="middle">10/07</text>
+<text x="497" y="285" text-anchor="middle">11/01</text>
+<text x="711.5" y="285" text-anchor="middle">11/26</text>
+<text x="926" y="285" text-anchor="middle">12/21</text>
 <text x="28" y="307">Source: GitHub</text>
 </svg>

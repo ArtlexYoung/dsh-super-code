@@ -111,8 +111,6 @@ Enable the corresponding workflow under **Settings → Super Code → Preset Ski
 
 **0.5.5** adds support for DSH `0.3.0-rc.4`, verified on macOS, Linux, and Windows Web hosts.
 
-**0.5.4** shows parent and child tasks, blockers, and check results in the sidebar, lets you add Git comments from multiple files to one draft, and supports DSH `0.3.0-alpha.1` and `0.3.0-rc.1` through `rc.3`.
-
 [Full changelog](docs/en/Changelog.md)
 
 Versions follow `major.performance.maintenance`. The second number changes for coding-result or efficiency improvements; the third covers fixes, UI, and compatibility. Releases go through regression testing, so intervals may be longer.

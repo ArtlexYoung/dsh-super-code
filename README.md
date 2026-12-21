@@ -124,7 +124,7 @@ Super Code `0.5.7` 适配以下 18 个 DeepSeek Harness 版本。如果你使用
 - `0.2.3-alpha.1` ～ `0.2.3-alpha.4`
 - `0.3.0-alpha.1`、`0.3.0-rc.1` ～ `0.3.0-rc.4`
 
-[兼容性记录](docs/Compatibility.md)
+从 2026 年 12 月 21 日起，后续版本的常规验收覆盖其中 14 个版本。`0.2.3-alpha.1` 至 `0.2.3-alpha.4` 的测试结果可查阅[兼容性记录](docs/Compatibility.md)。
 
 > 在 macOS 上，官方 DSH `0.2.3-alpha.1` Web 版可能在加载插件前就启动失败。如果需要使用 0.2.3 系列，建议选用 `0.2.3-alpha.4`。
 

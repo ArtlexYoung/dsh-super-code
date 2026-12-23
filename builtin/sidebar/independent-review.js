@@ -24,16 +24,21 @@ const scopeLimit = 2000
 
 function reviewScope(request, files, draft) {
   if (draft) {
-    const added = files.filter(path => !draft.paths.has(path)).length
-    return { scope: draft.scope, added }
+    const listed = new Set(draft.scope.split(/\r?\n/))
+    const missing = files.filter(path => !listed.has(path))
+    const added = missing.filter(path => !draft.paths.has(path))
+    return { scope: draft.scope, omitted: draft.scope.trim() ? missing.filter(path => draft.paths.has(path)) : [], added }
   }
-  let scope = request, omitted = 0
+  let scope = request
+  const omitted = []
+  const listed = new Set(request.split(/\r?\n/))
   for (const path of files) {
+    if (listed.has(path)) continue
     const line = scope ? '\n' + path : path
-    if (scope.length + line.length > scopeLimit) { omitted++; continue }
+    if (scope.length + line.length > scopeLimit) { omitted.push(path); continue }
     scope += line
   }
-  return { scope, omitted }
+  return { scope, omitted, added: [] }
 }
 
 /** No model call on open. A lost receipt can only be inspected, never replayed. */
@@ -89,11 +94,12 @@ export function IndependentReview({ node, saved, nodes, openDetail, review, refr
         React.createElement('textarea', {
           value: scope, rows: 3, 'aria-label': text(t, 'review.scope'), 'aria-invalid': tooLong,
           placeholder: text(t, 'review.scope'),
-          onChange: event => store.update({ draft: { scope: event.target.value, paths: new Set(files) } }),
+          onChange: event => store.update({ draft: { scope: event.target.value, paths: draft?.paths ?? new Set(files) } }),
         }),
         tooLong && React.createElement('p', { role: 'alert' }, text(t, 'review.tooLong', { limit: scopeLimit })),
-        omitted > 0 && React.createElement('p', null, text(t, 'review.omitted', { count: omitted })),
-        added > 0 && React.createElement('p', null, text(t, 'review.added', { count: added }))),
+        [omitted, added].map((paths, index) => paths.length > 0 && React.createElement('details', { key: index },
+          React.createElement('summary', null, text(t, index ? 'review.added' : 'review.omitted', { count: paths.length })),
+          paths.map(path => React.createElement('div', { key: path }, path))))),
       status.state === 'ready' && React.createElement(ActionButton, {
         type: 'button', disabled: pending || tooLong || !scope.trim(), onClick: () => { void submit('start', scope.trim()) },
       }, text(t, 'review.start')),

@@ -180,6 +180,7 @@ const memoryApi = {
   async read(session, scope, topic, id) {
     window.memoryTargets.push([session,scope,topic,id]);
     if (await finishMemoryRead(id)) return { ok: false };
+    if (location.search === '?evidence' && id === 'old1') return ok({kind:'found',entry:{topic,id,summary:'提交前运行类型检查',detail:'运行 npm run typecheck 后再提交。',revision:2}});
     if (location.search === '?evidence') return ok({kind:'found',entry:{...memories[0],revision:4,detail:'通过后再提交。',source:{kind:'user',sessionId:'demo',eventSeq:6},token:'entry-4'}});
     return ok({kind:'found',entry:{detail:'通过后再提交。',source:{kind:'user',sessionId:session},...memories.find(item=>item.id===id),token:'memory-version'}});
   },
@@ -306,7 +307,7 @@ window.setMemoryContext = setMemoryContext;
 if (location.search === '?evidence') {
   const values = catalog.byId.demo.projectionValues;
   values.superCodeFeedback.progress={seq:5};
-  values.superCodeMemoryUsage={rows:[],context:{seq:6,rows:[{...memories[0],seq:6,scope:'project',action:'context'}]}};
+  values.superCodeMemoryUsage={rows:[],context:memoryContext === 'legacy' ? {seq:6,rows:[{...memories[0],seq:6,scope:'project',action:'context'}]} : memoryContext};
 }
 if (location.search === '?memoryActivity') {
   const values = catalog.byId.demo.projectionValues;
@@ -436,13 +437,27 @@ try {
       await panel.getByText('记忆已刷新',{exact:true}).waitFor();
       await panel.locator('[data-entry-id=build]').click();
       await panel.getByText('本轮已带入这条摘要。').waitFor();
+      await page.evaluate(()=>window.setMemoryContext({seq:8,rows:[{scope:'project',topic:'开发',id:'build',summary:'原来只要求类型检查',action:'context',seq:8}]}));
+      await panel.getByText('本轮带入的是修改前的标题「原来只要求类型检查」。',{exact:true}).waitFor();
       assert.deepEqual(await page.evaluate(()=>window.memoryReads),['list','build','list','build']);
       await page.keyboard.press('Escape');
       await panel.getByRole('button',{name:'新增记忆',exact:true}).click();
       await panel.getByRole('checkbox',{name:'作为项目约定自动带入'}).check();
       const title = panel.getByRole('textbox',{name:'标题',exact:true});
       await title.fill('提交前运行类型检查。');
-      await panel.getByText(/已有相似标题/).waitFor();
+      const similar = panel.getByText(/已有相似标题/);
+      await similar.waitFor();
+      assert.deepEqual(await page.evaluate(()=>window.memoryReads),['list','build','list','build']);
+      await page.evaluate(()=>{window.failRule = window.holdMemoryRead('old1')});
+      await similar.click();
+      await page.evaluate(()=>window.failRule(true));
+      await panel.getByRole('button',{name:'重试读取'}).click();
+      await panel.getByText('运行 npm run typecheck 后再提交。',{exact:true}).waitFor();
+      await similar.click();
+      await similar.click();
+      await panel.getByText('运行 npm run typecheck 后再提交。',{exact:true}).waitFor();
+      assert.deepEqual(await page.evaluate(()=>window.memoryReads),['list','build','list','build','old1','old1']);
+      assert.equal(await page.evaluate(()=>window.memorySaves.length),0);
       await title.press('Escape');
       assert.equal(await panel.getByRole('button',{name:'取消',exact:true}).evaluate(node=>node===document.activeElement),true);
       assert.equal(await title.inputValue(),'提交前运行类型检查。');
@@ -543,6 +558,29 @@ try {
       assert.match(await panel.innerText(), /0\.5\.6\s+0\.5\.7/);
     } finally { await page.close(); }
   });
+  await test('文件记录优先显示主会话本轮文件，早期及子会话文件可展开',async()=>{
+    const page = await browser.newPage({viewport:{width:1180,height:1000}});
+    page.setDefaultTimeout(4000);
+    try {
+      await page.goto('http://127.0.0.1:' + server.address().port + '/?verifyList');
+      const panel = page.locator('main>aside');
+      await page.evaluate(()=>{
+        window.setAgentCatalog({state:'ready',entries:[{id:'worker',label:'Worker',activity:'idle',mode:'continuable'}]});
+        window.editFile(true,900);
+      });
+      await panel.getByRole('button',{name:/对话中的文件操作/}).click();
+      await panel.getByText('主会话本轮操作过的文件').waitFor();
+      const files = panel.locator('[data-feedback-kind=file]');
+      assert.equal(await files.count(),2);
+      assert.match(await files.first().innerText(),/export.ts/);
+      await panel.getByRole('button',{name:/此前或子会话中的其他文件 · 2/}).click();
+      await files.filter({hasText:'old.ts'}).waitFor();
+      await files.filter({hasText:'file-900'}).waitFor();
+      await page.evaluate(()=>window.setFeedbackPatch({progress:null}));
+      await panel.getByText('当前会话及子会话中已记录的成功操作。').waitFor();
+      assert.equal(await files.count(),4);
+    } finally {await page.close()}
+  });
   await test('检查预览保留异常，按各类检查结束时间提示后续改动，同名检查关联到原记录', async () => {
     const page = await browser.newPage({viewport:{width:1180,height:1000}});
     page.setDefaultTimeout(4000);
@@ -586,6 +624,8 @@ try {
       await change({activities:[activities[0],...running],files});
       await panel.getByRole('button',{name:/其余 1 次检查，含 1 次失败或中断/}).click();
       await records.last().getByText('退出码 1',{exact:true}).waitFor();
+      await change({activities:[{...activities[0],...named},{...retry,...named},...running],files});
+      await panel.getByRole('button',{name:/其余 2 次检查，其中 1 次为历史异常，后续同名检查已通过/}).waitFor();
       await change({activities:running,files});
       await panel.locator('[data-verdict=missing]').waitFor();
     } finally { await page.close(); }
@@ -616,11 +656,22 @@ try {
       assert.deepEqual(included,paths.slice(-included.length).reverse());
       assert.ok((await scope.inputValue()).length <= 2000);
       assert.match(await hint.innerText(),new RegExp('还有 '+(paths.length-included.length)+' 个文件'));
+      const edited = (await scope.inputValue()).replace('每次', '本次');
+      await scope.fill(edited);
+      await hint.click();
+      await panel.getByText(paths[0], {exact:true}).waitFor();
+      await scope.fill(edited.replace(included[0], paths[0]));
+      await panel.getByText(paths[0], {exact:true}).waitFor({state:'detached'});
+      await panel.getByText(included[0], {exact:true}).waitFor();
       await scope.fill('');
       await change([...paths,'new.ts']);
       await panel.getByText(/编辑后新增了 1 个改动文件/).waitFor();
       assert.equal(await scope.inputValue(),'');
       assert.ok(await start.isDisabled());
+      await scope.fill('本次只检查入口');
+      await panel.getByText(/编辑后新增了 1 个改动文件/).waitFor();
+      await scope.fill('本次只检查入口\nnew.ts');
+      assert.equal(await panel.getByText(/编辑后新增了/).count(),0);
       const exact = '中'.repeat(1994)+'🙂';
       await change(['long.ts','a.ts','短文件'],exact);
       if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();

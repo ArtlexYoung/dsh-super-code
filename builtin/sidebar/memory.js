@@ -142,7 +142,31 @@ function createMemoryEditor(saved, api) {
   return saved.editorStore
 }
 
-function RulePreview({ draft, list, t }) {
+function SimilarRule({ api, sessionId, id, title, t }) {
+  const [reading, setReading] = useState(false)
+  const [detail, setDetail] = useState(null)
+  const [error, setError] = useState(false)
+  const read = async () => {
+    if (reading || detail !== null) return
+    setReading(true)
+    setError(false)
+    try {
+      const result = await api.read(sessionId, 'project', PROJECT_RULES_TOPIC, id)
+      const entry = result.ok && result.value.kind === 'found' && result.value.entry
+      if (entry?.id === id && entry.topic === PROJECT_RULES_TOPIC && entry.summary === title) setDetail(entry.detail)
+      else setError(true)
+    } catch { setError(true) }
+    finally { setReading(false) }
+  }
+  return React.createElement('details', { onToggle: event => { if (event.currentTarget.open) void read() } },
+    React.createElement('summary', null, text(t, 'memory.similar', { title })),
+    reading && React.createElement('div', { role: 'status' }, text(t, 'memory.loadingDetail')),
+    error && React.createElement('div', { role: 'alert' }, text(t, 'memory.detailError'),
+      React.createElement(ActionButton, { type: 'button', onClick: read }, text(t, 'memory.retryDetail'))),
+    detail !== null && React.createElement('div', null, detail))
+}
+
+function RulePreview({ draft, list, api, t }) {
   if (draft.scope !== 'project') return null
   const hint = 'dsh-super-code-memory-rule-hint'
   if (!draft.projectRule) return React.createElement('p', { className: hint }, text(t, 'memory.noteScope'))
@@ -153,13 +177,16 @@ function RulePreview({ draft, list, t }) {
     !draft.suggested && React.createElement('strong', null, text(t, 'memory.preview')),
     !draft.suggested && React.createElement('ul', null, preview.titles.map((title, index) =>
       React.createElement('li', { key: index }, title || text(t, 'memory.summaryLabel')))),
-    preview.similar && React.createElement('p', { role: 'status' }, text(t, 'memory.similar', { title: preview.similar })),
+    preview.similar && React.createElement(SimilarRule, {
+      key: JSON.stringify([draft.sessionId, preview.similarId, preview.similar]), api, sessionId: draft.sessionId,
+      id: preview.similarId, title: preview.similar, t,
+    }),
     preview.displaced && React.createElement('p', { role: 'status' }, text(t, 'memory.displaced', { title: preview.displaced })),
     preview.excluded && React.createElement('p', { role: 'status' }, text(t, 'memory.excluded')),
     React.createElement('small', null, text(t, draft.suggested ? 'memory.ruleDestination' : 'memory.ruleHint')))
 }
 
-function MemoryEditor({ store, state, list, t }) {
+function MemoryEditor({ store, state, list, api, t }) {
   const draft = state.draft
   const validTopic = draft.projectRule || /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}$/.test(draft.topic)
   const automatic = draft.suggested && draft.projectRule && !draft.customTitle
@@ -184,7 +211,7 @@ function MemoryEditor({ store, state, list, t }) {
     draft.scope === 'project' && !draft.expected && React.createElement('label', { className: 'dsh-super-code-memory-rule' },
       React.createElement('input', { type: 'checkbox', checked: Boolean(draft.projectRule), disabled: state.busy,
         onChange: event => set('projectRule', event.target.checked) }), text(t, 'memory.asRule')),
-    React.createElement(RulePreview, { draft, list, t }),
+    React.createElement(RulePreview, { draft, list, api, t }),
     draft.copy && React.createElement('p', { className: 'dsh-super-code-memory-rule-hint' }, text(t, 'memory.copyHint')),
     !draft.projectRule && React.createElement('label', null, text(t, 'memory.topic'),
       React.createElement('input', { value: draft.topic, 'aria-label': text(t, 'memory.topic'), required: true, maxLength: 96,
@@ -252,7 +279,7 @@ function MemoryEvidence({ useSessions, sessionId, scope, entry, projectRule, ope
   const included = context?.rows?.find(row => row.scope === scope && row.topic === entry.topic && row.id === entry.id)
   const reason = () => {
     if (!context) return
-    if (included) return included.summary === entry.summary ? 'memory.inContext' : 'memory.changedSummary'
+    if (included) return included.summary && included.summary !== entry.summary ? 'memory.changedSummary' : 'memory.inContext'
     if (scope === 'global' && context.notices?.includes('globalLimit')) return 'memory.globalLimit'
     if (projectRule && context.notices?.includes('olderRules')) return 'memory.olderRules'
     if (scope === 'project' && !projectRule && context.notices?.includes('rulesFull')) return 'memory.rulesFull'
@@ -264,7 +291,7 @@ function MemoryEvidence({ useSessions, sessionId, scope, entry, projectRule, ope
   const note = reason()
   const { sessionId: sourceId, eventSeq } = entry.source
   return React.createElement(React.Fragment, null,
-    note && React.createElement('p', { className: 'dsh-super-code-memory-rule-hint' }, text(t, note)),
+    note && React.createElement('p', { className: 'dsh-super-code-memory-rule-hint' }, text(t, note, { summary: included?.summary })),
     entry.sourceVersion && React.createElement('small', null, text(t, 'memory.version'), ' · ', entry.sourceVersion),
     openDetail && sourceId && Number.isSafeInteger(eventSeq) && eventSeq >= 0 &&
       React.createElement(ActionButton, { type: 'button', className: 'dsh-super-code-view-button', onClick: async () => {
@@ -471,7 +498,7 @@ function MemoryLibrary({ openDetail, useTabInfo, useSessions, sessionId: scopeSe
           if (event.key === 'Escape' && query) { event.preventDefault(); event.stopPropagation(); changeQuery('') }
           if (event.key === 'Enter' && query.trim() && visibleState.loaded && page.count === 1) { event.preventDefault(); openResult(page.rows[0], true) }
         } }))),
-    !sessionId ? React.createElement('p', { className: 'dsh-super-code-memory-empty' }, text(t, 'memory.selectSession')) : editing.draft ? React.createElement(MemoryEditor, { store: editor, state: editing, list: visibleState, t }) : selected
+    !sessionId ? React.createElement('p', { className: 'dsh-super-code-memory-empty' }, text(t, 'memory.selectSession')) : editing.draft ? React.createElement(MemoryEditor, { store: editor, state: editing, list: visibleState, api, t }) : selected
       ? React.createElement('div', { ref: detailBody, onKeyDown: event => {
         if (event.key === 'Escape' && !editing.confirmation && !event.nativeEvent.isComposing) { event.preventDefault(); event.stopPropagation(); choose(null) }
       }, className: 'dsh-super-code-memory-body', onScroll: event => { saved.detailTop = event.currentTarget.scrollTop } },

@@ -142,9 +142,10 @@ function actionRows(row, add, disclosure) {
     add('activity-heading', [row.id, 'checks'], { label: 'feedback.checks' }, row)
     checks.slice(0, 3).forEach(show)
     const earlierChecks = checks.slice(3)
-    const issues = earlierChecks.filter(item => hasDiagnostic(item.activity)).length
+    const issues = earlierChecks.filter(item => !item.laterSuccess && hasDiagnostic(item.activity)).length
+    const history = earlierChecks.filter(item => item.laterSuccess).length
     if (earlierChecks.length && disclosure('checks-more', issues ? 'feedback.moreCheckIssues' : 'feedback.moreChecks',
-      row.progress?.seq ?? row.requirement, earlierChecks.length, { actions: earlierChecks, issues })) earlierChecks.forEach(show)
+      row.progress?.seq ?? row.requirement, earlierChecks.length, { actions: earlierChecks, issues, history })) earlierChecks.forEach(show)
   }
   if (longList && active.length) {
     add('activity-heading', [row.id, 'running-heading'], { label: 'feedback.runningActions' }, row)
@@ -190,17 +191,34 @@ function replyRows(row, add, expanded) {
 function feedbackListItems(model, root, partial, expanded = new Map()) {
   const items = []
   const add = (kind, key, data = {}, row) => items.push({ kind, key: JSON.stringify(key), row, ...data,
-    signature: JSON.stringify([kind, data.content, data.ordinal, data.timeline, data.todo, data.shared, data.historical, data.tools, data.activity, data.changed, data.laterSuccess, data.identify, data.issues, data.label, data.count, data.expanded, data.tool, data.heading,
+    signature: JSON.stringify([kind, data.content, data.ordinal, data.timeline, data.todo, data.shared, data.historical, data.tools, data.activity, data.changed, data.laterSuccess, data.identify, data.issues, data.history, data.label, data.count, data.expanded, data.tool, data.heading,
       data.file && [data.file.name, data.file.directory, [...data.file.operations]], kind === 'task' &&
       [row.title, row.owner, row.done, row.total, row.complete, row.taskStatus, row.facts?.phase, row.node.running]]) })
-  const finished = model.tasks.find(row => row.id === root && row.phase === 'idle' && row.result)
+  const primary = model.tasks.find(row => row.id === root)
+  const finished = primary?.phase === 'idle' && primary.result ? primary : undefined
   const addFiles = () => {
     if (!root || !model.files.length) return
     const open = expanded.get(JSON.stringify(['files'])) === root
     add('files', ['files'], { count: model.files.length, version: root, expanded: open, focusable: true })
     if (!open) return
-    add('note', ['filesHint'], { label: 'feedback.filesHint' })
-    for (const file of model.files) add('file', ['file', file.path], { file, focusable: !file.sources[0].node.unavailable })
+    const start = primary?.progress?.seq
+    const current = [], other = []
+    for (const file of model.files) {
+      // Event numbers are local to a session. A child can have a higher number from an earlier turn.
+      const owner = Number.isSafeInteger(start) && file.sources.find(source => source.node.id === root && source.seq >= start)
+      if (owner) current.push({ ...file, sources: [owner, ...file.sources.filter(source => source !== owner)] })
+      else other.push(file)
+    }
+    const show = file => add('file', ['file', file.path], { file, focusable: !file.sources[0].node.unavailable })
+    add('note', ['filesHint'], { label: current.length ? 'feedback.turnFiles' : 'feedback.filesHint' })
+    current.forEach(show)
+    if (current.length && other.length) {
+      const key = ['other-files']
+      const expandedOther = expanded.get(JSON.stringify(key)) === start
+      add('disclosure', key, { label: 'feedback.otherFiles', version: start, count: other.length, expanded: expandedOther, focusable: true })
+      if (!expandedOther) return
+    }
+    other.forEach(show)
   }
   for (const row of model.tasks) {
     const facts = row.facts
@@ -305,7 +323,7 @@ function FeedbackDisclosure({ item, toggle, t }) {
     'data-activity-group': item.tool, 'aria-expanded': item.expanded, onClick: () => toggle(item) },
     React.createElement(Glyph, { type: 'chevron' }),
     item.tool && React.createElement(FeedbackMark, { tone: 'success', label: text(t, 'feedback.activity.succeeded') }),
-    React.createElement('span', null, label), !item.expanded && item.content && React.createElement('small', null, item.content))
+    React.createElement('span', null, label, item.history > 0 && text(t, 'feedback.historicalChecks', { count: item.history })), !item.expanded && item.content && React.createElement('small', null, item.content))
   if (!item.heading) return button
   return React.createElement('div', { className: 'dsh-super-code-feedback-checklist' },
     React.createElement('h4', { className: 'dsh-super-code-feedback-activity-heading' }, text(t, item.heading)), button)

@@ -26,9 +26,9 @@ export function previewProjectRules(items, draft) {
   const summaries = new Map(rules.map(item => [item.id, item.summary]))
   summaries.set(id, draft.summary.trim())
   const included = [...summaries].slice(-PROJECT_SUMMARY_LIMIT)
-  const similar = rules.find(rule => rule.id !== id && similarTitle(rule.summary, draft.summary))?.summary
+  const similar = rules.find(rule => rule.id !== id && similarTitle(rule.summary, draft.summary))
   return {
-    ...(similar ? { similar } : {}),
+    ...(similar ? { similar: similar.summary, similarId: similar.id } : {}),
     titles: included.map(([, title]) => title),
     excluded: !included.some(([key]) => key === id),
     displaced: !draft.expected && rules.length >= PROJECT_SUMMARY_LIMIT ? rules.at(-PROJECT_SUMMARY_LIMIT).summary : undefined,

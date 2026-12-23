@@ -645,6 +645,9 @@ button.dsh-super-code-feedback-activity:hover{background:var(--sc-hover)}
 .sc-review-tree>.dsh-super-code-tree{height:auto;flex:1}
 .sc-independent-review{padding:8px 12px;border-bottom:1px solid var(--sc-line);overflow:auto;max-height:48%;flex:none}
 .sc-independent-review p{margin:6px 0;color:var(--sc-muted);line-height:1.5;font-size:12px}
+.sc-independent-review details{margin:6px 0;font-size:12px;color:var(--sc-muted);overflow-wrap:anywhere}
+.sc-independent-review summary,.sc-rule-preview summary{cursor:pointer}
+.sc-independent-review details>div,.sc-rule-preview details>div{white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0}
 .sc-independent-review textarea{display:block;box-sizing:border-box;width:100%;margin:6px 0;padding:8px;border-radius:6px;border:1px solid var(--sc-line);color:inherit;background:var(--sc-bg);font:inherit;resize:vertical}
 
 /* Graph: reserve space for animated/selected rings before the text stack. */

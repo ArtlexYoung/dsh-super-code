@@ -30,7 +30,7 @@ export function hasDiagnostic(activity) {
 
 // Prefer unresolved checks. An older host may only supply a category and a display title.
 export function orderedChecks(row) {
-  const latestAttempts = new Map()
+  const latestAttempts = new Map(), nextAttempt = new Map()
   const checks = [], completed = new Map(), names = new Set(), repeats = new Set()
   const numbered = !row.timeline && !row.total && !row.facts?.omittedActivities
   for (let index = row.activities.length - 1; index >= 0; index--) {
@@ -48,6 +48,14 @@ export function orderedChecks(row) {
     names.add(name)
     const item = { activity, index, name, ordinal: numbered ? index + 1 : undefined,
       priority: running ? 0 : latest && hasDiagnostic(activity) ? 1 : latest ? 2 : hasDiagnostic(activity) ? 3 : 4 }
+    if (grouped) {
+      const next = nextAttempt.get(group)
+      if (next && hasDiagnostic(next.activity) && next.activity.tool === activity.tool && next.activity.check === check
+        && !running && Number.isSafeInteger(checkedAt) && checkedAt >= activity.seq && checkedAt < next.activity.seq) {
+        next.previous = activity
+      }
+      nextAttempt.set(group, item)
+    }
     if (grouped && hasDiagnostic(activity) && retry?.status === 'succeeded' && retry.exitCode === 0
       && retry.tool === activity.tool && retry.check === check && (!retry.counts || retry.counts.passed > 0 && !retry.counts.failed)
       && Number.isSafeInteger(checkedAt) && retry.seq > checkedAt && Number.isSafeInteger(retry.checkedAt)) {

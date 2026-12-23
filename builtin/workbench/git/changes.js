@@ -1,3 +1,19 @@
+// The review agent reads saved files. Git index contents are never passed as working text.
+export function reviewCandidates(state, panel) {
+  const diff = panel?.kind === 'git' && (panel.state?.gitTab ?? 'changes') === 'changes'
+    ? panel.state?.gitDiff : undefined;
+  const paths = [];
+  for (const file of state.changes) {
+    if (!file.worktree || file.conflict || /[\x00-\x1f]/.test(file.path) || file.path !== file.path.trim()) continue;
+    const selected = diff?.path === file.path && diff.version === state.version;
+    if (selected && diff.binary) continue;
+    const entry = { path: file.path, mixed: file.head !== file.stage && file.stage !== file.worktree, selected };
+    if (selected) { paths.unshift(entry); continue; }
+    paths.push(entry);
+  }
+  return paths;
+}
+
 export function isGitRead(action) {
   return ['status', 'diff', 'conflict', 'stats', 'commitFiles', 'historyDiff', 'lineHistory', 'lineHistoryDiff'].includes(action);
 }

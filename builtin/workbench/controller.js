@@ -15,6 +15,7 @@ import { createAnalyzer } from './analysis/background.js';
 import { createBuffer } from './buffer.js';
 import { createLargeBuffer } from './editing/large-buffer.js';
 import { createChanges, isGitRead } from './git/changes.js';
+import { changeLine } from './file-links.js';
 import { createFileSearch } from './file-search.js';
 import { createProject } from './editing/project.js';
 import { asText, textChanges } from './editing/history.js';
@@ -349,7 +350,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
       await updateIndex(file); reading.changed(file);
     }
     const useOpenBuffer = current !== file && target.useOpenBuffer && !target.source && cached && !fileTabs.isClosed(file);
-    if (signal?.aborted || (current !== file || target.encoding || target.large) && !await loadFile(target, signal, useOpenBuffer)) return false;
+    if (signal?.aborted || (current !== file || target.encoding || target.large || target.change && !cached?.dirty) && !await loadFile(target, signal, useOpenBuffer)) return false;
     const document = documents.get(file);
     if (document?.large && !signal?.aborted && current === file) {
       const jump = target.large;
@@ -385,7 +386,9 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
     publish({ editorKind, markdownMode, largeFile: null, fileFormat: { ...document.format, encoding: document.encoding }, tabs: tabs(), status: t(status) });
     assistant.validateRestored(file, view.state);
     const thread = target.threadId && assistant.threads(file).find(item => item.id === target.threadId);
-    const location = thread && !thread.stale ? { line: thread.line, character: thread.character, length: thread.to - thread.from } : target;
+    const changedLine = target.change && !document.dirty && editorKind === 'file' ? changeLine(view.state.doc.toString(), target.change) : undefined;
+    const location = changedLine !== undefined ? { line: changedLine }
+      : thread && !thread.stale ? { line: thread.line, character: thread.character, length: thread.to - thread.from } : target;
     if (location.line !== undefined || location.character !== undefined || location.length !== undefined) {
       editor.cancelViewportRestore?.();
       const line = view.state.doc.line(Math.min((location.line ?? 0) + 1, view.state.doc.lines));

@@ -24,7 +24,7 @@ import style from './builtin/ui/style.css';
 import theme from './builtin/ui/theme.css';
 import { FileChanges } from './builtin/workbench/git/Changes.jsx';
 import { defaults } from './builtin/workbench/editor/preferences.js';
-import { createChanges } from './builtin/workbench/git/changes.js';
+import { createChanges, reviewCandidates } from './builtin/workbench/git/changes.js';
 import { zh as workbenchZh, en as workbenchEn } from './builtin/workbench/locales.js';
 import { SelectControl as Select } from './builtin/ui/controls.js';
 import workbenchStyle from './builtin/workbench/style.css';
@@ -195,7 +195,7 @@ const memoryApi = {
   },
   async deleteEntry(_session,_scope,_topic,id){if(await memoryGate)return {ok:false};memories.splice(memories.findIndex(item=>item.id===id),1);return ok({kind:'removed'})},
 };
-if (['?compare','?failureJump'].includes(location.search)) state.byId.demo.cwd = '/project';
+if (['?compare','?failureJump','?reviewAndRules'].includes(location.search)) state.byId.demo.cwd = '/project';
 if (location.search === '?gitEvents') {
   state.byId.demo.cwd = '/project';
   state.subagentsByParent.demo.entries = [{id:'worker',mode:'continuable',activity:'running'}];
@@ -220,7 +220,12 @@ const fileWorkbench = {changes,subscribe:listener=>{panelListeners.add(listener)
 function FileButton({title,...props}){return <button {...props} title={title} aria-label={props['aria-label']||title}/>}
 let sidebarLanguage='zh';
 function Changes({revision,expanded,toggle,visible,compare,onCompared}){return <FileChanges workbench={fileWorkbench} Button={FileButton} Select={Select} t={key=>(sidebarLanguage==='zh'?workbenchZh:workbenchEn)[key]||key} revision={revision} expanded={expanded} toggle={toggle} visible={visible} compare={compare} onCompared={onCompared} standalone/>}
-const sidebarWorkbench = {ui:{Changes,openSource:(session,target)=>{window.openedSource={session,target};return true}}};
+const sidebarWorkbench = {ui:{Changes,openSource:(session,target)=>{window.openedSource={session,target};return true},
+  reviewFiles:async (remote,sessionId,signal)=>{
+    window.reviewReads=(window.reviewReads||0)+1;
+    if(window.failReviewFiles)throw Error('unavailable');
+    return reviewCandidates({version:'v',changes:window.reviewChanges||[]},{kind:'git',state:{gitDiff:{path:'mixed.ts',side:'staged',version:'v'}}});
+  }}};
 const delegationWatchers = new Set();
 window.delegationWatched = () => delegationWatchers.size > 0;
 let capability = 'disabled';
@@ -516,6 +521,11 @@ try {
       assert.equal(await compare.count(),1);
       assert.deepEqual(await page.evaluate(()=>window.diffReads),[]);
       const record = panel.getByRole('button',{name:'查看文件操作记录 /project/src/agent.ts'});
+      const source = panel.getByRole('button',{name:/打开改动文件/});
+      assert.equal(await source.count(),1);
+      await source.click();
+      assert.deepEqual(await page.evaluate(()=>window.openedSource),{session:'demo',target:{file:'src/agent.ts',changeSeq:2}});
+      assert.equal(await page.evaluate(()=>window.diffReads.length),0);
       await record.focus();
       await page.keyboard.press('Tab');
       assert.equal(await compare.evaluate(node=>node===document.activeElement),true);
@@ -677,6 +687,78 @@ try {
       await change({activities:running,files});
       await panel.locator('[data-verdict=missing]').waitFor();
     } finally { await page.close(); }
+  });
+  await test('只有同一命令串行重跑后才可从诊断打开上次结果，打开失败可重试', async () => {
+    const page = await browser.newPage({viewport:{width:360,height:920}});
+    page.setDefaultTimeout(3500);
+    try {
+      await page.goto('http://127.0.0.1:' + server.address().port + '/?verifyList');
+      const panel = page.locator('main>aside'), first = panel.locator('.sc-failure-details').first();
+      const previous = first.getByRole('button',{name:/上次结果/});
+      const change = patch => page.evaluate(patch => {
+        const base = {check:'tests',tool:'bash',checkGroup:4,description:'检查导出',exitCode:1,status:'nonzero'};
+        window.setFeedbackPatch({activities:[
+          {...base,seq:4,checkedAt:5,callId:'a'}, {...base,seq:6,checkedAt:7,callId:'b',exitCode:2,...patch},
+          {...base,seq:9,checkedAt:10,callId:'c',description:'重查导出'},
+        ]});
+      }, patch);
+      await panel.locator('[data-task-feedback]').waitFor();
+      await change({});
+      await first.locator('summary').click();
+      assert.match(await previous.innerText(),/#6.*退出码 2/);
+      await page.evaluate(()=>window.failTaskOpen=true);
+      await previous.click();
+      await first.getByText('无法打开详情，请重试').waitFor();
+      await page.evaluate(()=>window.failTaskOpen=false);
+      await previous.click();
+      assert.deepEqual(await page.evaluate(()=>[window.lastAgent,window.lastSeq]),['demo',7]);
+      await change({checkedAt:11});
+      await previous.waitFor({state:'detached'});
+      await change({checkGroup:6});
+      await first.getByRole('button',{name:/上次结果 #4/}).waitFor();
+      await change({tool:'pwsh'});
+      await previous.waitFor({state:'detached'});
+    } finally {await page.close()}
+  });
+  await test('独立复查按需列出 Git 变更，混合暂存有提示，不覆盖草稿或自动启动', async () => {
+    const page = await browser.newPage({viewport:{width:360,height:920}});
+    page.setDefaultTimeout(3500);
+    try {
+      await page.goto('http://127.0.0.1:' + server.address().port + '/?reviewAndRules');
+      const panel = page.locator('main>aside');
+      await panel.locator('[data-workspace-section=tree]').click();
+      await panel.getByRole('button',{name:'独立复查',exact:true}).click();
+      const scope = panel.getByRole('textbox',{name:'填写复查要求和文件路径'});
+      const button = panel.getByText('从 Git 变更添加文件',{exact:true});
+      await scope.fill('自定义范围\nsrc/index.ts');
+      await page.evaluate(()=>{
+        window.failReviewFiles=true;
+        const file={head:1,stage:1,worktree:2};
+        window.reviewChanges=[{...file,path:'src/index.ts'},{...file,path:'mixed.ts',stage:3},
+          {...file,path:'deleted.ts',worktree:0},{...file,path:'conflict.ts',conflict:true},
+          ...Array.from({length:14},(_,i)=>({...file,path:'feature '+i+'.ts'}))];
+      });
+      assert.equal(await page.evaluate(()=>window.reviewReads),undefined);
+      await button.click(); await panel.getByText(/读取失败，收起再展开/).waitFor();
+      await button.click(); await page.evaluate(()=>window.failReviewFiles=false); await button.click();
+      const list = panel.locator('.sc-review-files');
+      await list.getByText('含未暂存改动').waitFor();
+      assert.match(await list.locator('button').first().innerText(),/mixed.ts/);
+      assert.equal(await list.getByRole('button',{name:/src\/index/}).isDisabled(),true);
+      assert.doesNotMatch(await list.innerText(),/deleted|conflict/);
+      await list.getByRole('button',{name:/mixed.ts/}).click();
+      assert.equal(await scope.inputValue(),'自定义范围\nsrc/index.ts\n/project/mixed.ts');
+      assert.equal(await list.getByRole('button',{name:/mixed.ts/}).isDisabled(),true);
+      await list.getByRole('searchbox').fill('FEATURE 13');
+      await list.getByRole('button',{name:/feature 13/}).click();
+      assert.equal(await scope.inputValue(),'自定义范围\nsrc/index.ts\n/project/mixed.ts\n/project/feature 13.ts');
+      await scope.fill('长'.repeat(1999));
+      assert.equal(await list.getByRole('button',{name:/feature 13/}).isDisabled(),true);
+      assert.deepEqual(await page.evaluate(()=>window.reviewActions.map(item=>item[1])),['inspect']);
+      await page.evaluate(()=>window.test.locale('en'));
+      await panel.getByText('Add files from Git changes').waitFor();
+      await list.getByText('Exceeds length limit').waitFor();
+    } finally {await page.close()}
   });
   await test('独立复查保留完整要求和最近路径，手动清空后不覆盖，超长内容必须先缩短', async () => {
     const page = await browser.newPage({viewport:{width:1180,height:920}});

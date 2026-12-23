@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { fileResource, fileTarget, fileFocusTarget, createFileNavigation, closingFileMentions } from '../../../builtin/workbench/file-links.js'
+import { fileResource, fileTarget, fileFocusTarget, createFileNavigation, closingFileMentions, changeTarget, changeLine } from '../../../builtin/workbench/file-links.js'
 import { conversationNavigation } from '../../../builtin/ui/navigation.js'
 import { createWorkbenchPreference } from '../../../builtin/workbench/preference.js'
 
@@ -42,6 +42,22 @@ test('工作台读取带类型的文件定位并保留旧会话请求，拒绝�
   for (const focus of [null, '', '{', 'null', '[]', { file: 'a.ts' }, { kind: 'request', file: 'a.ts' },
     { kind: 'super-code-file', file: '' }, { kind: 'super-code-file', file: 'a.ts', line: -1 },
     { kind: 'super-code-file', file: 'a.ts', line: 1.5 }]) assert.equal(fileFocusTarget(focus), undefined)
+})
+
+test('工具结果按路径和事件定位，中文 Windows 路径、换行与重复片段均保守处理', async () => {
+  const focus = { kind: 'super-code-file', file: 'src/示例.ts', changeSeq: 12 }
+  const target = fileFocusTarget(focus)
+  const hunk = { path: 'C:\\demo\\src\\示例.ts', oldText: 'one\ntwo', newText: 'one\r\nThree' }
+  const read = (seq: number, path: string) => changeTarget(target, { page: async () => ({ ok: true, value: { records: [
+    { event: { type: 'tool/ptc-dispatch', seq, data: { meta: { diffs: [{ ...hunk, path }] } } } },
+  ] } }) }, 'demo', { cwd: 'c:\\demo' }, new AbortController().signal)
+  const resolved = await read(12, hunk.path)
+  assert.equal(changeLine('start\none\nThree\nend', resolved.change), 2)
+  assert.equal(changeLine('one\nThree\none\nThree', resolved.change), undefined)
+  assert.equal(changeLine('one\nThreeMore', resolved.change), undefined)
+  assert.deepEqual(await read(11, hunk.path), target)
+  assert.deepEqual(await read(12, 'C:\\other\\src\\示例.ts'), target)
+  assert.deepEqual(await changeTarget(target, { page: async () => { throw Error('offline') } }, 'demo', { cwd: '/project' }, new AbortController().signal), target)
 })
 
 test('普通切页使用官方 selectView，文件定位使用官方 openView，均绑定当前会话', () => {

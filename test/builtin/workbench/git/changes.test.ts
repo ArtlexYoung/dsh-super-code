@@ -1,6 +1,18 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createChanges } from '../../../../builtin/workbench/git/changes.js'
+import { createChanges, reviewCandidates } from '../../../../builtin/workbench/git/changes.js'
+
+test('复查只选磁盘上存在的文件，过期和历史差异不改变列表顺序', () => {
+  const file = { path: 'a.ts', head: 1, stage: 1, worktree: 2 }
+  const state = { version: 'v2', changes: [file, { ...file, path: 'b.ts', stage: 3 }, { ...file, path: 'gone.ts', worktree: 0 },
+    { ...file, path: 'conflict.ts', conflict: true }, { ...file, path: 'multi\nline' }] }
+  const panel = (version: string, gitTab: string) => ({ kind: 'git', state: { gitTab, gitDiff: { version, path: 'b.ts' } } })
+  const expected = [{ path: 'a.ts', mixed: false, selected: false }, { path: 'b.ts', mixed: true, selected: false }]
+  assert.deepEqual(reviewCandidates(state, panel('v1', 'changes')), expected)
+  assert.deepEqual(reviewCandidates(state, panel('v2', 'history')), expected)
+  assert.deepEqual(reviewCandidates(state, panel('v2', 'changes')), [{ path: 'b.ts', mixed: true, selected: true }, expected[0]])
+  assert.equal(state.changes[0]?.path, 'a.ts')
+})
 
 test('两处侧栏合并状态请求，只为可见文件分批统计，保留真实版本与来源', async () => {
   const calls: any[] = [], waiting = Promise.withResolvers<void>()

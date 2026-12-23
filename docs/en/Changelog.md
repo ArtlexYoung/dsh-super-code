@@ -7,6 +7,10 @@ Versions are `major.performance.maintenance`. The second number changes when cod
 ## Unreleased
 
 - **Windows** prevents extra startup attempts when a bundled Bash file is busy and the remaining time is shorter than the retry interval.
+- **Independent review** can append files from Git changes to an existing review draft. Files with both staged and unstaged edits are flagged.
+- **Diagnostics** link to the previous result when the same command fails again or is interrupted.
+- **Source navigation** opens project files from task records and locates uniquely matching edits. Unsaved edits and cursor moves during loading are preserved.
+
 - **Checks** identify reruns by command and execution parameters. Different commands with the same title, different working directories and overlapping runs no longer cause earlier failures to be marked as historical.
 - **Git review** keeps unsent comments available to read, copy and remove even when the working copy is clean or there is no text change to review.
 - **Execution log** search includes collapsed tool output and long logs in loaded records. A matching excerpt appears above the selected record.

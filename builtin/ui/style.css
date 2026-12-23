@@ -466,7 +466,7 @@ button.dsh-super-code-feedback-activity:hover{background:var(--sc-hover)}
 .dsh-super-code-feedback-open:hover>.dsh-super-code-glyph{transform:translateX(2px)}
 .dsh-super-code-feedback-files-heading{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;margin:6px 0 0;padding:10px 0 3px;border-top:1px solid var(--sc-line)}
 .dsh-super-code-feedback-files-heading>span{font-size:11px;font-weight:400;color:var(--sc-muted);font-variant-numeric:tabular-nums}
-.dsh-super-code-feedback-list>li[data-feedback-kind=file]{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}
+.dsh-super-code-feedback-list>li[data-feedback-kind=file]{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center}
 .dsh-super-code-feedback-list>li[data-feedback-kind=file]>p{grid-column:1/-1}
 .dsh-super-code-feedback-file{display:flex;align-items:center;gap:7px;width:100%;min-height:30px;padding:4px;border:0;border-radius:5px;background:transparent;color:var(--sc-text);text-align:left;min-width:0;font:inherit;cursor:pointer}
 .dsh-super-code-feedback-file:hover{background:var(--sc-hover)}
@@ -646,6 +646,9 @@ button.dsh-super-code-feedback-activity:hover{background:var(--sc-hover)}
 .sc-independent-review{padding:8px 12px;border-bottom:1px solid var(--sc-line);overflow:auto;max-height:48%;flex:none}
 .sc-independent-review p{margin:6px 0;color:var(--sc-muted);line-height:1.5;font-size:12px}
 .sc-independent-review details{margin:6px 0;font-size:12px;color:var(--sc-muted);overflow-wrap:anywhere}
+.sc-review-files button{display:flex;align-items:center;justify-content:space-between;gap:6px;text-align:left;width:100%;white-space:normal;overflow-wrap:anywhere;padding:4px 6px;font-size:12px}
+.sc-review-files button small{flex:none;max-width:42%;color:var(--sc-muted)}
+.sc-review-files input{box-sizing:border-box;width:100%;padding:5px;border-radius:5px;background:var(--sc-bg);color:var(--sc-text);border:1px solid var(--sc-line);font:inherit}
 .sc-independent-review summary,.sc-rule-preview summary{cursor:pointer}
 .sc-independent-review details>div,.sc-rule-preview details>div{white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0}
 .sc-independent-review textarea{display:block;box-sizing:border-box;width:100%;margin:6px 0;padding:8px;border-radius:6px;border:1px solid var(--sc-line);color:inherit;background:var(--sc-bg);font:inherit;resize:vertical}

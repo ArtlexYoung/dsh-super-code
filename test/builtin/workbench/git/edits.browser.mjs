@@ -46,6 +46,7 @@ for (const backend of ['native', 'builtin']) {
 const fixture = `import React from 'react';import {createRoot} from 'react-dom/client';
 import {Workbench} from './builtin/workbench/components/Workbench.jsx';import {createWorkbench} from './builtin/workbench/controller.js';
 import {createWorkspaceSession} from './builtin/workbench/session.js';
+import {reviewCandidates} from './builtin/workbench/git/changes.js';
 import {zh,en} from './builtin/workbench/locales.js';import stylesheet from './builtin/workbench/style.css';
 const query=new URLSearchParams(location.search),language=query.get('language'),t=key=>(language==='en'?en:zh)[key]||key;
 const sheet=document.createElement('style');sheet.textContent=stylesheet;document.head.append(sheet);
@@ -59,7 +60,18 @@ const inputActions={setDraft:value=>{window.draft=value}};
 function Button({children,...props}){return <button type='button' {...props}>{children}</button>}
 function Select({label,value,choices,onChange}){return <select aria-label={label} value={value} onChange={event=>onChange(event.target.value)}>{choices.map(([v,label])=><option key={v} value={v}>{label}</option>)}</select>}
 function Conversation(){return <p>演示对话</p>}
-root.render(<Workbench workbench={controller} useInput={useInput} inputActions={inputActions} Button={Button} Select={Select} Conversation={Conversation} sessionId='demo' fileContext={()=>({cwd:'/demo'})} t={t}/>);
+const conversationRemote={session:{page:async request=>{
+  window.lastChangeRequest=request;
+  if(window.delayChange) await new Promise(resolve=>{window.finishChange=resolve});
+  return {ok:true,value:{records:[{event:{seq:47,type:'tool/result',data:{meta:{diffs:window.changedHunks}}}}]}};
+}}};
+function render(viewRequest,done){root.render(<Workbench workbench={controller} useInput={useInput} inputActions={inputActions} Button={Button} Select={Select} Conversation={Conversation} sessionId='demo' fileContext={()=>({cwd:'/demo'})} t={t} conversationRemote={conversationRemote} viewRequest={viewRequest} completeViewRequest={done}/>);}
+render();
+window.openChange=(file,hunks)=>new Promise(resolve=>{
+  window.changedHunks=hunks;
+  render({view:'super-code-workbench',focus:{kind:'super-code-file',file,changeSeq:47}},()=>{render();resolve()});
+});
+window.candidates=()=>reviewCandidates(controller.changes.snapshot().state,controller.snapshot().panel);
 window.test={controller,api,ready:()=>controller.snapshot().directories.has(''),dispose:()=>{root.unmount();controller.dispose()}};`;
 const worker = await build({ entryPoints: [join(repo, 'builtin/workbench/analysis/worker.js')], bundle: true, write: false, format: 'iife', platform: 'browser' });
 const app = await build({ stdin: { contents: fixture, loader: 'jsx', resolveDir: repo }, bundle: true, write: false, format: 'esm', platform: 'browser', loader: { '.css': 'text' }, define: { __WORKBENCH_ANALYSIS_WORKER__: JSON.stringify(worker.outputFiles[0].text) } });
@@ -93,6 +105,48 @@ try {
     try {
       await page.goto(`http://127.0.0.1:${server.address().port}/?backend=${backend}`); await page.waitForFunction(() => window.test?.ready());
       await page.evaluate(() => window.test.controller.visit({ file: 'a.ts' }));
+      await t.test('从任务打开改动文件，仅唯一匹配时跳转，过期和未保存内容保留光标', async () => {
+        const line = () => page.evaluate(() => {
+          const { doc, selection } = window.test.controller.view().state;
+          return doc.lineAt(selection.main.head).number;
+        });
+        const path = '/demo/a.ts', oldText = 'export function sum(value: number) {\n  return value;\n}';
+        const newText = oldText.replace('value;', 'value + 1;');
+        const open = text => page.evaluate(hunks => window.openChange('a.ts', hunks), [{path,oldText,newText:text}]);
+        await open(newText);
+        assert.equal(await line(), 4);
+        assert.deepEqual(await page.evaluate(() => window.lastChangeRequest), { address: { kind:'session',sessionId:'demo' }, throughSeq:47, maxMessages:1 });
+        await open('export const last = 2;');
+        assert.equal(await line(), 4);
+        await page.evaluate(() => window.openChange('large.txt',[{path:'large.txt',oldText:'old',newText:'original 319'}]));
+        assert.equal(await line(), 320);
+        await page.evaluate(() => window.test.controller.visit({file:'a.ts',line:0}));
+        await page.evaluate(() => {
+          window.delayChange = true;
+          window.pendingChange = window.openChange('large.txt', [{path:'large.txt',oldText:'old',newText:'original 319'}]);
+        });
+        await page.waitForFunction(() => window.finishChange);
+        await page.evaluate(async () => {
+          const view = window.test.controller.view();
+          view.dispatch({selection:{anchor:view.state.doc.line(3).from}});
+          window.delayChange = false;
+          window.finishChange();
+          await window.pendingChange;
+        });
+        assert.equal(await line(), 3);
+        assert.equal(await page.evaluate(() => window.test.controller.snapshot().file), 'a.ts');
+        await page.evaluate(() => {
+          const view=window.test.controller.view();
+          view.dispatch({selection:{anchor:0},changes:{from:view.state.doc.length,insert:'// draft'}});
+        });
+        await open(newText);
+        assert.equal(await line(), 1);
+        await page.evaluate(() => {
+          const view=window.test.controller.view();
+          if (!view.state.doc.toString().endsWith('// draft')) throw Error('draft lost');
+          view.dispatch({changes:{from:view.state.doc.length-8,to:view.state.doc.length}});
+        });
+      });
       await t.test('侧栏差异读取失败后原处重试，读取最新工作区内容', async () => {
         const edited = join(project.root, 'a.ts');
         const latest = changed.replace('first = 2', 'first = 3');
@@ -324,6 +378,9 @@ try {
         const state = await project.state(); assert.equal(state.head, head);
         const result = await project.act({ action: 'diff', path: 'a.ts', side: 'staged' });
         assert.equal(result.diff.after, base.replace('last = 1', 'last = 2'));
+        const mixed = await page.evaluate(() => window.candidates().find(entry => entry.path === 'a.ts'));
+        assert.equal(mixed.mixed, true);
+        assert.equal(mixed.selected, true);
         await page.locator('.sc-wb-git-file>button[title="review.txt"]').click();
         await diff.locator('header > strong[title="review.txt"]').waitFor();
         await comment('版本变化后保留');

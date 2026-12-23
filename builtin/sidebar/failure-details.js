@@ -25,7 +25,7 @@ function DiagnosticDraft({ useInput, inputActions, summary, t }) {
     notice && React.createElement('span', { role: 'alert' }, text(t, notice)))
 }
 
-export function FailureDetails({ activity, t, actions, saved, recordKey }) {
+export function FailureDetails({ activity, t, actions, saved, recordKey, previous, openPrevious }) {
   const [notice, setNotice] = useState(''), [open, setOpen] = useState(() => saved?.openDiagnostics?.has(recordKey) || false)
   const { tool, parent, status, exitCode, errorCode, seq, counts } = activity
   const path = parent ? 'PTC' : tool === 'run_code' ? 'run_code' : text(t, 'failure.direct')
@@ -43,6 +43,17 @@ export function FailureDetails({ activity, t, actions, saved, recordKey }) {
   } },
     React.createElement('summary', null, text(t, 'failure.title')),
     open && React.createElement('p', null, summary),
+    open && previous && React.createElement(ActionButton, { type: 'button', onClick: async () => {
+      setNotice('')
+      if (saved) saved.returnRecord = recordKey
+      try { await openPrevious() }
+      catch {
+        if (saved) delete saved.returnRecord
+        setNotice('detail.noAccess')
+      }
+    } }, text(t, 'failure.previous', { seq: previous.seq }),
+    ' · ', previous.counts ? text(t, 'feedback.testCounts', previous.counts)
+      : previous.status === 'succeeded' ? text(t, 'feedback.exitZero') : text(t, 'feedback.activity.' + previous.status, { code: previous.exitCode })),
     open && React.createElement(ActionButton, { type: 'button', onClick: async () => {
       try { await navigator.clipboard.writeText(summary); setNotice('failure.copied') }
       catch { setNotice('failure.manual') }

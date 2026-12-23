@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useSyncExternalStore } from '../ui/react.js'
+import React, { useEffect, useMemo, useState, useSyncExternalStore } from '../ui/react.js'
 import { ActionButton } from '../ui/controls.js'
 import { text } from '../ui/locale.js'
 
@@ -41,14 +41,56 @@ function reviewScope(request, files, draft) {
   return { scope, omitted, added: [] }
 }
 
+function ReviewFiles({ node, reviewFiles, remote, scope, edit, t }) {
+  const [open, setOpen] = useState(false), [paths, setPaths] = useState(null)
+  const [filter, setFilter] = useState('')
+  useEffect(() => {
+    if (!open) return
+    const controller = new AbortController()
+    const { signal } = controller
+    reviewFiles(remote, node.id, signal).then(result => {
+      if (!signal.aborted) setPaths(result)
+    }).catch(() => { if (!signal.aborted) setPaths(false) })
+    return () => controller.abort()
+  }, [open, node.id, reviewFiles, remote])
+  const cwd = node.cwd?.replaceAll('\\', '/').replace(/\/$/, '')
+  const windows = /^[a-z]:|^\/\//i.test(cwd || '')
+  const normalize = path => windows ? path.replaceAll('\\', '/').toLowerCase() : path
+  const listed = new Set(scope.split(/\r?\n/).map(line => normalize(line).replace(/^\.\//, '')))
+  const query = filter.trim().toLowerCase()
+  const matches = useMemo(() => query && paths ? paths.filter(item => item.path.toLowerCase().includes(query)) : paths, [paths, query])
+  return React.createElement('details', { className: 'sc-review-files', onToggle: event => {
+    setOpen(event.currentTarget.open)
+    setPaths(null)
+    setFilter('')
+  } },
+    React.createElement('summary', null, text(t, 'review.git')),
+    open && !paths && React.createElement('p', { role: 'status' }, text(t, paths === false ? 'review.gitError' : 'review.gitLoading')),
+    open && paths && React.createElement(React.Fragment, null,
+      React.createElement('p', null, text(t, paths.length ? 'review.gitSaved' : 'review.gitEmpty')),
+      paths.length > 12 && React.createElement('input', { type: 'search', value: filter, 'aria-label': text(t, 'review.gitFilter'),
+        placeholder: text(t, 'review.gitFilter'), onChange: event => setFilter(event.target.value) }),
+      matches.slice(0, 12).map(({ path, mixed, selected }) => {
+        const full = cwd === undefined ? path : cwd + '/' + path
+        const included = listed.has(normalize(path)) || listed.has(normalize(full))
+        const next = scope + (scope && !scope.endsWith('\n') ? '\n' : '') + full
+        const hint = included ? 'review.gitListed' : next.length > scopeLimit ? 'review.gitFull' : mixed ? 'review.gitMixed' : selected ? 'review.gitSelected' : ''
+        return React.createElement(ActionButton, { key: path, type: 'button', disabled: Boolean(included) || next.length > scopeLimit,
+          onClick: () => edit(next) }, path, hint && React.createElement('small', null, text(t, hint)))
+      }),
+      matches.length > 12 && React.createElement('p', null, text(t, 'review.gitMore', { count: matches.length - 12 })),
+      paths.length > 0 && !matches.length && React.createElement('p', null, text(t, 'review.gitNoMatch'))))
+}
+
 /** No model call on open. A lost receipt can only be inspected, never replayed. */
-export function IndependentReview({ node, saved, nodes, openDetail, review, refresh, visible, t }) {
+export function IndependentReview({ node, saved, nodes, openDetail, review, reviewFiles, workbenchRemote, refresh, visible, t }) {
   const facts = node.projectionValues.superCodeFeedback
   const store = reviewState(saved, facts)
   const { draft, status, childId, pending } = useSyncExternalStore(store.subscribe, store.get, store.get)
   const files = (facts?.files || []).filter(file => file.seq >= store.seq).map(file => file.path).reverse()
   const { scope, omitted, added } = reviewScope(store.request, files, draft)
   const tooLong = scope.length > scopeLimit
+  const edit = scope => store.update({ draft: { scope, paths: draft?.paths ?? new Set(files) } })
   const [expanded, setExpanded] = useState(false)
   const [openError, setOpenError] = useState(false)
   const active = status.state === 'started' || status.state === 'starting'
@@ -94,8 +136,9 @@ export function IndependentReview({ node, saved, nodes, openDetail, review, refr
         React.createElement('textarea', {
           value: scope, rows: 3, 'aria-label': text(t, 'review.scope'), 'aria-invalid': tooLong,
           placeholder: text(t, 'review.scope'),
-          onChange: event => store.update({ draft: { scope: event.target.value, paths: draft?.paths ?? new Set(files) } }),
+          onChange: event => edit(event.target.value),
         }),
+        reviewFiles && workbenchRemote && React.createElement(ReviewFiles, { node, reviewFiles, remote: workbenchRemote, scope, edit, t }),
         tooLong && React.createElement('p', { role: 'alert' }, text(t, 'review.tooLong', { limit: scopeLimit })),
         [omitted, added].map((paths, index) => paths.length > 0 && React.createElement('details', { key: index },
           React.createElement('summary', null, text(t, index ? 'review.added' : 'review.omitted', { count: paths.length })),

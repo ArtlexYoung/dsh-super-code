@@ -12,7 +12,40 @@ export function fileFocusTarget(focus) {
   } else if (focus?.kind !== FILE_FOCUS) return undefined;
   if (typeof target?.file !== 'string' || !target.file) return undefined;
   if (target.line !== undefined && (!Number.isInteger(target.line) || target.line < 0)) return undefined;
+  if (target.line === undefined && Number.isSafeInteger(target.changeSeq) && target.changeSeq >= 0) {
+    return { file: target.file, changeSeq: target.changeSeq };
+  }
   return { file: target.file, ...(target.line === undefined ? {} : { line: target.line }) };
+}
+
+// Resolve one applied hunk from the original session. Host navigation only carries a file and event number.
+export async function changeTarget(target, session, sessionId, context, signal) {
+  if (target.changeSeq === undefined || !session?.page || !sessionId || !context?.cwd) return target;
+  const { file, changeSeq } = target;
+  try {
+    const result = await session.page({ address: { kind: 'session', sessionId }, throughSeq: changeSeq, maxMessages: 1 }, signal);
+    if (!result.ok || signal.aborted) return target;
+    const event = result.value.records.find(row => row.event.seq === changeSeq)?.event;
+    if (!['tool/result', 'tool/ptc-dispatch'].includes(event?.type)) return target;
+    const diffs = event.data?.meta?.diffs;
+    if (!Array.isArray(diffs)) return target;
+    const hunk = diffs.find(diff => typeof diff?.path === 'string' && fileTarget(diff.path, undefined, context).file === file);
+    if (!hunk || typeof hunk.newText !== 'string' || hunk.newText.length > 65536 || !hunk.newText.trim()
+      || typeof hunk.oldText !== 'string' || hunk.oldText.length > 65536 || hunk.oldText === hunk.newText) return target;
+    const before = hunk.oldText.replaceAll('\r\n', '\n').split('\n'), after = hunk.newText.replaceAll('\r\n', '\n').split('\n');
+    const offset = after.findIndex((line, index) => line !== before[index]);
+    if (offset >= 0) return { file, change: { text: after.join('\n'), offset } };
+  } catch { /* Older hosts or trimmed histories can still open the file. */ }
+  return target;
+}
+
+export function changeLine(text, change) {
+  const content = '\n' + text + '\n', needle = '\n' + change.text + '\n';
+  const start = content.indexOf(needle);
+  if (start < 0 || content.indexOf(needle, start + 1) >= 0) return;
+  let line = change.offset;
+  for (let i = 0; i < start; i++) if (text.charCodeAt(i) === 10) line++;
+  return line;
 }
 
 export function fileResource(address) {

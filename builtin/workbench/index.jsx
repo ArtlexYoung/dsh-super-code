@@ -4,7 +4,7 @@ export { descriptors } from './remote.js';
 import { featureView } from '../ui/boundary.js';
 import { conversationNavigation } from '../ui/navigation.js';
 import { NS, zh, en, errorText } from './locales.js';
-import { createChanges } from './git/changes.js';
+import { createChanges, reviewCandidates } from './git/changes.js';
 import stylesheet from './style.css';
 import fontStyles from './fonts/style.js';
 import { createWorkbenchPreference, createEditorPreference } from './preference.js';
@@ -143,6 +143,10 @@ export function apply(ctx, { Button, Select, MarkdownText, Conversation, prefere
     window.addEventListener('storage', editorPreference.refresh);
     return () => { window.removeEventListener('storage', refreshEnvironment); window.removeEventListener('storage', preference.refresh); window.removeEventListener('storage', editorPreference.refresh); };
   });
-  return { Changes, Settings: GlobalSettings, openSource: (sessionId, target) =>
+  async function reviewFiles(remote, sessionId, signal) {
+    const { state } = await workspaceApi(remote, sessionId).git({ action: 'status' }, signal);
+    return reviewCandidates(state, workspaces.get(sessionId)?.snapshot().panel);
+  }
+  return { Changes, Settings: GlobalSettings, reviewFiles, openSource: (sessionId, target) =>
     preference.snapshot().enabled && navigation.open(sessionId, target) };
 }

@@ -54,12 +54,12 @@
     "test/builtin/workbench/editor/symbol-navigation.browser.mjs": "90bf06b144c0b07159258c0d3111e056c6ac7cf6cec8d3f8de2e439bc1577ebe",
     "test/builtin/workbench/fonts/settings.browser.mjs": "eed3a9aceb5bcaf4d15f54e0b2753eb1b1aa4b9d6c23ba7ceef6d5cf465446db",
     "test/builtin/workbench/git/controls.browser.mjs": "ad644c85dd913cf4a30151ba5c8ad1204f6a3699836d165c4aa99be7e7e26036",
-    "test/builtin/workbench/git/edits.browser.mjs": "59124441dde3ca9a7c0e37de8eff1263dd0e673ce9163163f3cdd2171ade45e5",
+    "test/builtin/workbench/git/edits.browser.mjs": "e4032ea1665fcde93c7a9a2d8aaa17ca8b0563803afc0510b53e2074e2b5d658",
     "test/builtin/workbench/git/history.browser.mjs": "413929020730e440bd6facff7079f5c43519b4cb7639837409e8c9ed3f636827",
     "test/builtin/workbench/git/panel.browser.mjs": "fd2b5c5b1d0f365da241bd480317e21ddfed742361860a7e50070c3ac18d0f50",
     "test/builtin/workbench/windows/reading.browser.mjs": "0d2b5441a20aab5074965f09c18599cc9a65ec59ef5855e7f3ba114d52a65abd",
     "test/builtin/workflows/library.browser.mjs": "5966196b1782944eaa7fd2c90e009c02c311911c5c81e79b36d4b52379aba606",
     "test/client/recovery.browser.mjs": "74083d46295d3e94d78bf02fcd91909ac34955cb3a672d82676cc32892d00702",
-    "test/client/settings-sidebar.browser.mjs": "d7d72f22d871b8c5b1b97eee4788ed8f2482ad353797551f5c830fc7a78b458a"
+    "test/client/settings-sidebar.browser.mjs": "77becf783b69444a3d884f2b7eef8106f841b3a387f04fa0c53d43711e713456"
   }
 }

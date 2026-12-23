@@ -23,7 +23,7 @@ import { actions, keyOf, matchesShortcut } from '../editor/preferences.js';
 import { workbenchTheme } from '../editor/themes.js';
 import { panelPlacement } from '../presentation.js';
 import { isSavingCurrentFile, workbenchCommands } from '../commands.js';
-import { fileTarget, fileFocusTarget, WORKBENCH_VIEW } from '../file-links.js';
+import { changeTarget, fileTarget, fileFocusTarget, WORKBENCH_VIEW } from '../file-links.js';
 import { Toolbar } from './Toolbar.jsx';
 import { useWindowLaunch, WindowLaunchButton, WindowLaunchNotice } from './WindowLaunch.jsx';
 import { PanelContent } from './PanelContent.jsx';
@@ -136,13 +136,20 @@ export function Workbench({ workbench: primary, Button, Select, MarkdownText, Co
   }, [primary]);
   useEffect(() => {
     if (viewRequest?.view !== WORKBENCH_VIEW || !viewRequest.focus) return;
-    let pending = true;
+    const controller = new AbortController();
     const pane = groups.snapshot().active;
-    void Promise.resolve(pane.ready).then(() => {
+    void Promise.resolve(pane.ready).then(async () => {
       const target = fileFocusTarget(viewRequest.focus);
-      if (pending && target) return pane.workbench.visit(target);
-    }).catch(pane.workbench.fail).finally(() => { if (pending) completeViewRequest(); });
-    return () => { pending = false; };
+      if (controller.signal.aborted || !target) return;
+      if (target.changeSeq === undefined) return pane.workbench.visit(target);
+      const before = pane.workbench.snapshot(), selection = pane.workbench.view()?.state.selection;
+      const resolved = await changeTarget(target, conversationRemote?.session, sessionId, fileContext?.(), controller.signal);
+      const now = pane.workbench.snapshot();
+      if (controller.signal.aborted || groups.snapshot().active !== pane || before.file !== now.file || now.openingFile
+        || selection !== pane.workbench.view()?.state.selection) return;
+      return pane.workbench.visit(resolved);
+    }).catch(pane.workbench.fail).finally(() => { if (!controller.signal.aborted) completeViewRequest(); });
+    return () => controller.abort();
   }, [groups, viewRequest, completeViewRequest]);
   const recoveryCandidate = base.recovery?.candidate;
   useEffect(() => {

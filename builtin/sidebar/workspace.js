@@ -9,10 +9,13 @@ import { TaskFeedback } from './feedback.js'
 import { AgentTree } from './agents.js'
 
 const sections = ['tasks', 'tree', 'memory']
+const noSubscription = () => () => {}
+const noPreference = () => undefined
 
 /** Horizontal navigation switches one inline pane; tab state retains drafts. */
 function SuperCodeWorkspace(props) {
   const workbench = useSyncExternalStore(props.workbenchState.subscribe, props.workbenchState.snapshot, props.workbenchState.snapshot)
+  const preference = useSyncExternalStore(workbench?.preference?.subscribe ?? noSubscription, workbench?.preference?.snapshot ?? noPreference)
   const { tab } = props.useTabInfo()
   const address = typeof tab.navigation?.params?.memory === 'string' ? tab.navigation.params.memory : tab.contentId
   const navigationKey = `${address}/${tab.navigation?.revision || 0}`
@@ -87,7 +90,10 @@ function SuperCodeWorkspace(props) {
             title: text(props.t, 'memory.loadedCount', { count: memoryCount }),
             'aria-label': text(props.t, 'memory.loadedCount', { count: memoryCount }),
           }, memoryCount)))),
-      React.createElement('div', { className: 'dsh-super-code-workspace-content' }, featureView(active === 'tasks' ? TaskFeedback : active === 'tree' ? AgentTree : MemoryLibrary, { ...props, key: active, openComparison: showChanges ? openComparison : undefined })),
+      React.createElement('div', { className: 'dsh-super-code-workspace-content' }, featureView(active === 'tasks' ? TaskFeedback : active === 'tree' ? AgentTree : MemoryLibrary, {
+        ...props, key: active, openComparison: showChanges ? openComparison : undefined,
+        openSource: preference?.enabled === false ? undefined : workbench?.ui?.openSource, reviewFiles: workbench?.ui?.reviewFiles,
+      })),
       expanded && React.createElement('div', { className: 'dsh-super-code-feedback-divider', role: 'separator', tabIndex: 0, 'aria-orientation': 'horizontal',
         'aria-label': text(props.t, 'feedback.resize'), 'aria-valuemin': 20, 'aria-valuemax': 80, 'aria-valuenow': Math.round(taskShare * 100),
         onPointerDown: event => {

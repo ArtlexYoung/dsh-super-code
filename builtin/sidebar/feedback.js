@@ -133,8 +133,8 @@ function actionRows(row, add, disclosure) {
   const steps = !row.timeline && !row.total
   const checks = orderedChecks(row)
   const { active, settled, earlier } = actionPreview(row.activities, !steps)
-  const show = ({ activity, index, changed, identify, ordinal, laterSuccess }) => add('activity', [row.id, 'activity', activity.seq ?? 'index-' + index], {
-    activity, changed, identify, laterSuccess, diagnostic: hasDiagnostic(activity),
+  const show = ({ activity, index, changed, identify, ordinal, laterSuccess, previous }) => add('activity', [row.id, 'activity', activity.seq ?? 'index-' + index], {
+    activity, changed, identify, laterSuccess, previous, diagnostic: hasDiagnostic(activity),
     ordinal: ordinal ?? (steps && !row.facts?.omittedActivities ? index + 1 : undefined),
     focusable: Number.isSafeInteger(activity.seq) && !row.node.unavailable,
   }, row)
@@ -192,7 +192,7 @@ function feedbackListItems(model, root, partial, expanded = new Map()) {
   const items = []
   const add = (kind, key, data = {}, row) => items.push({ kind, key: JSON.stringify(key), row, ...data,
     signature: JSON.stringify([kind, data.content, data.ordinal, data.timeline, data.todo, data.shared, data.historical, data.tools, data.activity, data.changed, data.laterSuccess, data.identify, data.issues, data.history, data.label, data.count, data.expanded, data.tool, data.heading,
-      data.file && [data.file.name, data.file.directory, [...data.file.operations]], kind === 'task' &&
+      data.previous, data.file && [data.file.name, data.file.directory, [...data.file.operations]], kind === 'task' &&
       [row.title, row.owner, row.done, row.total, row.complete, row.taskStatus, row.facts?.phase, row.node.running]]) })
   const primary = model.tasks.find(row => row.id === root)
   const finished = primary?.phase === 'idle' && primary.result ? primary : undefined
@@ -376,7 +376,9 @@ function FeedbackRowContent({ item, root, openDetail, toggle, t, actions }) {
     item.laterSuccess && React.createElement('small', { className: 'dsh-super-code-feedback-muted' }, text(t, 'feedback.laterSuccess')),
     item.changed && React.createElement('p', { className: 'dsh-super-code-feedback-muted' },
       text(t, 'feedback.afterCheck'), ' · ', item.changed, ' · ', text(t, 'feedback.recheck')),
-    item.diagnostic && React.createElement(FailureDetails, { activity: item.activity, t, saved: actions?.saved, recordKey: item.key, actions: row.id === actions?.sessionId ? actions : undefined }))
+    item.diagnostic && React.createElement(FailureDetails, { activity: item.activity, t, saved: actions?.saved, recordKey: item.key,
+      previous: item.focusable && item.previous, openPrevious: () => openDetail(row.node, item.previous.checkedAt),
+      actions: row.id === actions?.sessionId ? actions : undefined }))
   if (item.kind === 'tools') return React.createElement(FeedbackTools, { tools: item.tools, t })
   if (item.kind === 'open' || item.kind === 'file') return React.createElement(FeedbackRecordButton, { item, openDetail, t, actions })
   if (item.kind === 'files') return React.createElement('h3', { className: 'dsh-super-code-feedback-files-heading' },
@@ -407,8 +409,10 @@ function projectChangePath(file, { cwd, sessionId }) {
 
 function FeedbackRecordButton({ item, openDetail, t, actions }) {
   const [failed, setFailed] = useState(false)
+  const [sourceFailed, setSourceFailed] = useState(false)
   const file = item.file
   const comparison = file && actions?.openComparison && projectChangePath(file, actions)
+  const owner = comparison && file.sources.find(source => source.node.id === actions.sessionId)
   const label = text(t, failed ? 'feedback.retryOpen' : file ? 'feedback.openFileRecord' : 'feedback.open')
   const open = async () => {
     try {
@@ -447,6 +451,14 @@ function FeedbackRecordButton({ item, openDetail, t, actions }) {
     comparison && React.createElement(ActionButton, { type: 'button', className: 'dsh-super-code-feedback-disclosure',
       onClick: () => actions.openComparison(comparison), 'aria-label': text(t, 'feedback.compare') + ' ' + comparison,
       title: text(t, 'feedback.compareHint') }, text(t, 'feedback.diff')),
+    actions?.openSource && Number.isSafeInteger(owner?.seq) && React.createElement(ActionButton, {
+      type: 'button', className: 'dsh-super-code-feedback-disclosure', 'aria-label': text(t, 'feedback.openSource') + ' ' + comparison,
+      onClick: () => {
+        try { setSourceFailed(!actions.openSource(actions.sessionId, { file: comparison, changeSeq: owner.seq })) }
+        catch { setSourceFailed(true) }
+      },
+    }, text(t, 'feedback.source')),
+    sourceFailed && React.createElement('p', { className: 'dsh-super-code-state sc-action-result', role: 'alert' }, text(t, 'feedback.sourceUnavailable')),
     failed && React.createElement('p', { className: 'dsh-super-code-state sc-action-result', 'data-tone': 'error', role: 'alert' }, text(t, 'feedback.openError')))
 }
 
@@ -574,7 +586,7 @@ function FeedbackVirtualList({ items, root, saved, openDetail, toggle, t, watchC
           style: { transform: `translateY(${layout.offsets[index]}px)`, paddingLeft: indent, '--sc-feedback-indent': indent + 'px' } }, React.createElement(FeedbackRowContent, { item, root, openDetail, toggle, t, actions }))
       })))
 }
-function TaskFeedback({ useSessions, useSessionStatus, sessionId, useInput, inputActions, openComparison, useTabInfo, treeStates, openDetail, refresh, watchCatalog, onToggle, t }) {
+function TaskFeedback({ useSessions, useSessionStatus, sessionId, useInput, inputActions, openComparison, openSource, useTabInfo, treeStates, openDetail, refresh, watchCatalog, onToggle, t }) {
   const { tab } = useTabInfo()
   const visible = tab.visible !== false
   const { catalog, statuses } = useVisibleSessions(useSessions, useSessionStatus, sessionId, visible)
@@ -587,7 +599,7 @@ function TaskFeedback({ useSessions, useSessionStatus, sessionId, useInput, inpu
   }, [treeStates, tab.signal, view.root])
   const catalogs = state.subagentsByParent
   const node = view.nodes.get(sessionId)
-  const actions = { saved, visible, sessionId, useInput, inputActions, openComparison, cwd: node?.cwd || node?.projectionValues?.workingDirectory }
+  const actions = { saved, visible, sessionId, useInput, inputActions, openComparison, openSource, cwd: node?.cwd || node?.projectionValues?.workingDirectory }
   return React.createElement(TaskFeedbackBody, { key: view.root, view, catalogs, saved, openDetail, refresh, watchCatalog: visible ? watchCatalog : undefined, onToggle, t, actions })
 }
 function createTaskRefresh() {

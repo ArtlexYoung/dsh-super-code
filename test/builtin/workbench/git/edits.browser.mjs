@@ -248,6 +248,14 @@ try {
           await mark.click();
           assert.equal(await mark.getAttribute('aria-pressed'), 'true');
           await comment('意见 ' + path);
+          if (path === second) {
+            // The adjacent file is viewed, and the third file is still unviewed.
+            assert.equal(await status.textContent(), '已查看 2 / 3');
+            await selectFile('a.ts');
+            await next.click();
+            await diff.locator('header > strong[title="review.txt"]').waitFor();
+            assert.equal(await mark.getAttribute('aria-pressed'), 'true');
+          }
         }
         const saved = await page.evaluate(() => JSON.parse(localStorage.getItem(window.test.controller.reviewKey())));
         assert.ok(saved.every(row => /^[a-f0-9]{64}$/.test(row.digest)));

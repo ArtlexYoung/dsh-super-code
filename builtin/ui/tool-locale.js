@@ -1,4 +1,5 @@
 const zh = {
+  'tools.details': '查看执行方式和工具清单', 'tools.less': '收起工具详情',
   'settings.toolsTab': '工具', 'tools.title': '工具集',
   'tools.description': '选择预置方案，或复制后调整工具。每个会话在自己的当前轮结束后生效，尚未回答的问题会保留。',
   'tools.count': '{count} / 30 套', 'tools.profile': '查看方案', 'tools.current': '当前使用：{name}',
@@ -27,6 +28,7 @@ const zh = {
   'tools.error.save-failed': '保存失败，草稿已保留。', 'tools.error.limit': '已达到 30 套方案上限。',
 }
 const en = {
+  'tools.details': 'Show execution mode and tools', 'tools.less': 'Hide tool details',
   'settings.toolsTab': 'Tools', 'tools.title': 'Tool profiles',
   'tools.description': 'Choose a preset or copy it to customize tools. Each conversation applies changes after its own current turn ends; pending questions remain available.',
   'tools.count': '{count} / 30 profiles', 'tools.profile': 'Preview profile', 'tools.current': 'Currently using: {name}',

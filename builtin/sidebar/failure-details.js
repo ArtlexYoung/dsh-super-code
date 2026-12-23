@@ -1,8 +1,31 @@
 import React, { useState } from '../ui/react.js'
 import { ActionButton } from '../ui/controls.js'
 import { text } from '../ui/locale.js'
+import { draftLocked } from '../ui/quote.js'
 
-export function FailureDetails({ activity, t }) {
+function DiagnosticDraft({ useInput, inputActions, summary, t }) {
+  const input = useInput(value => value)
+  const [notice, setNotice] = useState('')
+  if (!input || typeof input.draft !== 'string') return null
+  const locked = draftLocked(input)
+  const request = text(t, 'failure.request') + '\n' + summary
+  const added = input.draft.includes(request)
+  return React.createElement(React.Fragment, null,
+    React.createElement(ActionButton, {
+      type: 'button', disabled: locked || added,
+      title: text(t, locked ? 'review.locked' : 'failure.draftHint'),
+      onClick: () => {
+        if (locked || added) return
+        try {
+          inputActions.setDraft(input.draft + (input.draft ? '\n\n' : '') + request)
+          setNotice('')
+        } catch { setNotice('review.quoteError') }
+      },
+    }, text(t, added ? 'failure.added' : 'failure.draft')),
+    notice && React.createElement('span', { role: 'alert' }, text(t, notice)))
+}
+
+export function FailureDetails({ activity, t, actions }) {
   const [notice, setNotice] = useState(''), [open, setOpen] = useState(false)
   const { tool, parent, status, exitCode, errorCode, seq, counts } = activity
   const path = parent ? 'PTC' : tool === 'run_code' ? 'run_code' : text(t, 'failure.direct')
@@ -17,5 +40,7 @@ export function FailureDetails({ activity, t }) {
       try { await navigator.clipboard.writeText(summary); setNotice('failure.copied') }
       catch { setNotice('failure.manual') }
     } }, text(t, 'failure.copy')),
+    open && actions?.useInput && actions.inputActions?.setDraft &&
+      React.createElement(DiagnosticDraft, { ...actions, summary, t }),
     open && notice && React.createElement('span', { role: 'status' }, text(t, notice)))
 }

@@ -23,6 +23,7 @@ import { zh, en } from './builtin/ui/locale.js';
 import style from './builtin/ui/style.css';
 import theme from './builtin/ui/theme.css';
 import { FileChanges } from './builtin/workbench/git/Changes.jsx';
+import { defaults } from './builtin/workbench/editor/preferences.js';
 import { createChanges } from './builtin/workbench/git/changes.js';
 import { zh as workbenchZh, en as workbenchEn } from './builtin/workbench/locales.js';
 import { SelectControl as Select } from './builtin/ui/controls.js';
@@ -184,6 +185,7 @@ const memoryApi = {
   },
   async deleteEntry(_session,_scope,_topic,id){if(await memoryGate)return {ok:false};memories.splice(memories.findIndex(item=>item.id===id),1);return ok({kind:'removed'})},
 };
+if (location.search === '?compare') state.byId.demo.cwd = '/project';
 if (location.search === '?gitEvents') {
   state.byId.demo.cwd = '/project';
   state.subagentsByParent.demo.entries = [{id:'worker',mode:'continuable',activity:'running'}];
@@ -195,11 +197,19 @@ const changes = createChanges(async input => {
   window.gitReads++;
   return {kind:'state',state:{version:'one',exists:true,changes:changedFiles},sources:[]};
 }, error => error.message);
-const fileState = {preferences:{palette:'idea-light'},panel:null};
-const fileWorkbench = {changes,subscribe:()=>()=>{},snapshot:()=>fileState};
+let fileState = {preferences:{...defaults(),palette:'idea-light'},panel:null};
+const panelListeners = new Set();
+window.diffReads = [];
+const fileWorkbench = {changes,subscribe:listener=>{panelListeners.add(listener);return ()=>panelListeners.delete(listener)},snapshot:()=>fileState,
+  panel:panel=>{fileState={...fileState,panel};for(const notify of panelListeners) notify()},view:()=>null,
+  git:async(input,signal)=>{
+    if(input.action!=='diff') return changes.run(input,signal);
+    window.diffReads.push(input);
+    return {kind:'diff',diff:{path:input.path,lines:[],before:'old',after:'new',version:input.version,side:'total'}};
+  }};
 function FileButton({title,...props}){return <button {...props} title={title} aria-label={props['aria-label']||title}/>}
 let sidebarLanguage='zh';
-function Changes({revision,expanded,toggle,visible}){return <FileChanges workbench={fileWorkbench} Button={FileButton} Select={Select} t={key=>(sidebarLanguage==='zh'?workbenchZh:workbenchEn)[key]||key} revision={revision} expanded={expanded} toggle={toggle} visible={visible} standalone/>}
+function Changes({revision,expanded,toggle,visible,compare,onCompared}){return <FileChanges workbench={fileWorkbench} Button={FileButton} Select={Select} t={key=>(sidebarLanguage==='zh'?workbenchZh:workbenchEn)[key]||key} revision={revision} expanded={expanded} toggle={toggle} visible={visible} compare={compare} onCompared={onCompared} standalone/>}
 const sidebarWorkbench = {ui:{Changes}};
 const delegationWatchers = new Set();
 window.delegationWatched = () => delegationWatchers.size > 0;
@@ -354,7 +364,7 @@ window.setFeedbackPatch = setFeedbackPatch;
 if (patch) Object.assign(catalog.byId.demo.projectionValues.superCodeFeedback, patch);
 window.editFile=(child,seq)=>{const path='file-'+seq;changedFiles=[...changedFiles,{path,head:1,worktree:2}];const fact={path,operation:'edit',seq,tool:'edit'};if(child)setWorkerFile(fact);else setRecords([fact])};
 const sidebarValue=available?sidebarWorkbench:null;sidebarLanguage=language;window.test={locale:setLanguage,theme:dark=>document.body.toggleAttribute('data-ds-dark-theme',dark),configuration:()=>configuration,preference:()=>preferenceState,active:()=>workspaceStates.get(tab.signal)?.active,files:setRecords,workbench:setAvailable,sidebarVisible:setTabVisible};const t=key=>(language==='zh'?zh:en)[key]||key;
-return <main style={{display:'grid',gridTemplateColumns:'minmax(0,1fr) 340px',gap:24,padding:24,minHeight:'100vh'}}><div className='settings-host' style={{height:'calc(100vh - 220px)',overflowY:'auto',padding:12,minWidth:0}}><PresetSettings {...strengthProps} workbenchState={workbenchState} api={api} budgetApi={budgetApi} connectionApi={connectionApi} connectionSettings={connectionSettings} watchSettings={watchSettings} t={t}/></div><aside style={{height:760,border:'1px solid var(--sc-line)',minWidth:0}}>{address ? <AgentDetail key={address} useInput={select=>select(draft)} inputActions={{setDraft:text=>setDraft({...draft,draft:text})}} useTabInfo={()=>({tab:{...tab,contentId:address}})} useSessions={selector=>selector(catalog)} sessionId='demo' detailStates={detailStates} createInspector={createInspector} t={t}/> : <SuperCodeWorkspace {...delegationProps} t={t} useTabInfo={()=>({tab:{...tab,visible:tabVisible}})} useSessions={selector=>selector(catalog)} sessionId='demo' workspaceStates={workspaceStates} treeStates={treeStates} memoryStates={memoryStates} api={memoryApi} openDetail={openTask} refresh={refreshTask} watchCatalog={()=>{}} workbenchState={{subscribe:()=>()=>{},snapshot:()=>sidebarValue}} workbenchRemote={{}}/>}</aside></main>}
+return <main style={{display:'grid',gridTemplateColumns:'minmax(0,1fr) 340px',gap:24,padding:24,minHeight:'100vh'}}><div className='settings-host' style={{height:'calc(100vh - 220px)',overflowY:'auto',padding:12,minWidth:0}}><PresetSettings {...strengthProps} workbenchState={workbenchState} api={api} budgetApi={budgetApi} connectionApi={connectionApi} connectionSettings={connectionSettings} watchSettings={watchSettings} t={t}/></div><aside style={{height:760,border:'1px solid var(--sc-line)',minWidth:0}}>{address ? <AgentDetail key={address} useInput={select=>select(draft)} inputActions={{setDraft:text=>setDraft({...draft,draft:text})}} useTabInfo={()=>({tab:{...tab,contentId:address}})} useSessions={selector=>selector(catalog)} sessionId='demo' detailStates={detailStates} createInspector={createInspector} t={t}/> : <SuperCodeWorkspace {...delegationProps} useInput={select=>select(draft)} inputActions={{setDraft:text=>setDraft({...draft,draft:text})}} t={t} useTabInfo={()=>({tab:{...tab,visible:tabVisible}})} useSessions={selector=>selector(catalog)} sessionId='demo' workspaceStates={workspaceStates} treeStates={treeStates} memoryStates={memoryStates} api={memoryApi} openDetail={openTask} refresh={refreshTask} watchCatalog={()=>{}} workbenchState={{subscribe:()=>()=>{},snapshot:()=>sidebarValue}} workbenchRemote={{}}/>}</aside></main>}
 createRoot(document.getElementById('root')).render(<App/>);
 `;
 const app = await build({ stdin: { contents: fixture, loader: 'jsx', resolveDir: repo }, bundle: true, write: false, format: 'esm', platform: 'browser', loader: { '.css': 'text' }, plugins: [{ name: 'host-icons', setup(b) { b.onResolve({ filter: /^@deepseek-ai\/dsh-client-ui-primitives$/ }, () => ({ path: 'icons', namespace: 'host-stub' })); b.onLoad({ filter: /.*/, namespace: 'host-stub' }, () => ({ contents: 'module.exports={ CodeBlock: ({ code }) => code, MarkdownText: ({ text }) => text }', loader: 'js' })); } }] });
@@ -363,6 +373,39 @@ await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const browser = await chromium.launch({ headless: true, ...(process.env.SC_TEST_EXECUTABLE ? { executablePath: process.env.SC_TEST_EXECUTABLE } : {}) });
 const capture = async (page, name, region = page) => { if (process.env.SC_TEST_ARTIFACTS) { await mkdir(process.env.SC_TEST_ARTIFACTS, {recursive:true}); await page.mouse.move(0,0); await region.screenshot({path:join(process.env.SC_TEST_ARTIFACTS,name+'.png'),animations:'disabled'}); } };
 try {
+  await test('文件记录只为项目内的路径打开当前工作区差异，重复渲染不会重复读取', async () => {
+    const page = await browser.newPage({ viewport:{width:1180,height:1000} });
+    page.setDefaultTimeout(4000);
+    try {
+      await page.goto('http://127.0.0.1:' + server.address().port + '/?compare');
+      const panel = page.locator('main>aside');
+      await page.evaluate(()=>window.test.files(['/project/src/agent.ts','/other/src/agent.ts','../src/agent.ts'].map((path,index)=>({path,operation:'edit',seq:index+2,tool:'edit'}))));
+      await panel.getByRole('button',{name:/对话中的文件操作/}).click();
+      const compare = panel.getByRole('button',{name:'查看工作区差异'});
+      await compare.waitFor();
+      assert.equal(await compare.count(),1);
+      assert.deepEqual(await page.evaluate(()=>window.diffReads),[]);
+      const record = panel.getByRole('button',{name:'查看文件操作记录 /project/src/agent.ts'});
+      await record.focus();
+      await page.keyboard.press('Tab');
+      assert.equal(await compare.evaluate(node=>node===document.activeElement),true);
+      assert.equal(await compare.evaluate(node=>node.offsetTop < node.previousElementSibling.offsetHeight),true);
+      const reads = () => page.evaluate(()=>window.gitReads);
+      const beforeOpen = await reads();
+      await page.keyboard.press('Enter');
+      await page.locator('.sc-wb-git-diff header strong[title="src/agent.ts"]').waitFor();
+      assert.deepEqual(await page.evaluate(()=>window.diffReads),[{action:'diff',path:'src/agent.ts',side:'total',version:'one'}]);
+      // File events schedule a refresh after 500 ms. Opening a comparison already reads that state.
+      await page.waitForTimeout(700);
+      assert.equal(await reads(),beforeOpen + 1);
+      await page.locator('.sc-wb-window-close').click();
+      await page.evaluate(()=>window.test.files([{path:'src/clean.ts',operation:'edit',seq:5,tool:'edit'}]));
+      await panel.getByRole('button',{name:'查看工作区差异 src/clean.ts'}).click();
+      await page.getByRole('dialog',{name:'src/clean.ts'}).getByText('此文件已没有未提交的修改').waitFor();
+      assert.equal(await reads(),beforeOpen + 2);
+      assert.equal(await page.evaluate(()=>window.diffReads.length),1);
+    } finally { await page.close(); }
+  });
   await test('无待办时分别关联两条要求，保留检查时序、失败和未知结果', async () => {
     const page = await browser.newPage({viewport:{width:1180,height:1000}});
     page.setDefaultTimeout(3500);
@@ -400,6 +443,25 @@ try {
       await details.getByRole('button',{name:'复制诊断摘要'}).waitFor();
       assert.match(await details.innerText(), /#7 · bash · 直接调用 · TIMEOUT/);
       assert.doesNotMatch(await details.innerText(), /private-argument/);
+      const investigate = details.getByRole('button',{name:'让 AI 排查'});
+      await page.evaluate(()=>window.updateDraft(prev=>({...prev,attachmentIds:['keep']})));
+      assert.equal(await investigate.isDisabled(),true);
+      await page.evaluate(()=>window.updateDraft(prev=>({...prev,attachmentIds:[],occurrences:[{id:'keep'}]})));
+      assert.equal(await investigate.isDisabled(),true);
+      await page.evaluate(()=>window.updateDraft(prev=>({...prev,occurrences:[],phase:'editing'})));
+      assert.equal(await investigate.isDisabled(),true);
+      await page.evaluate(()=>window.updateDraft(prev=>({...prev,phase:'plain'})));
+      await investigate.click();
+      const request = await page.evaluate(()=>window.readDraft().draft);
+      assert.match(request,/^原有草稿\n\n请根据这条记录/);
+      assert.match(request,/#7 · bash · 直接调用 · TIMEOUT/);
+      assert.doesNotMatch(request,/private-argument/);
+      const added = details.getByRole('button',{name:'已加入草稿'});
+      assert.equal(await added.isDisabled(),true);
+      await page.evaluate(()=>window.updateDraft(prev=>({...prev,draft:prev.draft+' 请先给出原因。'})));
+      assert.equal(await added.isDisabled(),true);
+      await page.evaluate(()=>window.updateDraft(prev=>({...prev,draft:''})));
+      assert.equal(await investigate.isEnabled(),true);
       await page.goto('http://127.0.0.1:' + server.address().port + '/?verifyVersions');
       await panel.getByText('检查结果',{exact:true}).waitFor();
       assert.equal(await panel.locator('.sc-check-requirements').count(),0);
@@ -1310,6 +1372,9 @@ try {
       const single = sidebar.locator('.dsh-super-code-single-agent');
       await single.getByText('已核对导出规则，正在修改导出文件。').waitFor();
       assert.match(await single.innerText(), /编辑文件.*src\/export.ts/);
+      const delegation = single.getByText('当前对话还没有子 Agent。', { exact: false });
+      assert.equal(await delegation.isVisible(), false);
+      await single.locator('summary').click();
       await single.getByText('当前对话还没有子 Agent。', { exact: false }).waitFor();
       await capture(page, '协作执行-单人', sidebar);
       await page.evaluate(() => { window.failTaskOpen = true; });
@@ -1337,8 +1402,10 @@ try {
       const panel = page.locator('main>aside'), hint = panel.locator('.dsh-super-code-single-hint');
       await panel.locator('[data-workspace-section=tree]').click();
       await hint.waitFor();
-      assert.deepEqual(await page.evaluate(() => window.delegationCalls), []);
       await page.evaluate(() => window.setTeam({enabled:true, tasks:[]}));
+      await hint.locator('[data-enabled=true]').waitFor();
+      assert.deepEqual(await page.evaluate(() => window.delegationCalls), []);
+      await hint.locator('summary').click();
       await hint.getByText(/当前工具方案关闭了子 Agent/).waitFor();
       await capture(page, '协作执行-方案禁用', panel);
       await page.evaluate(() => window.notifyDelegation('remote'));
@@ -1361,7 +1428,10 @@ try {
       assert.deepEqual(await page.evaluate(() => window.delegationCalls), Array(6).fill('demo'));
       await page.evaluate(() => window.test.sidebarVisible(true));
       await hint.getByText(/Lightweight remote/).waitFor();
+      await hint.locator('summary').click();
+      await page.waitForFunction(() => !window.delegationWatched());
       await page.evaluate(() => window.setTeam({enabled:false,tasks:[]}));
+      await hint.locator('summary').click();
       await hint.getByText(/Ask the main agent/).waitFor();
       await page.waitForFunction(() => !window.delegationWatched());
       await page.evaluate(() => window.notifyDelegation('registered'));
@@ -1386,6 +1456,7 @@ try {
       await capture(page, '协作执行-委派已返回未确认', panel);
       await page.evaluate(() => window.setDelegateAttempt(null));
       // Once the attempt disappears the fixture reports that delegation is disabled.
+      await hint.locator('summary').click();
       await hint.getByText(/当前工具方案关闭了子 Agent/).waitFor();
       assert.equal(await hint.getByRole('button', {name:'查看委派记录'}).count(), 0);
       await page.evaluate(() => { window.setDelegateAttempt({status:'running',tool:'subagent_fork'}); window.setAgentCatalog({state:'ready',entries:[{id:'worker',label:'检查导出',activity:'running',mode:'continuable'}]}); });
@@ -1438,6 +1509,7 @@ try {
       await page.evaluate(tasks => window.setTeam({ enabled:true, tasks }), board);
       await agents.click();
       await sidebar.getByText('团队协作已开启', {exact:true}).waitFor();
+      await sidebar.locator('.dsh-super-code-single-hint summary').click();
       await sidebar.getByText(/还没有子 Agent/).waitFor();
       assert.equal(await sidebar.locator('[role=treeitem]').count(), 0);
       await capture(page, '协作执行-已开启未委派', sidebar);
@@ -1481,6 +1553,14 @@ try {
       const sidebar = page.locator('main>aside');
       await sidebar.locator('[data-workspace-section=memory]').click();
       const activity = sidebar.locator('.dsh-super-code-memory-activity');
+      const badge = sidebar.locator('[data-workspace-section=memory] small');
+      assert.equal(await badge.count(),0);
+      await page.evaluate(()=>window.setMemoryContext('carry'));
+      await badge.filter({hasText:'1'}).waitFor();
+      assert.equal(await badge.getAttribute('title'),'本轮上下文中有 1 条记忆摘要');
+      await page.evaluate(()=>window.setMemoryContext('clear'));
+      await badge.waitFor({ state:'detached' });
+      await page.evaluate(()=>window.setMemoryContext('legacy'));
       const summary = activity.locator('summary');
       await summary.getByText('保存 · 在窄侧栏里保留完整的操作名称').waitFor();
       await summary.press('Enter');

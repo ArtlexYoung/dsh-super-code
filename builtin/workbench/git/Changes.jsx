@@ -80,7 +80,7 @@ export function Comparison({ comparison, workbench, Button, t, palette }) {
 
 const skipSubscription = () => () => {};
 
-export function FileChanges({ workbench, Button, Select, t, revision, expanded, toggle, standalone = false, visible = true }) {
+export function FileChanges({ workbench, Button, Select, t, revision, expanded, toggle, compare, onCompared, standalone = false, visible = true }) {
   const [localOpen, setOpen] = useState(false), [text, setText] = useState('');
   const [source, setSource] = useState('all');
   // The workbench hides the entire closed pane. Only the task sidebar keeps its count in view.
@@ -107,7 +107,7 @@ export function FileChanges({ workbench, Button, Select, t, revision, expanded, 
   }, [open, source, snapshot.sources]);
   useEffect(() => {
     if (!active) return;
-    void store.refresh();
+    if (!compare) void store.refresh();
     const refresh = () => store.invalidate(); window.addEventListener('focus', refresh);
     return () => window.removeEventListener('focus', refresh);
   }, [store, active]);
@@ -116,7 +116,7 @@ export function FileChanges({ workbench, Button, Select, t, revision, expanded, 
     const last = previous.current;
     previous.current = { store, revision, open, active };
     if (!active || !last.active || last.store !== store) return;
-    if (open && !last.open) { store.invalidate({ immediate: true }); return; }
+    if (open && !last.open && !compare) { store.invalidate({ immediate: true }); return; }
     if (revision !== last.revision) store.invalidate();
   }, [store, revision, open, active]);
   useEffect(() => {
@@ -138,15 +138,21 @@ export function FileChanges({ workbench, Button, Select, t, revision, expanded, 
       .map(file => ({ ...file, key: file.path }));
   }, [open, snapshot.state?.changes, source, associated, query]);
   const visibleRows = useCallback(items => store.visible(items.map(file => file.path), owner.current), [store, snapshot.state?.version]);
+  useEffect(() => {
+    if (!open || !standalone || !compare) return;
+    // A task records an operation, not a repository version. Resolve the current change on demand.
+    onCompared();
+    void show(compare.path, true);
+  }, [open, standalone, compare]);
   if (!active && !comparison) return null;
   const { palette } = preferences;
   const readError = snapshot.error || snapshot.statsError;
-  async function show(path) {
+  async function show(path, refresh = false) {
     request.current?.abort(); const abort = new AbortController();
-    const panel = { kind: 'diff', id: uniqueId(), origin: standalone ? 'sidebar' : 'workbench', path, conflict: rows.some(file => file.path === path && file.conflict), version: snapshot.state.version, exists: rows.some(file => file.path === path && file.worktree !== 0) };
+    const panel = { kind: 'diff', id: uniqueId(), origin: standalone ? 'sidebar' : 'workbench', path, conflict: !refresh && rows.some(file => file.path === path && file.conflict), version: snapshot.state?.version, exists: rows.some(file => file.path === path && file.worktree !== 0) };
     request.current = { id: panel.id, abort: () => abort.abort() }; workbench.panel(panel);
     if (panel.conflict) return;
-    await readComparison(workbench, panel, abort.signal, t);
+    await readComparison(workbench, panel, abort.signal, t, refresh);
   }
   function close() { request.current?.abort(); workbench.panel(null); }
   return <section className="sc-workbench sc-wb-changes" data-open={open} data-palette={palette} aria-label={t('changesTitle')}>

@@ -45,11 +45,12 @@ function singleAgentActions({ activities, progress }) {
 /** The child catalog is loaded and empty. A tool result alone cannot confirm a child. */
 export function SingleAgent({ node, openDetail, refresh, onToggle, t, visible, readDelegation, watchDelegation }) {
   const [revision, setRevision] = useState(0)
+  const [details, setDetails] = useState(false)
   const [error, setError] = useState(''), [busy, setBusy] = useState(false)
   const current = sessionProgress(node.projectionValues || {})
   const { action, attempt } = singleAgentActions(current)
   const outcome = attempt?.status === 'succeeded' ? 'returned' : attempt?.status
-  const delegation = useDelegation(node, visible && !attempt, readDelegation, watchDelegation, revision)
+  const delegation = useDelegation(node, visible && details && !attempt, readDelegation, watchDelegation, revision)
   const hint = ['remote', 'disabled', 'unavailable', 'registered'].includes(delegation) ? 'tree.delegate.' + delegation : 'tree.teamHint'
   const status = feedbackStatus({ ...current, node, id: node.id, root: node.id }, t)
   const step = current.todos.find(item => item.status === 'in_progress')
@@ -79,18 +80,20 @@ export function SingleAgent({ node, openDetail, refresh, onToggle, t, visible, r
         React.createElement('strong', null, text(t, 'main.agent')),
         React.createElement('span', { className: 'dsh-super-code-feedback-status', 'data-tone': status.tone }, status.label)),
       React.createElement('h3', null, current.title || node.title || node.displayTitle || text(t, 'feedback.noGoal')),
-      message && React.createElement('p', null, message),
-      action && React.createElement('p', { className: 'dsh-super-code-single-action', 'data-state': action.status },
+      message && message !== current.title && React.createElement('p', null, message),
+      action && (action.status !== 'succeeded' || !message) && React.createElement('p', { className: 'dsh-super-code-single-action', 'data-state': action.status },
         React.createElement('span', null, actionLabel(t, action.tool), action.description && ' · ' + action.description),
         React.createElement('small', null, text(t, 'feedback.activity.' + action.status, { code: action.exitCode }))),
       recordButton('feedback.open'),
-      React.createElement('p', { className: 'dsh-super-code-single-hint', 'data-delegation-state': outcome },
+      React.createElement('div', { className: 'dsh-super-code-single-hint', 'data-delegation-state': outcome },
         React.createElement(TeamMode, { node, t }),
         attempt ? React.createElement(React.Fragment, null,
           attempt.description && React.createElement('strong', null, attempt.description),
           React.createElement('span', { className: 'dsh-super-code-feedback-status', role: 'status',
             'data-tone': outcome === 'failed' ? 'error' : outcome === 'running' ? 'active' : 'idle' }, text(t, 'tree.delegate.' + outcome)),
           recordButton('tree.delegate.open', attempt.seq))
-          : text(t, node.projectionValues?.agentTeam?.enabled === true ? hint : 'tree.singleHint')),
+          : React.createElement('details', { open: details, onToggle: event => setDetails(event.currentTarget.open) },
+            React.createElement('summary', null, text(t, 'tree.details')),
+            React.createElement('p', null, text(t, node.projectionValues?.agentTeam?.enabled === true ? hint : 'tree.singleHint')))),
       error && React.createElement('p', { className: 'dsh-super-code-tree-error', role: 'alert' }, text(t, error))))
 }

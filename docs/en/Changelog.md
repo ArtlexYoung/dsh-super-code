@@ -4,6 +4,14 @@
 
 Versions are `major.performance.maintenance`. The second number changes when coding results or efficiency improve; the third covers fixes, UI, and compatibility. See [Compatibility](Compatibility.md) for what each release was tested on.
 
+## Next release
+
+- **Tasks** prioritizes running actions and recent problems when a plan or checklist is present. Expand the remaining actions for details. Choose **Diff** beside a file to see all its current uncommitted changes.
+- **Failure details** can append a diagnostic summary to your draft. You can edit it before deciding whether to send it.
+- **Memory** counts only summaries confirmed in the current context. The library still lists individual memory operations.
+- **Teamwork** keeps delegation guidance collapsed when the main agent is working alone. Delegation attempts show their status immediately.
+- **Tool settings** hides execution mode, shell and tool lists for built-in profiles until you expand them. Custom profiles remain directly editable.
+
 ## 0.5.7
 
 - **Tasks** lets you link individual requirements to files and checks from the current turn. Running checks and recent failures are easier to find. Each check type shows subsequent file changes, and failure details can be expanded and copied.
@@ -11,10 +19,6 @@ Versions are `major.performance.maintenance`. The second number changes when cod
 - **Project rules** previews the titles that would be replaced before you confirm saving them to memory.
 - **Code Workbench → Git** supports adding comments from multiple files to the draft together. Viewed markers and verifiable comments stay attached to unchanged diffs after repository changes.
 - **Tool settings** previews changes in execution, shell and enabled tools before you apply a profile.
-
-## Next release
-
-- The Super Code sidebar shows the number of memory records for the current turn on the Memory tab, so memory use is visible without opening the library.
 
 ## 0.5.6 · 2026-12-20
 

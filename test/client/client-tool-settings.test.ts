@@ -292,7 +292,13 @@ test('actual Tools component previews without saving, explicitly activates custo
   const picker = () => nodes.find(node => node.props.id === 'super-code-tool-profile' && node.props.onChange)
   const button = (text: string) => nodes.find(node => node.children.includes(text) && node.props.onClick)
   const input = (id: string) => nodes.find(node => node.props.id === id && node.props.onChange)
+  assert.equal(input('super-code-tool-ask_user_question'), undefined)
+  assert.equal(button('tools.details').props['aria-expanded'], false)
+  button('tools.details').props.onClick(); nodes = f.render()
   assert.equal(input('super-code-tool-ask_user_question').props.disabled, true)
+  button('tools.less').props.onClick(); nodes = f.render()
+  assert.equal(input('super-code-tool-ask_user_question'), undefined)
+  assert.equal(f.writes(), 0)
   assert.equal(button('tools.active').props.disabled, true)
   picker().props.onChange('custom:one'); nodes = f.render()
   assert.equal(f.writes(), 0)
@@ -321,6 +327,7 @@ test('tool rows show a summary before availability and summarize unknown host to
     { name: 'markup', group: 'external', available: true, description: '<script>alert(1)</script>' },
   ]
   f.editor.receive({ ...f.stored(), catalog })
+  f.render().find(node => node.children.includes('tools.details') && node.props.onClick).props.onClick()
   const nodes = f.render()
   const hint = (name: string) => nodes.find(node => node.props.id === `super-code-tool-${name}` && node.props.hint).props.hint.children
   assert.equal(hint('ask_user_question')[0].children[0], 'tools.summary.ask_user_question')

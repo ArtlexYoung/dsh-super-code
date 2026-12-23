@@ -466,6 +466,8 @@ button.dsh-super-code-feedback-activity:hover{background:var(--sc-hover)}
 .dsh-super-code-feedback-open:hover>.dsh-super-code-glyph{transform:translateX(2px)}
 .dsh-super-code-feedback-files-heading{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;margin:6px 0 0;padding:10px 0 3px;border-top:1px solid var(--sc-line)}
 .dsh-super-code-feedback-files-heading>span{font-size:11px;font-weight:400;color:var(--sc-muted);font-variant-numeric:tabular-nums}
+.dsh-super-code-feedback-list>li[data-feedback-kind=file]{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}
+.dsh-super-code-feedback-list>li[data-feedback-kind=file]>p{grid-column:1/-1}
 .dsh-super-code-feedback-file{display:flex;align-items:center;gap:7px;width:100%;min-height:30px;padding:4px;border:0;border-radius:5px;background:transparent;color:var(--sc-text);text-align:left;min-width:0;font:inherit;cursor:pointer}
 .dsh-super-code-feedback-file:hover{background:var(--sc-hover)}
 .dsh-super-code-feedback-file>.dsh-super-code-glyph{flex:none;width:14px;height:14px;color:var(--sc-muted)}
@@ -628,6 +630,10 @@ button.dsh-super-code-feedback-activity:hover{background:var(--sc-hover)}
 .sc-check-requirements{flex:none;padding:6px 12px;max-height:45%;min-width:0;overflow:auto;overflow-wrap:anywhere;font-size:12px;line-height:1.55;border-bottom:1px solid var(--sc-line)}
 .sc-failure-details{padding:0 0 4px 16px;font-size:12px;overflow-wrap:anywhere}
 .sc-failure-details p{margin:4px 0}
+.sc-failure-details button{max-width:100%;white-space:normal;margin:2px 6px 2px 0}
+.dsh-super-code-single-hint summary,.sc-failure-details summary{cursor:pointer}
+.dsh-super-code-workspace-navigation>button>small{font-size:11px;font-variant-numeric:tabular-nums;color:var(--sc-accent-ink)}
+@container super-code-workspace (max-width:280px){.dsh-super-code-workspace-navigation>button:has(small)>.dsh-super-code-glyph{display:none}}
 .sc-check-requirements>div>button{justify-self:start}
 .dsh-super-code-tools-difference{margin:6px 0;padding:6px 8px;border-left:2px solid var(--sc-accent);color:var(--sc-muted);font-size:12px;overflow-wrap:anywhere}
 .sc-failure-details summary,.sc-check-requirements summary{cursor:pointer;color:var(--sc-accent-ink)}

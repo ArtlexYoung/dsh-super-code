@@ -61,6 +61,7 @@ function ToolSettings({ api, editor, t, active }) {
   const editing = useSyncExternalStore(editor.subscribe, editor.getSnapshot, editor.getSnapshot)
   const [selected, setSelected] = useState(''), [sessions, setSessions] = useState([]), [error, setError] = useState('')
   const [busy, setBusy] = useState(false), [confirmation, setConfirmation] = useState('')
+  const [showTools, setShowTools] = useState(false)
   const [configurationError, setConfigurationError] = useState(false), [statusError, setStatusError] = useState(false)
   const dialog = useRef(null), reloadConfiguration = useRef(null)
   useEffect(() => {
@@ -162,7 +163,8 @@ function ToolSettings({ api, editor, t, active }) {
   }
   const pending = sessions.filter(session => session.state === 'pending' || session.state === 'applying').length
   const failed = sessions.filter(session => session.state === 'error')
-  const groups = [...new Set(snapshot.catalog.map(tool => tool.group))]
+  const expanded = !builtin || showTools
+  const groups = expanded ? [...new Set(snapshot.catalog.map(tool => tool.group))] : []
   return React.createElement('div', { className: 'dsh-super-code-stack dsh-super-code-tools' },
     React.createElement(SettingsSection, { id: 'super-code-tools', title: t('tools.title'), description: t('tools.description'),
       actions: React.createElement('span', null, text(t, 'tools.count', { count: profiles.length })) },
@@ -179,7 +181,9 @@ function ToolSettings({ api, editor, t, active }) {
       builtin ? React.createElement('div', { className: 'dsh-super-code-tools-notice' }, React.createElement(Callout, {}, text(t, 'tools.builtin', { count: 30 - snapshot.builtins.length })))
         : React.createElement(SettingRow, { id: 'super-code-tools-name', label: t('tools.name') },
           React.createElement('input', { id: 'super-code-tools-name', maxLength: 60, value: profile.name, disabled: !editable, onChange: event => edit({ name: event.target.value }) })),
-      ...['execution', 'shell'].map(field => React.createElement(SettingRow, { key: field, id: `super-code-tools-${field}`, label: t(`tools.${field}`) },
+      builtin && React.createElement(ActionButton, { type: 'button', 'aria-expanded': expanded, onClick: () => setShowTools(!showTools) },
+        t(expanded ? 'tools.less' : 'tools.details')),
+      ...(expanded ? ['execution', 'shell'] : []).map(field => React.createElement(SettingRow, { key: field, id: `super-code-tools-${field}`, label: t(`tools.${field}`) },
         React.createElement(SelectControl, { id: `super-code-tools-${field}`, label: t(`tools.${field}`), value: profile[field], disabled: !editable,
           choices: (field === 'execution' ? ['native', 'ptc'] : ['standard', 'persistent']).map(value => [value, t(`tools.${field}.${value}`)]),
           onChange: value => edit({ [field]: value }) }))),

@@ -53,7 +53,7 @@ export function apply(ctx, { Button, Select, MarkdownText, Conversation, prefere
     }
     return workbench;
   }
-  function Changes({ remote, sessionId, revision, visible = true, expanded, toggle }) {
+  function Changes({ remote, sessionId, revision, visible = true, expanded, toggle, compare, onCompared }) {
     const current = useSyncExternalStore(subscribeWorkspaces, () => workspaces.get(sessionId));
     const workbench = useMemo(() => {
       if (!sessionId || current) return current;
@@ -65,7 +65,7 @@ export function apply(ctx, { Button, Select, MarkdownText, Conversation, prefere
     }, [current, remote, sessionId, visible, expanded]);
     if (!workbench) return null;
     const { FileChanges } = require('./git/Changes.jsx');
-    return <FileChanges key={sessionId} workbench={workbench} Button={WorkbenchButton} Select={Select} t={t} revision={revision} visible={visible} expanded={expanded} toggle={toggle} standalone />;
+    return <FileChanges key={sessionId} workbench={workbench} Button={WorkbenchButton} Select={Select} t={t} revision={revision} visible={visible} expanded={expanded} toggle={toggle} compare={compare} onCompared={onCompared} standalone />;
   }
   function GlobalSettings({ remote }) {
     const { Settings } = require('./components/Settings.jsx');

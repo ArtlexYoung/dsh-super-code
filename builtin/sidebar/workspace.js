@@ -17,8 +17,11 @@ function SuperCodeWorkspace(props) {
   const address = typeof tab.navigation?.params?.memory === 'string' ? tab.navigation.params.memory : tab.contentId
   const navigationKey = `${address}/${tab.navigation?.revision || 0}`
   const memoryTarget = memoryLibraryTarget(address, '')
-  const memoryUsage = props.useSessions?.(state => state.byId?.[props.sessionId]?.projectionValues?.superCodeMemoryUsage)
-  const memoryCount = memoryUsage?.context?.rows?.length || memoryUsage?.rows?.length || 0
+  const memoryCount = props.useSessions(state => {
+    const values = state.projectionsBySession?.[props.sessionId]?.values ?? state.byId?.[props.sessionId]?.projectionValues
+    if (!Number.isSafeInteger(values?.superCodeFeedback?.progress?.seq)) return 0
+    return values.superCodeMemoryUsage?.context?.rows?.length ?? 0
+  })
   const saved = useMemo(() => {
     const value = props.workspaceStates.get(tab.signal) || { active: 'tasks' }
     if (!sections.includes(value.active)) value.active = 'tasks'
@@ -34,6 +37,12 @@ function SuperCodeWorkspace(props) {
   const [fileChanges, setFileChanges] = useState(saved.fileChanges)
   const showChanges = active === 'tasks' && Boolean(workbench && props.workbenchRemote && props.sessionId)
   const expanded = showChanges && fileChanges?.sessionId === props.sessionId && fileChanges.expanded
+  const [comparison, setComparison] = useState(null)
+  const openComparison = path => {
+    saved.fileChanges = { sessionId: props.sessionId, expanded: true }
+    setFileChanges(saved.fileChanges)
+    setComparison({ path, sessionId: props.sessionId })
+  }
   const toggleChanges = () => {
     saved.fileChanges = { sessionId: props.sessionId, expanded: !expanded }
     setFileChanges(saved.fileChanges)
@@ -74,8 +83,11 @@ function SuperCodeWorkspace(props) {
           } },
           React.createElement(Glyph, { type: section === 'tasks' ? 'context' : section === 'tree' ? 'branch' : 'memory' }),
           React.createElement('span', null, text(props.t, section === 'tasks' ? 'feedback.title' : section === 'tree' ? 'workspace.execution' : 'memory.title')),
-          section === 'memory' && memoryCount > 0 && React.createElement('small', { 'aria-label': `${memoryCount} memory records` }, memoryCount)))),
-      React.createElement('div', { className: 'dsh-super-code-workspace-content' }, featureView(active === 'tasks' ? TaskFeedback : active === 'tree' ? AgentTree : MemoryLibrary, { ...props, key: active })),
+          section === 'memory' && memoryCount > 0 && React.createElement('small', {
+            title: text(props.t, 'memory.loadedCount', { count: memoryCount }),
+            'aria-label': text(props.t, 'memory.loadedCount', { count: memoryCount }),
+          }, memoryCount)))),
+      React.createElement('div', { className: 'dsh-super-code-workspace-content' }, featureView(active === 'tasks' ? TaskFeedback : active === 'tree' ? AgentTree : MemoryLibrary, { ...props, key: active, openComparison: showChanges ? openComparison : undefined })),
       expanded && React.createElement('div', { className: 'dsh-super-code-feedback-divider', role: 'separator', tabIndex: 0, 'aria-orientation': 'horizontal',
         'aria-label': text(props.t, 'feedback.resize'), 'aria-valuemin': 20, 'aria-valuemax': 80, 'aria-valuenow': Math.round(taskShare * 100),
         onPointerDown: event => {
@@ -91,13 +103,14 @@ function SuperCodeWorkspace(props) {
           event.preventDefault()
           resize(event.key === 'Home' ? .2 : event.key === 'End' ? .8 : taskShare + (event.key === 'ArrowUp' ? -.05 : .05))
         } }),
-      showChanges && featureView(WorkspaceFileChanges, { ...props, key: props.sessionId, visible: tab.visible !== false, expanded: Boolean(expanded), toggle: toggleChanges, workbenchUi: workbench.ui })))
+      showChanges && featureView(WorkspaceFileChanges, { ...props, key: props.sessionId, visible: tab.visible !== false, expanded: Boolean(expanded), toggle: toggleChanges, workbenchUi: workbench.ui,
+        compare: comparison?.sessionId === props.sessionId ? comparison : undefined, onCompared: () => setComparison(null) })))
 }
 
-function WorkspaceFileChanges({ useSessions, sessionId, workbenchUi, workbenchRemote, visible, expanded, toggle }) {
+function WorkspaceFileChanges({ useSessions, sessionId, workbenchUi, workbenchRemote, visible, expanded, toggle, compare, onCompared }) {
   const selectRevision = useMemo(() => visible ? createFileActivitySelector(sessionId) : () => null, [sessionId, visible])
   const revision = useSessions(selectRevision)
-  return React.createElement(workbenchUi.Changes, { remote: workbenchRemote, sessionId, revision, visible, expanded, toggle })
+  return React.createElement(workbenchUi.Changes, { remote: workbenchRemote, sessionId, revision, visible, expanded, toggle, compare, onCompared })
 }
 
 export { SuperCodeWorkspace }

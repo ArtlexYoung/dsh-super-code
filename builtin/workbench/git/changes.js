@@ -31,6 +31,9 @@ export function createChanges(git, describe) {
   }
   async function run(input, signal) {
     foreground++; statistics?.abort(); statistics = null;
+    // A foreground status read covers earlier file events. Later saves still need their own refresh.
+    const pendingRefresh = input.action === 'status' && timer;
+    if (pendingRefresh) { clearTimeout(timer); timer = null; }
     const sequence = input.action === 'status' || !isGitRead(input.action) ? ++stateRequest : null;
     try {
       const result = await git(input, signal);
@@ -39,7 +42,10 @@ export function createChanges(git, describe) {
     } catch (error) {
       if (input.action === 'status' && !signal?.aborted && sequence === stateRequest) publish({ error: describe(error) });
       throw error;
-    } finally { foreground--; updateWanted(); void collect(); }
+    } finally {
+      if (pendingRefresh && signal?.aborted && sequence === stateRequest) invalidate();
+      foreground--; updateWanted(); void collect();
+    }
   }
   async function refreshAfterPending() {
     if (loading) await loading.work;

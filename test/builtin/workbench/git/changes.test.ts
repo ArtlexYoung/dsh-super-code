@@ -155,6 +155,29 @@ test('Git 文件行统计自行恢复后清除旧错误，并保留当前仓库�
   } finally { release(); store.dispose() }
 })
 
+test('前台读取合并待刷新的文件事件，取消读取或期间另存时仍会刷新', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  for (const scenario of ['success', 'cancel', 'save']) {
+    let calls = 0
+    const store = createChanges(async () => ({
+      kind: 'state', state: { version: String(++calls), exists: true, changes: [] },
+    }), (error: Error) => error.message)
+    const release = store.subscribe(() => {})
+    try {
+      store.invalidate()
+      const request = new AbortController()
+      const pending = store.run({ action: 'status' }, request.signal)
+      if (scenario === 'cancel') request.abort()
+      if (scenario === 'save') store.invalidate()
+      await pending
+      t.mock.timers.tick(500)
+      await new Promise(resolve => setImmediate(resolve))
+      assert.equal(calls, scenario === 'success' ? 1 : 2, scenario)
+      assert.equal(store.snapshot().state.version, String(calls))
+    } finally { release(); store.dispose() }
+  }
+})
+
 test('状态读取期间发生保存，即使过了合并窗口也会在读取完成后再次刷新', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const pending = Promise.withResolvers<any>()

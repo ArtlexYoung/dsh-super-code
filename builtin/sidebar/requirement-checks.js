@@ -93,10 +93,12 @@ function association(label, value, choices, update, t) {
 
 export function RequirementChecks({ row, saved, t }) {
   const seq = row.progress.seq
+  const [pinned, setPinned] = useState(() => saved.pinnedRequirements || [])
+  const pin = items => { saved.pinnedRequirements = items; setPinned(items) }
   const [editing, setEditing] = useState(null)
   const [links, setLinks] = useState(() => saved.links?.seq === seq && saved.links.request === row.requirement ? saved.links.items : {})
   const lines = listedRequirements(row.requirement)
-  if (lines.length < 2) return null
+  if (lines.length < 2 && !pinned.length) return null
   const checks = orderedChecks(row).filter(item => Number.isSafeInteger(item.activity.seq))
   const files = (row.facts?.files || []).filter(file => file.seq >= seq)
   const change = (index, patch) => {
@@ -108,6 +110,11 @@ export function RequirementChecks({ row, saved, t }) {
   const paths = files.map(file => [file.path, file.path])
   return React.createElement('details', { className: 'sc-check-requirements' },
     React.createElement('summary', null, text(t, 'verify.title', { count: lines.length })),
+    pinned.map(item => React.createElement('div', { key: item.key },
+      React.createElement('strong', null, '#' + item.seq + ' · ' + item.line),
+      React.createElement('small', null, [item.file, item.check, text(t, (row.facts?.files || []).some(file =>
+        file.path === item.file && file.seq > item.fileSeq) ? 'verify.stale' : 'verify.pinned')].filter(Boolean).join(' · ')),
+      React.createElement(ActionButton, { type: 'button', onClick: () => pin(pinned.filter(value => value !== item)) }, text(t, 'verify.unpin')))),
     lines.map((line, index) => {
       const link = links[index]
       const linked = checks.find(item => String(item.activity.seq) === link?.check)
@@ -121,6 +128,11 @@ export function RequirementChecks({ row, saved, t }) {
           onClick: () => setEditing(editing === index ? null : index),
         }, text(t, editing === index ? 'verify.close' : 'verify.link')),
         editing === index && React.createElement('p', null, text(t, 'verify.hint')),
+        editing === index && React.createElement(ActionButton, { type: 'button', disabled: pinned.length >= 20, onClick: () => {
+          const key = JSON.stringify([seq, row.requirement, index])
+          pin([...pinned.filter(item => item.key !== key), { key, seq, line, file: file?.path, fileSeq: file?.seq,
+            check: linked && '#' + check.seq + ' ' + checkTitle(linked, t) + ' · ' + activityOutcome(check, t) }])
+        } }, text(t, 'verify.pin')),
         editing === index && files.length > 0 && association('verify.file', file?.path, paths, value => change(index, { file: value }), t),
         editing === index && checks.length > 0 && association('verify.check', check?.seq, options, value => change(index, { check: value }), t),
         (editing === index || link?.file || link?.check) && React.createElement('span', { role: 'status', 'data-verdict': label },

@@ -20,17 +20,19 @@ function similarTitle(left, right) {
 }
 
 // The editor keeps the insertion order when replacing a rule, just like the store.
-export function previewProjectRules(items, draft) {
+export function previewProjectRules(items, draft, currentBranch) {
   const rules = items.filter(item => item.topic === PROJECT_RULES_TOPIC && item.projectRule)
   const id = draft.expected ? draft.id : projectRuleId(draft.id)
-  const summaries = new Map(rules.map(item => [item.id, item.summary]))
-  summaries.set(id, draft.summary.trim())
-  const included = [...summaries].slice(-PROJECT_SUMMARY_LIMIT)
+  const active = item => !item.paused && (!item.branch || item.branch === currentBranch)
+  const previous = rules.filter(active).slice(-PROJECT_SUMMARY_LIMIT)
+  const summaries = new Map(rules.map(item => [item.id, item]))
+  summaries.set(id, { ...draft, id, summary: draft.summary.trim() })
+  const included = [...summaries.values()].filter(active).slice(-PROJECT_SUMMARY_LIMIT)
   const similar = rules.find(rule => rule.id !== id && similarTitle(rule.summary, draft.summary))
   return {
     ...(similar ? { similar: similar.summary, similarId: similar.id } : {}),
-    titles: included.map(([, title]) => title),
-    excluded: !included.some(([key]) => key === id),
-    displaced: !draft.expected && rules.length >= PROJECT_SUMMARY_LIMIT ? rules.at(-PROJECT_SUMMARY_LIMIT).summary : undefined,
+    titles: included.map(item => item.summary),
+    excluded: !included.some(item => item.id === id),
+    displaced: previous.find(old => old.id !== id && !included.some(item => item.id === old.id))?.summary,
   }
 }

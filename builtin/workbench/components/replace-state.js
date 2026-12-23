@@ -50,18 +50,19 @@ export function useReplacement(workbench, t) {
   async function scan(remaining = false) {
     if (pending.current || !query.search) return;
     const id = uniqueId(), paths = remaining ? new Set(preview.rows.map(row => row.path)) : null;
+    const partial = new Set(preview?.rows.filter(row => row.skippedMatches?.length).map(row => row.path));
     const selected = remaining ? new Set(preview.selected) : null;
     const abort = start(id, remaining ? 'recheck' : 'scan'); setRead(id); setPreview(remaining ? { ...preview, id } : null);
     try {
       const result = await scanMatches(workbench, query, abort.signal, paths);
       if (!current(id)) return;
-      setPreview({ id, query, ...result, selected: result.rows.filter(row => !selected || selected.has(row.path)).map(row => row.path), active: null });
+      setPreview({ id, query, ...result, selected: result.rows.filter(row => !selected || selected.has(row.path) && !partial.has(row.path)).map(row => row.path), active: null });
     } catch (error) { fail(abort, id, error); }
     finally { finish(abort); }
   }
   async function apply() {
     if (pending.current || !preview) return;
-    const selected = new Set(preview.selected), rows = preview.rows.filter(row => selected.has(row.path));
+    const selected = new Set(preview.selected), rows = preview.rows.filter(row => selected.has(row.path) && row.count !== row.skippedMatches?.length);
     if (!rows.length) return;
     const { id } = preview, abort = start(id, 'apply');
     const progress = value => {
@@ -84,6 +85,14 @@ export function useReplacement(workbench, t) {
   const select = (path, checked) => update(preview.id, previous => ({ ...previous,
     selected: checked ? [...new Set([...previous.selected, path])] : previous.selected.filter(item => item !== path) }));
   const selectAll = checked => update(preview.id, previous => ({ ...previous, selected: checked ? previous.rows.map(row => row.path) : [] }));
+  const chooseMatch = (path, index, include) => update(preview.id, previous => ({ ...previous,
+    rows: previous.rows.map(row => {
+      if (row.path !== path) return row;
+      const skipped = new Set(row.skippedMatches);
+      if (include) skipped.delete(index);
+      if (!include) skipped.add(index);
+      return { ...row, skippedMatches: [...skipped] };
+    }) }));
   const inspect = path => update(preview.id, previous => ({ ...previous, active: path }));
-  return { query, preview, phase, busy: !!phase, status, applied, change, scan, apply, stop, select, selectAll, inspect };
+  return { query, preview, phase, busy: !!phase, status, applied, change, scan, apply, stop, select, selectAll, inspect, chooseMatch };
 }

@@ -1441,3 +1441,30 @@ body:not([data-ds-dark-theme]) :where(.sc-workbench[data-palette=idea-new]) .sc-
 .sc-wb-directory-format label{display:flex;align-items:center;gap:10px;justify-content:space-between}
 .sc-wb-directory-format p{margin:0;color:var(--wb-muted)}
 .sc-wb-directory-format footer{display:flex;gap:8px;justify-content:flex-end}
+
+.sc-wb-excerpts{flex-basis:100%;max-height:180px;white-space:pre-wrap;overflow:auto;overflow-wrap:anywhere}
+.sc-replacement-detail{display:flex;flex-direction:column;min-height:0;min-width:0}
+.sc-replacement-detail>details{padding:6px 10px;max-height:40%;overflow:auto;flex:none}
+.sc-replacement-detail summary,.sc-replacement-detail label{display:block;cursor:pointer;overflow-wrap:anywhere}
+.sc-replacement-detail>.sc-wb-git-diff{flex:1;min-height:0}
+
+.sc-capture{border:1px solid var(--wb-line);background:var(--wb-bg);color:var(--wb-text);padding:12px;max-width:90vw}
+.sc-capture::backdrop{background:#0008}
+.sc-capture img,.sc-capture canvas{vertical-align:top;max-width:85vw;max-height:72vh}
+.sc-capture img{cursor:crosshair;touch-action:none;user-select:none}
+.sc-capture i{position:absolute;outline:2px solid var(--wb-accent);background:#77aaff33;pointer-events:none}
+.sc-versions{display:flex;flex-direction:column;height:100%;min-height:0;gap:8px;padding:12px;overflow:auto}
+.sc-versions nav{max-height:90px;overflow:auto}
+.sc-versions textarea{min-height:90px;background:var(--wb-bg);color:inherit}
+
+.sc-history-search,.sc-image-compare{display:flex;gap:6px;align-items:start}
+.sc-history-search input{flex:1;min-width:0;padding:5px;border:1px solid var(--wb-line);color:inherit;background:var(--wb-bg)}
+.sc-image-compare,.sc-folded{overflow:auto;min-height:0}
+.sc-image-compare figure{margin:10px;flex:1;min-width:0}
+.sc-image-compare img{max-width:100%;height:auto}
+.sc-conflict-base{padding:4px 12px;overflow:auto;max-height:30%;flex:none}
+.sc-conflict-base summary{cursor:pointer}
+
+.sc-bookmarks{flex:none;max-height:38%;overflow:auto;padding:5px 12px;overflow-wrap:anywhere}
+.sc-bookmarks summary{cursor:pointer}
+.sc-bookmarks input{color:inherit;background:var(--wb-bg);border:1px solid var(--wb-line);max-width:50%}

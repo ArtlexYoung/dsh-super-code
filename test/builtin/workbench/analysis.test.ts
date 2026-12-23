@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { directCalls, importPreview } from '../../../builtin/workbench/analysis/impact.js'
 import { SymbolIndex } from '../../../builtin/workbench/analysis/index.js'
 import { languages, fixtureFiles } from './fixtures/fixtures.mjs'
 import { syntaxSuggestions } from '../../../builtin/workbench/editor/languages.js'
@@ -131,4 +132,19 @@ test('不同换行风格的索引与编辑器使用相同坐标，定义、用�
     assert.equal(usages.kind, 'usages'); assert.equal(usages.matches[0]?.line, 13)
     assert.deepEqual((await index.search('plus')).matches.map((match: any) => [match.line, match.character]), [[12, 9], [13, 0]])
   }
+})
+
+test('函数追踪识别导入别名并排除同名局部函数，移动预览仅修改相对导入', async () => {
+  const index = new SymbolIndex()
+  await index.change('c.ts', 'export function end() {}')
+  await index.change('a.ts', "import { end } from './c'; export function target() { end() }")
+  await index.change('b.ts', "import { target as alias } from './a'; function caller(){ alias() }")
+  await index.change('d.ts', "const path = './a'; function target() {} function local(){ target() }")
+  const focus = index.candidates('a.ts', 'target').find(item => item.file === 'a.ts')!
+  const signal = new AbortController().signal
+  assert.deepEqual((await directCalls(index, focus, true, signal)).map(item => item.name), ['caller'])
+  assert.deepEqual((await directCalls(index, focus, false, signal)).map(item => item.name), ['end'])
+  assert.deepEqual(await importPreview(index, 'a.ts', 'lib/a.ts', signal), [
+    { file: 'a.ts', original: './c', next: '../c' }, { file: 'b.ts', original: './a', next: './lib/a' },
+  ])
 })

@@ -122,7 +122,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     let workspace: string
     try { workspace = memoryWorkspace(agent.session) }
     catch { return task?.topic ? 'Long memory cannot read this workspace; verify its path before relying on it.' : '' }
-    return projectMemoryContext(longMemory, workspace, task)
+    return projectMemoryContext(longMemory, workspace, task, agent.session.header.cwd)
   } })
   memoryContext({ name: 'super-code:global-memory', order: 82, text: ({ agent }) => {
     if (!agent) return ''

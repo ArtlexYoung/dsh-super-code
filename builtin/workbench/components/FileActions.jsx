@@ -5,7 +5,7 @@ import { uniqueId } from '../id.js';
 import { Icon } from './Icon.jsx';
 import { tabsToClose } from '../tabs.js';
 
-const menuIcons = { revealFile: 'locate', closeFile: 'close', closeOtherTabs: 'close', closeRightTabs: 'close', closeSavedTabs: 'close', reopenTab: 'back', splitRight: 'splitRight', splitDown: 'splitDown', tabWindow: 'window', fileNew: 'newFile', fileNewDirectory: 'folder', fileCopy: 'copy', filePaste: 'paste', fileRename: 'edit', fileMove: 'folder', filePin: 'pin', fileUnpin: 'unpin', fileCompare: 'diff', openAsGbk: 'files', fileRelativePath: 'link', fileAbsolutePath: 'link', fileTrash: 'trash' };
+const menuIcons = { callRelations: 'definition', savedVersions: 'history', revealFile: 'locate', closeFile: 'close', closeOtherTabs: 'close', closeRightTabs: 'close', closeSavedTabs: 'close', reopenTab: 'back', splitRight: 'splitRight', splitDown: 'splitDown', tabWindow: 'window', fileNew: 'newFile', fileNewDirectory: 'folder', fileCopy: 'copy', filePaste: 'paste', fileRename: 'edit', fileMove: 'folder', filePin: 'pin', fileUnpin: 'unpin', fileCompare: 'diff', openAsGbk: 'files', fileRelativePath: 'link', fileAbsolutePath: 'link', fileTrash: 'trash' };
 
 function Menu({ target, entries, close, palette, Button, t }) {
   const menu = useRef(null), [position, setPosition] = useState({ left: target.x, top: target.y });
@@ -41,6 +41,8 @@ export function FileAction({ dialog, workbench, Button, t }) {
   const naming = !['trash', 'copyPath'].includes(dialog.action);
   return <form onSubmit={event => { event.preventDefault(); void workbench.submitFileAction().catch(workbench.fail); }}>
     <FileActionInput dialog={dialog} update={update} t={t} />
+    {['move', 'rename'].includes(dialog.action) && workbench.importPreview && /\.[mc]?[jt]sx?$/.test(dialog.path) && !!name &&
+      <MoveReferences key={name} dialog={dialog} workbench={workbench} Button={Button} t={t} />}
     {error && <p role="alert">{error}</p>}
     <footer><Button type="button" disabled={busy} onClick={close}>{t('fileCancel')}</Button>
       {dialog.action !== 'copyPath' && <Button type="submit" className="sc-wb-primary" disabled={busy || naming && !name.trim()}>{busy ? <span role="status" className="sc-action-wait">{t(`fileActionWorking_${dialog.action}`)}</span> : t(naming ? 'fileConfirm' : 'fileTrash')}</Button>}</footer>
@@ -106,6 +108,13 @@ export function FileActions({ snapshot, workbench, Button, t, splitTab, detachTa
     ] : []),
     ...(target.source === 'tab' && detachTab ? [{ id: 'tabWindow', run: () => { closeMenu(); detachTab(target); } }] : []),
     pin,
+    ...(target.path === snapshot.file && target.type === 'file' && workbench.currentSymbol && /\.[mc]?[jt]sx?$/.test(target.path) ? [
+      { id: 'callRelations', run: act(async () => { closeMenu(); const focus = await workbench.currentSymbol();
+        workbench.panel({ kind: 'callRelations', id: uniqueId(), title: t('callRelations'), focus });
+      }) }] : []),
+    ...(target.type === 'file' && workbench.savedVersions?.() ? [{ id: 'savedVersions', run: () => {
+      closeMenu(); workbench.panel({ kind: 'savedVersions', id: uniqueId(), title: t('savedVersions'), path: target.path });
+    } }] : []),
     ...(target.kind === 'browser' ? [] : fileEntries({ target, snapshot, workbench, closeMenu, show, copyPath, act, t })),
   ];
   return <Menu target={target} entries={entries} close={closeMenu} palette={palette} Button={Button} t={t} />;
@@ -124,4 +133,21 @@ function fileEntries({ target, snapshot, workbench, closeMenu, show, copyPath, a
     { id: 'fileRelativePath', run: act(() => copyPath(false)) }, { id: 'fileAbsolutePath', run: act(() => copyPath(true)) },
     { id: 'fileTrash', disabled: !target.path, run: () => show('trash') }
   ];
+}
+
+function MoveReferences({ dialog, workbench, Button, t }) {
+  const [rows, setRows] = useState(), request = useRef();
+  useEffect(() => () => request.current?.abort(), []);
+  async function preview() {
+    const abort = new AbortController(); request.current?.abort(); request.current = abort;
+    const path = dialog.action === 'rename' && dialog.parent ? dialog.parent + '/' + dialog.name : dialog.name;
+    try {
+      const result = await workbench.importPreview(dialog.path, path, abort.signal);
+      if (!abort.signal.aborted) setRows(result);
+    } catch { if (!abort.signal.aborted) setRows(false); }
+  }
+  return <div><Button type="button" onClick={preview}>{t('importPreview')}</Button>
+    {rows && <small>{t('importHint')} · {rows.length}</small>}
+    {rows === false && <small role="alert">{t('projectSearchFailed')}</small>}
+    {rows && <pre className="sc-wb-excerpts">{rows.map(row => row.file + ' · ' + row.original + ' → ' + row.next).join('\n')}</pre>}</div>;
 }

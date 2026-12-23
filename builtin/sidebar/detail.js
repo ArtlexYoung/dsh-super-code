@@ -65,6 +65,21 @@ function createAgentInspector(createStream, address, readPage, initial, t = key 
     getSnapshot: () => snapshot,
     subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener) },
     start: () => { stream.open({ maxMessages: 40 }).catch(() => publish({ conversationLoading: false, conversationError: 'detail.loadError' })) },
+    searchBefore: async (query, beforeSeq, signal, find) => {
+      const throughSeq = cursor
+      for (let page = 0; page < 8; page++) {
+        const result = await readPage({ address: agentDetailTarget(address), throughSeq, beforeSeq, maxMessages: 40 }, signal)
+        signal.throwIfAborted()
+        if (!result.ok) throw new Error('History unavailable')
+        const { records, hasMore } = result.value
+        const first = records[0]?.event.seq
+        const matches = find(itemsOf(records.filter(row => row.event.seq < beforeSeq)), query)
+        const done = !hasMore || !(first < beforeSeq)
+        if (matches.length || done) return { matches: matches.slice(-30), limited: matches.length > 30, cursor: first, done }
+        beforeSeq = first
+      }
+      return { cursor: beforeSeq, done: false }
+    },
     older: async seq => {
       if (disposed || paging || !snapshot.hasMore && !snapshot.historyRetry) return
       paging = true
@@ -268,7 +283,7 @@ function AgentDetail({ workbenchState, useInput = () => undefined, inputActions,
   const openSource = workbench?.ui?.openSource
   const source = useMemo(() => node?.cwd && openSource
     ? { cwd: node.cwd, open: target => openSource(id, target) } : undefined, [id, node?.cwd, openSource])
-  const search = useDetailSearch(snapshot.items, log, saved, t)
+  const search = useDetailSearch(snapshot.items, log, saved, t, inspector, snapshot)
   const toolNames = new Map()
   const renderMessage = record => {
     const data = record.entry?.event?.data

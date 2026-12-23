@@ -6,6 +6,7 @@ import { GitPanel } from '../git/Panel.jsx';
 import { CodeHistory } from '../git/History.jsx';
 import { Replace } from './Replace.jsx';
 import { DirectoryFormat } from './FileFormat.jsx';
+import { SavedVersions } from './SavedVersions.jsx';
 import { FileAction } from './FileActions.jsx';
 import { Comparison } from '../git/Changes.jsx';
 import { Icon } from './Icon.jsx';
@@ -14,6 +15,7 @@ import { FileCompare } from './FileCompare.jsx';
 import { LibrarySource } from './LibrarySource.jsx';
 import { SaveConflict } from './SaveConflict.jsx';
 import { Drafts } from './Drafts.jsx';
+import { SearchExcerpts } from './SearchExcerpts.jsx';
 import { MatchText, ResultFiles, SearchContext, useResultGroups } from './SearchResults.jsx';
 import { GoToLine } from './GoToLine.jsx';
 import { Navigator } from './Navigator.jsx';
@@ -25,7 +27,8 @@ const emptyResults = { matches: [] };
 export const Locations = memo(function Locations({ data, search, workbench, Button, t, onVisit, sidebar, lang }) {
   const searchQuery = useSyncExternalStore(workbench.subscribe, () => workbench.snapshot().searchQuery);
   const text = searchQuery.search, setText = search => workbench.setSearchQuery({ search });
-  const project = useProjectMatches(workbench, searchQuery, search);
+  const [changed, setChanged] = useState(false);
+  const project = useProjectMatches(workbench, searchQuery, search, changed);
   const result = search ? project.result : data;
   const busy = search && result.status === 'searching', stopped = search && result.status === 'stopped';
   const incomplete = search && result.status === 'done' && (result.skipped > 0 || result.truncated);
@@ -85,6 +88,9 @@ export const Locations = memo(function Locations({ data, search, workbench, Butt
       <div className="sc-wb-search-actions"><span role="status" className={busy ? 'sc-action-wait' : undefined}>{busy && `${t('projectSearching')} · `}{stopped && `${t('projectSearchStopped')} · `}{error && `${t(hits.length ? 'projectSearchPartialFailure' : 'projectSearchFailed')} · `}{hits.length} {t('searchMatches')}</span>
         {busy && <Button onClick={() => { project.stop(); input.current.focus(); }}>{t('stop')}</Button>}
         {(stopped || error || result.changedSkipped > 0) && <Button onClick={() => { project.retry(); input.current.focus(); }}>{t('retryOperation')}</Button>}
+        {workbench.git && <Button aria-pressed={changed} onClick={() => setChanged(!changed)}>{t('searchChanged')}</Button>}
+        {changed && !busy && <Button onClick={project.retry}>{t('refresh')}</Button>}
+        {workbench.browser?.appendDraft && <SearchExcerpts key={scope} active={active} workbench={workbench} Button={Button} t={t} />}
         <Button aria-pressed={context} onClick={() => setContext(!context)}>{t('searchContext')}</Button></div></div>}
     {error && <p className="sc-wb-search-error" role="alert">{error}</p>}
     <div className="sc-wb-result-body">{search && !sidebar && grouped.groups.length > 0 && <ResultFiles {...grouped} active={active?.file} jump={jump} Button={Button} t={t} />}
@@ -114,9 +120,35 @@ export function PanelContent({ panel, workbench, Button, Select, t, toggleFocus,
     case 'commands': return <Commands {...props} launchWindow={launchWindow} />;
     case 'settings': return <Settings {...props} preferences={preferences} />;
     case 'library': return <LibrarySource target={panel.target} preferences={preferences} t={t} />;
+    case 'callRelations': return <Calls {...props} key={panel.id} focus={panel.focus} />;
+    case 'savedVersions': return <SavedVersions {...props} key={panel.id} path={panel.path} />;
     case 'directoryFormat': return <DirectoryFormat {...props} dialog={panel} />;
     case 'fileAction': return <FileAction {...props} dialog={panel} />;
     case 'diff': return <Comparison {...props} comparison={panel} />;
     default: return <Locations {...props} lang={t('languageTag')} data={panel} search={panel.kind === 'search'} onVisit={onVisit} sidebar={sidebar} />;
   }
+}
+
+function Calls({ focus, workbench, Button, t }) {
+  const [path, setPath] = useState([focus]), [incoming, setIncoming] = useState(true), [result, setResult] = useState(null);
+  const target = path.at(-1);
+  useEffect(() => {
+    if (!target) return;
+    const controller = new AbortController();
+    setResult(null);
+    workbench.callRelations(target, incoming, controller.signal).then(rows => {
+      if (!controller.signal.aborted) setResult(rows);
+    }).catch(() => { if (!controller.signal.aborted) setResult(false); });
+    return () => controller.abort();
+  }, [target, incoming, workbench]);
+  if (!target) return <p>{t('callSelect')}</p>;
+  return <section className="sc-versions"><small>{t('callHint')}</small>
+    <div>{[true, false].map(value => <Button key={String(value)} aria-pressed={incoming === value}
+      onClick={() => setIncoming(value)}>{t(value ? 'callers' : 'callees')}</Button>)}</div>
+    <nav>{path.map((item, i) => <Button key={i} onClick={() => setPath(path.slice(0, i + 1))}>{item.name}</Button>)}</nav>
+    {!result?.length && <small>{t(result === null ? 'loading' : result === false ? 'projectSearchFailed' : 'noResults')}</small>}
+    {result && result.map(item => <div key={item.file + item.offset}>
+      <Button onClick={() => workbench.visit(item)}>{item.file}:{item.line + 1} · {item.name}</Button>
+      <Button disabled={path.some(entry => entry.file === item.file && entry.offset === item.offset)} onClick={() => setPath([...path, item])}>→</Button></div>)}
+  </section>;
 }

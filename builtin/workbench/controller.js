@@ -1,5 +1,6 @@
 import { EditorView } from '@codemirror/view';
 import { EditorState } from '@codemirror/state';
+import { directCalls, importPreview } from './analysis/impact.js';
 import { SymbolIndex } from './analysis/index.js';
 import { createProjectSnapshots } from './analysis/project-snapshot.js';
 import { createEditor } from './editor/view.js';
@@ -27,6 +28,7 @@ import { readSaveConflict, applySaveConflict } from './editing/save-conflict.js'
 import { createWorkspaceRecovery } from './recovery.js';
 import { createDraftRecovery } from './draft-recovery.js';
 import { connectStudy } from './study-store.js';
+import { versionHistory } from './editing/versions.js';
 import { captureDraft, restoreDraft } from './editing/drafts.js';
 import { readTextFile } from './editing/file-format.js';
 import { BROWSER_TAB, createTabs, createClosedTabs, tabsToClose } from './tabs.js';
@@ -70,7 +72,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
   let projectWatcher, refreshPending = false;
   let history = [], at = -1, moving = false, navigation = Promise.resolve(), binding = Promise.resolve(), requested = 0;
   let saving, operation, pendingClose, jsonFormatting;
-  let projectPath, resuming;
+  let projectPath, resuming, versions;
   let studyReading, previousStudyWrite;
   const studyPins = new Map(), studyErrors = new Map();
   const locations = new Map(), readingViewports = new Map(), mountedReadingViewports = new Map();
@@ -720,6 +722,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
   async function persist(path) {
     const target = project, doc = target.documents.get(path);
     if (!doc || !doc.dirty) return;
+    const history = versions;
     publish({ savingPath: path, error: '' });
     let result;
     try {
@@ -734,6 +737,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
       if (project === target) publish({ savingPath: null, ...(!doc.large && isSaveConflict(error) ? { saveConflict: path } : {}) });
       throw error;
     }
+    if (result && history) void history.record(path, doc.original).catch(error => { if (history === versions) fail(error); });
     if (result) { doc.original = result.text; doc.version = result.version; doc.saveReview = false; }
     if (!doc.dirty) doc.writers.clear();
     target.publish({ kind: 'saved', path, source: origin });
@@ -1220,6 +1224,7 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
     for (const path of documents.keys()) { const doc = project.documents.get(path); if (doc) documents.set(path, doc); else documents.delete(path); }
     const conversations = project.conversationsFor(studyScope);
     assistant.bind(conversations); reading.bind(project.documents); configureSettings(preferences);
+    if (root.path !== projectPath) versions = studyStore && versionHistory(studyStore(root.path, 'versions'));
     projectPath = root.path; recovery?.bind(root.path);
     drafts?.bind(root.path, project, owner); publish({ drafts: drafts?.snapshot(root.path) });
     if (!studyStore) return;
@@ -1332,6 +1337,47 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
       states.clear(); subscribers.clear(); editorSubscribers.clear(); locationSubscribers.clear();
     },
     visit, checkCurrentFile, move, list, refresh, save, saveAll, settings, definition, fail, fileOperation, submitFileAction, undo, closeFile, closeTabs, reopenTab, models: api.models, fonts: api.fonts, searchProject,
+    importPreview: (from, to, signal) => importPreview(index, from, to, signal),
+    async callRelations(focus, incoming, signal) {
+      return directCalls(index, focus, incoming, signal);
+    },
+    async currentSymbol() {
+      const view = editor?.view, file = current;
+      if (!view || !file) return;
+      const offset = view.state.selection.main.head, { word } = wordAt(view.state.doc, offset);
+      if (!word) return;
+      await updateIndex(file);
+      const matches = await index.resolve(file, word, offset);
+      if (current === file && matches.length === 1 && matches[0].kind === 'function') return matches[0];
+    },
+    bookmarkStore: () => projectPath && studyStore?.(projectPath, 'bookmarks'),
+    currentBookmark() {
+      if (!editor?.view || !current || snapshot.editorKind !== 'file') return;
+      const state = editor.view.state, line = state.doc.lineAt(state.selection.main.head);
+      if (!line.text.trim() || line.text.length > 512) return;
+      return { file: current, line: line.number - 1, quote: line.text };
+    },
+    async resolveBookmark(item) {
+      const ready = binding;
+      const buffer = project.documents.get(item.file);
+      const body = buffer?.text ?? (await api.read(item.file)).text;
+      if (ready !== binding) throw new Error('WORKBENCH_PROJECT_CHANGED');
+      const lines = body.split(/\r?\n/), line = lines.indexOf(item.quote);
+      if (line < 0 || line !== lines.lastIndexOf(item.quote)) throw new Error('bookmarkMoved');
+      return { file: item.file, line, character: 0 };
+    },
+    savedVersions: () => versions,
+    async versionPreview(path, text) {
+      const ready = binding, loaded = await api.read(path);
+      if (ready !== binding) throw new Error('WORKBENCH_PROJECT_CHANGED');
+      const diff = compareText(path, loaded.text, text, diffLines(loaded.text, text, { timeout: 500, maxEditLength: MAX_DIFF_LINES }));
+      return { diff, version: loaded.version, ready };
+    },
+    async restoreVersion(path, preview, text) {
+      if (preview.ready !== binding || preview.diff.path !== path) throw new Error('WORKBENCH_PROJECT_CHANGED');
+      await restoreDraft(editing, { path, diskVersion: preview.version, original: preview.diff.before, text, verifyDisk: true });
+      if (preview.ready === binding) await visit({ file: path });
+    },
     async recoverDraft(path) {
       const root = projectPath, target = project, ready = binding, entry = drafts?.entry(root, path);
       if (!entry) throw new Error('WORKBENCH_RECOVERY_CHANGED');
@@ -1391,13 +1437,20 @@ export function createWorkbench(api, t, { projects = new Map(), translationLangu
     },
     async searchContext(item, signal) {
       const buffer = project.documents.get(item.file);
-      const doc = buffer?.state?.doc ?? asText(buffer?.text ?? (await api.read(item.file, signal)).text);
+      const disk = !buffer || item.quote && !buffer.dirty ? await api.read(item.file, signal) : null;
+      if (item.quote && disk && disk.version !== item.version) return null;
+      const doc = disk ? asText(disk.text) : buffer.state?.doc ?? asText(buffer.text);
       signal?.throwIfAborted();
       if (item.line >= doc.lines) return null;
       const number = item.line + 1, start = item.sampleStart || 0;
       if (doc.line(number).text.slice(start, start + item.lineText.length) !== item.lineText) return null;
       const lines = [];
-      for (let n = Math.max(1, number - 2); n <= Math.min(doc.lines, number + 2); n++) lines.push({ number: n, text: doc.line(n).text.slice(0, 240) });
+      const end = item.quote ? doc.lineAt(Math.min(doc.length, doc.line(number).from + item.character + item.length)).number : number;
+      for (let n = Math.max(1, number - 2); n <= Math.min(doc.lines, end + 2); n++) {
+        const text = doc.line(n).text;
+        if (item.quote && (text.length > 20000 || lines.length >= 500)) return null;
+        lines.push({ number: n, text: item.quote ? text : text.slice(0, 240) });
+      }
       return lines;
     },
     async compareFiles(left, right, signal) {

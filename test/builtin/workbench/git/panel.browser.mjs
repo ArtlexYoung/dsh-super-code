@@ -16,6 +16,13 @@ function state(branch, paths = ["main.ts"], sources = []) {
   return { kind: "state", state: { exists: true, writable: true, version: branch, backend: "native", branch, head: "a".repeat(40), author: { name: "Demo", email: "demo@example.invalid" }, changes: paths.map((path) => ({ path, head: 1, stage: 1, worktree: 2 })), history: [], branches: [], remoteBranches: [], remotes: [] }, sources };
 }
 const changes = createChanges(async (input) => {
+  if (input.action === 'branchDiff') {
+    if (!input.path) return {kind:'commitFiles', branch:'main', base:'b'.repeat(40), oid:value.state.head, files:['main.ts']};
+    const lines = Array.from({length:100},(_,i)=>'let n'+i+'=1');
+    const current = lines.map((line,i)=>i===40?'if (!valid) return':line+'  ');
+    return {kind:'diff',diff:{path:'main.ts', before:lines.join('\\n'),after:current.join('\\n'),binary:false,
+      lines:[...lines.map((text,i)=>({kind:'removed',before:i+1,after:null,text})),...current.map((text,i)=>({kind:'added',before:null,after:i+1,text}))]}};
+  }
   if (failure) throw new Error("repository unavailable");
   if (gated) return new Promise((resolve) => requests.push(resolve));
   return value;
@@ -35,7 +42,11 @@ function Select({ label, value: value2, choices, onChange }) {
 }
 const root = createRoot(document.getElementById("root"));
 root.render(<GitPanel workbench={workbench} Button={Button} Select={Select} palette="idea" t={(key) => key} />);
-window.test = { remotes: async (remotes) => {
+window.test = { branchComparison: async () => {
+  value.state.branches=['main','initial'];
+  workbench.browser={appendDraft:text=>{window.branchDraft=text}};
+  await changes.refresh();
+}, remotes: async (remotes) => {
   value = { ...value, state: { ...value.state, remotes: remotes.map(item => ({ ...item })) } };
   await changes.refresh();
 }, change: async (branch, paths, sources) => {
@@ -73,6 +84,25 @@ try {
       } finally {
         await page.close();
       }
+    });
+    await run("分支比较可隔离批注，折叠行尾空格后保留条件变化和行号", async page => {
+      await page.evaluate(() => window.test.branchComparison());
+      await page.getByTitle('git_branches').click();
+      await page.getByTitle('branchDiff').click();
+      await page.locator('.sc-wb-git-history-file').click();
+      await page.getByText('foldSpaces · 99').click();
+      assert.equal(await page.locator('.sc-folded').innerText(), '41 − let n40=1\n41 + if (!valid) return');
+      await page.getByText('showRaw · 99').click();
+      await page.getByRole('button',{name:'gitNotes',exact:true}).click();
+      await page.getByLabel('gitNotes',{exact:true}).fill('check condition');
+      await page.getByTitle('git_changes').click();
+      assert.equal(await page.getByText(/gitPendingNotes/).count(), 0);
+      await page.getByTitle('git_history').click();
+      await page.locator('.sc-wb-git-history-file').click();
+      await page.getByRole('button',{name:/^gitNotes \(1\)/}).click();
+      await page.getByText('gitNotesAppend',{exact:true}).click();
+      await page.waitForFunction(()=>window.branchDraft);
+      assert.match(await page.evaluate(()=>window.branchDraft),/bbbbbbbb → aaaaaaaa\ncheck condition/);
     });
     await run("后台刷新后文件列表、数量和分支同步", async (page) => {
       await page.evaluate(() => window.test.change("updated", ["other.py"]));

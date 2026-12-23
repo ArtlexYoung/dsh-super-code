@@ -59,6 +59,14 @@ try {
     });
     t.afterEach(async () => { await page.evaluate(() => window.test?.dispose()); await page.close(); assert.deepEqual(errors, []); });
 
+    await check('同一文件跳过第二处匹配，预览和写入一致', async () => {
+      await scan(); await choose(page, 'b.ts').uncheck(); await inspect(page, 'a.ts');
+      await panel(page).locator('.sc-replacement-detail summary').click();
+      await panel(page).locator('.sc-replacement-detail input[type=checkbox]').nth(1).uncheck();
+      await panel(page).getByRole('textbox', { name: '修改后 a.ts', exact: true }).getByText('old tail').waitFor();
+      await apply(page, 1).click();
+      await page.waitForFunction(() => window.test.texts['a.ts'] === 'new one\nold tail\n');
+    });
     await check('勾选决定写入范围，查看完整差异不写盘，未选文件可继续处理', async () => {
       await scan(); await choose(page, 'b.ts').uncheck(); await inspect(page, 'a.ts');
       await panel(page).getByRole('textbox', { name: '修改后 a.ts', exact: true }).waitFor();

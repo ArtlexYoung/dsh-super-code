@@ -95,3 +95,12 @@ test('a missing child creation event cannot be reported as a read-only start', a
   f.host.startActivation = async spec => ({ childId: spec.childId as Agent['id'], result: f.settled.promise, dispose: async () => f.settled.resolve() })
   assert.equal((await f.reviews.action('lead','start','review file')).state, 'failed')
 })
+
+test('a staged review has no file or search tools, including later registrations', async () => {
+  const f = fixture()
+  assert.equal((await f.reviews.action('lead', 'staged', 'A -> B')).state, 'started')
+  assert.deepEqual(f.restrictions, [[]])
+  for (const name of ['read', 'grep', 'glob', 'write', 'custom']) assert.ok(f.guard(name))
+  assert.match(f.calls[0]!.prompt[0]!.text, /only the supplied HEAD to index/)
+  f.settled.resolve()
+})

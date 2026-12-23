@@ -3,8 +3,8 @@ import { searchQueryKey } from '../../../src/workbench/search-query.ts';
 
 const noMatches = [];
 
-export function useProjectMatches(workbench, query, enabled) {
-  const key = searchQueryKey(query), [attempt, setAttempt] = useState(0);
+export function useProjectMatches(workbench, query, enabled, changed = false) {
+  const key = String(changed) + searchQueryKey(query), [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState(null), stop = useRef(null);
   const active = enabled && !!query.search;
   const request = useMemo(() => ({ query, workbench }), [active, attempt, key, workbench]);
@@ -16,7 +16,13 @@ export function useProjectMatches(workbench, query, enabled) {
     const timer = setTimeout(async () => {
       let completion, published = 0, yielding = performance.now();
       try {
-        for await (const event of request.workbench.searchProject({ ...request.query, locations: true }, abort.signal)) {
+        const scope = {};
+        if (changed) {
+          const { state } = await workbench.git({ action: 'status' }, abort.signal);
+          if (!state.exists) throw new Error('WORKBENCH_GIT_MISSING');
+          scope.onlyFiles = state.changes.filter(file => file.worktree).map(file => file.path);
+        }
+        for await (const event of request.workbench.searchProject({ ...request.query, ...scope, locations: true }, abort.signal)) {
           if (abort.signal.aborted) return;
           if (event.kind === 'matches') {
             if (event.invalidated) matches = matches.filter(item => item.file !== event.path);

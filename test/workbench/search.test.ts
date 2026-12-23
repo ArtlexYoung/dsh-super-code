@@ -28,6 +28,11 @@ test('全局替换遍历超过2000个文本文件，不借有限索引，明确�
   const signal = new AbortController().signal, matches = []
   for await (const event of searchProject(ctx.fs, files, { cwd: root }, 'session', { search: 'HELLO', replace: '你好', caseSensitive: false }, signal)) matches.push(event)
   assert.equal(matches.filter(event => event.kind === 'file').length, 2005)
+  for (const onlyFiles of [[], ['file27.txt']]) {
+    const scoped = await Array.fromAsync(searchProject(ctx.fs, files, { cwd: root }, 'session',
+      { search: 'hello', replace: '', caseSensitive: true, onlyFiles }, signal))
+    assert.deepEqual(scoped.flatMap(event => event.kind === 'file' ? [event.path] : []), onlyFiles)
+  }
   assert.deepEqual(matches.at(-1), { kind: 'done', scanned: 2005, skipped: 2, largeSkipped: 1 })
   const abort = new AbortController(); abort.abort()
   await assert.rejects(async () => { for await (const _event of searchProject(ctx.fs, files, { cwd: root }, 'session', { search: 'hello', replace: '', caseSensitive: true }, abort.signal)) {} })

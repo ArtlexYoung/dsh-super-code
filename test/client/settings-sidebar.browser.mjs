@@ -16,6 +16,11 @@ import { PresetSettings } from './builtin/settings/presets.js';
 import { createBudgetEditors } from './builtin/settings/budgets.js';
 import { createConnectionAutosave } from './builtin/settings/connection.js';
 import { createSettingsEditors } from './builtin/settings/editors.js';
+import { readTurnEdits, turnWriters } from './builtin/sidebar/file-evidence.js';
+import { previewProjectRules } from './builtin/sidebar/rule-preview.js';
+import { recordAssignments } from './builtin/sidebar/team.js';
+import { retryArguments } from './builtin/sidebar/messages.js';
+window.checkEvidence = {readTurnEdits, turnWriters, previewProjectRules, recordAssignments, retryArguments};
 import { SuperCodeWorkspace } from './builtin/sidebar/workspace.js';
 import { AgentDetail, createAgentInspector } from './builtin/sidebar/detail.js';
 import { agentDetailAddress } from './builtin/sidebar/address.js';
@@ -127,7 +132,7 @@ const record = seq => ({event:{seq,time:seq*1000,type:'tool/call',data:{callId:'
 const createInspector = (address, initial) => createAgentInspector((_target, stream) => ({
   open:async()=>stream.publish({type:'replace',entries:location.search === '?failureJump' ? [
     {event:{seq:8,time:8000,type:'tool/result',data:{message:{role:'tool',toolCallId:'lint',isError:true,content:[
-      {type:'text',text:'normal output '.repeat(1000)+'\\nFAIL export test\\n    at run (/project/src/export.ts:320:8)'}
+      {type:'text',text:'normal output '.repeat(1000)+'\\nFAIL export test\\n    at run (/project/src/export.ts:320:8)\\nFAIL save\\n  src/save.ts:17:4\\nFAIL save\\n  src/save.ts:17:4'}
     ]}}}},
     {event:{seq:9,time:9000,type:'tool/result',data:{message:{role:'tool',toolCallId:'other',isError:true,content:[
       {type:'text',text:'FAIL another test\\n    at run (/other/src/export.ts:11:8)'}
@@ -226,7 +231,9 @@ function FileButton({title,...props}){return <button {...props} title={title} ar
 let sidebarLanguage='zh';
 function Changes({revision,expanded,toggle,visible,compare,onCompared}){return <FileChanges workbench={fileWorkbench} Button={FileButton} Select={Select} t={key=>(sidebarLanguage==='zh'?workbenchZh:workbenchEn)[key]||key} revision={revision} expanded={expanded} toggle={toggle} visible={visible} compare={compare} onCompared={onCompared} standalone/>}
 const sidebarWorkbench = {ui:{Changes,openSource:(session,target)=>{window.openedSource={session,target};return true},
-  reviewFiles:async (remote,sessionId,signal)=>{
+  reviewBuffers:(cwd,notify)=>{if(!notify)return window.dirtyPaths||[];notify(window.dirtyPaths||[]);return ()=>{}},
+  reviewFiles:async (remote,sessionId,signal,staged)=>{
+    if(staged)return {version:window.indexVersion,content:'a.ts + '+window.indexVersion,omitted:[]};
     window.reviewReads=(window.reviewReads||0)+1;
     if(window.failReviewFiles)throw Error('unavailable');
     return reviewCandidates({version:'v',changes:window.reviewChanges||[]},{kind:'git',state:{gitDiff:{path:'mixed.ts',side:'staged',version:'v'}}});
@@ -412,9 +419,11 @@ try {
       const search = panel.getByRole('searchbox'), mark = panel.locator('mark');
       await search.fill('fail');
       assert.equal(await panel.locator('[data-message-seq="8"] mark').textContent(), 'FAIL');
-      await panel.getByText('1 / 2', { exact: true }).waitFor();
+      await panel.getByText('1 / 4', { exact: true }).waitFor();
       await search.dispatchEvent('keydown', { key: 'Enter', isComposing: true });
       assert.equal(await panel.locator('[data-message-seq="8"] mark').textContent(), 'FAIL');
+      await search.press('Enter'); await panel.getByText('2 / 4', { exact: true }).waitFor();
+      await search.press('Enter'); await panel.getByText('3 / 4', { exact: true }).waitFor();
       await search.press('Enter'); await panel.locator('[data-message-seq="9"] mark').waitFor();
       await search.press('Shift+Enter'); await panel.locator('[data-message-seq="8"] mark').waitFor();
       await search.fill('(/project/src/export.ts:320:8)');
@@ -437,6 +446,11 @@ try {
       await search.waitFor({ state: 'detached' });
       assert.equal(await log.evaluate(node => node.scrollTop), top);
       assert.equal(await page.evaluate(() => window.historyRequests), undefined);
+      await panel.getByRole('button', { name: 'Find in execution log' }).click();
+      await search.fill('file-4.ts');
+      await panel.getByText('Search earlier records').click();
+      await panel.getByRole('button', { name: /#4.*file-4/ }).click();
+      await log.locator('[data-message-seq="4"] mark').waitFor();
     } finally { await page.close(); }
   });
   await test('失败检查打开结果，长输出提供项目内源码位置，折叠的其他输出不预渲染', async () => {
@@ -452,6 +466,7 @@ try {
       const result = panel.locator('[data-message-seq="8"]');
       await result.getByText('FAIL export test',{exact:true}).waitFor();
       assert.equal(await page.evaluate(()=>window.lastSeq),8);
+      assert.equal(await result.getByRole('button',{name:'src/save.ts:17'}).count(),1);
       await result.getByText('FAIL export test',{exact:true}).click();
       await result.locator('.sc-failure-location pre').filter({hasText:'at run (/project/src/export.ts:320:8)'}).waitFor();
       await page.evaluate(()=>window.test.workbench(false));
@@ -679,6 +694,13 @@ try {
       assert.equal(await added.isDisabled(),true);
       await page.evaluate(()=>window.updateDraft(prev=>({...prev,draft:''})));
       assert.equal(await investigate.isEnabled(),true);
+      await second.getByText('保留到后续回合').click();
+      await page.evaluate(()=>window.setFeedbackPatch({latestRequest:'下一轮',progress:{seq:14},files:[{path:'guide.md',seq:16,operation:'edit',tool:'edit'}]}));
+      await panel.locator('.sc-check-requirements summary').click();
+      await panel.getByText('#2 · 更新使用说明').waitFor();
+      assert.match(await rows.first().innerText(),/guide.md.*需复验/);
+      await panel.getByText('取消保留').click();
+      await panel.locator('.sc-check-requirements').waitFor({state:'detached'});
       await page.goto('http://127.0.0.1:' + server.address().port + '/?verifyVersions');
       await panel.getByText('检查结果',{exact:true}).waitFor();
       assert.equal(await panel.locator('.sc-check-requirements').count(),0);
@@ -796,6 +818,77 @@ try {
       await change({tool:'pwsh'});
       await previous.waitFor({state:'detached'});
     } finally {await page.close()}
+  });
+  await test('本轮只展示成功写入，按项目和回合识别两名子智能体，独立记录同名任务', async () => {
+    const page = await browser.newPage();
+    try {
+      await page.goto('http://127.0.0.1:' + server.address().port + '/');
+      const result = await page.evaluate(async () => {
+        const {readTurnEdits, turnWriters, recordAssignments, retryArguments, previewProjectRules} = window.checkEvidence;
+        const node = (id, cwd, seq, startedAt) => ({id, cwd, projectionValues:{superCodeFeedback:{progress:{seq,startedAt,updatedAt:90}}}});
+        const root = node('root','/p',500,60);
+        const sources = [node('a','/p',1,70),node('b','/p',1,80),node('old','/p',2,42),node('other','/q',1,70)]
+          .map(node=>({node,seq:6}));
+        const writers = turnWriters({path:'file.ts',sources},{nodes:new Map([['root',root]]),cwd:'/p',sessionId:'root'});
+        const records = [1,3,4,5].map(seq=>({event:{type:'tool/result',seq,data:{
+          message:{role:'tool',toolCallId:String(seq),content:[],isError:seq===4},
+          meta:{diffs:[{path:seq===5?'/q/file.ts':'/p/file.ts',oldText:'old',newText:'new'}]}}}}));
+        const edits = await readTurnEdits(async()=>({ok:true,value:{records,hasMore:false}}),'a','/p','file.ts',3,5,new AbortController().signal);
+        const history = new Map();
+        recordAssignments(history,[{id:1,subject:'same',ownerId:'a'},{id:2,subject:'same',ownerId:'b'}]);
+        recordAssignments(history,[{id:1,subject:'same',ownerId:'b'}]);
+        const items = [1,2,3,4,5].map(id=>({id,summary:'item'+id,topic:'project-rules',projectRule:true,paused:id===1}));
+        const preview = previewProjectRules(items,{id:1,expected:'original',summary:'item1'});
+        return [writers.map(item=>item.node.id),edits.groups,[...history.values()].map(events=>events.map(event=>event.id)),
+          retryArguments('FAILED tests/x.py::test_x[foo bar] - failed'),retryArguments('FAIL test/a.test.ts\n  ● special (a+b)'),
+          preview.titles,preview.excluded];
+      });
+      assert.deepEqual(result,[['a','b'],['#3\n- old\n+ new'],[['a','b'],['b']],['pytest','tests/x.py::test_x[foo bar]'],
+        ['jest','--runTestsByPath','test/a.test.ts','--testNamePattern','^special \\(a\\+b\\)$'],['item2','item3','item4','item5'],true]);
+    } finally { await page.close(); }
+  });
+  await test('交接保留过期检查提示，复查点击时重新核对未保存范围',async()=>{
+    const page=await browser.newPage({viewport:{width:360,height:900}});
+    page.setDefaultTimeout(4000);
+    try {
+      await page.goto('http://127.0.0.1:'+server.address().port+'/?reviewAndRules');
+      const panel=page.locator('main>aside');
+      await panel.getByRole('button',{name:'整理交接'}).click();
+      const draft=panel.getByRole('textbox',{name:'整理交接'});
+      assert.match(await draft.inputValue(),/检查后文件又有改动/);
+      await draft.fill('调整交接');
+      await panel.getByRole('button',{name:'关闭',exact:true}).click();
+      await panel.locator('[data-workspace-section=tree]').click();
+      await panel.getByRole('button',{name:'独立复查',exact:true}).click();
+      await page.evaluate(()=>{window.dirtyPaths=['src/index.ts','other.ts']});
+      await panel.getByRole('button',{name:'确认并开始复查'}).click();
+      const note=panel.getByText(/以下文件还有未保存/);
+      assert.doesNotMatch(await note.textContent(),/other.ts/);
+      assert.equal(await page.evaluate(()=>window.reviewActions.some(([,a])=>a==='start')),false);
+      await panel.getByText('仍按磁盘版本开始复查').click();
+      assert.equal(await page.evaluate(()=>window.reviewActions.filter(([,a])=>a==='start').length),1);
+    }finally{await page.close()}
+  });
+  await test('暂存版本变动后必须确认新快照，不发送磁盘草稿',async()=>{
+    const page=await browser.newPage({viewport:{width:360,height:900}});
+    page.setDefaultTimeout(4000);
+    try {
+      await page.goto('http://127.0.0.1:'+server.address().port+'/?reviewAndRules');
+      const panel=page.locator('main>aside');
+      await panel.locator('[data-workspace-section=tree]').click();
+      await panel.getByRole('button',{name:'独立复查',exact:true}).click();
+      await page.evaluate(()=>{window.indexVersion='first'});
+      await panel.locator('.sc-independent-review textarea').fill('disk only');
+      await panel.getByText('预览暂存差异').click();
+      await panel.getByText('a.ts + first').waitFor();
+      await page.evaluate(()=>{window.indexVersion='second'});
+      await panel.getByText('确认只复查暂存差异').click();
+      await panel.getByText('a.ts + second').waitFor();
+      assert.equal(await page.evaluate(()=>window.reviewActions.some(([,a])=>a==='staged')),false);
+      await panel.getByText('确认只复查暂存差异').click();
+      const value=await page.evaluate(()=>window.reviewActions.find(([,a])=>a==='staged')[2]);
+      assert.match(value,/second/); assert.doesNotMatch(value,/disk only|first/);
+    }finally{await page.close()}
   });
   await test('独立复查按需列出 Git 变更，混合暂存有提示，不覆盖草稿或自动启动', async () => {
     const page = await browser.newPage({viewport:{width:360,height:920}});

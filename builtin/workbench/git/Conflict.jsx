@@ -104,6 +104,8 @@ export function Conflict({ workbench, path, Button, t, palette, close }) {
     <header><strong title={path}>{path}</strong><nav><Button title={t(entry && entry.text !== entry.result ? 'gitReloadConflict' : 'refresh')} disabled={busy} onClick={() => { void load(); }}>{t(entry && entry.text !== entry.result ? 'gitReloadConflict' : 'refresh')}</Button><Button title={t('close')} disabled={busy} onClick={close}>{t('close')}</Button></nav></header>
     {(error || stale) && <p role="alert" className="sc-wb-error">{error || t('WORKBENCH_GIT_STALE')}</p>}
     {!entry ? <p role="status">{t(busy ? 'loading' : 'gitChooseFile')}</p> : <>
+      <details className="sc-conflict-base"><summary>{t('commonVersion')}</summary>
+        <pre className="sc-wb-excerpts">{entry.base ?? t('noCommonVersion')}</pre></details>
       <div className="sc-wb-conflict-actions"><span>{blocks.length} {t('gitConflictsRemaining')}</span>
         <Button title={t('gitPrevious')} aria-label={t('gitPrevious')} disabled={!blocks.length} onClick={() => setAt((selected + blocks.length - 1) % blocks.length)}><Icon name="up" /></Button><small>{blocks.length ? selected + 1 : 0}/{blocks.length}</small><Button title={t('gitNext')} aria-label={t('gitNext')} disabled={!blocks.length} onClick={() => setAt((selected + 1) % blocks.length)}><Icon name="down" /></Button>
         <Button title={t('gitAcceptOurs')} aria-label={t('gitAcceptOurs')} disabled={busy || !state?.writable || !blocks.length} onClick={() => choose('ours')}><Icon name="arrowRight" />{t('gitAcceptOurs')}</Button>

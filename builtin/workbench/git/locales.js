@@ -1,4 +1,5 @@
 export const zh = {
+  WORKBENCH_GIT_NO_BASE: '找不到唯一的共同祖先，请检查分支历史。', branchDiff: '比较分支',
   gitExpandContext: '展开 {count} 行未修改的代码', gitNoteUnavailable: '请在对应的差异列表和筛选范围内查看这条批注。',
   gitNotes: '本段批注',
   gitPendingNotes: '待处理批注',
@@ -65,6 +66,7 @@ export const zh = {
   WORKBENCH_GIT_INCOMPLETE: 'Git 请求未完整结束，请刷新核对状态', WORKBENCH_GIT_REQUEST: 'Git 请求格式无效',
 };
 export const en = {
+  WORKBENCH_GIT_NO_BASE: 'No unique common ancestor. Check branch history.', branchDiff: 'Compare branches',
   gitExpandContext: 'Show {count} unchanged lines', gitNoteUnavailable: 'Open the matching diff list and source filter to view this comment.',
   gitNotes: 'Comment on change',
   gitPendingNotes: 'Pending comments',

@@ -19,6 +19,7 @@ export function restoreDraft(editing, entry) {
     const disk = entry.kind !== 'large' ? await readTextFile(api, path, encoding)
       : encoding === 'gbk' && api.openEncodedFile ? await api.openEncodedFile(path, 'gbk') : await api.openFile(path);
     if (editing.project !== project || editing.binding !== binding) throw new Error('WORKBENCH_PROJECT_CHANGED');
+    if (entry.verifyDisk && disk.version !== entry.diskVersion) throw new Error('WORKBENCH_CONFLICT');
     let doc = project.documents.get(entry.path);
     if (doc?.dirty) throw new Error('WORKBENCH_RECOVERY_DIRTY');
     if (entry.kind === 'large') {

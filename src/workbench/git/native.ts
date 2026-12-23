@@ -184,7 +184,8 @@ export class NativeGit {
       return entry ? fileText(await this.blob(entry.oid), entry.mode) : null
     }
     const [ours, theirs, result] = await Promise.all([read(2), read(3), this.working(path)])
-    return { path, ours, theirs, result: result.text, version: state.version }
+    const base = await read(1).catch(() => null)
+    return { path, ours, theirs, base, result: result.text, version: state.version }
   }
 
   private async checkEdit(state: GitState): Promise<void> {
@@ -252,15 +253,26 @@ export class NativeGit {
     return (await this.run(['show', '--no-textconv', ref], { optional, limit: MAX_FILE_BYTES })).stdout
   }
 
-  async commitFiles(oid: string): Promise<string[]> {
-    const parent = (await this.text(['rev-list', '--parents', '-n', '1', oid])).split(' ')[1]
+  async historyPage(head: string, offset: number): Promise<GitState['history']> {
+    return (await this.text(['log', '-30', '--skip=' + offset, '-z', '--format=%H%n%an%n%at%n%B', head])).split('\0').filter(Boolean).map(record => {
+      const [oid, author, timestamp, ...message] = record.split('\n')
+      return { oid: oid!, author: author!, timestamp: Number(timestamp), message: message.join('\n') }
+    })
+  }
+
+  async branchBases(ref: string, head: string): Promise<string[]> {
+    return (await this.text(['merge-base', '--all', ref, head], true)).trim().split(/\s+/).filter(Boolean)
+  }
+
+  async commitFiles(oid: string, base?: string): Promise<string[]> {
+    const parent = base || (await this.text(['rev-list', '--parents', '-n', '1', oid])).split(' ')[1]
     const args = parent ? [parent, oid] : ['--root', oid]
     const files = (await this.text(['diff-tree', '--no-commit-id', '--name-only', '--no-renames', '-r', '-z', ...args])).split('\0').filter(Boolean)
     return files
   }
 
-  async commitDiff(oid: string, file: string): Promise<GitDiff> {
-    const parent = (await this.text(['rev-list', '--parents', '-n', '1', oid])).split(' ')[1]
+  async commitDiff(oid: string, file: string, base?: string): Promise<GitDiff> {
+    const parent = base || (await this.text(['rev-list', '--parents', '-n', '1', oid])).split(' ')[1]
     return textDiff(file, parent ? await this.blob(`${parent}:${file}`, true) : Buffer.alloc(0), await this.blob(`${oid}:${file}`, true))
   }
 

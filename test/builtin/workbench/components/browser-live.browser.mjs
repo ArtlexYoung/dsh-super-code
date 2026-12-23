@@ -94,6 +94,25 @@ try {
       assert.equal(await page.locator('.sc-wb-dialog').count(), 0);
       await capture(page, 'browser-live-light');
     });
+    await t.test('在缩放画面上框选区域，取消后丢弃预览', async () => {
+      await page.getByRole('button', { name: '截取区域' }).click();
+      const dialog = page.locator('dialog.sc-capture');
+      await dialog.waitFor();
+      const image = dialog.locator('img');
+      await image.evaluate(async node => { await node.decode(); node.style.width = '380px'; });
+      const box = await image.boundingBox();
+      await page.mouse.move(box.x + box.width * .2, box.y + box.height * .2);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width * .7, box.y + box.height * .7);
+      await page.mouse.up();
+      await dialog.locator('canvas').waitFor();
+      const ratio = await dialog.evaluate(node => {
+        const canvas = node.querySelector('canvas'), image = node.querySelector('img');
+        return [canvas.width / image.naturalWidth, canvas.height / image.naturalHeight];
+      });
+      assert.ok(ratio.every(value => Math.abs(value - .5) < .02), String(ratio));
+      await page.keyboard.press('Escape'); await dialog.waitFor({ state: 'detached' });
+    });
     const clickTarget = async selector => {
       try { await page.locator('.sc-browser-viewport[data-ready=true]').waitFor(); }
       catch (error) { console.log('viewport mismatch', target.viewportSize(), await page.locator('.sc-browser-viewport').evaluate(node => ({ width: node.clientWidth, height: node.clientHeight, canvas: node.querySelector('canvas')?.dataset, status: document.querySelector('.sc-browser-status')?.textContent, error: document.querySelector('.sc-browser-error')?.textContent }))); throw error; }

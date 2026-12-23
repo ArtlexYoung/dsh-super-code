@@ -1,6 +1,7 @@
 /** Small, host-home memory shared by sessions in one project or globally. */
 import { createHash } from 'node:crypto'
-import { realpathSync } from 'node:fs'
+import { realpathSync, lstatSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import type { Session } from '@deepseek-ai/dsh-session'
 import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
 import type { DomainTableSpec, KvTable } from '@deepseek-ai/dsh-storage-domain'
@@ -11,6 +12,7 @@ import type { TaskMemory } from './core/task-memory.js'
 const id = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}$/)
 const summary = z.string().trim().min(1).refine(value => value.length <= 30 || value.length <= 60 && Array.from(value).length <= 30, 'Summary exceeds 30 characters')
 export interface LongMemoryEntry {
+  paused?: boolean; branch?: string
   id: string; kind: 'constraint' | 'fact' | 'experience'; summary: string; detail: string
   source: { sessionId: string; eventSeq: number; kind: 'user'; quote: string }
     | { sessionId: string; eventSeq: number; kind: 'tool'; callSeq: number }
@@ -18,6 +20,7 @@ export interface LongMemoryEntry {
   sourceVersion?: string
 }
 export const longMemoryEntrySchema: z.ZodType<LongMemoryEntry> = z.object({
+  paused: z.boolean().optional(), branch: z.string().min(1).max(240).optional(),
   id, kind: z.enum(['constraint', 'fact', 'experience']), summary,
   detail: z.string().trim().min(1).max(1000),
   source: z.discriminatedUnion('kind', [
@@ -27,6 +30,8 @@ export const longMemoryEntrySchema: z.ZodType<LongMemoryEntry> = z.object({
   ]),
   sourceVersion: z.string().min(1).max(4000).optional(),
 }).strict().superRefine((entry, ctx) => {
+  if ((entry.paused !== undefined || entry.branch !== undefined) && !isProjectRule(entry))
+    ctx.addIssue({ code: 'custom', message: 'Only manual project rules support delivery options' })
   if (entry.source.kind === 'manual') {
     if (entry.sourceVersion !== undefined) ctx.addIssue({ code: 'custom', message: 'Manual memory has no code version' })
     return
@@ -209,9 +214,22 @@ export function longMemoryContext(topic: LongMemoryTopic | undefined, maxBytes =
 }
 
 /** A rule and a task entry can share an id. Each topic keeps its own revision and read arguments. */
-export function projectMemoryContext(store: LongMemoryStore, workspace: string, task?: Pick<TaskMemory, 'topic' | 'sourceVersion' | 'status'>): string {
+export function currentMemoryBranch(cwd?: string): string | undefined {
+  if (!cwd) return
+  try {
+    const git = join(cwd, '.git'), path = join(git, 'HEAD')
+    if (!lstatSync(git).isDirectory()) return
+    const stat = lstatSync(path)
+    if (!stat.isFile() || stat.size > 1024) return
+    return /^ref: refs\/heads\/([^\s\x00-\x1f]{1,240})\r?\n?$/.exec(readFileSync(path, 'utf8'))?.[1]
+  } catch { return undefined }
+}
+
+export function projectMemoryContext(store: LongMemoryStore, workspace: string, task?: Pick<TaskMemory, 'topic' | 'sourceVersion' | 'status'>, cwd?: string): string {
   const found = store.read(workspace, PROJECT_RULES_TOPIC)
-  const rules = found.kind === 'found' ? { ...found.value, entries: found.value.entries.filter(isProjectRule) } : undefined
+  const branch = found.kind === 'found' && found.value.entries.some(item => item.branch) ? currentMemoryBranch(cwd) : undefined
+  const rules = found.kind === 'found' ? { ...found.value, entries: found.value.entries.filter(entry =>
+    isProjectRule(entry) && !entry.paused && (!entry.branch || entry.branch === branch)) } : undefined
   const topic = task?.status === 'active' ? task.topic : undefined
   if (!topic || topic === PROJECT_RULES_TOPIC || (rules && rules.entries.length >= PROJECT_SUMMARY_LIMIT))
     return rules?.entries.length ? longMemoryContext(rules) : ''

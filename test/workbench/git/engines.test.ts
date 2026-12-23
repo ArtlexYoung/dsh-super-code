@@ -11,6 +11,40 @@ import { library } from '../../../src/workbench/git/library.js'
 const exec = promisify(execFile)
 const author = { name: 'Test Developer', email: 'developer@example.invalid' }
 for (const backend of ['native', 'builtin'] as const) {
+  test(`${backend}：按路径查找第 81 条提交，图片暂存和磁盘分别取值`, async t => {
+    await fs.mkdir(validationRoot, { recursive: true })
+    const dir = await fs.mkdtemp(join(validationRoot, 'git-pages-'))
+    t.after(() => fs.rm(dir, { recursive: true, force: true }))
+    await library.git.init({ fs, dir, defaultBranch: 'main' })
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a4XcAAAAASUVORK5CYII=', 'base64')
+    const write = async (filepath: string, value: Buffer) => {
+      await fs.writeFile(join(dir, filepath), value)
+      await library.git.add({ fs, dir, filepath })
+    }
+    await write('only-first.png', png)
+    const oid = await library.git.commit({ fs, dir, message: 'origin picture', author })
+    for (let i = 0; i < 80; i++) await library.git.commit({ fs, dir, message: 'later ' + i, author })
+    const staged = Buffer.concat([png, Buffer.from('staged')]), disk = Buffer.concat([png, Buffer.from('disk')])
+    await write('only-first.png', staged)
+    await fs.writeFile(join(dir, 'only-first.png'), disk)
+    const repo = new GitRepository(dir, backend === 'builtin' ? join(dir, 'absent-git') : 'git')
+    const signal = new AbortController().signal
+    const request = (input: unknown) => repo.execute(input, undefined, signal)
+    const status = await request({ action: 'status' })
+    assert.ok(status.kind === 'state')
+    const { version } = status.state
+    for (const options of [{ filter: 'origin picture' }, { filter: '', file: 'only-first.png' }]) {
+      const result = await request({ action: 'historyPage', offset: 60, version, ...options })
+      assert.ok(result.kind === 'historyPage')
+      assert.deepEqual(result.rows.map(row => row.oid), [oid])
+    }
+    const deep = await request({ action: 'historyDiff', offset: 60, version, oid, path: 'only-first.png' })
+    assert.ok(deep.kind === 'diff' && deep.diff.images?.after?.endsWith(png.toString('base64')))
+    for (const [side, image] of [['staged', staged], ['total', disk]] as const) {
+      const diff = await request({ action: 'diff', version, path: 'only-first.png', side })
+      assert.ok(diff.kind === 'diff' && diff.diff.images?.after?.endsWith(image.toString('base64')))
+    }
+  })
   test(`${backend}：真实仓库的分支、文件对比、合并冲突、解决和取消`, async t => {
     await fs.mkdir(validationRoot, { recursive: true })
     const root = await fs.mkdtemp(join(validationRoot, `git-${backend}-`))
@@ -63,6 +97,12 @@ for (const backend of ['native', 'builtin'] as const) {
     await act({ action: 'checkout', branch: 'main' })
     await fs.writeFile(join(root, 'main.txt'), 'main\n')
     await commit('main')
+    const comparison = await act({ action: 'branchDiff', branch: 'feature' })
+    assert.deepEqual(comparison.kind === 'commitFiles' && comparison.files, ['main.txt'])
+    if (comparison.kind !== 'commitFiles') throw new Error('Missing branch comparison')
+    assert.equal(comparison.base, base)
+    const branchFile = await act({ action: 'branchDiff', branch: 'feature', base, path: 'main.txt' })
+    assert.equal(branchFile.kind === 'diff' && branchFile.diff.after, 'main\n')
     await act({ action: 'merge', branch: 'feature', author })
     assert.equal(await fs.readFile(join(root, 'new.txt'), 'utf8'), 'new\n')
     assert.equal((await state()).changes.length, 0)
@@ -98,6 +138,8 @@ for (const backend of ['native', 'builtin'] as const) {
     assert.equal((await state()).merging, true)
     assert.equal((await state()).changes.find(file => file.path === 'a.txt')?.conflict, true)
     assert.match(await fs.readFile(join(root, 'a.txt'), 'utf8'), /<<<<<<< /)
+    const conflicted = await act({ action: 'conflict', path: 'a.txt' })
+    assert.equal(conflicted.kind === 'conflict' && conflicted.conflict.base, 'base\n')
     const conflictDiff = await act({ action: 'diff', path: 'a.txt', side: 'worktree' })
     assert.equal(conflictDiff.kind === 'diff' && conflictDiff.diff.before, 'ours\n')
     assert.match(conflictDiff.kind === 'diff' ? conflictDiff.diff.after : '', /<<<<<<< /)

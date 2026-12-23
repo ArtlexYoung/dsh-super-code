@@ -3,6 +3,11 @@ import { z } from 'zod/mini';
 const MAX_BYTES = 2 * 1024 * 1024;
 const coordinate = () => z.int().check(z.minimum(0), z.maximum(1e9));
 const formats = {
+  bookmarks: z.lazy(() => z.array(z.object({ file: projectPath(), line: coordinate(), label: z.string().check(z.maxLength(100)),
+    quote: z.string().check(z.minLength(1), z.maxLength(512)) })).check(z.maxLength(100))),
+  versions: z.lazy(() => z.object({ enabled: z.boolean(), rows: z.array(z.object({
+    path: projectPath(), time: z.number(), text: z.string(),
+  })).check(z.maxLength(40)) })),
   pins: z.lazy(() => {
     const thread = z.object({ id: z.string(), file: projectPath(), kind: z.enum(['code', 'translation']), language: z.optional(z.string()),
       line: coordinate(), character: coordinate(), from: coordinate(), to: coordinate(), original: z.string().check(z.minLength(1)), stale: z.boolean(),

@@ -10,7 +10,7 @@ import { searchLargeText } from './large-search.js'
 import { textFilter, mayContain } from './text-filter.js'
 import { searchMisses } from './search-misses.js'
 
-const searchSchema = z.object({ search: z.string().min(1).max(4096), replace: z.string().max(65536), caseSensitive: z.boolean(), wholeWord: z.boolean().optional(), regexp: z.boolean().optional(), directory: pathSchema.optional(), include: z.string().max(4096).optional(), exclude: z.string().max(4096).optional(), locations: z.boolean().optional(), buffers: z.array(pathSchema.min(1)).optional() }).strict()
+const searchSchema = z.object({ onlyFiles: z.array(pathSchema.min(1)).optional(), search: z.string().min(1).max(4096), replace: z.string().max(65536), caseSensitive: z.boolean(), wholeWord: z.boolean().optional(), regexp: z.boolean().optional(), directory: pathSchema.optional(), include: z.string().max(4096).optional(), exclude: z.string().max(4096).optional(), locations: z.boolean().optional(), buffers: z.array(pathSchema.min(1)).optional() }).strict()
 export type ProjectMatch = { kind: 'file'; path: string; count: number; version: string; sample: string }
 export type ProjectSearchEvent = ProjectMatch | { kind: 'matches'; path: string; version: string; matches: SearchLocation[]; invalidated?: boolean } | { kind: 'done'; skipped: number; scanned: number; largeSkipped?: number; changedSkipped?: number }
 const READ_BATCH_SIZE = 6
@@ -22,6 +22,12 @@ export async function* searchProject(fs: FileSystem, files: WorkbenchFiles, root
   const input = searchSchema.parse(value)
   const expression = searchExpression(input)
   const scope = searchPathFilter(input), buffers = new Set(input.buffers)
+  const selected = input.onlyFiles && new Set(input.onlyFiles)
+  const parents = new Set<string>()
+  for (const path of selected || []) {
+    let offset = path.indexOf('/')
+    while (offset >= 0) { parents.add(path.slice(0, offset)); offset = path.indexOf('/', offset + 1) }
+  }
   const cache = await files.index(root, signal), retained = new Set<string>()
   const misses = searchMisses(cache, input)
   const base = await fs.resolve(root.cwd, { signal }), queue: { target: FsTarget; path: string }[] = [{ target: base, path: '' }], seen = new Set([base.targetKey])
@@ -53,8 +59,8 @@ export async function* searchProject(fs: FileSystem, files: WorkbenchFiles, root
         if (excluded.has(entry.name) || !fs.contains(base, entry.target)) continue
         const path = folder.path ? `${folder.path}/${entry.name}` : entry.name
         if (path === INDEX_DIRECTORY) continue
-        if (entry.type === 'directory' && scope.directory(path) && !seen.has(entry.target.targetKey)) { seen.add(entry.target.targetKey); queue.push({ target: entry.target, path }); continue }
-        if (entry.type !== 'file' || !scope.file(path)) continue
+        if (entry.type === 'directory' && (!selected || parents.has(path)) && scope.directory(path) && !seen.has(entry.target.targetKey)) { seen.add(entry.target.targetKey); queue.push({ target: entry.target, path }); continue }
+        if (entry.type !== 'file' || (selected && !selected.has(path)) || !scope.file(path)) continue
         retained.add(path)
         candidates.push({ path, version: entry.version, size: entry.size ?? 0, cached: cache.get(path, entry.version) })
       }
@@ -124,7 +130,7 @@ export async function* searchProject(fs: FileSystem, files: WorkbenchFiles, root
       }
     }
   } finally { stopReads.abort() }
-  if (!input.directory && !input.include && !input.exclude) cache.retain(retained)
+  if (!selected && !input.directory && !input.include && !input.exclude) cache.retain(retained)
   await cache.flush(root, signal)
   yield { kind: 'done', scanned, skipped, ...(largeSkipped ? { largeSkipped } : {}), ...(changedSkipped ? { changedSkipped } : {}) }
 }

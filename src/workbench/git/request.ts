@@ -7,6 +7,7 @@ const oid = z.string().regex(/^[a-f0-9]{40}$/)
 const range: z.ZodType<{ path: string; start: number; end: number }> = z.object({ path, start: z.number().int().min(1), end: z.number().int().min(1) }).strict().refine(value => value.end >= value.start, 'WORKBENCH_GIT_RANGE')
 const historyEntry = z.object({ oid, parent: oid.nullable(), before: range.nullable(), after: range }).strict()
 const paths = z.array(path).min(1).refine(items => new Set(items).size === items.length)
+const offset = z.int().min(0).max(1000000)
 const branch = z.string().min(1).max(240).refine(value => !['@', 'HEAD'].includes(value) && !value.startsWith('-') && !value.startsWith('/') && !value.endsWith('/') && !value.endsWith('.') && !/[\s~^:?*\[\\\x00-\x1f\x7f]/.test(value) && !value.includes('..') && !value.includes('@{') && !value.split('/').some(part => !part || part.startsWith('.') || part.endsWith('.lock')), 'WORKBENCH_GIT_BRANCH')
 const remote = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,100}$/)
 const auth = z.object({ username: z.string().max(256), password: z.string().max(8192) }).strict().optional()
@@ -23,8 +24,10 @@ export const gitRequestSchema: z.ZodType<GitRequest> = z.discriminatedUnion('act
   z.object({ action: z.literal('init'), branch }).strict(),
   z.object({ action: z.literal('stage'), paths, version }).strict(),
   z.object({ action: z.literal('unstage'), paths, version }).strict(),
-  z.object({ action: z.literal('commitFiles'), oid, version }).strict(),
-  z.object({ action: z.literal('historyDiff'), oid, path, version }).strict(),
+  z.object({ action: z.literal('branchDiff'), branch, version, path: path.optional(), base: oid.optional() }).strict(),
+  z.object({ action: z.literal('historyPage'), version, offset, filter: z.string().max(200), file: path.optional() }).strict(),
+  z.object({ action: z.literal('commitFiles'), oid, version, offset: offset.optional() }).strict(),
+  z.object({ action: z.literal('historyDiff'), oid, path, version, offset: offset.optional() }).strict(),
   z.object({ action: z.literal('lineHistory'), target: range, text: z.string().max(2 * 1024 * 1024), version }).strict(),
   z.object({ action: z.literal('lineHistoryDiff'), entry: historyEntry, version }).strict(),
   z.object({ action: z.literal('commit'), message: z.string().trim().min(1).max(16000), author, version }).strict(),
@@ -47,8 +50,10 @@ export type GitRequest =
   | { action: 'stats'; paths: string[]; version: string; visible?: boolean | undefined }
   | { action: 'init'; branch: string }
   | { action: 'stage' | 'unstage'; paths: string[]; version: string }
-  | { action: 'commitFiles'; oid: string; version: string }
-  | { action: 'historyDiff'; oid: string; path: string; version: string }
+  | { action: 'branchDiff'; branch: string; version: string; path?: string | undefined; base?: string | undefined }
+  | { action: 'historyPage'; version: string; offset: number; filter: string; file?: string | undefined }
+  | { action: 'commitFiles'; offset?: number | undefined; oid: string; version: string }
+  | { action: 'historyDiff'; offset?: number | undefined; oid: string; path: string; version: string }
   | { action: 'lineHistory'; target: GitRange; text: string; version: string }
   | { action: 'lineHistoryDiff'; entry: Pick<GitHistoryEntry, 'oid' | 'parent' | 'before' | 'after'>; version: string }
   | { action: 'commit'; message: string; author: { name: string; email: string }; version: string }
@@ -68,7 +73,7 @@ export interface GitState {
   backend: 'native' | 'builtin'; merging: boolean; remoteBranches: string[]
 }
 export interface GitDiff {
-  path: string; binary: boolean; before: string; after: string
+  path: string; binary: boolean; images?: { before: string | null; after: string | null }; before: string; after: string
   beforeStart?: number; afterStart?: number
   lines: { kind: 'context' | 'added' | 'removed'; text: string; before: number | null; after: number | null }[]
 }
@@ -82,8 +87,8 @@ export interface GitLineHistory {
   warnings: ('missing' | 'ambiguous' | 'range' | 'unsupported')[]
 }
 export interface GitStat { path: string; added: number; removed: number; binary: boolean; limited?: boolean }
-export interface GitConflict { path: string; ours: string | null; theirs: string | null; result: string | null; version: string }
-export type GitResult = { kind: 'state'; state: GitState } | { kind: 'diff'; diff: GitDiff } | { kind: 'commitFiles'; oid: string; files: string[] } | { kind: 'stats'; version: string; stats: GitStat[] } | { kind: 'lineHistory'; history: GitLineHistory } | { kind: 'conflict'; conflict: GitConflict }
+export interface GitConflict { base?: string | null; path: string; ours: string | null; theirs: string | null; result: string | null; version: string }
+export type GitResult = { kind: 'historyPage'; rows: GitState['history']; offset: number; more: boolean } | { kind: 'state'; state: GitState } | { kind: 'diff'; diff: GitDiff } | { kind: 'commitFiles'; oid: string; files: string[]; base?: string; branch?: string } | { kind: 'stats'; version: string; stats: GitStat[] } | { kind: 'lineHistory'; history: GitLineHistory } | { kind: 'conflict'; conflict: GitConflict }
 
 export function remoteUrl(value: string, native = false): string {
   if (native && /^[\w.-]+@[\w.-]+:[^\s\0]+$/.test(value)) return value

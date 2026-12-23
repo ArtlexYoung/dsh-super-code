@@ -47,7 +47,48 @@ function contextRanges(doc, blocks, side, lines) {
   return ranges;
 }
 
-export function GitDiff({ diff, target = diff?.target, review, palette, t, Button, labels, open, loading, emptyLabel = t('gitChooseFile'), restore, stage, restoring = false }) {
+function ImageSide({ src, label, t }) {
+  const [size, setSize] = useState('');
+  useEffect(() => setSize(''), [src]);
+  return <figure><figcaption>{label} · {size}</figcaption>
+    {src && size !== t('gitBinary') ? <img src={src} alt={label} onError={() => setSize(t('gitBinary'))}
+      onLoad={({ currentTarget }) => setSize(currentTarget.naturalWidth + ' × ' + currentTarget.naturalHeight)} /> : <small>{t('gitBinary')}</small>}</figure>;
+}
+
+export function GitDiff(props) {
+  const { diff, Button, t } = props;
+  const [fold, setFold] = useState(false);
+  const reading = !!(props.review || props.loading || diff?.version);
+  useEffect(() => setFold(false), [diff?.path, diff?.version, diff?.side]);
+  const preview = useMemo(() => {
+    if (!diff || diff.binary || !reading || !/\.(?:[cm]?[jt]sx?|py|go|java|json|css|rs|[ch](?:pp)?)$/i.test(diff.path)) return;
+    const multiline = /[\x60]|"{3}|'{3}|\\[ \t]*\r?\n|R"|\br#*"/;
+    if (multiline.test(diff.before) || multiline.test(diff.after)) return;
+    const rows = [], changes = diff.lines;
+    let hidden = 0;
+    for (let i = 0; i < changes.length;) {
+      const start = i;
+      while (changes[i]?.kind === 'removed') i++;
+      const middle = i;
+      while (changes[i]?.kind === 'added') i++;
+      if (start === i) { i++; continue; }
+      const count = middle - start;
+      for (let j = 0; j < Math.max(count, i - middle); j++) {
+        const a = j < count ? changes[start + j] : null, b = middle + j < i ? changes[middle + j] : null;
+        const trim = value => value.replace(/[ \t]+$/, '');
+        if (a && b && trim(a.text) && trim(a.text) === trim(b.text) && a.text !== b.text) { hidden++; continue; }
+        if (a) rows.push(a.before + ' − ' + a.text);
+        if (b) rows.push(b.after + ' + ' + b.text);
+      }
+    }
+    if (hidden) return { hidden, text: rows.join('\n') };
+  }, [diff?.path, diff?.before, diff?.after, diff?.binary, reading]);
+  if (!preview) return <OriginalDiff {...props} />;
+  return <div className="sc-replacement-detail"><Button onClick={() => setFold(!fold)}>{t(fold ? 'showRaw' : 'foldSpaces')} · {preview.hidden}</Button>
+    {fold ? <pre className="sc-folded">{preview.text}</pre> : <OriginalDiff {...props} />}</div>;
+}
+
+function OriginalDiff({ diff, target = diff?.target, review, palette, t, Button, labels, open, loading, emptyLabel = t('gitChooseFile'), restore, stage, restoring = false }) {
   const left = useRef(null), right = useRef(null), views = useRef([]), [selection, setSelection] = useState(null);
   const [deletion, setDeletion] = useState(null);
   const [arrows, setArrows] = useState([]);
@@ -179,7 +220,7 @@ export function GitDiff({ diff, target = diff?.target, review, palette, t, Butto
   useEffect(() => {
     if (target && review && review.version === review.current && target.path === path && target.side === review.side) jump(target);
   }, [blocks, target?.before, target?.after]);
-  const pending = review && !loading && <PendingReviewNotes workbench={review.workbench} Button={Button} t={t} />;
+  const pending = review && !loading && <PendingReviewNotes workbench={review.workbench} branch={review.branch} Button={Button} t={t} />;
   if (!diff) return <div className="sc-wb-git-placeholder">{pending}
     <div className="sc-wb-git-empty" role={loading ? 'status' : undefined}><span className="sc-wb-git-empty-icon"><Icon name="diff" /></span><strong>{loading ? t('loading') : emptyLabel}</strong></div>
   </div>;
@@ -193,7 +234,9 @@ export function GitDiff({ diff, target = diff?.target, review, palette, t, Butto
     {review?.workbench.browser?.appendDraft && review.version && blocks.length > 0 && !diff.binary
       ? <ReviewNotes review={review} jump={jump} focused={!!target} diff={diff} block={blocks[selected ? at : 0]} Button={Button} t={t} />
       : pending}
-    {diff.binary ? <p className="sc-wb-git-muted">{t('gitBinary')}</p> : <div className="sc-wb-git-compare"><section><label>{labels?.[0] || t('gitBefore')}</label><div ref={left} /></section><section><label>{labels?.[1] || t('gitAfter')}</label><div ref={right} /></section></div>}
+    {diff.images ? <div className="sc-image-compare">{['before', 'after'].map((side, i) =>
+      <ImageSide key={side} src={diff.images[side]} label={labels?.[i] || t(i ? 'gitAfter' : 'gitBefore')} t={t} />)}</div>
+      : diff.binary ? <p className="sc-wb-git-muted">{t('gitBinary')}</p> : <div className="sc-wb-git-compare"><section><label>{labels?.[0] || t('gitBefore')}</label><div ref={left} /></section><section><label>{labels?.[1] || t('gitAfter')}</label><div ref={right} /></section></div>}
     {arrows.map(({ node, index }) => createPortal(<Button className="sc-wb-hunk-restore" title={restoreLabel} aria-label={`${restoreLabel} ${index + 1}`} disabled={restoring}
       onClick={() => deletesFile ? setDeletion({ blocks, version: review.version }) : restore?.(index)}><Icon name="arrowRight" /></Button>, node, index))}
     {restore && deletion?.blocks === blocks && deletesFile && !restoring && deletion.version === review.version &&

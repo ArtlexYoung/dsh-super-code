@@ -135,7 +135,7 @@ export async function apply(ctx: Context): Promise<void> {
     runtime.add(agent, creator ? runtime.profile(creator) : undefined)
   }
   ctx.systemPrompt.section({ name: 'super-code:tool-profile', order: 93, text: ({ agent }) => {
-    if (agent && reviews.isReviewer(agent)) return 'Review saved files using only the available native read and search tools.'
+    if (agent && reviews.isReviewer(agent)) return !reviews.allows(agent, 'read') ? 'Review the supplied staged snapshot only. No tools are available.' : 'Review saved files using only the available native read and search tools.'
     const profile = runtime.profile(agent)
     const execution = agent ? toolExecution(ctx, agent, profile.execution) : { execution: profile.execution }
     if (execution.reason === 'remote' || !profile.tools.some(name => name === 'bash' || name === 'pwsh'))

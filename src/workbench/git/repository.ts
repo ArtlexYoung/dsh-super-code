@@ -113,8 +113,8 @@ async function snapshot(options: Options, writable: boolean, signal: AbortSignal
   return state
 }
 
-const READ_ACTIONS = new Set(['status', 'stats', 'diff', 'conflict', 'commitFiles', 'historyDiff', 'lineHistory', 'lineHistoryDiff'])
-type MutationRequest = Exclude<GitRequest, { action: 'status' | 'stats' | 'diff' | 'conflict' | 'init' | 'commitFiles' | 'historyDiff' | 'lineHistory' | 'lineHistoryDiff' }>
+const READ_ACTIONS = new Set(['status', 'stats', 'diff', 'conflict', 'historyPage', 'branchDiff', 'commitFiles', 'historyDiff', 'lineHistory', 'lineHistoryDiff'])
+type MutationRequest = Exclude<GitRequest, { action: 'status' | 'stats' | 'diff' | 'conflict' | 'init' | 'historyPage' | 'branchDiff' | 'commitFiles' | 'historyDiff' | 'lineHistory' | 'lineHistoryDiff' }>
 
 function isMutation(request: GitRequest): request is MutationRequest {
   return request.action !== 'init' && !READ_ACTIONS.has(request.action)
@@ -232,8 +232,40 @@ export class GitRepository {
       if (!file) throw new Error('WORKBENCH_GIT_STALE')
       return { kind: 'diff', diff: engine ? await engine.diff(request.path, request.side, state) : await repositoryDiff({ ...options, head: state.head }, request.path, request.side, file.conflict) }
     }
+    const historyPage = async (offset: number) => {
+      if (!state.head) return []
+      if (!offset) return state.history
+      if (engine) return engine.historyPage(state.head, offset)
+      const rows = await library.git.log({ ...options, ref: state.head, depth: offset + 30 })
+      return rows.slice(offset).map(({ oid, commit }) => ({ oid, author: commit.author.name, message: commit.message, timestamp: commit.author.timestamp }))
+    }
+    if (request.action === 'historyPage') {
+      const query = request.filter.trim().toLowerCase()
+      const rows: GitState['history'] = [], page = await historyPage(request.offset)
+      for (const item of page) {
+        signal.throwIfAborted()
+        if (query && ![item.oid, item.message, item.author].some(value => value.toLowerCase().includes(query))) continue
+        if (request.file && !(engine ? await engine.commitFiles(item.oid) : await commitFiles(options, item.oid, request.file)).includes(request.file)) continue
+        rows.push(item)
+      }
+      return { kind: 'historyPage', rows, offset: request.offset, more: page.length === 30 }
+    }
+    if (request.action === 'branchDiff') {
+      const oid = state.head
+      if (!oid || !state.branches.includes(request.branch)) throw new Error('WORKBENCH_GIT_STALE')
+      const ref = 'refs/heads/' + request.branch
+      const bases = engine ? await engine.branchBases(ref, oid) : await library.git.findMergeBase({ ...options,
+        oids: [oid, await library.git.resolveRef({ ...options, ref })] })
+      const base = bases[0]
+      if (!base || bases.length !== 1) throw new Error('WORKBENCH_GIT_NO_BASE')
+      if (request.path && base !== request.base) throw new Error('WORKBENCH_GIT_STALE')
+      const files = engine ? await engine.commitFiles(oid, base) : await commitFiles(options, oid, request.path, base)
+      if (!request.path) return { kind: 'commitFiles', oid, files, base, branch: request.branch }
+      if (!files.includes(request.path)) throw new Error('WORKBENCH_GIT_PATH')
+      return { kind: 'diff', diff: engine ? await engine.commitDiff(oid, request.path, base) : await commitDiff(options, oid, request.path, base) }
+    }
     if (request.action === 'commitFiles' || request.action === 'historyDiff') {
-      if (!state.history.some(item => item.oid === request.oid)) throw new Error('WORKBENCH_GIT_STALE')
+      if (!(await historyPage(request.offset || 0)).some(item => item.oid === request.oid)) throw new Error('WORKBENCH_GIT_STALE')
       const files = engine ? await engine.commitFiles(request.oid) : await commitFiles(options, request.oid, request.action === 'historyDiff' ? request.path : undefined)
       if (request.action === 'commitFiles') return { kind: 'commitFiles', oid: request.oid, files }
       if (!files.includes(request.path)) throw new Error('WORKBENCH_GIT_PATH')

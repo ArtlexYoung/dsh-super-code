@@ -1,3 +1,4 @@
+import { Bookmarks } from './Bookmarks.jsx';
 import React, { useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { FileList } from '../git/FileList.jsx';
 import { navigationItems, navigationMode, symbolItems } from '../navigation.js';
@@ -130,6 +131,7 @@ export function Navigator({ panel, workbench, Button, t, toggleFocus }) {
       <Button key={key} aria-pressed={mode === key} onClick={() => change(prefix)}>{t(label)}</Button>)}</nav>
     <input ref={input} autoFocus role="combobox" aria-label={t('navigate')} placeholder={t('navigateHint')} value={text} autoComplete="off" spellCheck={false}
       aria-autocomplete="list" aria-expanded={true} aria-controls={id} aria-activedescendant={activeId} onChange={event => change(event.target.value)} onKeyDown={keydown} />
+    {mode === 'files' && workbench.bookmarkStore && <Bookmarks workbench={workbench} Button={Button} t={t} query={query} />}
     <NavigationStatus mode={mode} catalog={catalog} snapshot={snapshot} error={navigationError || (symbolError ? errorText(symbolError, t) : '')} opening={activeOpening?.target.file} retrySymbols={!navigationError && symbolError ? () => { project.retry(); input.current?.focus(); } : null} waiting={searching || waiting} count={rows.length} truncated={mode === 'projectSymbols' && project.truncated} workbench={workbench} Button={Button} t={t} />
     <NavigationResults id={id} rows={rows} index={index} active={active} mode={mode} busy={Boolean(activeOpening) || waiting || searching} showEmpty={showEmpty} openingKey={activeOpening?.key} setVisible={setVisible} open={open} query={query} Button={Button} t={t} />
     <footer>{t('locationKeys')} · {t('navigateClose')}</footer>

@@ -27,6 +27,7 @@ function applySidebar(ctx, t, state) {
   const tools = connectRemote(ctx, toolRemoteContribution)
   const treeActions = {
     treeStates,
+    readTurn: (request, signal) => ctx.remote.session.page(request, signal),
     review: async (sessionId, action, content = '') => {
       const result = await tools.review(sessionId, action, content)
       if (!result.ok) throw new Error('Review unavailable')

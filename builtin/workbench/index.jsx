@@ -4,7 +4,7 @@ export { descriptors } from './remote.js';
 import { featureView } from '../ui/boundary.js';
 import { conversationNavigation } from '../ui/navigation.js';
 import { NS, zh, en, errorText } from './locales.js';
-import { createChanges, reviewCandidates } from './git/changes.js';
+import { createChanges, reviewCandidates, stagedSnapshot } from './git/changes.js';
 import stylesheet from './style.css';
 import fontStyles from './fonts/style.js';
 import { createWorkbenchPreference, createEditorPreference } from './preference.js';
@@ -143,10 +143,27 @@ export function apply(ctx, { Button, Select, MarkdownText, Conversation, prefere
     window.addEventListener('storage', editorPreference.refresh);
     return () => { window.removeEventListener('storage', refreshEnvironment); window.removeEventListener('storage', preference.refresh); window.removeEventListener('storage', editorPreference.refresh); };
   });
-  async function reviewFiles(remote, sessionId, signal) {
+  async function reviewFiles(remote, sessionId, signal, staged = false) {
+    if (staged) return stagedSnapshot(workspaceApi(remote, sessionId).git, signal);
     const { state } = await workspaceApi(remote, sessionId).git({ action: 'status' }, signal);
     return reviewCandidates(state, workspaces.get(sessionId)?.snapshot().panel);
   }
-  return { Changes, Settings: GlobalSettings, reviewFiles, openSource: (sessionId, target) =>
+  function reviewBuffers(cwd, notify) {
+    const read = () => {
+      const project = projects.get(cwd);
+      return project && [...project.documents.values()].filter(doc => doc.dirty).map(doc => doc.path);
+    };
+    if (!notify) return read();
+    let stop;
+    const bind = () => {
+      stop?.();
+      stop = projects.get(cwd)?.subscribe(() => notify(read()));
+      notify(read());
+    };
+    bind();
+    const unsubscribe = subscribeWorkspaces(bind);
+    return () => { stop?.(); unsubscribe(); };
+  }
+  return { Changes, Settings: GlobalSettings, reviewBuffers, reviewFiles, openSource: (sessionId, target) =>
     preference.snapshot().enabled && navigation.open(sessionId, target) };
 }

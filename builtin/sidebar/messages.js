@@ -148,14 +148,57 @@ function failureLocation(value, cwd) {
   return result
 }
 
+// Return argv only. Never pass text from a log to a shell.
+export function retryArguments(excerpt) {
+  const relative = file => file && !/^[-/]/.test(file) && !file.split('/').some(part => !part || part === '..' || part === '.') && /^[\p{L}\p{N}_./ -]+$/u.test(file)
+  const pytest = /^FAILED\s+(.+?\.py)((?:::[\p{L}\p{N}_]+)+(?:\[[^\r\n\x00-\x1f\]]+\])?)(?: - |$)/u.exec(excerpt.split('\n')[0].trim())
+  if (pytest && relative(pytest[1])) return ['pytest', pytest[1] + pytest[2]]
+  const jest = /^FAIL\s+([^\n]+?\.[cm]?[jt]sx?)[ \t]*$/m.exec(excerpt)
+  const names = [...excerpt.matchAll(/^[ \t]*●[ \t]+(.+)$/gm)]
+  if (!relative(jest?.[1]) || names.length !== 1 || /[\x00-\x1f]/.test(names[0][1])) return
+  const name = names[0][1].trim().split(' › ').join(' ')
+  if (name && name !== 'Test suite failed to run') return ['jest', '--runTestsByPath', jest[1], '--testNamePattern', '^' + name.replace(/[.*+?^{}$()|[\]\\]/g, '\\$&') + '$']
+}
+
+function failureGroups(value, cwd) {
+  const log = value.slice(-64000).replace(/\x1b\[[0-9;]*m/g, '')
+  const starts = /^(?:[ \t]*(?:FAIL(?:ED)?\b|ERROR\b|AssertionError\b|Traceback \(|[✖×❌])|[^\n]*?(?::\d+:\d+|\(\d+,\d+\))[ \t:]+error\b)/gim
+  const seen = new Set(), rows = []
+  let from, partial = value.length > 64000
+  function append(to) {
+    if (from === undefined) return
+    const where = failureLocation(log.slice(from, to), cwd)
+    if (!where) return
+    where.retry = retryArguments(log.slice(from, to))
+    const key = JSON.stringify([where.message, where.file, where.line])
+    if (!seen.has(key)) { seen.add(key); rows.push({ ...where, key }) }
+  }
+  for (const match of log.matchAll(starts)) {
+    append(match.index)
+    if (rows.length >= 30) return { rows, partial: true }
+    from = match.index
+  }
+  append(log.length)
+  return { rows, partial }
+}
+
 function FailureLocation({ value, source, t }) {
-  const where = useMemo(() => failureLocation(value, source?.cwd), [value, source?.cwd])
+  const { rows, partial } = useMemo(() => failureGroups(value, source?.cwd), [value, source?.cwd])
+  if (!rows.length) return null
+  return React.createElement(React.Fragment, null,
+    rows.map(where => React.createElement(FailureRow, { key: where.key, where, source, t, show: rows.length > 1 || value.length > 12000 })),
+    partial && React.createElement('small', null, text(t, 'failure.partial')))
+}
+
+function FailureRow({ where, source, t, show }) {
   const [error, setError] = useState(false)
-  if (!where || !where.file && value.length <= 12000) return null
+  if (!where.file && !show && !where.retry) return null
   return React.createElement('div', { className: 'sc-failure-location' },
-    value.length > 12000 && (where.message === where.excerpt ? React.createElement('span', null, where.message)
+    show && (where.message === where.excerpt ? React.createElement('span', null, where.message)
       : React.createElement('details', null, React.createElement('summary', null, where.message),
         React.createElement('pre', { className: 'dsh-super-code-detail-plain' }, where.excerpt))),
+    where.retry && React.createElement('details', null, React.createElement('summary', null, text(t, 'failure.rerun')),
+      React.createElement('pre', null, JSON.stringify(where.retry, null, 2))),
     where.file && React.createElement(ActionButton, { type: 'button', className: 'dsh-super-code-view-button', onClick: () => {
       try { setError(!source.open({ file: where.file, line: where.line - 1 })) }
       catch { setError(true) }

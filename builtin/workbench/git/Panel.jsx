@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { HistoryPages } from './HistoryPages.jsx';
 import { GitDiff } from './Diff.jsx';
 import { GitBranches, GitRemotes, GitConfirmation } from './Controls.jsx';
 import { errorText, message } from '../locales.js';
@@ -37,8 +38,8 @@ export function GitPanel({ workbench, Button, Select, palette, t }) {
   const active = useRef(null), mounted = useRef(false);
 
   async function run(input, target) {
-    const reading = ['diff', 'commitFiles', 'historyDiff'].includes(input.action);
-    const selection = input.action === 'commitFiles' ? `commit:${input.oid}` : `${input.side || input.oid}:${input.path}`;
+    const reading = ['diff', 'commitFiles', 'branchDiff', 'historyDiff'].includes(input.action);
+    const selection = input.action === 'commitFiles' ? `commit:${input.oid}` : `${input.side || input.oid || state?.head}:${input.path}`;
     const id = uniqueId();
     const currentRead = () => { const state = workbench.snapshot().panel?.state; return state?.gitRead === id && (!reading || state.gitSelected === selection); };
     if (active.current) { if (!reading || !active.current.reading) return; active.current.abort.abort(); }
@@ -55,7 +56,7 @@ export function GitPanel({ workbench, Button, Select, palette, t }) {
       if (DISK_ACTIONS.includes(input.action)) await workbench.refresh();
       if (abort.signal.aborted || !currentRead()) return;
       if (result.kind === 'diff') { setDiff({ ...result.diff, version, side: input.side, target }); setConflict(''); }
-      else if (result.kind === 'commitFiles') { setCommit(result); setDiff(null); setSelected(''); }
+      else if (result.kind === 'commitFiles') { setCommit({ ...result, version, offset: input.offset }); if (result.base) setTab('history'); setDiff(null); setSelected(''); }
       else if (['restoreHunk', 'stageHunk'].includes(input.action)) {
         const side = input.side || 'worktree', file = result.state.changes.find(file => file.path === input.path);
         if (file && (input.action !== 'stageHunk' || file.worktree !== file.stage)) {
@@ -155,6 +156,16 @@ export function GitPanel({ workbench, Button, Select, palette, t }) {
     }).catch(() => { /* Without a digest the marker only applies to this version. */ });
   };
   const commitFiles = useMemo(() => commit?.files.map(path => ({ key: path, path })) || [], [commit]);
+  const branchReview = commit?.base && {
+    workbench, side: 'total', branch: commit,
+    version: 'branch:' + commit.base + ':' + commit.oid,
+    current: state?.head === commit.oid ? 'branch:' + commit.base + ':' + commit.oid : null,
+    jump: target => {
+      if (!commit.files.includes(target.path)) return false;
+      void run({ action: 'branchDiff', branch: commit.branch, base: commit.base, path: target.path, version: commit.version }, target);
+      return true;
+    },
+  };
   const comparison = (history = false) => <GitDiff diff={history || change ? diff : null} loading={busy && !!selected} palette={palette} t={t} Button={Button}
     review={!history ? { workbench, side: diff?.side, version: diff?.version, current: state?.version,
       missingBase: change?.stage === 0,
@@ -162,8 +173,8 @@ export function GitPanel({ workbench, Button, Select, palette, t }) {
         if (!reviewRows.some(row => row.key === target.side + ':' + target.path && !row.file.conflict)) return false;
         void run({ action: 'diff', path: target.path, side: target.side }, target);
         return true;
-      } } : undefined}
-    labels={history ? undefined : selected.startsWith('staged:') ? [t('gitHead'), t('gitIndex')] : [t(change?.conflict ? 'gitHead' : 'gitIndex'), t('gitDisk')]}
+      } } : branchReview || undefined}
+    labels={history ? commit?.base && [commit.base.slice(0, 8), commit.oid.slice(0, 8)] : selected.startsWith('staged:') ? [t('gitHead'), t('gitIndex')] : [t(change?.conflict ? 'gitHead' : 'gitIndex'), t('gitDisk')]}
     restore={!history && diff?.side && change && !change.conflict ? hunk => { void run({ action: 'restoreHunk', path: diff.path, side: diff.side, hunk, version: diff.version }); } : undefined}
     stage={!history && diff?.side === 'worktree' && state?.writable ? hunk => { void run({ action: 'stageHunk', path: diff.path, hunk, version: diff.version }); } : undefined}
     restoring={!canWrite || diff?.version !== state?.version}
@@ -230,9 +241,9 @@ export function GitPanel({ workbench, Button, Select, palette, t }) {
         <Button title={t(state.merging ? 'gitContinueMerge' : 'gitCommit')} type="submit" className="sc-wb-primary" disabled={!canWrite || !summary.trim() || !authorValid || state.changes.some(file => file.conflict) || !state.merging && !staged.length}>{t(state.merging ? 'gitContinueMerge' : 'gitCommit')} <small>{staged.length}</small></Button>
       </form>
     </aside>{conflict ? <Conflict workbench={workbench} path={conflict} Button={Button} t={t} palette={palette} close={() => setConflict('')} /> : comparison()}</div>}
-    {state?.exists && tab === 'history' && <div className="sc-wb-git-history-body"><div className="sc-wb-git-history">{state.history.map(item => <Button key={item.oid} title={item.message} aria-pressed={commit?.oid === item.oid} disabled={busy && !active.current?.reading} onClick={command({ action: 'commitFiles', oid: item.oid })}>
-      <code>{item.oid.slice(0, 8)}</code><span><strong>{item.message.split('\n')[0]}</strong><small>{item.author} · {new Date(item.timestamp * 1000).toLocaleString()}</small></span></Button>)}{!state.history.length && <p>{t('gitNoHistory')}</p>}</div>
-      {commit && <div className="sc-wb-git-split sc-wb-git-history-diff"><aside className="sc-wb-git-files"><FileList items={commitFiles} rowHeight={30}>{({ path }) => <Button className="sc-wb-git-history-file" title={path} disabled={busy && !active.current?.reading} aria-pressed={selected === `${commit.oid}:${path}`} onClick={command({ action: 'historyDiff', oid: commit.oid, path })}>{path}</Button>}</FileList></aside>{comparison(true)}</div>}</div>}
+    {state?.exists && tab === 'history' && <div className="sc-wb-git-history-body"><HistoryPages key={state.head} {...{ state, workbench, Button, t, commit, command }} busy={busy && !active.current?.reading} />
+      {commit?.base && <p className="sc-wb-git-notice">{commit.branch} · {commit.base.slice(0, 8)} → {commit.oid.slice(0, 8)} · {commit.files.length}</p>}
+      {commit && <div className="sc-wb-git-split sc-wb-git-history-diff"><aside className="sc-wb-git-files"><FileList items={commitFiles} rowHeight={30}>{({ path }) => <Button className="sc-wb-git-history-file" title={path} disabled={busy && !active.current?.reading} aria-pressed={selected === `${commit.oid}:${path}`} onClick={command(commit.base ? { action: 'branchDiff', branch: commit.branch, path, base: commit.base, version: commit.version } : { action: 'historyDiff', oid: commit.oid, path, ...(commit.offset ? { offset: commit.offset } : {}) })}>{path}</Button>}</FileList></aside>{comparison(true)}</div>}</div>}
     {state?.exists && tab === 'branches' && <GitBranches workbench={workbench} state={state} canWrite={canWrite} author={author} authorValid={authorValid} setName={setName} setEmail={setEmail} run={run} confirm={confirm} t={t} Button={Button} />}
     {state?.exists && tab === 'remotes' && <GitRemotes workbench={workbench} state={state} canWrite={canWrite} run={run} confirm={confirm} t={t} Button={Button} Select={Select} />}
     {confirmation && <GitConfirmation input={confirmation} state={state} staged={staged} cancel={() => setConfirmation(null)} accept={() => { const input = confirmation; setConfirmation(null); void run(input); }} t={t} Button={Button} />}

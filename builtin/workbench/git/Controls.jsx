@@ -13,6 +13,7 @@ export function GitBranches({ workbench, state, canWrite, author, authorValid, s
     <Button type="submit" title={t('gitCreateBranch')} disabled={!canWrite || !branch.trim() || !state.head}>{t('gitCreateBranch')}</Button></form>
     {[['local', state.branches], ['remote', state.remoteBranches]].map(([kind, branches]) => <section key={kind}>{kind === 'remote' && !!branches.length && <h3>{t('gitRemoteBranches')}</h3>}{branches.map(value => <div className="sc-wb-git-branch" key={value}>
       <span><Icon name="git" />{value}{value === state.branch && <small>{t('gitCurrent')}</small>}</span><div>
+        {kind === 'local' && state.head && value !== state.branch && <Button title={t('branchDiff')} onClick={() => run({ action: 'branchDiff', branch: value })}>{t('branchDiff')}</Button>}
         {kind === 'local' && <Button title={t('gitCheckout')} disabled={!canWrite || state.merging || value === state.branch} onClick={() => confirm({ action: 'checkout', branch: value })}>{t('gitCheckout')}</Button>}
         <Button title={t('gitMerge')} disabled={!canWrite || !state.branch || state.merging || !authorValid || value === state.branch} onClick={() => confirm({ action: 'merge', branch: value, author })}>{t('gitMerge')}</Button>
         {kind === 'local' && <Button title={t('gitDeleteBranch')} disabled={!canWrite || state.merging || value === state.branch} onClick={() => confirm({ action: 'deleteBranch', branch: value })}>{t('remove')}</Button>}

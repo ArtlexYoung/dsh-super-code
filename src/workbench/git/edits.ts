@@ -48,7 +48,9 @@ export async function builtinConflict(options: Options, state: GitState, path: s
     return entry ? fileText(await entry.content(), entry.mode) : null
   }
   const [ours, incoming, result] = await Promise.all([read(state.head), read(theirs), workingText(options, path)])
-  return { path, ours, theirs: incoming, result: result.text, version: state.version }
+  const base = await library.git.findMergeBase({ ...options, oids: [state.head, theirs] })
+    .then(bases => bases.length === 1 ? read(bases[0]!) : null).catch(() => null)
+  return { path, ours, base, theirs: incoming, result: result.text, version: state.version }
 }
 
 export async function writeWorkingText(options: Options, path: string, text: string | null, mode: number): Promise<void> {

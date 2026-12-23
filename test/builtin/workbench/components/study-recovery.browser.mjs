@@ -66,6 +66,49 @@ async function saved(page, kind, revision = 1) {
 }
 
 try {
+  await test('工作台保存前版本和当前行书签可重开，恢复只改编辑器，重复行不跳转', async () => {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(5000);
+    try {
+      await ready(page, origin + '/?study=versions');
+      await page.evaluate(async () => {
+        const work = window.test.controller;
+        await work.savedVersions().configure(true);
+        const write = async insert => {
+          const view = work.view();
+          view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert } });
+          await work.save('b.ts');
+        };
+        await write('B\nnext'); await write('C\nnext');
+        await work.savedVersions().list();
+      });
+      await ready(page, origin + '/?study=versions');
+      const result = await page.evaluate(async () => {
+        const work = window.test.controller, history = await work.savedVersions().list();
+        const old = history.rows[0], disk = window.test.texts['b.ts'];
+        const prior = await work.versionPreview('b.ts', old.text);
+        await work.restoreVersion('b.ts', prior, 'B\nretained');
+        const actual = work.view().state.doc.toString();
+        work.view().dispatch({ selection: { anchor: 0 } });
+        work.panel({ kind: 'navigate' });
+        return [old.text, actual, disk === window.test.texts['b.ts']];
+      });
+      assert.deepEqual(result, ['B\nnext', 'B\nretained', true]);
+      await page.locator('.sc-bookmarks summary').click();
+      await page.getByRole('button', { name: '标记当前行' }).click();
+      await page.locator('.sc-bookmarks').getByText(/b\.ts:1/).waitFor();
+      await ready(page, origin + '/?study=versions');
+      const moved = await page.evaluate(async () => {
+        const work = window.test.controller, view = work.view();
+        const [mark] = (await work.bookmarkStore().read()).data;
+        view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: 'added\nB\nretained' } });
+        const first = await work.resolveBookmark(mark);
+        view.dispatch({ changes: { from: 0, insert: 'B\n' } });
+        return [first.line, await work.resolveBookmark(mark).then(() => 'wrong', error => error.message)];
+      });
+      assert.deepEqual(moved, [1, 'bookmarkMoved']);
+    } finally { await page.close(); }
+  });
   await test('快速对话按需查找未渲染的记录，退出恢复列表位置，编辑器仍查找文件正文', async () => {
     const page = await browser.newPage({viewport:{width:1180,height:770}});
     page.setDefaultTimeout(5000);

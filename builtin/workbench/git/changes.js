@@ -15,7 +15,7 @@ export function reviewCandidates(state, panel) {
 }
 
 export function isGitRead(action) {
-  return ['status', 'diff', 'conflict', 'stats', 'commitFiles', 'historyDiff', 'lineHistory', 'lineHistoryDiff'].includes(action);
+  return ['status', 'diff', 'conflict', 'stats', 'commitFiles', 'historyPage', 'branchDiff', 'historyDiff', 'lineHistory', 'lineHistoryDiff'].includes(action);
 }
 
 /** 两个侧栏共享仓库快照；只为可见行计算增删数量。 */
@@ -133,4 +133,26 @@ export function createChanges(git, describe) {
     },
     dispose() { disposed = true; loading?.abort.abort(); statistics?.abort(); clearTimeout(timer); subscribers.clear(); },
   };
+}
+
+// Only changed lines and their immediate context leave this read-only preview.
+export async function stagedSnapshot(git, signal) {
+  const { state } = await git({ action: 'status' }, signal);
+  const parts = [], omitted = [];
+  let length = 0;
+  for (const file of state.changes) {
+    if (file.head === file.stage && !file.conflict) continue;
+    if (file.conflict || parts.length >= 30 || length >= 40000) { omitted.push(file.path); continue; }
+    const { diff } = await git({ action: 'diff', path: file.path, version: state.version, side: 'staged' }, signal);
+    if (diff.binary) { omitted.push(file.path); continue; }
+    const lines = diff.lines.flatMap((line, index, all) => {
+      if (line.kind === 'context' && all[index - 1]?.kind !== 'removed' && all[index - 1]?.kind !== 'added'
+        && all[index + 1]?.kind !== 'removed' && all[index + 1]?.kind !== 'added') return [];
+      return [(line.before ?? '-') + '/' + (line.after ?? '-') + ' ' + (line.kind === 'added' ? '+' : line.kind === 'removed' ? '-' : ' ') + line.text];
+    });
+    const part = JSON.stringify(file.path) + (file.stage === 0 ? ' (deleted)' : '') + '\n' + lines.join('\n');
+    if (!lines.length || length + part.length > 40000) { omitted.push(file.path); continue; }
+    parts.push(part); length += part.length;
+  }
+  return { version: state.version, content: parts.join('\n\n'), omitted };
 }

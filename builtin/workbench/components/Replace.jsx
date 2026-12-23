@@ -17,13 +17,13 @@ function ReplaceFiles({ review, workbench, palette, Button, t }) {
           <span>{row.path}<small>{row.count}</small></span><code>{row.sample}</code></Button>
       </div>}</FileList>
     </div>
-    <ReplacementPreview preview={preview} workbench={workbench} palette={palette} Button={Button} t={t} />
+    <ReplacementPreview review={review} preview={preview} workbench={workbench} palette={palette} Button={Button} t={t} />
   </section>;
 }
 
 export function Replace({ workbench, Button, t, palette }) {
   const review = useReplacement(workbench, t), { query, preview, phase, busy, status, applied, change, scan, apply, stop } = review;
-  const count = preview?.selected.length || 0;
+  const count = preview?.rows.filter(row => preview.selected.includes(row.path) && row.count !== row.skippedMatches?.length).length || 0;
   return <div className="sc-wb-replace">
     <form onSubmit={event => { event.preventDefault(); void scan(); }}>
       <label className="sc-wb-search-row"><span>{t('replaceSearch')}</span><input autoFocus required aria-label={t('replaceSearch')} value={query.search} disabled={busy} onChange={event => change({ search: event.target.value })} /></label>

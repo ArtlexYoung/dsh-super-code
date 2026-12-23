@@ -2,15 +2,17 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Icon } from '../components/Icon.jsx';
 import { errorText, message } from '../locales.js';
 import { BrowserNote } from './Notes.jsx';
+import { AreaCapture } from './AreaCapture.jsx';
 import { BrowserScreen } from './Screen.jsx';
 
 export function BrowserPanel({ api, Button, t, revealConversation = () => {}, active = true, resizing = true }) {
   const [availability, setAvailability] = useState(null), [enabled, setEnabled] = useState(() => api.enabled), [phase, setPhase] = useState('off');
   const [error, setError] = useState(''), [frame, setFrame] = useState(null), [address, setAddress] = useState('');
+  const [capture, setCapture] = useState(null);
   const [picking, setPicking] = useState(false), [selection, setSelection] = useState(null);
   const [availabilityError, setAvailabilityError] = useState(''), [availabilityAttempt, retryAvailability] = useState(0);
   const selectionVersion = useRef(0);
-  function clearSelection() { selectionVersion.current++; setSelection(null); setPicking(false); }
+  function clearSelection() { setCapture(null); selectionVersion.current++; setSelection(null); setPicking(false); }
   const [visible, setVisible] = useState(!document.hidden), [notes, setNotes] = useState(0);
   const [connectionError, setConnectionError] = useState(''), [connectionAttempt, retryConnection] = useState(0);
   function changeEnabled(value) { api.enabled = value; setEnabled(value); setConnectionError(''); setError(''); }
@@ -101,7 +103,8 @@ export function BrowserPanel({ api, Button, t, revealConversation = () => {}, ac
   const navigating = live && navigation !== null && navigation === lifetime.current;
   return <section ref={host} className="sc-wb-browser" aria-label={t('browserTitle')}>
     <BrowserHeading phase={phase} navigating={navigating} enabled={enabled} paused={!visible || !active} availability={availability} change={changeEnabled} t={t} />
-    <BrowserNavigation address={address} change={setAddress} live={live} navigating={navigating} frame={frame} picking={picking} pick={togglePicking} command={navigate} Button={Button} t={t} />
+    {capture && live && active && capture.url === frame?.url && <AreaCapture frame={capture} close={() => setCapture(null)} Button={Button} t={t} />}
+    <BrowserNavigation capture={() => { clearSelection(); setCapture(frame); }} address={address} change={setAddress} live={live} navigating={navigating} frame={frame} picking={picking} pick={togglePicking} command={navigate} Button={Button} t={t} />
     {connectionError && <div className="sc-browser-error"><span role="alert">{connectionError}</span>{' '}
       <Button onClick={() => retryConnection(value => value + 1)}>{t('browserReconnect')}</Button></div>}
     {error && <p className="sc-browser-error" role="alert">{error}</p>}
@@ -132,13 +135,14 @@ function BrowserAvailability({ availability, enabled, enable, Button, t }) {
     <Button onClick={enable}>{t('browserEnable')}</Button></div>;
 }
 
-function BrowserNavigation({ address, change, live, navigating, frame, picking, pick, command, Button, t }) {
+function BrowserNavigation({ capture, address, change, live, navigating, frame, picking, pick, command, Button, t }) {
   return <form className="sc-browser-navigation" aria-busy={navigating} onSubmit={event => { event.preventDefault(); const value = address.trim(); if (value) void command({ action: 'navigate', url: /^https?:\/\//i.test(value) ? value : `https://${value}` }); }}>
       <Button type="button" aria-label={t('back')} title={t('back')} disabled={!live || navigating} onClick={() => void command({ action: 'back' })}><Icon name="back" /></Button>
       <Button type="button" aria-label={t('forward')} title={t('forward')} disabled={!live || navigating} onClick={() => void command({ action: 'forward' })}><Icon name="forward" /></Button>
       <Button type="button" aria-label={t('browserReload')} title={t('browserReload')} disabled={!live || navigating} onClick={() => void command({ action: 'reload' })}><Icon name="refresh" /></Button>
       <input type="text" aria-label={t('browserAddress')} placeholder={t('browserAddressPlaceholder')} value={address} disabled={!live} onChange={event => change(event.target.value)} />
       <Button type="submit" disabled={!live || navigating || !address.trim()}>{t('browserGo')}</Button>
+      <Button type="button" disabled={!live || !frame || navigating} aria-label={t('captureArea')} title={t('captureArea')} onClick={capture}><Icon name="capture" /></Button>
       <Button type="button" aria-pressed={picking} disabled={!live || !frame} onClick={pick}><Icon name="definition" />{t('browserPick')}</Button>
     </form>;
 }

@@ -2,9 +2,10 @@ import { ChangeSet } from '@codemirror/state';
 import { searchMatches, replacementText, searchPathFilter } from '../../../src/workbench/search-query.ts';
 import { asText } from './history.js';
 
-export function replacementChange(text, query) {
+export function replacementChange(text, query, skipped = []) {
   const source = text.toString();
-  return ChangeSet.of([...searchMatches(source, query)].map(match => ({ from: match.index, to: match.index + match[0].length,
+  const excluded = new Set(skipped);
+  return ChangeSet.of([...searchMatches(source, query)].filter((_, index) => !excluded.has(index)).map(match => ({ from: match.index, to: match.index + match[0].length,
     insert: query.regexp ? replacementText(source, match, query.replace) : query.replace })), text.length);
 }
 
@@ -14,7 +15,7 @@ export async function readReplacement(api, project, match, query, signal) {
   const loaded = await api.read(match.path, signal);
   signal.throwIfAborted();
   if (loaded.version !== match.version || project.documents.get(match.path)?.dirty) throw new Error('WORKBENCH_CONFLICT');
-  const before = asText(loaded.text), changes = replacementChange(before, query);
+  const before = asText(loaded.text), changes = replacementChange(before, query, match.skippedMatches);
   return { loaded, before, changes, after: changes.apply(before) };
 }
 

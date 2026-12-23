@@ -1,12 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, rm } from 'node:fs/promises'
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { SessionStore, SessionId } from '@deepseek-ai/dsh-session'
 import type { KvTable } from '@deepseek-ai/dsh-storage-domain'
-import { LongMemoryStore, memoryWorkspace, memoryGlobalNamespace } from '../../src/long-memory.js'
+import { projectMemoryContext, LongMemoryStore, memoryWorkspace, memoryGlobalNamespace } from '../../src/long-memory.js'
 import type { LongMemoryTopic } from '../../src/long-memory.js'
 import { MemoryLibraryReader } from '../../src/dsh/memory-library.js'
 
@@ -153,4 +153,35 @@ test('deleting the last entry releases topic capacity without resetting revision
   assert.equal(restored.value.revision, 3, 'retiring a topic must not reset its revision')
   await assert.rejects(store.remember(workspace, 'topic-0', 1, [entry]), /Stale topic/)
   assert.equal((await api.list(session.id, 'project')).items.length, 200)
+})
+
+test('暂停的约定不占名额，切换分支和分离 HEAD 重新核对范围', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'branch-rule-'))
+  const ctx = new Context(); new SessionStore(ctx)
+  t.after(async () => { await ctx.fiber.dispose(); await rm(root, { recursive: true, force: true }) })
+  await mkdir(join(root, '.git'))
+  const head = join(root, '.git', 'HEAD')
+  await writeFile(head, 'ref: refs/heads/release\n')
+  const session = ctx.sessions.create(SessionId('scope-test'), { meta: { cwd: root } })
+  const data = new Map<string, LongMemoryTopic>()
+  const store = new LongMemoryStore({ get: (key: string) => data.get(key), entries: () => data.entries(),
+    put: async (key: string, value: LongMemoryTopic) => { data.set(key, value) } } as unknown as KvTable<string, LongMemoryTopic>)
+  const reader = new MemoryLibraryReader(ctx, store)
+  const id = 'manual-rule-12345678-0000-4000-8000-000000000000'
+  const save = (expected: string, paused: boolean) => reader.save(session.id, 'project', 'project-rules', id,
+    JSON.stringify({ expected, kind: 'constraint', branch: 'release', paused, summary: 'Freeze dependencies', detail: 'Keep the lock file' }))
+  const context = () => projectMemoryContext(store, memoryWorkspace(session), undefined, root)
+  assert.equal((await save('', false)).kind, 'saved')
+  assert.match(context(), /Freeze dependencies/)
+  await writeFile(head, 'ref: refs/heads/main\n')
+  assert.equal(context(), '')
+  await writeFile(head, 'a'.repeat(40))
+  assert.equal(context(), '')
+  await writeFile(head, 'ref: refs/heads/release\n')
+  for (const paused of [true, false]) {
+    const detail = await reader.read(session.id, 'project', 'project-rules', id)
+    if (detail.kind !== 'found') throw new Error('Missing rule')
+    assert.equal((await save(detail.entry.token, paused)).kind, 'saved')
+    assert.equal(context().includes('Freeze dependencies'), !paused)
+  }
 })

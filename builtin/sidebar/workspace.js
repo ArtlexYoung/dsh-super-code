@@ -94,7 +94,7 @@ function SuperCodeWorkspace(props) {
           }, memoryCount)))),
       React.createElement('div', { className: 'dsh-super-code-workspace-content' }, featureView(active === 'tasks' ? TaskFeedback : active === 'tree' ? AgentTree : MemoryLibrary, {
         ...props, key: active, openComparison: canCompare ? openComparison : undefined,
-        openSource: preference?.enabled === false ? undefined : workbench?.ui?.openSource, reviewFiles: workbench?.ui?.reviewFiles,
+        openSource: preference?.enabled === false ? undefined : workbench?.ui?.openSource, reviewFiles: workbench?.ui?.reviewFiles, reviewBuffers: workbench?.ui?.reviewBuffers,
       })),
       expanded && React.createElement('div', { className: 'dsh-super-code-feedback-divider', role: 'separator', tabIndex: 0, 'aria-orientation': 'horizontal',
         'aria-label': text(props.t, 'feedback.resize'), 'aria-valuemin': 20, 'aria-valuemax': 80, 'aria-valuenow': Math.round(taskShare * 100),

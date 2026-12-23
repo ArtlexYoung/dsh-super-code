@@ -5,9 +5,14 @@ import { DRAFT_APPEND_LIMIT } from '../windows/browser.js';
 import { createReviewStore } from './review-store.js';
 
 // Keep in-progress comments while the diff is unmounted between file selections.
-const reviews = new WeakMap();
-function reviewFor(workbench) {
-  const changes = workbench.changes, key = workbench.reviewKey?.();
+const workingReviews = new WeakMap(), branchReviews = new WeakMap();
+function reviewKey(workbench, branch) {
+  const key = workbench.reviewKey?.();
+  return key && branch ? key + ':branches' : key;
+}
+function reviewFor(workbench, branch) {
+  const reviews = branch ? branchReviews : workingReviews;
+  const changes = workbench.changes, key = reviewKey(workbench, branch);
   if (reviews.has(changes) && reviews.get(changes).key === key) return reviews.get(changes);
   let storage;
   try { storage = window.localStorage; } catch { /* Browser storage may be disabled. */ }
@@ -27,8 +32,8 @@ function commentBatch(notes, intro) {
   return { content, count };
 }
 
-export function PendingReviewNotes({ workbench, Button, t }) {
-  const store = reviewFor(workbench);
+export function PendingReviewNotes({ workbench, branch, Button, t }) {
+  const store = reviewFor(workbench, branch);
   const notes = useSyncExternalStore(store.subscribe, store.snapshot);
   const [expanded, setExpanded] = useState(false);
   if (!notes.length) return null;
@@ -47,8 +52,8 @@ export function PendingReviewNotes({ workbench, Button, t }) {
 
 export function ReviewNotes({ review, diff, block, Button, t, jump, focused }) {
   const path = diff.path;
-  const { workbench, version, side } = review;
-  const store = reviewFor(workbench);
+  const { workbench, version, side, branch } = review;
+  const store = reviewFor(workbench, branch);
   const notes = useSyncExternalStore(store.subscribe, store.snapshot);
   const [expanded, setExpanded] = useState(focused), [error, setError] = useState('');
   const [verified, setVerified] = useState(null);
@@ -60,17 +65,17 @@ export function ReviewNotes({ review, diff, block, Button, t, jump, focused }) {
     const controller = new AbortController();
     const state = workbench.changes.snapshot().state;
     const verify = async () => {
-      const digest = await comparisonDigest(diff, side).catch(() => undefined);
-      if (state?.version === version && store.snapshot().some(item => item.version !== version && item.digest)) {
+      const digest = branch ? undefined : await comparisonDigest(diff, side).catch(() => undefined);
+      if (!branch && state?.version === version && store.snapshot().some(item => item.version !== version && item.digest)) {
         await checkReviewFiles(store, workbench, state, controller.signal);
       }
       if (!controller.signal.aborted) setVerified({ diff, side, version, digest });
     };
     void verify();
     return () => controller.abort();
-  }, [expanded, version, review.current, store, workbench, diff, side]);
+  }, [expanded, version, review.current, store, workbench, diff, side, branch]);
   const location = block && path + ':' + (block.added ? block.after : block.before)
-    + ' · ' + t(side === 'staged' ? 'gitIndex' : side === 'total' ? 'gitReviewTotal' : 'gitDisk')
+    + ' · ' + (branch ? branch.base.slice(0, 8) + ' → ' + branch.oid.slice(0, 8) : t(side === 'staged' ? 'gitIndex' : side === 'total' ? 'gitReviewTotal' : 'gitDisk'))
     + (block.added ? '' : ' · ' + t('gitBefore'));
   const id = block && JSON.stringify([version, path, side, block.before, block.after]);
   const note = notes.find(item => item.id === id);
@@ -95,8 +100,14 @@ export function ReviewNotes({ review, diff, block, Button, t, jump, focused }) {
     try {
       const result = await workbench.git({ action: 'status' }, controller.signal);
       if (controller.signal.aborted) return;
-      if (result.kind !== 'state' || batch.some(item => item.version !== result.state.version)
-        || store.key !== workbench.reviewKey?.() || batch.some(item => !store.snapshot().includes(item))) {
+      let verifiedVersion = result.state?.version;
+      if (branch && verifiedVersion) {
+        const latest = await workbench.git({ action: 'branchDiff', branch: branch.branch, version: verifiedVersion }, controller.signal);
+        if (controller.signal.aborted) return;
+        verifiedVersion = 'branch:' + latest.base + ':' + latest.oid;
+      }
+      if (result.kind !== 'state' || batch.some(item => item.version !== verifiedVersion)
+        || store.key !== reviewKey(workbench, branch) || batch.some(item => !store.snapshot().includes(item))) {
         setError(t('gitNotesStale')); return;
       }
       await workbench.browser.appendDraft(content);

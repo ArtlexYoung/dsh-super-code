@@ -3,8 +3,10 @@ import { agentSessionState, buildAgentView, visibleAgentRows } from './agents.js
 import React, { useRef, useState, useMemo, useLayoutEffect, useSyncExternalStore } from '../ui/react.js'
 import { replyPreview, sessionProgress } from '../ui/session-progress.js'
 import { activeTimeline } from './timeline.js'
-import { sharedTasks } from './team.js'
+import { sharedTasks, recordAssignments } from './team.js'
 import { RequirementChecks, orderedChecks, checkTitle, hasDiagnostic, activityOutcome } from './requirement-checks.js'
+import { FileEvidence } from './file-evidence.js'
+import { Handoff, handoffText } from './handoff.js'
 import { FailureDetails } from './failure-details.js'
 import { actionLabel, localeCode, text } from '../ui/locale.js'
 import { ActionButton, Glyph, IconRefreshOutline16 } from '../ui/controls.js'
@@ -329,6 +331,23 @@ function FeedbackDisclosure({ item, toggle, t }) {
     React.createElement('h4', { className: 'dsh-super-code-feedback-activity-heading' }, text(t, item.heading)), button)
 }
 
+function AssignmentHistory({ task, actions, openDetail, t }) {
+  const [open, setOpen] = useState(false)
+  const [error, setError] = useState(false)
+  return React.createElement('details', { className: 'sc-file-evidence', onToggle: event => setOpen(event.currentTarget.open) },
+    React.createElement('summary', null, text(t, 'team.trace') + ' #' + task.id),
+    open && React.createElement(React.Fragment, null,
+      task.description && React.createElement('p', null, task.description),
+      actions?.saved?.assignments?.get(task.id)?.map((event, i) => {
+        const node = actions.nodes.get(event.id)
+        const value = (event.owner || text(t, 'feedback.unassigned')) + ' · ' + text(t, event.blocked ? 'feedback.blocked' : 'feedback.todo.' + event.status)
+        return node && !node.unavailable ? React.createElement(ActionButton, { type: 'button', key: i,
+          onClick: async () => { try { await openDetail(node) } catch { setError(true) } } }, value) : React.createElement('p', { key: i }, value)
+      }),
+      error && React.createElement('small', { role: 'alert' }, text(t, 'feedback.openError')),
+      task.result && React.createElement('p', null, task.result)))
+}
+
 function FeedbackRowContent({ item, root, openDetail, toggle, t, actions }) {
   const row = item.row
   if (item.kind === 'task') {
@@ -358,7 +377,8 @@ function FeedbackRowContent({ item, root, openDetail, toggle, t, actions }) {
       : text(t, task.blocked ? 'feedback.blocked' : 'feedback.todo.' + task.status)
     return React.createElement('div', { className: 'dsh-super-code-feedback-step dsh-super-code-shared', 'data-step-state': task.status },
       React.createElement(FeedbackMark, { tone: { completed: 'success', pending: 'pending', in_progress: 'active' }[task.status], label }),
-      React.createElement('span', null, task.subject || task.id, React.createElement('small', null, owner, ' · ', label)))
+      React.createElement('span', null, task.subject || task.id, React.createElement('small', null, owner, ' · ', label),
+        React.createElement(AssignmentHistory, { task, actions, openDetail, t })))
   }
   if (item.kind === 'timeline') {
     const { title, status, parent, note } = item.timeline
@@ -458,6 +478,7 @@ function FeedbackRecordButton({ item, openDetail, t, actions }) {
         catch { setSourceFailed(true) }
       },
     }, text(t, 'feedback.source')),
+    file && React.createElement(FileEvidence, { file, actions, openDetail, t }),
     sourceFailed && React.createElement('p', { className: 'dsh-super-code-state sc-action-result', role: 'alert' }, text(t, 'feedback.sourceUnavailable')),
     failed && React.createElement('p', { className: 'dsh-super-code-state sc-action-result', 'data-tone': 'error', role: 'alert' }, text(t, 'feedback.openError')))
 }
@@ -586,7 +607,7 @@ function FeedbackVirtualList({ items, root, saved, openDetail, toggle, t, watchC
           style: { transform: `translateY(${layout.offsets[index]}px)`, paddingLeft: indent, '--sc-feedback-indent': indent + 'px' } }, React.createElement(FeedbackRowContent, { item, root, openDetail, toggle, t, actions }))
       })))
 }
-function TaskFeedback({ useSessions, useSessionStatus, sessionId, useInput, inputActions, openComparison, openSource, useTabInfo, treeStates, openDetail, refresh, watchCatalog, onToggle, t }) {
+function TaskFeedback({ useSessions, useSessionStatus, sessionId, useInput, inputActions, openComparison, openSource, readTurn, useTabInfo, treeStates, openDetail, refresh, watchCatalog, onToggle, t }) {
   const { tab } = useTabInfo()
   const visible = tab.visible !== false
   const { catalog, statuses } = useVisibleSessions(useSessions, useSessionStatus, sessionId, visible)
@@ -598,8 +619,10 @@ function TaskFeedback({ useSessions, useSessionStatus, sessionId, useInput, inpu
     return value
   }, [treeStates, tab.signal, view.root])
   const catalogs = state.subagentsByParent
+  saved.assignments ??= new Map()
+  useLayoutEffect(() => { if (visible) recordAssignments(saved.assignments, sharedTasks(view).tasks) }, [saved, visible, view])
   const node = view.nodes.get(sessionId)
-  const actions = { saved, visible, sessionId, useInput, inputActions, openComparison, openSource, cwd: node?.cwd || node?.projectionValues?.workingDirectory }
+  const actions = { saved, visible, sessionId, nodes: view.nodes, readTurn, useInput, inputActions, openComparison, openSource, cwd: node?.cwd || node?.projectionValues?.workingDirectory }
   return React.createElement(TaskFeedbackBody, { key: view.root, view, catalogs, saved, openDetail, refresh, watchCatalog: visible ? watchCatalog : undefined, onToggle, t, actions })
 }
 function createTaskRefresh() {
@@ -630,8 +653,11 @@ function TaskFeedbackBody({ view, catalogs, saved, openDetail, refresh, watchCat
   const refreshState = useMemo(() => saved.taskRefresh ||= createTaskRefresh(), [saved])
   const operation = useSyncExternalStore(refreshState.subscribe, refreshState.getSnapshot, refreshState.getSnapshot)
   const refreshButton = useRef(null)
+  const [handoff, setHandoff] = useState(null)
   const busy = operation.status === 'pending'
   const model = useMemo(() => taskFeedbackRows(view), [view])
+  const lead = model.tasks[0]?.id === view.root && model.tasks[0]
+  const draftKey = lead && JSON.stringify([lead.id, lead.progress?.seq, lead.requirement])
   const partial = model.partial || [...view.nodes.keys()].some(id => catalogs?.[id]?.state === 'error')
   const [expanded, setExpanded] = useState(() => saved.feedbackExpanded || new Map())
   const toggle = item => {
@@ -651,6 +677,8 @@ function TaskFeedbackBody({ view, catalogs, saved, openDetail, refresh, watchCat
     React.createElement('header', null,
       onToggle ? React.createElement(WorkspaceSectionToggle, { section: 'tasks', expanded: true, onToggle, t })
         : React.createElement('div', { className: 'dsh-super-code-title-line' }, React.createElement(Glyph, { type: 'context' }), React.createElement('h2', null, text(t, 'feedback.title'))),
+      lead?.requirement && React.createElement(ActionButton, { type: 'button', className: 'dsh-super-code-view-button',
+        onClick: () => setHandoff(handoff?.key === draftKey ? null : { key: draftKey, value: handoffText(lead, model, t) }) }, text(t, 'handoff.open')),
       React.createElement(ActionButton, { ref: refreshButton, type: 'button', className: 'dsh-super-code-icon-button', title: text(t, 'feedback.refresh'), 'aria-label': text(t, 'feedback.refresh'),
         disabled: !view.root, 'aria-busy': busy, 'aria-disabled': busy, 'data-action-refresh': '', onClick: () => void reload() }, React.createElement(IconRefreshOutline16))),
     React.createElement('div', { className: 'dsh-super-code-feedback-refresh', role: 'status' },
@@ -662,6 +690,8 @@ function TaskFeedbackBody({ view, catalogs, saved, openDetail, refresh, watchCat
         refreshButton.current?.focus({ preventScroll: true })
         void reload(true)
       } }, text(t, 'feedback.retryRefresh'))),
+    handoff && handoff.key === draftKey && React.createElement(Handoff, { draft: handoff.value,
+      setDraft: value => setHandoff(value === null ? null : { key: draftKey, value }), t }),
     model.tasks[0]?.id === view.root && model.tasks[0]?.progress && model.tasks[0].requirement &&
       React.createElement(RequirementChecks, { key: JSON.stringify([model.tasks[0].progress.seq, model.tasks[0].requirement]), row: model.tasks[0], saved, t }),
     React.createElement(FeedbackVirtualList, { items, root: view.root, saved, openDetail, toggle, t, watchCatalog, actions }))

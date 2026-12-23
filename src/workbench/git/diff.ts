@@ -35,10 +35,10 @@ async function treeContents(options: Options, file: string, trees: ReturnType<ty
   return rows[0] || { before: new Uint8Array(), after: new Uint8Array() }
 }
 
-export async function commitFiles(options: Options, oid: string, file?: string): Promise<string[]> {
+export async function commitFiles(options: Options, oid: string, file?: string, base?: string): Promise<string[]> {
   const { git } = library
   const { commit } = await git.readCommit({ ...options, oid })
-  const files = await git.walk({ ...options, trees: [git.TREE({ ref: commit.parent[0] || EMPTY_TREE }), git.TREE({ ref: oid })],
+  const files = await git.walk({ ...options, trees: [git.TREE({ ref: base || commit.parent[0] || EMPTY_TREE }), git.TREE({ ref: oid })],
     map: async (path, [before, after]) => {
       if (path === '.') return undefined
       if (file && path !== file && !file.startsWith(`${path}/`)) return null
@@ -51,10 +51,10 @@ export async function commitFiles(options: Options, oid: string, file?: string):
   return files
 }
 
-export async function commitDiff(options: Options, oid: string, file: string): Promise<GitDiff> {
+export async function commitDiff(options: Options, oid: string, file: string, base?: string): Promise<GitDiff> {
   const { git } = library
   const { commit } = await git.readCommit({ ...options, oid })
-  const { before, after } = await treeContents(options, file, [git.TREE({ ref: commit.parent[0] || EMPTY_TREE }), git.TREE({ ref: oid })])
+  const { before, after } = await treeContents(options, file, [git.TREE({ ref: base || commit.parent[0] || EMPTY_TREE }), git.TREE({ ref: oid })])
   return textDiff(file, before, after)
 }
 
@@ -77,6 +77,33 @@ export function textStat(file: string, old: Uint8Array, current: Uint8Array): Gi
   return result
 }
 
+// Bound dimensions before the UI asks the browser to decode a repository image.
+function imagePreview(bytes: Uint8Array): string | null {
+  if (bytes.length < 24) return null
+  const data = Buffer.from(bytes)
+  let mime = '', width = 0, height = 0
+  if (data.subarray(0, 8).toString('hex') === '89504e470d0a1a0a' && data.toString('ascii', 12, 16) === 'IHDR') {
+    mime = 'png'; width = data.readUInt32BE(16); height = data.readUInt32BE(20)
+  } else if (data.readUInt16BE() === 0xffd8) {
+    for (let n = 2; n + 9 < data.length && data[n] === 255;) {
+      const marker = data[n + 1]!, length = data.readUInt16BE(n + 2)
+      if (length < 2 || marker === 218) break
+      if ([192, 193, 194].includes(marker)) {
+        mime = 'jpeg'; height = data.readUInt16BE(n + 5); width = data.readUInt16BE(n + 7); break
+      }
+      n += 2 + length
+    }
+  } else if (data.length >= 30 && data.toString('ascii', 0, 4) === 'RIFF' && data.toString('ascii', 8, 12) === 'WEBP') {
+    const format = data.toString('ascii', 12, 16)
+    mime = 'webp'
+    if (format === 'VP8X' && !(data[20]! & 2)) { width = 1 + data.readUIntLE(24, 3); height = 1 + data.readUIntLE(27, 3) }
+    if (format === 'VP8L') { width = (data.readUInt32LE(21) & 16383) + 1; height = ((data.readUInt32LE(21) >>> 14) & 16383) + 1 }
+    if (format === 'VP8 ') { width = data.readUInt16LE(26) & 16383; height = data.readUInt16LE(28) & 16383 }
+  }
+  if (!width || !height || width > 8192 || height > 8192 || width * height > 12000000) return null
+  return 'data:image/' + mime + ';base64,' + data.toString('base64')
+}
+
 export function textDiff(file: string, old: Uint8Array, current: Uint8Array): GitDiff {
   if (old.byteLength > MAX_FILE_BYTES || current.byteLength > MAX_FILE_BYTES) throw new Error('WORKBENCH_FILE_SIZE')
   let before: string, after: string
@@ -84,7 +111,10 @@ export function textDiff(file: string, old: Uint8Array, current: Uint8Array): Gi
     const decoder = new TextDecoder('utf8', { fatal: true, ignoreBOM: true })
     before = decoder.decode(old); after = decoder.decode(current)
     if (before.includes('\0') || after.includes('\0')) throw new Error('binary')
-  } catch { return { path: file, binary: true, before: '', after: '', lines: [] } }
+  } catch {
+    const images = /\.(png|jpe?g|webp)$/i.test(file) ? { before: imagePreview(old), after: imagePreview(current) } : undefined
+    return { path: file, binary: true, before: '', after: '', lines: [], ...(images?.before || images?.after ? { images } : {}) }
+  }
   const changes = library.diff.diffLines(before, after, { timeout: 500, maxEditLength: MAX_DIFF_LINES })
   return compareText(file, before, after, changes)
 }

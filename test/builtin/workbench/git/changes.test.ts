@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createChanges, reviewCandidates } from '../../../../builtin/workbench/git/changes.js'
+import { createChanges, reviewCandidates, stagedSnapshot } from '../../../../builtin/workbench/git/changes.js'
 
 test('复查只选磁盘上存在的文件，过期和历史差异不改变列表顺序', () => {
   const file = { path: 'a.ts', head: 1, stage: 1, worktree: 2 }
@@ -270,4 +270,21 @@ test('只有折叠计数仍在订阅时，中止最后一个窗口的行统计�
     assert.equal(requests[0].aborted, true)
     assert.equal(store.snapshot().state.changes.length, 1)
   } finally { release(); store.dispose() }
+})
+
+test('暂存复查仅读取索引，保留已删除文件并报告被略过的二进制文件', async () => {
+  const read = async (input: { action: string; side?: string; path?: string; version?: string }) => {
+    if (input.action === 'status') return { state: { version: 'v', changes: [
+      { path: 'mixed', head: 1, stage: 2, worktree: 3 }, { path: 'gone', head: 1, stage: 0 },
+      { path: 'image', head: 0, stage: 2 }, { path: 'disk', head: 1, stage: 1, worktree: 2 },
+    ] } }
+    assert.equal(input.side, 'staged')
+    assert.equal(input.version, 'v')
+    assert.notEqual(input.path, 'disk')
+    return { diff: { binary: input.path === 'image', lines: [{ kind: 'removed', before: 1, text: 'old' }] } }
+  }
+  const snapshot = await stagedSnapshot(read, new AbortController().signal)
+  assert.match(snapshot.content, /mixed/)
+  assert.match(snapshot.content, /gone.*deleted/)
+  assert.deepEqual(snapshot.omitted, ['image'])
 })

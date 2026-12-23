@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState, useSyncExternalStore } from '../ui/react.js'
+import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from '../ui/react.js'
 import { ActionButton } from '../ui/controls.js'
 import { text } from '../ui/locale.js'
 
@@ -116,7 +116,7 @@ function ReviewFiles({ node, reviewFiles, remote, scope, edit, t, project }) {
 }
 
 /** No model call on open. A lost receipt can only be inspected, never replayed. */
-export function IndependentReview({ node, saved, nodes, openDetail, review, reviewFiles, workbenchRemote, openComparison, refresh, visible, t }) {
+export function IndependentReview({ node, saved, nodes, openDetail, review, reviewFiles, reviewBuffers, workbenchRemote, openComparison, refresh, visible, t }) {
   const facts = node.projectionValues.superCodeFeedback
   const store = reviewState(saved, facts)
   const { draft, status, childId, pending } = useSyncExternalStore(store.subscribe, store.get, store.get)
@@ -127,6 +127,16 @@ export function IndependentReview({ node, saved, nodes, openDetail, review, revi
   const tooLong = scope.length > scopeLimit
   const edit = scope => store.update({ draft: { scope, paths: draft?.paths ?? new Set(files.map(project.key)) } })
   const [expanded, setExpanded] = useState(false)
+  const [dirty, setDirty] = useState()
+  useEffect(() => {
+    if (expanded && cwd && reviewBuffers) return reviewBuffers(cwd, setDirty)
+    setDirty(undefined)
+  }, [expanded, cwd, reviewBuffers])
+  const affected = paths => {
+    const listed = project.listed(scope.trim())
+    return paths?.filter(path => listed.has(project.key(path)))
+  }
+  const unsaved = affected(dirty)
   const [openError, setOpenError] = useState(false)
   const active = status.state === 'started' || status.state === 'starting'
   const child = nodes.get(childId)
@@ -134,6 +144,10 @@ export function IndependentReview({ node, saved, nodes, openDetail, review, revi
   const result = !active && !record?.running && record?.projectionValues?.superCodeFeedback?.result?.trim()
   const submit = async (action, content) => {
     if (store.get().pending) return
+    if (action === 'start' && cwd && reviewBuffers) {
+      const fresh = reviewBuffers(cwd)
+      if (JSON.stringify(affected(fresh)) !== JSON.stringify(unsaved)) { setDirty(fresh); return }
+    }
     const start = action === 'start' && {
       cwd, paths: project.listed(content),
       seq: Math.max(store.seq || 0, ...(facts?.files || []).map(file => file.seq).filter(Number.isSafeInteger)),
@@ -142,6 +156,7 @@ export function IndependentReview({ node, saved, nodes, openDetail, review, revi
     try {
       const next = await review(node.id, action, content)
       // A concurrent request can return the ID of an existing review with a different scope.
+      if (action === 'staged' && next.created) { delete saved.lastReview; store.update({ staged: null }) }
       if (start && next.created && next.childId && saved.review === store) {
         saved.lastReview = { ...start, childId: next.childId }
       }
@@ -164,6 +179,30 @@ export function IndependentReview({ node, saved, nodes, openDetail, review, revi
     const timer = setTimeout(() => { void submit('inspect') }, 4000)
     return () => clearTimeout(timer)
   }, [active, expanded, status, visible, pending])
+  const reading = useRef(null)
+  useEffect(() => () => reading.current?.abort(), [store, visible, expanded, cwd])
+  const staged = store.get().staged
+  const stagedRequest = store.get().stagedRequest ?? store.request.slice(0, scopeLimit)
+  const snapshot = async confirm => {
+    if (store.get().pending) return
+    const controller = new AbortController()
+    reading.current = controller
+    store.update({ pending: true })
+    try {
+      const fresh = await reviewFiles(workbenchRemote, node.id, controller.signal, true)
+      if (controller.signal.aborted || saved.review !== store) return
+      if (!fresh?.version) throw new Error('No snapshot')
+      if (confirm && staged?.content && JSON.stringify(staged) === JSON.stringify(fresh)) {
+        reading.current = null
+        store.update({ pending: false })
+        return submit('staged', stagedRequest.trim() + '\nHEAD → index (' + fresh.omitted.length + ' omitted)\n' + fresh.content)
+      }
+      store.update({ staged: fresh, changed: confirm })
+    } catch { if (!controller.signal.aborted) store.update({ staged: false }) }
+    finally {
+      if (reading.current === controller) { reading.current = null; store.update({ pending: false }) }
+    }
+  }
   const label = text(t, 'review.title')
   return React.createElement('div', { className: 'sc-independent-review' },
     React.createElement(ActionButton, { type: 'button', 'aria-expanded': expanded, onClick: toggle }, label),
@@ -177,20 +216,36 @@ export function IndependentReview({ node, saved, nodes, openDetail, review, revi
         React.createElement(ReviewChanges, { key: record.id, receipt: saved.lastReview, facts, project, openComparison, t }),
       openError && React.createElement('p', { role: 'alert' }, text(t, 'detail.noAccess')),
       status.refreshFailed && React.createElement('p', { role: 'alert' }, text(t, 'tree.loadError')),
-      !active && status.state !== 'pending' && React.createElement(React.Fragment, null,
+      !staged && !active && status.state !== 'pending' && React.createElement(React.Fragment, null,
         React.createElement('textarea', {
           value: scope, rows: 3, 'aria-label': text(t, 'review.scope'), 'aria-invalid': tooLong,
           placeholder: text(t, 'review.scope'),
           onChange: event => edit(event.target.value),
         }),
         reviewFiles && workbenchRemote && React.createElement(ReviewFiles, { node, reviewFiles, remote: workbenchRemote, scope, edit, t, project }),
+        reviewBuffers && (!unsaved || unsaved.length > 0) && React.createElement('p', { role: 'status' },
+          unsaved ? text(t, 'review.unsaved') + ' ' + unsaved.join(' · ') : text(t, 'review.unverified')),
         tooLong && React.createElement('p', { role: 'alert' }, text(t, 'review.tooLong', { limit: scopeLimit })),
         [omitted, added].map((paths, index) => paths.length > 0 && React.createElement('details', { key: index },
           React.createElement('summary', null, text(t, index ? 'review.added' : 'review.omitted', { count: paths.length })),
           paths.map(path => React.createElement('div', { key: path }, path))))),
-      status.state === 'ready' && React.createElement(ActionButton, {
+      status.state === 'ready' && reviewFiles && workbenchRemote && React.createElement('div', null,
+        React.createElement(ActionButton, { type: 'button', disabled: pending, onClick: () => staged ? store.update({ staged: null }) : void snapshot(false) },
+          text(t, staged ? 'review.back' : 'review.preview')),
+        staged === false && React.createElement('p', { role: 'alert' }, text(t, 'review.gitError')),
+        staged && React.createElement(React.Fragment, null,
+          store.get().changed && React.createElement('p', { role: 'alert' }, text(t, 'review.staleIndex')),
+          React.createElement('textarea', { rows: 3, 'aria-label': text(t, 'review.scope'), value: stagedRequest, maxLength: scopeLimit,
+            disabled: pending, onChange: event => store.update({ stagedRequest: event.target.value }) }),
+          React.createElement('p', null, text(t, staged.content ? 'review.isolated' : 'review.emptyIndex')),
+          staged.omitted.length > 0 && React.createElement('details', null,
+            React.createElement('summary', null, text(t, 'review.omitted', { count: staged.omitted.length })),
+            React.createElement('pre', null, staged.omitted.join('\n'))),
+          React.createElement('pre', null, staged.content),
+          staged.content && React.createElement(ActionButton, { type: 'button', disabled: pending || stagedRequest.length > scopeLimit, onClick: () => void snapshot(true) }, text(t, 'review.onlyIndex')))),
+      status.state === 'ready' && !staged && React.createElement(ActionButton, {
         type: 'button', disabled: pending || tooLong || !scope.trim(), onClick: () => { void submit('start', scope.trim()) },
-      }, text(t, 'review.start')),
+      }, text(t, unsaved?.length ? 'review.disk' : 'review.start')),
       active && React.createElement(ActionButton, {
         type: 'button', disabled: pending, onClick: () => { void submit('cancel', status.childId) },
       }, text(t, 'review.cancel')),

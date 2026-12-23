@@ -79,6 +79,26 @@ try {
     });
     t.afterEach(async () => { await page.evaluate(() => window.test?.dispose()); await page.close(); assert.deepEqual(errors, []); });
 
+    await t.test('多处引用合并重叠行，磁盘变化后拒绝追加旧内容', async () => {
+      const panel = search(page), input = panel.getByRole('combobox');
+      await page.evaluate(() => {
+        window.test.external('excerpts.ts', 'context before\nneedle_a\nshared\nneedle_b\ncontext after');
+        window.draft = 'original';
+        window.test.controller.browser = { appendDraft: value => { window.draft += '\n' + value; } };
+      });
+      await input.fill('needle_');
+      await panel.getByRole('option').nth(1).waitFor();
+      const collect = panel.getByRole('button',{name:/收集此处/});
+      await collect.click(); await input.press('ArrowDown'); await collect.click();
+      await panel.getByText('预览引用').click();
+      const preview = await panel.locator('.sc-wb-excerpts').textContent();
+      assert.equal(preview.split('shared').length, 2);
+      assert.match(preview,/needle_a[\s\S]*needle_b/);
+      await page.evaluate(() => window.test.external('excerpts.ts', 'changed'));
+      await panel.getByText('加入对话草稿').click();
+      await panel.getByText(/内容已变化/).waitFor();
+      assert.equal(await page.evaluate(()=>window.draft),'original');
+    });
     await t.test('编辑器光标更新时不重复渲染搜索结果', async t => {
       const panel = search(page);
       await page.evaluate(() => window.test.external('many.txt', 'value\n'.repeat(1200)));

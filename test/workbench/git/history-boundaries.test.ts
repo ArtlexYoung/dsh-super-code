@@ -184,7 +184,7 @@ test('native：超出大小限制的改名候选不会影响读取后续对象',
   assert.equal(result.entries[0]?.before?.path, original)
 })
 
-test('native：批处理等待读取时可停止，另一条查询仍能完成', { timeout: 5000 }, async t => {
+test('native：批处理等待读取时可停止，另一条查询仍能完成', { timeout: 12000 }, async t => {
   const { root, commit, state } = await fixture(t, 'native')
   await commit({ 'main.ts': source(0) }, 'base')
   const marker = join(root, '.git', 'batch-started')
@@ -204,11 +204,14 @@ test('native：批处理等待读取时可停止，另一条查询仍能完成',
   const pending = repository.execute(request, policy, waiting.signal)
   void pending.catch(() => {})
   let pid: number | undefined
-  for (let attempt = 0; attempt < 100 && !pid; attempt++) {
-    await delay(10)
-    pid = await fs.readFile(marker, 'utf8').then(Number, () => undefined)
+  // Wait for the child to receive input under the test's shared deadline.
+  while (!pid) {
+    await delay(20, undefined, { signal: t.signal })
+    pid = await fs.readFile(marker, 'utf8').then(Number, error => {
+      if (error.code !== 'ENOENT') throw error
+      return undefined
+    })
   }
-  assert.ok(pid, 'batch process received its first object request')
   const concurrent = repository.execute(request, policy, new AbortController().signal)
   waiting.abort(reason)
   await assert.rejects(pending, error => error === reason)

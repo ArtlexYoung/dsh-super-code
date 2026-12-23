@@ -11,7 +11,7 @@ export const retiredVersions = [
   '0.1.7-alpha.1', '0.2.1-rc.1', '0.2.1-rc.2', '0.2.1-rc.3', '0.2.1-rc.4', '0.2.2-alpha.2', '0.2.2-alpha.3',
   '0.2.3-alpha.1', '0.2.3-alpha.2', '0.2.3-alpha.3', '0.2.3-alpha.4',
 ];
-export const dsh030Versions = ['0.3.0-alpha.1', '0.3.0-rc.1', '0.3.0-rc.2', '0.3.0-rc.3', '0.3.0-rc.4'];
+export const dsh030Versions = ['0.3.0-alpha.1', '0.3.0-rc.1', '0.3.0-rc.2', '0.3.0-rc.3', '0.3.0-rc.4', '0.3.0-rc.5'];
 
 const hostPlatforms = { 'Mac-hosts.json': 'darwin', 'Linux-hosts.json': 'linux', 'Windows-hosts.json': 'win32' };
 

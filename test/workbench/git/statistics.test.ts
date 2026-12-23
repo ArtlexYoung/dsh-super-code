@@ -83,11 +83,12 @@ process.exit(result.status ?? 1);
   const status = await run({ action: 'status' })
   assert.equal(status.kind, 'state'); if (status.kind !== 'state') return
   assert.equal(status.state.visibleStats, true)
+  assert.ok((await fs.readFile(log, 'utf8')).trim().split('\n').map(line => JSON.parse(line)).some(args => args.includes('status')))
   await fs.writeFile(log, '')
   const stats = (paths: string[]) => run({ action: 'stats', version: status.state.version, paths, visible: true })
   assert.equal((await stats(['a.txt'])).kind, 'stats')
   assert.equal((await stats(['b.txt'])).kind, 'stats')
-  const commands: string[][] = (await fs.readFile(log, 'utf8')).trim().split('\n').map(line => JSON.parse(line))
+  const commands: string[][] = (await fs.readFile(log, 'utf8')).split('\n').filter(Boolean).map(line => JSON.parse(line))
   assert.equal(commands.filter(args => args.includes('status')).length, 0)
   await fs.writeFile(join(root, 'b.txt'), 'new\n')
   await assert.rejects(stats(['b.txt']), /WORKBENCH_GIT_STALE/)

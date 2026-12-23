@@ -2,6 +2,12 @@
 
 [中文](../Compatibility.md) · English
 
+## Super Code 0.5.8
+
+DSH `0.3.0-rc.5` was released under npm’s `next` tag on December 23, 2026. The `latest` tag still points to `0.3.0-rc.4`. The CLI requires Node.js `^24.22.3 || >=26.13.1`. All 18 optional DSH peers in 0.5.8 accept `0.3.0-rc.5`.
+
+Routine acceptance covers 15 DSH versions. Historical results remain available for the four `0.2.3-alpha.x` versions.
+
 ## Super Code 0.5.6
 
 The 18 supported DSH versions are unchanged. On a Windows 10 x64 PC, Super Code 0.5.4 reproduced `UNKNOWN_TOOL` on both the official DSH `0.3.0-rc.3` Desktop and Web hosts. The fix passed direct `cua_run_code` calls and calls through `run_code` in PTC mode on both hosts. Both paths also passed on macOS Web with DSH `0.3.0-rc.3` and `0.3.0-rc.4`.

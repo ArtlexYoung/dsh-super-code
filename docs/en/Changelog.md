@@ -4,11 +4,12 @@
 
 Versions are `major.performance.maintenance`. The second number changes when coding results or efficiency improve; the third covers fixes, UI, and compatibility. See [Compatibility](Compatibility.md) for what each release was tested on.
 
-## Next release
+## 0.5.8
+
+- **Compatibility** adds DSH `0.3.0-rc.5` support. Routine acceptance covers 15 active Harness versions.
 
 - **Drafts and quotes** ask before replacing edited workflow instructions. Git comments and browser notes leave drafts with attachments or references intact. When a selection spans replies, quotes and excerpts include only the selected part of the chosen reply.
 - **Quick conversations** lets you click the count to search file paths or question summaries. Changed selections are marked in the list and the conversation history remains available.
-
 - **Git review** lets you return to a comment’s original change and open source lines from the diff. Narrow windows stack the panes. Large diffs fold unchanged code. Comments and staging follow the selected change. Long comment lists can be added to drafts in batches. Reverting prompts for confirmation if it would delete a file from disk.
 - **Tasks** prioritizes running actions and recent problems when a plan or checklist is present. Changed files appear next to the final reply, with the main agent’s files for this turn first when known. Choose **Diff** to see all uncommitted changes in a file.
 - **Checks** flags files edited after a check and identifies earlier issues followed by a successful check with the same name. Open a failed check to see its result, inspect an error excerpt in a long log or follow a project source location when available. Review diagnostic summaries in your draft before sending.

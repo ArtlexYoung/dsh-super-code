@@ -105,6 +105,16 @@ Enable the corresponding workflow under **Settings → Super Code → Preset Ski
 
 # 2 Recent releases
 
+**0.5.8** improves Git review, task feedback, workflow drafts, and quick conversations, and adds support for DSH `0.3.0-rc.5`.
+
+- **Review Git changes a block at a time.** Click a changed line on either side to use the same block for comments and staging. Click an existing comment to return to its file and block, or open the source line from the diff. Large unchanged sections collapse in long diffs, and narrow windows stack the two sides. Next File follows the order of the filtered list.
+- **Batch review comments and confirm file deletion.** Add comments from multiple files to a chat draft. If they exceed the batch size, Super Code adds whole comments to the draft and keeps the remaining comments in place. Git comments and browser notes wait when the draft has attachments or references, or the input is busy. Reverting an untracked file asks before deleting it from disk.
+- **Follow task results back to changes and checks.** The task sidebar prioritizes running actions, recent problems, and files changed in the main conversation during the current turn. Open Diff to review the file’s current uncommitted changes. For a failed check, expand the error excerpt, open the source when a project location is available, or add the diagnostic summary to a draft. An earlier failure appears as historical once a later check with the same name passes.
+- **Check review coverage and memory.** After editing an independent review draft, expand the omitted paths to see which files are still missing. Teamwork shows delegation status and each agent’s latest action. Memory shows the summaries included in the current turn and their sources, including earlier titles after renames. You can also read similar project rules while editing a rule.
+- **Keep your edits when preparing a workflow.** Switching steps can replace unchanged generated instructions directly. If you edit the instructions, choose Keep Draft or confirm Replace Instruction. When a selection spans replies, a quote or excerpt includes only the selected text from the reply you clicked.
+- **Find a quick conversation.** Click the count beside Quick Conversations, or focus the list and press `Ctrl/⌘+F` to find a file path or question summary. Closing the search restores the scroll position. The list marks changed source selections, and the original conversation remains available.
+- **Keep settings and tool output easier to scan.** Built-in profiles collapse execution mode, shell, and tool lists by default. Status polling pauses while tool settings are hidden, and collapsed tool output renders when expanded.
+
 **0.5.7** lets you link each requirement to a changed file and a check, and confirm an independent read-only review. Git keeps viewed markers for unchanged diffs, and tool profiles show what will change before you apply them.
 
 **0.5.6** fixes [an issue](https://github.com/ArtlexYoung/dsh-super-code/issues/9) where the Super Code preset listed the computer use tool `cua_run_code` but returned `UNKNOWN_TOOL` when the model called it.
@@ -117,15 +127,15 @@ Versions follow `major.performance.maintenance`. The second number changes for c
 
 # 3 Install
 
-Super Code `0.5.7` supports the following 18 DeepSeek Harness versions. If you use `0.2.1-rc.1` through `rc.4`, upgrade to `0.2.1-rc.5` first.
+Super Code `0.5.8` supports the following 19 DeepSeek Harness versions. If you use `0.2.1-rc.1` through `rc.4`, upgrade to `0.2.1-rc.5` first.
 
 - `0.1.5-rc.3`, `0.1.7-rc.2`, and `0.2.0-rc.2`
 - `0.2.1-rc.5`
 - `0.2.2-rc.1` through `0.2.2-rc.5`
 - `0.2.3-alpha.1` through `0.2.3-alpha.4`
-- `0.3.0-alpha.1` and `0.3.0-rc.1` through `0.3.0-rc.4`
+- `0.3.0-alpha.1` and `0.3.0-rc.1` through `0.3.0-rc.5`
 
-As of December 21, 2026, routine acceptance for future releases covers 14 of these versions. Results for `0.2.3-alpha.1` through `0.2.3-alpha.4` are available in the [compatibility record](docs/en/Compatibility.md).
+Routine acceptance for 0.5.8 covers 15 of these versions. Results for `0.2.3-alpha.1` through `0.2.3-alpha.4` are available in the [compatibility record](docs/en/Compatibility.md).
 
 > On macOS, the official Web build of DSH `0.2.3-alpha.1` can fail to start before loading plugins. We recommend `0.2.3-alpha.4` if you need the 0.2.3 series.
 
@@ -154,13 +164,13 @@ Desktop: enter the full path of the package in "Package name or address", then c
 Web: run the following command (use the actual file name):
 
 ```bash
-dsh plugin --profile web add ./dsh-super-code-0.5.7.tgz
+dsh plugin --profile web add ./dsh-super-code-0.5.8.tgz
 ```
 
 For offline installation, download the `.tgz` and install Harness in advance. For Web, add `--offline` to prevent the installer from making network requests.
 
 ```bash
-dsh plugin --profile web add ./dsh-super-code-0.5.7.tgz --offline
+dsh plugin --profile web add ./dsh-super-code-0.5.8.tgz --offline
 ```
 
 </details>

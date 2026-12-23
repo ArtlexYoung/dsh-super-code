@@ -30,6 +30,7 @@ export function hasDiagnostic(activity) {
 
 // Prefer the latest attempt of each kind. Older failures remain visible in history.
 export function orderedChecks(row) {
+  const latestNamed = new Map()
   const checks = [], seen = new Set(), completed = new Map(), names = new Set(), repeats = new Set()
   const numbered = !row.timeline && !row.total && !row.facts?.omittedActivities
   for (let index = row.activities.length - 1; index >= 0; index--) {
@@ -44,11 +45,19 @@ export function orderedChecks(row) {
     names.add(name)
     const item = { activity, index, name, ordinal: numbered ? index + 1 : undefined,
       priority: running ? 0 : latest && hasDiagnostic(activity) ? 1 : latest ? 2 : hasDiagnostic(activity) ? 3 : 4 }
+    // A check category alone does not identify a rerun. Only compare explicit matching titles.
+    const retry = latestNamed.get(name)
+    if (activity.description && hasDiagnostic(activity) && retry?.status === 'succeeded' && !hasDiagnostic(retry)
+      && retry.tool === activity.tool && Number.isSafeInteger(checkedAt) && retry.seq > checkedAt) {
+      item.laterSuccess = true
+      item.priority = 5
+    }
+    if (!retry) latestNamed.set(name, activity)
     checks.push(item)
     if (!running && Number.isSafeInteger(checkedAt) && checkedAt > (completed.get(check)?.activity.checkedAt ?? -1)) completed.set(check, item)
   }
   for (const item of completed.values()) {
-    const files = row.facts?.files?.filter(file => file.seq > item.activity.checkedAt)
+    const files = [...new Map(row.facts?.files?.filter(file => file.seq > item.activity.checkedAt).map(file => [file.path, file])).values()]
     if (files?.length) item.changed = files.slice(-3).map(file => file.path).join(' · ') + (files.length > 3 ? ' …' : '')
   }
   for (const item of checks) item.identify = !numbered && repeats.has(item.name) && Number.isSafeInteger(item.activity.seq)

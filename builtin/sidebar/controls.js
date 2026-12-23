@@ -1,4 +1,4 @@
-import React, { useEffect } from '../ui/react.js'
+import React, { useEffect, useLayoutEffect, useRef } from '../ui/react.js'
 import { text } from '../ui/locale.js'
 import { ActionButton, Glyph } from '../ui/controls.js'
 function WorkspaceSectionToggle({ section, expanded, onToggle, children, t }) {
@@ -19,3 +19,13 @@ function AgentCatalogWatch({ id, watchCatalog }) {
 }
 
 export { WorkspaceSectionToggle, AgentCatalogWatch }
+
+// Retain only the last rendered snapshot while a mounted sidebar tab is hidden.
+export function useVisibleSessions(useSessions, useSessionStatus, sessionId, visible) {
+  const previous = useRef(null)
+  const paused = !visible && previous.current?.sessionId === sessionId ? previous.current : null
+  const catalog = useSessions(state => paused ? paused.catalog : state)
+  const statuses = useSessionStatus ? useSessionStatus(state => paused ? paused.statuses : state) : undefined
+  useLayoutEffect(() => { previous.current = { sessionId, catalog, statuses } }, [sessionId, catalog, statuses])
+  return { catalog, statuses }
+}

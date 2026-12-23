@@ -164,6 +164,8 @@ The Tasks panel shows the current work and its status. When you make a new reque
 - With a plan or checklist, **Recent actions** prioritizes running calls and recent problems. It previews at most one other action or group of consecutive reads. Without a plan or checklist, **Steps this turn** previews up to six operations. The expand button flags running calls or failures in the remaining entries. Select an action to jump to its execution record. A successful call confirms only that operation. Expand **Earlier request** to review past requests and steps.
 - Expand **File operations in this conversation** to see successful changes confirmed by tool arguments or diffs, including nested calls. Select a file to jump to the recorded result. With Code Workbench enabled, choose **Diff** beside a file from this conversation to see all its current uncommitted changes, including manual edits and changes from other conversations. This action appears only for paths within the project. Changes made by terminal commands and external scripts may be missing. Open **Changed files** to see current uncommitted changes across the project.
 
+Select a failed check to open its result. For long output, expand the error summary when available to see nearby log lines. If the workbench is available for this conversation and the log identifies a file and line in the project, select the location to open the source. Return to **Tasks** to continue reading the diagnostic. Earlier failures remain available when a later check with the same name succeeds.
+
 Choose **View execution log** for earlier entries, tool arguments, and output. Viewing progress and preparing a diagnostic draft do not send model requests.
 
 [![Task progress and recorded file changes](../images/task-status-display.svg)](../images/task-status.png)
@@ -178,7 +180,7 @@ You can give it a specific assignment, such as “Update the export logic and ha
 
 With teamwork enabled in the parent chat, open **Independent review**. The scope starts with your request and adds complete paths, most recent first. You’ll see how many paths didn’t fit. Shorten requests over 2,000 characters before starting. Once you edit or clear the draft, it stays as you left it for this turn, even when you switch sections or more files change. Only **Confirm and start review** starts a subagent and uses the current model. The agent can read and search saved files within project permissions. It does not inherit the parent conversation. Open the review log or result to see its reply. Where draft editing is available, **Quote in parent chat** appends the selection or the entire reply to your existing draft for you to send.
 
-Once a subagent appears, the tree shows each agent’s status, usage, and cache rate. Usage counts only calls made by that Agent; forked history is not charged again to the child or the tree total.
+Once a subagent appears, the tree shows each agent’s status. Nodes show the current action or a problem with the last action when available. Hover over that line for usage. Otherwise the node shows usage and cache rate directly. Usage counts only calls made by that Agent; forked history is not charged again to the child or the tree total.
 
 - Drag empty space to pan; zoom with the wheel or buttons.
 - Click a node to open its details in a new sidebar tab. The main conversation stays put.
@@ -217,6 +219,8 @@ To share a rule with new conversations in the same project, open **Memory → Th
 The number on the **Memory** tab counts summaries confirmed in the current context. The tab hides the count when there are no summaries or DSH provides insufficient information.
 
 Open **Memory** and expand **This turn** to see summaries added to context, reads, saves, and deletions. Select a record to see the current entry and its source. When DSH provides no turn boundary, the heading reads **This conversation**. The panel uses recorded summaries to explain limits from project rule slots, summary size and code version; it does not guess when the cause is unknown.
+
+Entry details show whether this turn included the summary. If the title changed, the panel indicates that the turn used an earlier summary. Choose **View source record** when the original conversation and event number are available. When you save a project rule, a similar title prompts you to review it. Both entries stay separate.
 
 For earlier records, open **Agents** and choose **View execution log** or select a node in the tree. Open **Details** and expand **Memory activity**.
 

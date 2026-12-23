@@ -116,4 +116,5 @@ export function registerFileNavigation(ctx, { preference, fileContext, t }) {
     title: address => fileResource(address)?.file.split('/').at(-1) || t('title'),
   }));
   ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({ name: 'sidebar.right.pane.tab', key: 'super-code-workbench-file' }, FileResource));
+  return navigation;
 }

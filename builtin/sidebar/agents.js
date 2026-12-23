@@ -4,10 +4,11 @@ import { SingleAgent } from './single-agent.js'
 import { IndependentReview } from './independent-review.js'
 import { TeamMode } from './team.js'
 import { agentDetailTarget } from './address.js'
-import { localeCode, text, zh } from '../ui/locale.js'
+import { sessionProgress } from '../ui/session-progress.js'
+import { actionLabel, localeCode, text, zh } from '../ui/locale.js'
 import React, { useState, useRef, useMemo, useLayoutEffect, useEffect } from '../ui/react.js'
 import { ActionButton, Glyph, IconRefreshOutline16, SelectControl } from '../ui/controls.js'
-import { AgentCatalogWatch, WorkspaceSectionToggle } from './controls.js'
+import { AgentCatalogWatch, WorkspaceSectionToggle, useVisibleSessions } from './controls.js'
 
 function agentTabTitle(state, address, t) {
   const target = agentDetailTarget(address), id = target.childSessionId || target.sessionId
@@ -327,10 +328,9 @@ function AgentFinder({ view, open, close, t }) {
 }
 
 function AgentTree({ useSessions, useSessionStatus, sessionId, useTabInfo, treeStates, openDetail, refresh, watchCatalog, readDelegation, watchDelegation, review, onToggle, t = key => zh[key] || key }) {
-  const catalog = useSessions(s => s)
-  const statuses = useSessionStatus ? useSessionStatus(s => s) : undefined
-  const state = useMemo(() => agentSessionState(catalog, sessionId, statuses), [catalog, sessionId, statuses])
   const { tab } = useTabInfo()
+  const { catalog, statuses } = useVisibleSessions(useSessions, useSessionStatus, sessionId, tab.visible !== false)
+  const state = useMemo(() => agentSessionState(catalog, sessionId, statuses), [catalog, sessionId, statuses])
   const view = useMemo(() => buildAgentView(state), [state.byId, state.subagentsByParent, state.current, state.currentAddress])
   const saved = useMemo(() => {
     let value = treeStates.get(tab.signal)
@@ -372,6 +372,38 @@ function agentTreeLayout(view, limit) {
   return { rows: rows.map(row => positions.get(row.id)), edges, positions, more, width,
     height: Math.max(140, ...rows.map(row => row.level * agentTreeLevelSpacing)) }
 }
+
+function agentActivity(values, running, t) {
+  if (!values?.superCodeFeedback) return
+  const { activities, todos, progress, phase } = sessionProgress(values)
+  const action = activities.findLast(item => item.status === 'running')
+  if (running && phase !== 'idle') {
+    if (action) return action.description || actionLabel(t, action.tool)
+    return todos.find(todo => todo.status === 'in_progress')?.content || progress?.message?.text
+  }
+  const last = activities.at(-1)
+  if (last?.counts?.failed > 0) return text(t, 'tree.failedTests', { count: last.counts.failed })
+  if (last && ['failed', 'nonzero', 'interrupted'].includes(last.status))
+    return actionLabel(t, last.tool) + ' · ' + text(t, 'feedback.activity.' + last.status, { code: last.exitCode })
+}
+
+// Panning and zooming move the button without reformatting every unchanged label.
+function AgentLabelContent({ title, status, tone, values, running, known, tokens, cache, agents, input, partial, t }) {
+  const action = agentActivity(values, running, t)
+  const number = value => value.toLocaleString(localeCode(t), { notation: 'compact', maximumFractionDigits: 1 })
+  const hint = text(t, 'tree.usage', { partial: partial ? text(t, 'usage.incomplete') : '',
+    tokens: tokens.toLocaleString(localeCode(t)), cache: cache.toLocaleString(localeCode(t)), agents })
+  return React.createElement('span', { className: 'dsh-super-code-tree-content' },
+    React.createElement('span', { className: 'dsh-super-code-tree-title' }, title),
+    React.createElement('span', { className: 'dsh-super-code-node-status', 'data-tone': tone }, React.createElement('i', { 'aria-hidden': true }), status),
+    action && action !== title
+      ? React.createElement('span', { className: 'sc-agent-activity', title: action + '\n' + hint }, action)
+      : React.createElement('span', { className: 'dsh-super-code-tree-usage', title: hint },
+        React.createElement('span', null, known ? number(tokens) + ' token' : text(t, 'usage.unknown')),
+        React.createElement('span', null, known ? text(t, 'usage.cache', { value: input ? Math.round(cache / input * 100) : 0 })
+          + (partial ? ' · ' + text(t, 'usage.partial') : '') : text(t, 'usage.cacheUnknown'))))
+}
+const AgentLabel = React.memo?.(AgentLabelContent) ?? AgentLabelContent
 
 function AgentTreeBody({ state, view, saved, openDetail, refresh, watchCatalog, onToggle, t = key => zh[key] || key }) {
   const [pan, setPan] = useState(saved.pan || { x: 0, y: 0 })
@@ -567,7 +599,6 @@ function AgentTreeBody({ state, view, saved, openDetail, refresh, watchCatalog, 
       const { label: status, tone } = agentExecutionStatus(node, row.id === view.root, t)
       const usage = totals.get(row.id)
       const partial = usage.partial || usage.known < usage.agents
-      const number = value => value.toLocaleString(localeCode(t), { notation: 'compact', maximumFractionDigits: 1 })
       const hasChildren = (view.children.get(row.id) || []).length > 0
       const isExpanded = (display.view.children.get(row.id) || []).length > 0
       return React.createElement(React.Fragment, { key: row.id }, React.createElement(ActionButton, {
@@ -582,12 +613,8 @@ function AgentTreeBody({ state, view, saved, openDetail, refresh, watchCatalog, 
           onKeyDown: event => { if (event.target === event.currentTarget) keyDown(event, row) },
         },
         React.createElement('span', { className: 'dsh-super-code-circle ' + tone, 'aria-hidden': true }, row.id === view.root ? text(t, 'main.agent').slice(0, 1) : String(index)),
-        React.createElement('span', { className: 'dsh-super-code-tree-content' },
-          React.createElement('span', { className: 'dsh-super-code-tree-title' }, title),
-          React.createElement('span', { className: 'dsh-super-code-node-status', 'data-tone': tone }, React.createElement('i', { 'aria-hidden': true }), status),
-          React.createElement('span', { className: 'dsh-super-code-tree-usage', title: text(t, 'tree.usage', { partial: partial ? text(t, 'usage.incomplete') : '', tokens: usage.tokens.toLocaleString(localeCode(t)), cache: usage.cache.toLocaleString(localeCode(t)), agents: usage.agents }) },
-            React.createElement('span', null, usage.known ? `${number(usage.tokens)} token` : text(t, 'usage.unknown')),
-            React.createElement('span', null, usage.known ? text(t, 'usage.cache', { value: usage.input ? Math.round(usage.cache / usage.input * 100) : 0 }) + (partial ? ` · ${text(t, 'usage.partial')}` : '') : text(t, 'usage.cacheUnknown'))))),
+        React.createElement(AgentLabel, { title, status, tone, t, values: node.projectionValues, running: node.running,
+          tokens: usage.tokens, known: usage.known, cache: usage.cache, input: usage.input, agents: usage.agents, partial })),
         hasChildren && React.createElement(ActionButton, { type: 'button', className: 'dsh-super-code-branch-toggle',
           style: { left: row.x + 21, top: row.y + 25 }, 'aria-label': `${collapsed.has(row.id) || !isExpanded ? text(t, 'tree.expand') : text(t, 'tree.collapse')} ${title}`,
           title: text(t, 'tree.organize'), onClick: () => toggleBranch(row.id) },

@@ -125,7 +125,14 @@ async function refreshTask(id) {
 const detailStates = new Map();
 const record = seq => ({event:{seq,time:seq*1000,type:'tool/call',data:{callId:'action-'+seq,name:'read',arguments:JSON.stringify({path:'src/file-'+seq+'.ts'})}}});
 const createInspector = (address, initial) => createAgentInspector((_target, stream) => ({
-  open:async()=>stream.publish({type:'replace',entries:location.search === '?reviewAndRules' ? [
+  open:async()=>stream.publish({type:'replace',entries:location.search === '?failureJump' ? [
+    {event:{seq:8,time:8000,type:'tool/result',data:{message:{role:'tool',toolCallId:'lint',isError:true,content:[
+      {type:'text',text:'normal output '.repeat(1000)+'\\nFAIL export test\\n    at run (/project/src/export.ts:320:8)'}
+    ]}}}},
+    {event:{seq:9,time:9000,type:'tool/result',data:{message:{role:'tool',toolCallId:'other',isError:true,content:[
+      {type:'text',text:'FAIL another test\\n    at run (/other/src/export.ts:11:8)'}
+    ]}}}},
+  ] : location.search === '?reviewAndRules' ? [
     {event:{seq:90,time:90000,type:'assistant/message',data:{message:{content:[{type:'text',text:'建议补充测试。导出路径有误。'}]}}}}
   ] : location.search === '?fileJump' ? Array.from({length:40}, (_,i)=>record(53+i)) : [record(90),record(92)],hasMore:true,page:{}}),
   dispose:()=>{},
@@ -136,7 +143,7 @@ const createInspector = (address, initial) => createAgentInspector((_target, str
   return ok({records:[record(3),record(4)],hasMore:true});
 },initial);
 function openTask(node, seq) {
-  if (['?longChecklist','?fileJump','?reviewAndRules'].includes(location.search)) window.openInspector(agentDetailAddress(node, seq));
+  if (['?longChecklist','?fileJump','?reviewAndRules','?failureJump'].includes(location.search)) window.openInspector(agentDetailAddress(node, seq));
   if (window.failTaskOpen) throw Error('Cannot open ' + node.id);
   window.lastAgent = node.id; window.lastSeq = seq;
 }
@@ -166,12 +173,14 @@ const memoryApi = {
     if (location.search === '?reviewAndRules') return ok({items:Array.from({length:4},(_,i)=>({
       id:'old-'+i,topic:'project-rules',kind:'constraint',summary:'原约定'+(i+1),projectRule:true,
     }))});
+    if (location.search === '?evidence') return ok({items:[{...memories[0],revision:4},{id:'old1',topic:'project-rules',projectRule:true,summary:'提交前运行类型检查',kind:'constraint'}]});
     if (location.search === '?memoryActivity') return ok({items:memories.filter(item => item.id === (scope === 'project' ? 'build' : 'layout'))});
     return ok({ items: location.search === '?memories' ? memories : [] });
   },
   async read(session, scope, topic, id) {
     window.memoryTargets.push([session,scope,topic,id]);
     if (await finishMemoryRead(id)) return { ok: false };
+    if (location.search === '?evidence') return ok({kind:'found',entry:{...memories[0],revision:4,detail:'通过后再提交。',source:{kind:'user',sessionId:'demo',eventSeq:6},token:'entry-4'}});
     return ok({kind:'found',entry:{detail:'通过后再提交。',source:{kind:'user',sessionId:session},...memories.find(item=>item.id===id),token:'memory-version'}});
   },
   async saveEntry(sessionId,scope,topic,id,value) {
@@ -185,7 +194,7 @@ const memoryApi = {
   },
   async deleteEntry(_session,_scope,_topic,id){if(await memoryGate)return {ok:false};memories.splice(memories.findIndex(item=>item.id===id),1);return ok({kind:'removed'})},
 };
-if (location.search === '?compare') state.byId.demo.cwd = '/project';
+if (['?compare','?failureJump'].includes(location.search)) state.byId.demo.cwd = '/project';
 if (location.search === '?gitEvents') {
   state.byId.demo.cwd = '/project';
   state.subagentsByParent.demo.entries = [{id:'worker',mode:'continuable',activity:'running'}];
@@ -210,7 +219,7 @@ const fileWorkbench = {changes,subscribe:listener=>{panelListeners.add(listener)
 function FileButton({title,...props}){return <button {...props} title={title} aria-label={props['aria-label']||title}/>}
 let sidebarLanguage='zh';
 function Changes({revision,expanded,toggle,visible,compare,onCompared}){return <FileChanges workbench={fileWorkbench} Button={FileButton} Select={Select} t={key=>(sidebarLanguage==='zh'?workbenchZh:workbenchEn)[key]||key} revision={revision} expanded={expanded} toggle={toggle} visible={visible} compare={compare} onCompared={onCompared} standalone/>}
-const sidebarWorkbench = {ui:{Changes}};
+const sidebarWorkbench = {ui:{Changes,openSource:(session,target)=>{window.openedSource={session,target};return true}}};
 const delegationWatchers = new Set();
 window.delegationWatched = () => delegationWatchers.size > 0;
 let capability = 'disabled';
@@ -262,7 +271,7 @@ window.setAgentCatalog = setChildren;
 const [team, setTeam] = useState(null);
 window.setTeam = setTeam;
 if (team) catalog.byId.demo.projectionValues.agentTeam = team;
-if (['?verifyList','?verifyVersions'].includes(location.search)) {
+if (['?verifyList','?verifyVersions','?failureJump'].includes(location.search)) {
   const lines = location.search === '?verifyVersions' ? ['0.5.6','0.5.7'] : ['1. 核对导出金额','2、更新使用说明'];
   catalog.byId.demo.projectionValues = {superCodeFeedback:{
     latestRequest:lines.join('\\n'),phase:'idle',todos:[],progress:{seq:2},
@@ -294,6 +303,11 @@ const [memoryTurn, setMemoryTurn] = useState(10);
 window.setMemoryTurn = setMemoryTurn;
 const [memoryContext, setMemoryContext] = useState('legacy');
 window.setMemoryContext = setMemoryContext;
+if (location.search === '?evidence') {
+  const values = catalog.byId.demo.projectionValues;
+  values.superCodeFeedback.progress={seq:5};
+  values.superCodeMemoryUsage={rows:[],context:{seq:6,rows:[{...memories[0],seq:6,scope:'project',action:'context'}]}};
+}
 if (location.search === '?memoryActivity') {
   const values = catalog.byId.demo.projectionValues;
   values.superCodeFeedback.progress = {seq: memoryTurn};
@@ -364,7 +378,7 @@ window.setFeedbackPatch = setFeedbackPatch;
 if (patch) Object.assign(catalog.byId.demo.projectionValues.superCodeFeedback, patch);
 window.editFile=(child,seq)=>{const path='file-'+seq;changedFiles=[...changedFiles,{path,head:1,worktree:2}];const fact={path,operation:'edit',seq,tool:'edit'};if(child)setWorkerFile(fact);else setRecords([fact])};
 const sidebarValue=available?sidebarWorkbench:null;sidebarLanguage=language;window.test={locale:setLanguage,theme:dark=>document.body.toggleAttribute('data-ds-dark-theme',dark),configuration:()=>configuration,preference:()=>preferenceState,active:()=>workspaceStates.get(tab.signal)?.active,files:setRecords,workbench:setAvailable,sidebarVisible:setTabVisible};const t=key=>(language==='zh'?zh:en)[key]||key;
-return <main style={{display:'grid',gridTemplateColumns:'minmax(0,1fr) 340px',gap:24,padding:24,minHeight:'100vh'}}><div className='settings-host' style={{height:'calc(100vh - 220px)',overflowY:'auto',padding:12,minWidth:0}}><PresetSettings {...strengthProps} workbenchState={workbenchState} api={api} budgetApi={budgetApi} connectionApi={connectionApi} connectionSettings={connectionSettings} watchSettings={watchSettings} t={t}/></div><aside style={{height:760,border:'1px solid var(--sc-line)',minWidth:0}}>{address ? <AgentDetail key={address} useInput={select=>select(draft)} inputActions={{setDraft:text=>setDraft({...draft,draft:text})}} useTabInfo={()=>({tab:{...tab,contentId:address}})} useSessions={selector=>selector(catalog)} sessionId='demo' detailStates={detailStates} createInspector={createInspector} t={t}/> : <SuperCodeWorkspace {...delegationProps} useInput={select=>select(draft)} inputActions={{setDraft:text=>setDraft({...draft,draft:text})}} t={t} useTabInfo={()=>({tab:{...tab,visible:tabVisible}})} useSessions={selector=>selector(catalog)} sessionId='demo' workspaceStates={workspaceStates} treeStates={treeStates} memoryStates={memoryStates} api={memoryApi} openDetail={openTask} refresh={refreshTask} watchCatalog={()=>{}} workbenchState={{subscribe:()=>()=>{},snapshot:()=>sidebarValue}} workbenchRemote={{}}/>}</aside></main>}
+return <main style={{display:'grid',gridTemplateColumns:'minmax(0,1fr) 340px',gap:24,padding:24,minHeight:'100vh'}}><div className='settings-host' style={{height:'calc(100vh - 220px)',overflowY:'auto',padding:12,minWidth:0}}><PresetSettings {...strengthProps} workbenchState={workbenchState} api={api} budgetApi={budgetApi} connectionApi={connectionApi} connectionSettings={connectionSettings} watchSettings={watchSettings} t={t}/></div><aside style={{height:760,border:'1px solid var(--sc-line)',minWidth:0}}>{address ? <AgentDetail key={address} workbenchState={{snapshot:()=>sidebarValue}} useInput={select=>select(draft)} inputActions={{setDraft:text=>setDraft({...draft,draft:text})}} useTabInfo={()=>({tab:{...tab,contentId:address}})} useSessions={selector=>selector(catalog)} sessionId='demo' detailStates={detailStates} createInspector={createInspector} t={t}/> : <SuperCodeWorkspace {...delegationProps} useInput={select=>select(draft)} inputActions={{setDraft:text=>setDraft({...draft,draft:text})}} t={t} useTabInfo={()=>({tab:{...tab,visible:tabVisible}})} useSessions={selector=>selector(catalog)} sessionId='demo' workspaceStates={workspaceStates} treeStates={treeStates} memoryStates={memoryStates} api={memoryApi} openDetail={openTask} refresh={refreshTask} watchCatalog={()=>{}} workbenchState={{subscribe:()=>()=>{},snapshot:()=>sidebarValue}} workbenchRemote={{}}/>}</aside></main>}
 createRoot(document.getElementById('root')).render(<App/>);
 `;
 const app = await build({ stdin: { contents: fixture, loader: 'jsx', resolveDir: repo }, bundle: true, write: false, format: 'esm', platform: 'browser', loader: { '.css': 'text' }, plugins: [{ name: 'host-icons', setup(b) { b.onResolve({ filter: /^@deepseek-ai\/dsh-client-ui-primitives$/ }, () => ({ path: 'icons', namespace: 'host-stub' })); b.onLoad({ filter: /.*/, namespace: 'host-stub' }, () => ({ contents: 'module.exports={ CodeBlock: ({ code }) => code, MarkdownText: ({ text }) => text }', loader: 'js' })); } }] });
@@ -373,6 +387,67 @@ await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const browser = await chromium.launch({ headless: true, ...(process.env.SC_TEST_EXECUTABLE ? { executablePath: process.env.SC_TEST_EXECUTABLE } : {}) });
 const capture = async (page, name, region = page) => { if (process.env.SC_TEST_ARTIFACTS) { await mkdir(process.env.SC_TEST_ARTIFACTS, {recursive:true}); await page.mouse.move(0,0); await region.screenshot({path:join(process.env.SC_TEST_ARTIFACTS,name+'.png'),animations:'disabled'}); } };
 try {
+  await test('失败检查打开结果，长输出提供项目内源码位置，折叠的其他输出不预渲染', async () => {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(3500);
+    try {
+      await page.goto('http://127.0.0.1:' + server.address().port + '/?failureJump');
+      const panel = page.locator('main>aside');
+      const failed = panel.locator('[data-activity-state=failed]').first();
+      await panel.locator('.sc-failure-details summary').first().click();
+      await panel.getByText('复制诊断摘要').first().waitFor();
+      await failed.click();
+      const result = panel.locator('[data-message-seq="8"]');
+      await result.getByText('FAIL export test',{exact:true}).waitFor();
+      assert.equal(await page.evaluate(()=>window.lastSeq),8);
+      await result.getByText('FAIL export test',{exact:true}).click();
+      await result.locator('.sc-failure-location pre').filter({hasText:'at run (/project/src/export.ts:320:8)'}).waitFor();
+      await page.evaluate(()=>window.test.workbench(false));
+      await result.getByRole('button',{name:'src/export.ts:320'}).waitFor({state:'detached'});
+      await page.evaluate(()=>window.test.workbench(true));
+      await result.getByRole('button',{name:'src/export.ts:320'}).click();
+      assert.deepEqual(await page.evaluate(()=>window.openedSource),{session:'demo',target:{file:'src/export.ts',line:319}});
+      const other = panel.locator('[data-message-seq="9"]');
+      assert.equal(await other.locator('.dsh-super-code-detail-content').count(),0);
+      await other.locator('summary').click();
+      await other.locator('.dsh-super-code-detail-content').waitFor();
+      assert.equal(await other.locator('.sc-failure-location button').count(),0);
+      await page.evaluate(()=>window.openInspector(''));
+      await panel.getByText('复制诊断摘要').first().waitFor();
+      await page.waitForFunction(()=>document.activeElement.dataset.activityState==='failed');
+    } finally { await page.close(); }
+  });
+  await test('记忆详情查看来源，重复查看同一版本只读一次，提示相似标题并保留草稿', async () => {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(3500);
+    try {
+      await page.goto('http://127.0.0.1:' + server.address().port + '/?evidence');
+      const panel = page.locator('main>aside');
+      await panel.locator('[data-workspace-section=memory]').click();
+      for (let i=0; i<2; i++) {
+        await panel.locator('[data-entry-id=build]').click();
+        await panel.getByText('本轮已带入这条摘要。').waitFor();
+        await panel.getByRole('button',{name:'查看来源记录'}).click();
+        assert.deepEqual(await page.evaluate(()=>[window.lastAgent,window.lastSeq]),['demo',6]);
+        await page.keyboard.press('Escape');
+      }
+      assert.deepEqual(await page.evaluate(()=>window.memoryReads),['list','build']);
+      await panel.getByRole('button',{name:'刷新记忆库'}).click();
+      await panel.getByText('记忆已刷新',{exact:true}).waitFor();
+      await panel.locator('[data-entry-id=build]').click();
+      await panel.getByText('本轮已带入这条摘要。').waitFor();
+      assert.deepEqual(await page.evaluate(()=>window.memoryReads),['list','build','list','build']);
+      await page.keyboard.press('Escape');
+      await panel.getByRole('button',{name:'新增记忆',exact:true}).click();
+      await panel.getByRole('checkbox',{name:'作为项目约定自动带入'}).check();
+      const title = panel.getByRole('textbox',{name:'标题',exact:true});
+      await title.fill('提交前运行类型检查。');
+      await panel.getByText(/已有相似标题/).waitFor();
+      await title.press('Escape');
+      assert.equal(await panel.getByRole('button',{name:'取消',exact:true}).evaluate(node=>node===document.activeElement),true);
+      assert.equal(await title.inputValue(),'提交前运行类型检查。');
+    } finally { await page.close(); }
+  });
   await test('文件记录只为项目内的路径打开当前工作区差异，重复渲染不会重复读取', async () => {
     const page = await browser.newPage({ viewport:{width:1180,height:1000} });
     page.setDefaultTimeout(4000);
@@ -494,12 +569,19 @@ try {
       ]);
       await picker.selectOption('4');
       await records.first().locator('button').first().click();
-      assert.equal(await page.evaluate(() => window.lastSeq),4);
+      assert.equal(await page.evaluate(() => window.lastSeq),5);
       const retry = {...activities[0],seq:16,checkedAt:17,status:'succeeded',exitCode:0,callId:'retry'};
       await change({activities:[...activities,retry],files,omittedActivities:1});
       await records.first().getByText('#16 · 运行测试',{exact:true}).waitFor();
       assert.equal(await picker.inputValue(),'4');
       assert.equal(await picker.locator('option[value="4"]').innerText(),'#4 · 运行测试 · 退出码 1');
+      const named = {description:'验证导出',described:true};
+      await change({activities:[{...activities[0],...named},{...retry,...named}],files:[{...files[0],seq:20}]});
+      await records.first().getByText(/建议重新检查/).waitFor();
+      await records.last().getByText(/之后的同名检查已通过/).waitFor();
+      assert.equal(await records.last().locator('[data-activity-state]').getAttribute('data-activity-state'),'history');
+      await change({activities:[{...activities[0],...named},{...retry,...named,description:'其他项目'}],files});
+      await page.waitForFunction(()=>!document.querySelector('[data-activity-state=history]'));
       const running = activities.slice(1).map(action => ({...action,status:'running',checkedAt:undefined}));
       await change({activities:[activities[0],...running],files});
       await panel.getByRole('button',{name:/其余 1 次检查，含 1 次失败或中断/}).click();
@@ -1066,6 +1148,10 @@ try {
       await page.evaluate(() => window.setActionStatus('failed'));
       await actions.nth(0).getByRole('img', { name: '执行失败' }).waitFor();
       assert.equal(await actions.nth(0).locator('[data-activity-state]').getAttribute('data-activity-state'), 'failed');
+      await page.evaluate(()=>window.setFeedbackPatch({phase:'idle',result:'已准备好导出。',files:[{seq:6,path:'src/export.ts',operation:'edit',tool:'edit'}]}));
+      await panel.getByText('已准备好导出。',{exact:false}).waitFor();
+      const order = await panel.locator('[data-feedback-kind]').evaluateAll(rows=>rows.map(row=>row.dataset.feedbackKind));
+      assert.ok(order.indexOf('files') > order.indexOf('result') && order.indexOf('files') < order.indexOf('activity'));
     } finally { await page.close(); }
   });
   await test('时间线展示父子任务和受阻原因，测试计数独立显示，不重复展示待办', async () => {
@@ -1386,6 +1472,7 @@ try {
       assert.equal(await page.evaluate(() => window.lastAgent), 'demo');
       await page.evaluate(() => window.setAgentCatalog({ state:'ready', entries:[{ id:'worker', label:'检查导出', activity:'running', mode:'continuable' }] }));
       await sidebar.locator('[data-agent-id=worker]').waitFor();
+      await sidebar.locator('[data-agent-id=demo] .sc-agent-activity').getByText('src/export.ts').waitFor();
       assert.equal(await single.count(), 0);
       await page.evaluate(() => window.setAgentCatalog({ state:'error', entries:[] }));
       await sidebar.getByRole('alert').waitFor();

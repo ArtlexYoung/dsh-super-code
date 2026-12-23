@@ -153,6 +153,7 @@ function RulePreview({ draft, list, t }) {
     !draft.suggested && React.createElement('strong', null, text(t, 'memory.preview')),
     !draft.suggested && React.createElement('ul', null, preview.titles.map((title, index) =>
       React.createElement('li', { key: index }, title || text(t, 'memory.summaryLabel')))),
+    preview.similar && React.createElement('p', { role: 'status' }, text(t, 'memory.similar', { title: preview.similar })),
     preview.displaced && React.createElement('p', { role: 'status' }, text(t, 'memory.displaced', { title: preview.displaced })),
     preview.excluded && React.createElement('p', { role: 'status' }, text(t, 'memory.excluded')),
     React.createElement('small', null, text(t, draft.suggested ? 'memory.ruleDestination' : 'memory.ruleHint')))
@@ -169,6 +170,13 @@ function MemoryEditor({ store, state, list, t }) {
     store.update({ draft: next, error: '' })
   }
   return React.createElement('form', { className: 'dsh-super-code-memory-editor', 'aria-label': text(t, draft.expected ? 'memory.edit' : 'memory.add'),
+    onKeyDown: event => {
+      if (event.key === 'Escape' && !event.nativeEvent.isComposing && !state.busy) {
+        event.stopPropagation()
+        event.preventDefault()
+        event.currentTarget.querySelector('[data-cancel]')?.focus()
+      }
+    },
     onSubmit: event => { event.preventDefault(); void store.save() } },
     React.createElement('div', { className: 'dsh-super-code-memory-editor-heading' },
       React.createElement('strong', null, text(t, draft.expected ? 'memory.edit' : 'memory.add')),
@@ -192,7 +200,7 @@ function MemoryEditor({ store, state, list, t }) {
       React.createElement('textarea', { value: draft.detail, 'aria-label': text(t, 'memory.detailLabel'), required: true, maxLength: 1000, rows: 5, disabled: state.busy, onChange: event => set('detail', event.target.value) })),
     state.error && React.createElement('p', { role: 'alert' }, text(t, state.error)),
     React.createElement('div', { className: 'dsh-super-code-memory-actions' },
-      React.createElement(ActionButton, { type: 'button', disabled: state.busy, onClick: () => store.update({ draft: null, error: '' }) }, text(t, 'memory.cancel')),
+      React.createElement(ActionButton, { type: 'button', 'data-cancel': '', disabled: state.busy, onClick: () => store.update({ draft: null, error: '' }) }, text(t, 'memory.cancel')),
       React.createElement(ActionButton, { type: 'submit', className: 'dsh-super-code-memory-primary', 'aria-busy': state.busy, disabled: state.busy || !validTopic || !draft.summary.trim() || Array.from(draft.summary.trim()).length > 30 || !draft.detail.trim() }, state.busy ? React.createElement('span', { className: 'sc-action-wait' }, text(t, 'memory.saving')) : text(t, 'memory.save'))))
 }
 
@@ -236,7 +244,37 @@ function RuleSuggestion({ useSessions, sessionId, saved, editor, items, t }) {
     } }, text(t, 'memory.dismiss')))
 }
 
-function MemoryLibrary({ useTabInfo, useSessions, sessionId: scopeSessionId, api, memoryStates, onToggle, t = key => zh[key] || key }) {
+function MemoryEvidence({ useSessions, sessionId, scope, entry, projectRule, openDetail, t }) {
+  const [error, setError] = useState(false)
+  const values = useSessions(state => state.projectionsBySession?.[sessionId]?.values ?? state.byId?.[sessionId]?.projectionValues)
+  const origin = useSessions(state => state.byId?.[entry.source.sessionId])
+  const context = Number.isSafeInteger(values?.superCodeFeedback?.progress?.seq) && values.superCodeMemoryUsage?.context
+  const included = context?.rows?.find(row => row.scope === scope && row.topic === entry.topic && row.id === entry.id)
+  const reason = () => {
+    if (!context) return
+    if (included) return included.summary === entry.summary ? 'memory.inContext' : 'memory.changedSummary'
+    if (scope === 'global' && context.notices?.includes('globalLimit')) return 'memory.globalLimit'
+    if (projectRule && context.notices?.includes('olderRules')) return 'memory.olderRules'
+    if (scope === 'project' && !projectRule && context.notices?.includes('rulesFull')) return 'memory.rulesFull'
+    if (scope === 'project' && !projectRule && context.notices?.includes('taskVersion') && entry.sourceVersion) return 'memory.checkVersion'
+    if (scope === 'project' && !projectRule && context.notices?.includes('taskBytes')) return 'memory.taskBytes'
+    if (scope === 'project' && !projectRule && context.notices?.includes('taskLimit')) return 'memory.taskLimit'
+    return 'memory.notInContext'
+  }
+  const note = reason()
+  const { sessionId: sourceId, eventSeq } = entry.source
+  return React.createElement(React.Fragment, null,
+    note && React.createElement('p', { className: 'dsh-super-code-memory-rule-hint' }, text(t, note)),
+    entry.sourceVersion && React.createElement('small', null, text(t, 'memory.version'), ' · ', entry.sourceVersion),
+    openDetail && sourceId && Number.isSafeInteger(eventSeq) && eventSeq >= 0 &&
+      React.createElement(ActionButton, { type: 'button', className: 'dsh-super-code-view-button', onClick: async () => {
+        try { await openDetail(origin || { id: sourceId }, eventSeq); setError(false) }
+        catch { setError(true) }
+      } }, text(t, 'memory.viewSource')),
+    error && React.createElement('p', { role: 'alert' }, text(t, 'detail.noAccess')))
+}
+
+function MemoryLibrary({ openDetail, useTabInfo, useSessions, sessionId: scopeSessionId, api, memoryStates, onToggle, t = key => zh[key] || key }) {
   const { tab } = useTabInfo(), current = useSessions(state => scopeSessionId || state.current)
   const address = typeof tab.navigation?.params?.memory === 'string' ? tab.navigation.params.memory : tab.contentId
   const target = memoryLibraryTarget(address, current)
@@ -257,6 +295,8 @@ function MemoryLibrary({ useTabInfo, useSessions, sessionId: scopeSessionId, api
   const [detail, setDetail] = useState(null), [revision, setRevision] = useState(0)
   const [detailRetry, setDetailRetry] = useState(0)
   const requestedRefresh = useRef(null)
+  // Keep only the last successful detail. A list revision is required for reuse.
+  const recent = useRef(null)
   const [viewport, setViewport] = useState({ top: saved.top || 0, height: 600 })
   const list = useRef(null), detailBody = useRef(null), sessionId = editing.draft?.sessionId || editing.confirmation?.sessionId || target.sessionId
   const activitySummary = useRef(null), searchInput = useRef(null), backButton = useRef(null), returnFocus = useRef(null), handledWrite = useRef(editing.refresh)
@@ -276,6 +316,7 @@ function MemoryLibrary({ useTabInfo, useSessions, sessionId: scopeSessionId, api
   useLayoutEffect(() => {
     if (!editing.refresh) return
     if (editing.refresh !== handledWrite.current) {
+      recent.current = null
       handledWrite.current = editing.refresh
       returnFocus.current = { fromSearch: true, afterWrite: saved.selected }
     }
@@ -283,7 +324,7 @@ function MemoryLibrary({ useTabInfo, useSessions, sessionId: scopeSessionId, api
     setDetailRetry(value => value + 1)
   }, [editing.refresh])
   useEffect(() => {
-    if (!tab.visible || !sessionId) return
+    if (!tab.visible || !sessionId) { recent.current = null; return }
     let cancelled = false
     const manualRefresh = requestedRefresh.current?.key === key && requestedRefresh.current.revision === revision
     setState(previous => ({ ...(previous.key === key ? previous : emptyMemoryList), key, loading: true, error: false, manualRefresh }))
@@ -300,9 +341,19 @@ function MemoryLibrary({ useTabInfo, useSessions, sessionId: scopeSessionId, api
   useEffect(() => {
     if (!tab.visible || !sessionId || !selected) return
     let cancelled = false
+    const row = visibleState.items.find(item => item.id === selected.id && item.topic === selected.topic)
+    const cached = recent.current
+    if (!visibleState.loading && !visibleState.error && cached?.key === selectionKey && cached.api === api &&
+      Number.isSafeInteger(row?.revision) && cached.entry.revision === row.revision && cached.entry.summary === row.summary) {
+      setDetail(cached)
+      return
+    }
     setDetail(null)
     api.read(sessionId, scope, selected.topic, selected.id).then(result => {
-      if (!cancelled) setDetail({ key: selectionKey, ...(result.ok ? result.value : { kind: 'error' }) })
+      if (cancelled) return
+      const next = { key: selectionKey, ...(result.ok ? result.value : { kind: 'error' }) }
+      recent.current = next.kind === 'found' ? { ...next, api } : null
+      setDetail(next)
     }).catch(() => { if (!cancelled) setDetail({ key: selectionKey, kind: 'error' }) })
     return () => { cancelled = true }
   }, [api, tab.visible, sessionId, scope, selectionKey, detailRetry])
@@ -332,6 +383,7 @@ function MemoryLibrary({ useTabInfo, useSessions, sessionId: scopeSessionId, api
   const refresh = (includeDetail = false) => {
     if (visibleState.loading) return
     editor.update({ error: '', notice: '' })
+    recent.current = null
     if (includeDetail && selected) {
       setDetail(null)
       setDetailRetry(value => value + 1)
@@ -453,6 +505,7 @@ function MemoryLibrary({ useTabInfo, useSessions, sessionId: scopeSessionId, api
           }, text(t, 'memory.copyRule')),
           React.createElement('dl', null, React.createElement('dt', null, text(t, 'memory.source')),
             React.createElement('dd', null, `${text(t, `memory.${entry.source.kind}`)}${entry.source.eventSeq === undefined ? '' : ` · #${entry.source.eventSeq}`}`, React.createElement('br'), entry.source.sessionId)),
+          React.createElement(MemoryEvidence, { key: selectionKey, useSessions, sessionId, scope, entry, projectRule, openDetail, t }),
           related.length > 0 && React.createElement('section', { className: 'dsh-super-code-memory-related' },
             React.createElement('h4', null, text(t, 'memory.related')),
             related.map(item => React.createElement(ActionButton, { key: item.id, type: 'button', onClick: () => choose({ topic: item.topic, id: item.id }) },

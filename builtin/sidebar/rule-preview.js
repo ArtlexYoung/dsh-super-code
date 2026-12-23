@@ -8,6 +8,17 @@ export function suggestedRule(request) {
   return /^(?:请)?(?:以后|今后|往后|每次|始终|记住[，,:： ]|这个项目(?:以后|每次|默认)|(?:please )?(?:always |from now on[, ]|remember that ))/i.test(sentence) ? sentence : ''
 }
 
+// Match titles only. Similar wording can have opposite meanings, so never merge automatically.
+function similarTitle(left, right) {
+  const normalize = value => value.normalize('NFKC').toLowerCase().replace(/[\s，。,.!?！？]+/gu, '')
+  const a = normalize(left), b = normalize(right)
+  if (a === b) return !!a
+  if (Math.min(a.length, b.length) < 8) return false
+  const pairs = value => new Set(Array.from(value.slice(1), (_, index) => value.slice(index, index + 2)))
+  const first = pairs(a), second = pairs(b)
+  return 2 * [...first].filter(pair => second.has(pair)).length >= .8 * (first.size + second.size)
+}
+
 // The editor keeps the insertion order when replacing a rule, just like the store.
 export function previewProjectRules(items, draft) {
   const rules = items.filter(item => item.topic === PROJECT_RULES_TOPIC && item.projectRule)
@@ -15,7 +26,9 @@ export function previewProjectRules(items, draft) {
   const summaries = new Map(rules.map(item => [item.id, item.summary]))
   summaries.set(id, draft.summary.trim())
   const included = [...summaries].slice(-PROJECT_SUMMARY_LIMIT)
+  const similar = rules.find(rule => rule.id !== id && similarTitle(rule.summary, draft.summary))?.summary
   return {
+    ...(similar ? { similar } : {}),
     titles: included.map(([, title]) => title),
     excluded: !included.some(([key]) => key === id),
     displaced: !draft.expected && rules.length >= PROJECT_SUMMARY_LIMIT ? rules.at(-PROJECT_SUMMARY_LIMIT).summary : undefined,

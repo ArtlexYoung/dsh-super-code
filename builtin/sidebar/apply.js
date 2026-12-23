@@ -67,7 +67,7 @@ function applySidebar(ctx, t, state) {
     }
     yield ctx.slots.register({ name: 'sidebar.right.pane.tab.title', key: 'dsh-super-code-detail', locale: LOCALE_NS }, AgentDetailTitle)
   })
-  const detailActions = { openMemory, detailStates, createInspector: (address, initial) => createAgentInspector(
+  const detailActions = { openMemory, detailStates, workbenchState, createInspector: (address, initial) => createAgentInspector(
     (target, options) => new (require('@deepseek-ai/dsh-api-session-controller').SessionEventStream)(ctx.remote, target, options), address,
     (request, signal) => ctx.remote.session.page(request, signal), initial, t) }
   ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({

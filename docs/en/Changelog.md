@@ -6,11 +6,13 @@ Versions are `major.performance.maintenance`. The second number changes when cod
 
 ## Next release
 
-- **Tasks** prioritizes running actions and recent problems when a plan or checklist is present. Expand the remaining actions for details. Choose **Diff** beside a file to see all its current uncommitted changes.
-- **Failure details** can append a diagnostic summary to your draft. You can edit it before deciding whether to send it.
-- **Memory** counts only summaries confirmed in the current context. The library still lists individual memory operations.
-- **Teamwork** keeps delegation guidance collapsed when the main agent is working alone. Delegation attempts show their status immediately.
+- **Git review** lets you return to a comment’s original change and open source lines from the diff. Narrow windows stack the panes. Large diffs fold long stretches of unchanged code.
+- **Tasks** prioritizes running actions and recent problems when a plan or checklist is present. Changed files appear next to the final reply. Choose **Diff** to see all uncommitted changes in a file.
+- **Checks** flags files edited after a check and retains earlier results for checks with the same name. Open a failed check to see its result, inspect an error excerpt in a long log or follow a project source location when available. Review diagnostic summaries in your draft before sending.
+- **Teamwork** keeps guidance collapsed when the main agent is working alone. Delegation attempts show their status immediately. Agent nodes show the current action or a problem with the last action.
+- **Memory** counts only summaries confirmed in the current context. Entry details show which summary was included and link to the source record when available. Similar titles are flagged when saving project rules.
 - **Tool settings** hides execution mode, shell and tool lists for built-in profiles until you expand them. Custom profiles remain directly editable.
+- **Rendering and background work** now defer collapsed tool output, pause status checks while tool settings are hidden and reuse unchanged tree labels during zoom. Reopening the same memory revision can reuse the last read.
 
 ## 0.5.7
 

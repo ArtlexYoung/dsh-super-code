@@ -5,7 +5,8 @@ import { ActionButton, Glyph, icons } from '../ui/controls.js'
 
 const normalizedRecords = new WeakMap()
 
-function AgentMessage({ record, saved, t, toolName, compact = false, fileMentions, replyActions = [] }) {
+function AgentMessage({ record, saved, t, source, toolName, compact = false, fileMentions, replyActions = [] }) {
+  const [revealed, setRevealed] = useState(() => saved.open.has(record.seq))
   const item = useMemo(() => record.entry ? presentDetail(normalizedRecords.get(record) || normalizeDetail(record.entry), t) : record, [record, t])
   const eventType = record.entry?.event?.type
   const kind = eventType === 'user/message' ? 'user' : eventType === 'assistant/message' ? 'agent'
@@ -13,7 +14,8 @@ function AgentMessage({ record, saved, t, toolName, compact = false, fileMention
   const time = new Date(item.time).toLocaleTimeString(localeCode(t), { hour12: false })
   const label = React.createElement('div', { className: 'dsh-super-code-detail-entry-label' },
     React.createElement('span', null, compact && kind === 'user' ? text(t, 'workbench.question') : compact && kind === 'agent' && !record.entry?.event?.data?.interrupted ? text(t, 'workbench.reply') : item.label, toolName && !item.toolName ? ' · ' + toolName : ''), React.createElement('time', { dateTime: new Date(item.time).toISOString() }, time))
-  const body = React.createElement(React.Fragment, null,
+  const body = (!item.collapsed || item.format === 'markdown' || revealed || saved.open.has(item.seq)) && React.createElement(React.Fragment, null,
+    !compact && item.format === 'code' && React.createElement(FailureLocation, { value: item.text, source, t }),
     React.createElement(DetailText, { text: item.text, format: item.format, fileMentions, t }),
     kind === 'agent' && replyActions.length > 0 && item.text.trim() && React.createElement('div', { className: 'sc-wb-reply-actions' }, replyActions.map(action => React.createElement(ActionButton, {
       key: action.id, type: 'button', className: 'sc-wb-reply-action', disabled: action.disabled, title: action.title,
@@ -26,16 +28,17 @@ function AgentMessage({ record, saved, t, toolName, compact = false, fileMention
   return React.createElement('article', { className: 'dsh-super-code-detail-entry ' + kind, 'data-event-type': eventType, 'data-message-seq': item.seq, tabIndex: -1 },
     React.createElement('span', { className: 'dsh-super-code-detail-avatar', 'aria-hidden': true }, React.createElement(Glyph, { type: kind })),
     React.createElement('div', { className: 'dsh-super-code-detail-message' },
-      messageContent({ item, kind, compact, saved, label, body, t })))
+      messageContent({ item, kind, compact, saved, label, body, t, setRevealed })))
 }
 
-function messageContent({ item, kind, compact, saved, label, body, t }) {
+function messageContent({ item, kind, compact, saved, label, body, t, setRevealed }) {
   const question = compact && kind === 'user' && (item.text.length > 280 || item.text.split('\n').length > 6)
   if (!question && !item.collapsed) return React.createElement(React.Fragment, null, label, body)
   const preview = question ? item.text.replace(/\s+/g, ' ').trim() : ''
   return React.createElement('details', { className: question ? 'sc-wb-question' : undefined, open: saved.open.has(item.seq), onToggle: event => {
     if (event.target !== event.currentTarget) return
-    if (event.currentTarget.open) saved.open.add(item.seq); else saved.open.delete(item.seq)
+    if (event.currentTarget.open) { saved.open.add(item.seq); setRevealed(true) }
+    else saved.open.delete(item.seq)
   } },
     React.createElement('summary', null, label,
       question && React.createElement(React.Fragment, null,
@@ -122,6 +125,44 @@ function normalizeDetail(entry) {
   }
   if (event.type === 'turn/error') return { ...base, kind: 'error', format: 'text', labelKey: 'detail.error', textKey: data.message ? undefined : 'detail.incomplete', text: data.message }
   return { kind: 'skip' }
+}
+
+// Only show project-local locations from an explicit failure, never execute text from the log.
+function failureLocation(value, cwd) {
+  const excerpt = value.slice(-64000).replace(/\x1b\[[0-9;]*m/g, '')
+  const failure = /^(?:[ \t]*(?:FAIL\b|FAILED\b|ERROR\b|AssertionError\b|Traceback \(|[✖×❌])|.*?(?::\d+:\d+|\(\d+,\d+\))[ \t:]+error\b)/im.exec(excerpt)
+  if (!failure) return
+  const root = cwd ? cwd.replaceAll('\\', '/').replace(/\/$/, '') + '/' : ''
+  const windows = /^[a-z]:\/|^\/\//i.test(root)
+  const lines = excerpt.slice(failure.index, failure.index + 4000).split(/\n[ \t]*\n|\n[ \t]*(?:FAIL(?:ED)?\b|[✖×❌])/i, 1)[0]
+  const locations = /(?:^|[\s("'=])(?:file:\/\/)?((?:[A-Za-z]:)?[^\s"'():<>]+?\.[a-z0-9]{1,12})(?::|", line |[(])(\d{1,8})(?=[:,)\s]|$)/gim
+  const result = { message: lines.trim().split('\n', 1)[0].slice(0, 150), excerpt: lines.trim() }
+  for (const match of lines.matchAll(locations)) {
+    let file = match[1].replaceAll('\\', '/')
+    const line = Number(match[2])
+    if (!cwd || !line) continue
+    if (windows && /^\/[a-z]:\//i.test(file)) file = file.slice(1)
+    if ((windows ? file.toLowerCase().startsWith(root.toLowerCase()) : file.startsWith(root))) file = file.slice(root.length)
+    file = file.replace(/^\.\//, '')
+    if (!file || /[:\x00-\x1f]|(?:^|\/)(?:\.{1,2}|node_modules|\.git|)(?:\/|$)/.test(file)) continue
+    return { ...result, file, line }
+  }
+  return result
+}
+
+function FailureLocation({ value, source, t }) {
+  const where = useMemo(() => failureLocation(value, source?.cwd), [value, source?.cwd])
+  const [error, setError] = useState(false)
+  if (!where || !where.file && value.length <= 12000) return null
+  return React.createElement('div', { className: 'sc-failure-location' },
+    value.length > 12000 && (where.message === where.excerpt ? React.createElement('span', null, where.message)
+      : React.createElement('details', null, React.createElement('summary', null, where.message),
+        React.createElement('pre', { className: 'dsh-super-code-detail-plain' }, where.excerpt))),
+    where.file && React.createElement(ActionButton, { type: 'button', className: 'dsh-super-code-view-button', onClick: () => {
+      try { setError(!source.open({ file: where.file, line: where.line - 1 })) }
+      catch { setError(true) }
+    } }, where.file + ':' + where.line),
+    error && React.createElement('span', { role: 'alert' }, text(t, 'feedback.openError')))
 }
 
 function DetailText({ text: value, format = 'text', fileMentions, t = key => zh[key] || key }) {

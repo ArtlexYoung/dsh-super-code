@@ -143,7 +143,10 @@ function useParentQuote(target, sessionId, useInput, inputActions, t) {
   return { quote, quoteNotice: notice?.child === child && notice.key }
 }
 
-function AgentDetail({ useInput = () => undefined, inputActions, useTabInfo, useSessions, useSessionStatus, sessionId, createInspector, detailStates, openMemory, compact = false, historyTarget, fileMentions, replyActions, t = key => zh[key] || key }) {
+const noWorkbench = () => undefined
+const noSubscription = () => () => {}
+
+function AgentDetail({ workbenchState, useInput = () => undefined, inputActions, useTabInfo, useSessions, useSessionStatus, sessionId, createInspector, detailStates, openMemory, compact = false, historyTarget, fileMentions, replyActions, t = key => zh[key] || key }) {
   const { tab } = useTabInfo()
   const catalog = useSessions(s => s)
   const statuses = useSessionStatus ? useSessionStatus(s => s) : undefined
@@ -259,12 +262,17 @@ function AgentDetail({ useInput = () => undefined, inputActions, useTabInfo, use
   const input = totals ? (totals.uncachedInputTokens || 0) + (totals.cacheReadTokens || 0) + (totals.cacheWriteTokens || 0) : 0
   const format = value => value === undefined ? text(t, 'detail.unavailable') : value.toLocaleString(localeCode(t))
   const tasks = projections.superCodeTasks
+  const workspace = !compact && sessionId === id ? workbenchState : undefined
+  const workbench = useSyncExternalStore(workspace?.subscribe ?? noSubscription, workspace?.snapshot ?? noWorkbench, noWorkbench)
+  const openSource = workbench?.ui?.openSource
+  const source = useMemo(() => node?.cwd && openSource
+    ? { cwd: node.cwd, open: target => openSource(id, target) } : undefined, [id, node?.cwd, openSource])
   const toolNames = new Map()
   const renderMessage = record => {
     const data = record.entry?.event?.data
     const key = JSON.stringify([data?.turn, data?.step, record.parentCallId, record.callId])
     if (record.toolName && record.callId) toolNames.set(key, record.toolName)
-    return React.createElement(AgentMessage, { key: record.seq, record, saved, t, compact, replyActions: !compact && quote ? [quote] : replyActions, fileMentions: fileMentions?.get(record.seq), toolName: toolNames.get(key) })
+    return React.createElement(AgentMessage, { key: record.seq, record, saved, t, compact, source, replyActions: !compact && quote && record.entry?.event?.type === 'assistant/message' ? [quote] : replyActions, fileMentions: fileMentions?.get(record.seq), toolName: toolNames.get(key) })
   }
   const task = tasks?.current?.kind === 'task' ? tasks.current : undefined
   const title = node?.title || node?.displayTitle || text(t, 'detail.title')

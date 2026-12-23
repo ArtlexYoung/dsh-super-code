@@ -10,6 +10,16 @@ test('suggest short future preferences, excluding one-off permissions and questi
     assert.equal(suggestedRule(line), '')
 })
 
+test('similar project rule titles are advisory and exclude the current entry', () => {
+  const title = '提交前运行客户端类型检查'
+  const entry = { topic: 'project-rules', id: projectRuleId('one'), projectRule: true, summary: title }
+  const preview = (summary: string) => previewProjectRules([entry], { id: 'two', summary })
+  assert.equal(preview(title + '。').similar, title)
+  assert.equal(preview('提交前运行客户端类型检查和测试').similar, title)
+  assert.equal(preview('部署前先更新项目文档').similar, undefined)
+  assert.equal(previewProjectRules([entry], { id: entry.id, expected: 'token', summary: title }).similar, undefined)
+})
+
 test('rule preview follows insertion order, including edits outside the limit', () => {
   const rules = Array.from({ length: 5 }, (_, i) => ({
     topic: 'project-rules', projectRule: true, id: projectRuleId(String(i)), summary: String(i),

@@ -25,15 +25,22 @@ function DiagnosticDraft({ useInput, inputActions, summary, t }) {
     notice && React.createElement('span', { role: 'alert' }, text(t, notice)))
 }
 
-export function FailureDetails({ activity, t, actions }) {
-  const [notice, setNotice] = useState(''), [open, setOpen] = useState(false)
+export function FailureDetails({ activity, t, actions, saved, recordKey }) {
+  const [notice, setNotice] = useState(''), [open, setOpen] = useState(() => saved?.openDiagnostics?.has(recordKey) || false)
   const { tool, parent, status, exitCode, errorCode, seq, counts } = activity
   const path = parent ? 'PTC' : tool === 'run_code' ? 'run_code' : text(t, 'failure.direct')
   // The copy action uses exactly the visible fields, never arguments, paths or tool output.
   const summary = [Number.isSafeInteger(seq) && '#' + seq, tool, path, tool === 'remote_bash' && text(t, 'failure.remote'),
     counts?.failed > 0 && text(t, 'feedback.testCounts', counts),
     errorCode || text(t, 'feedback.activity.' + status, { code: exitCode })].filter(Boolean).join(' · ')
-  return React.createElement('details', { className: 'sc-failure-details', onToggle: event => setOpen(event.currentTarget.open) },
+  return React.createElement('details', { className: 'sc-failure-details', open, onToggle: event => {
+    const expanded = event.currentTarget.open
+    setOpen(expanded)
+    if (!saved) return
+    saved.openDiagnostics ??= new Set()
+    if (expanded) saved.openDiagnostics.add(recordKey)
+    else saved.openDiagnostics.delete(recordKey)
+  } },
     React.createElement('summary', null, text(t, 'failure.title')),
     open && React.createElement('p', null, summary),
     open && React.createElement(ActionButton, { type: 'button', onClick: async () => {

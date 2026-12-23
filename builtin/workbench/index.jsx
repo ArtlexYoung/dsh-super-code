@@ -92,7 +92,7 @@ export function apply(ctx, { Button, Select, MarkdownText, Conversation, prefere
     const current = projections?.faceOf?.('workingDirectory').getSnapshot();
     return { cwd, current: typeof current === 'string' && current ? current : cwd };
   }
-  registerFileNavigation(ctx, { preference, fileContext, t });
+  const navigation = registerFileNavigation(ctx, { preference, fileContext, t });
   ctx.inject(['uiConversation'], ready => {
     ready.uiConversation.views.register({ target: WORKBENCH_VIEW, accepts: [FILE_FOCUS],
       create: () => ({ empty: null, replace: () => null, apply: () => null }) });
@@ -143,5 +143,6 @@ export function apply(ctx, { Button, Select, MarkdownText, Conversation, prefere
     window.addEventListener('storage', editorPreference.refresh);
     return () => { window.removeEventListener('storage', refreshEnvironment); window.removeEventListener('storage', preference.refresh); window.removeEventListener('storage', editorPreference.refresh); };
   });
-  return { Changes, Settings: GlobalSettings };
+  return { Changes, Settings: GlobalSettings, openSource: (sessionId, target) =>
+    preference.snapshot().enabled && navigation.open(sessionId, target) };
 }

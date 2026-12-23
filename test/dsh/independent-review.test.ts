@@ -71,6 +71,10 @@ test('review uses one actual activation receipt, scopes tool restrictions, and c
   assert.equal(duplicate.state, 'starting')
   const ack = await start
   assert.equal(ack.state, 'started')
+  assert.equal(ack.created, true)
+  const other = await f.reviews.action('lead', 'start', 'different scope')
+  assert.equal(other.state, 'started')
+  assert.equal(other.created, undefined)
   assert.equal(f.calls.length, 1)
   assert.equal(f.calls[0]?.delivery, 'caller')
   assert.match(f.calls[0]!.prompt[0]!.text, /check a\.ts/)

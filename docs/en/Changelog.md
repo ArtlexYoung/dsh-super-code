@@ -6,6 +6,10 @@ Versions are `major.performance.maintenance`. The second number changes when cod
 
 ## Unreleased
 
+- **Review results** flag listed files changed again by the parent session after review began. Open the current working tree diff from the list. Editing the draft leaves the previous review scope intact.
+- **Memory** lets you quote a selection or an entire entry in the current draft. Copy remains available when the draft is locked. Automatically included rules stay unchanged.
+- **Git workbench** supports file name, path and keyword filters. Bulk staging and unstaging apply only to listed files. A warning identifies how many hidden staged files the commit will include.
+
 - **Compatibility** adds DSH `0.4.0-alpha.1` support for request completion events and listener order. The host’s retired `workflow` tool is reported separately from the availability of subagent tools.
 - **Windows** prevents extra startup attempts when a bundled Bash file is busy and the remaining time is shorter than the retry interval.
 - **Independent review** can append files from Git changes to an existing draft. Project-relative and absolute paths to the same file count once, preventing duplicate entries and incorrect missing-file warnings. Files with both staged and unstaged edits stay flagged after you add them.

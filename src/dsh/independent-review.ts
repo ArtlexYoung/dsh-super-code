@@ -25,7 +25,7 @@ interface Review {
   restricted?: boolean
 }
 export type ReviewState = { state: 'unavailable' | 'busy' | 'ready' | 'failed' | 'cancelled' | 'missing' }
-  | { state: 'starting' | 'started'; childId: string }
+  | { state: 'starting' | 'started'; childId: string; created?: true }
 
 const readTools = ['read', 'grep', 'glob']
 
@@ -119,7 +119,7 @@ export class IndependentReviews {
         const result = await this.stop(review)
         return cancelled ? result : { state: 'failed' }
       }
-      return { state: 'started', childId: activation.childId }
+      return { state: 'started', childId: activation.childId, created: true }
     } catch {
       release()
       return { state: review.controller.signal.aborted ? 'cancelled' : 'failed' }

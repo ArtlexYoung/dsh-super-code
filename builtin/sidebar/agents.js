@@ -327,7 +327,7 @@ function AgentFinder({ view, open, close, t }) {
     (!matches.length || matches.length > 30) && React.createElement('small', { role: 'status' }, text(t, matches.length ? 'tree.findLimit' : 'tree.findEmpty')))
 }
 
-function AgentTree({ useSessions, useSessionStatus, sessionId, useTabInfo, treeStates, openDetail, refresh, watchCatalog, readDelegation, watchDelegation, review, reviewFiles, workbenchRemote, onToggle, t = key => zh[key] || key }) {
+function AgentTree({ useSessions, useSessionStatus, sessionId, useTabInfo, treeStates, openDetail, refresh, watchCatalog, readDelegation, watchDelegation, review, reviewFiles, workbenchRemote, openComparison, onToggle, t = key => zh[key] || key }) {
   const { tab } = useTabInfo()
   const { catalog, statuses } = useVisibleSessions(useSessions, useSessionStatus, sessionId, tab.visible !== false)
   const state = useMemo(() => agentSessionState(catalog, sessionId, statuses), [catalog, sessionId, statuses])
@@ -347,7 +347,7 @@ function AgentTree({ useSessions, useSessionStatus, sessionId, useTabInfo, treeS
   return React.createElement(canReview ? 'div' : React.Fragment, canReview ? { className: 'sc-review-tree' } : null,
     view.root && React.createElement(AgentCatalogWatch, { id: view.root, watchCatalog }),
     canReview && React.createElement(IndependentReview, { key: JSON.stringify([view.root, lead.projectionValues.superCodeFeedback?.progress?.seq, lead.projectionValues.superCodeFeedback?.latestRequest]),
-      node: lead, saved, nodes: view.nodes, openDetail, review, reviewFiles, workbenchRemote, refresh, visible: tab.visible, t }),
+      node: lead, saved, nodes: view.nodes, openDetail, review, reviewFiles, workbenchRemote, openComparison, refresh, visible: tab.visible, t }),
     single ? React.createElement(SingleAgent, { key: view.root, node: view.nodes.get(view.root), openDetail, refresh, onToggle, t,
       visible: tab.visible, readDelegation, watchDelegation })
       : React.createElement(AgentTreeBody, { key: view.root, state, view, saved, openDetail, refresh, watchCatalog, onToggle, t }))

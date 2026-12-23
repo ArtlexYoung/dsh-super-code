@@ -2,11 +2,11 @@ import React, { useEffect, useMemo, useState, useSyncExternalStore } from '../ui
 import { ActionButton } from '../ui/controls.js'
 import { text } from '../ui/locale.js'
 
-// Retain only the latest turn. A response after navigation belongs to its original store.
+// Keep the draft for one turn. The latest confirmed review belongs to this tab and parent.
 function reviewState(saved, facts) {
   const seq = facts?.progress?.seq, request = facts?.latestRequest || ''
   if (saved.review?.seq === seq && saved.review?.request === request) return saved.review
-  let snapshot = { status: { state: 'idle' } }
+  let snapshot = { status: { state: 'idle' }, childId: saved.lastReview?.childId }
   const listeners = new Set()
   saved.review = {
     seq, request,
@@ -25,16 +25,17 @@ const scopeLimit = 2000
 // Compare complete lines only. Keep the user's spelling in the draft.
 function reviewPaths(cwd) {
   const windows = /^(?:[a-z]:[\\/]|\\\\|\/\/)/i.test(cwd || '')
-  const normalize = path => windows ? path.replaceAll('\\', '/').toLowerCase() : path
-  const root = windows ? cwd.replaceAll('\\', '/') : cwd
-  const prefix = root ? root.replace(/\/$/, '') + '/' : ''
+  const slash = path => windows ? path.replaceAll('\\', '/') : path
+  const normalize = path => windows ? path.toLowerCase() : path
+  const prefix = cwd ? slash(cwd).replace(/\/$/, '') + '/' : ''
   const base = normalize(prefix)
-  const key = path => {
-    const value = normalize(path)
-    if (base && value.startsWith(base)) return value.slice(base.length)
+  const relative = path => {
+    const value = slash(path)
+    if (base && normalize(value).startsWith(base)) return value.slice(prefix.length)
     return value.replace(/^\.\//, '')
   }
-  return { prefix, key, listed: scope => new Set(scope.split(/\r?\n/).map(key)) }
+  const key = path => normalize(relative(path))
+  return { prefix, relative, key, listed: scope => new Set(scope.split(/\r?\n/).map(key)) }
 }
 
 function reviewScope(request, files, draft, project) {
@@ -55,6 +56,24 @@ function reviewScope(request, files, draft, project) {
     scope += line
   }
   return { scope, omitted, added }
+}
+
+// Use the parent's successful file records only. A review request is not evidence of a read.
+function ReviewChanges({ receipt, facts, project, openComparison, t }) {
+  const changed = new Map()
+  for (const file of facts?.files || []) {
+    if (file.seq <= receipt.seq || !Number.isSafeInteger(file.seq)) continue
+    const key = project.key(file.path)
+    if (!receipt.paths.has(key)) continue
+    changed.set(key, project.relative(file.path))
+  }
+  if (!changed.size) return null
+  return React.createElement('details', { className: 'sc-review-stale' },
+    React.createElement('summary', null, text(t, 'review.changedAfterStart', { count: changed.size })),
+    [...changed].map(([key, path]) => React.createElement('div', { key }, path, ' ',
+      openComparison && !/^(?:[a-z]:|[\\/])/i.test(key) && key.split('/').every(part => part && part !== '.' && part !== '..') &&
+        React.createElement(ActionButton, { type: 'button', title: text(t, 'feedback.compareHint'),
+          'aria-label': text(t, 'feedback.compare') + ' ' + path, onClick: () => openComparison(path) }, text(t, 'feedback.diff')))))
 }
 
 function ReviewFiles({ node, reviewFiles, remote, scope, edit, t, project }) {
@@ -97,12 +116,13 @@ function ReviewFiles({ node, reviewFiles, remote, scope, edit, t, project }) {
 }
 
 /** No model call on open. A lost receipt can only be inspected, never replayed. */
-export function IndependentReview({ node, saved, nodes, openDetail, review, reviewFiles, workbenchRemote, refresh, visible, t }) {
+export function IndependentReview({ node, saved, nodes, openDetail, review, reviewFiles, workbenchRemote, openComparison, refresh, visible, t }) {
   const facts = node.projectionValues.superCodeFeedback
   const store = reviewState(saved, facts)
   const { draft, status, childId, pending } = useSyncExternalStore(store.subscribe, store.get, store.get)
   const files = (facts?.files || []).filter(file => file.seq >= store.seq).map(file => file.path).reverse()
-  const project = reviewPaths(node.cwd)
+  const cwd = node.cwd || node.projectionValues.workingDirectory
+  const project = reviewPaths(cwd)
   const { scope, omitted, added } = reviewScope(store.request, files, draft, project)
   const tooLong = scope.length > scopeLimit
   const edit = scope => store.update({ draft: { scope, paths: draft?.paths ?? new Set(files.map(project.key)) } })
@@ -114,12 +134,20 @@ export function IndependentReview({ node, saved, nodes, openDetail, review, revi
   const result = !active && !record?.running && record?.projectionValues?.superCodeFeedback?.result?.trim()
   const submit = async (action, content) => {
     if (store.get().pending) return
+    const start = action === 'start' && {
+      cwd, paths: project.listed(content),
+      seq: Math.max(store.seq || 0, ...(facts?.files || []).map(file => file.seq).filter(Number.isSafeInteger)),
+    }
     store.update({ pending: true, status: active && action === 'inspect' ? status : { state: 'pending' } })
     try {
       const next = await review(node.id, action, content)
+      // A concurrent request can return the ID of an existing review with a different scope.
+      if (start && next.created && next.childId && saved.review === store) {
+        saved.lastReview = { ...start, childId: next.childId }
+      }
       const ended = active && action === 'inspect' && next.state === 'ready'
       store.update({ status: ended && !record ? { state: 'missing' } : next,
-        childId: next.childId || (action === 'start' ? undefined : childId) })
+        childId: next.childId || childId })
       if ((!active && next.state === 'started') || ended || (childId && !record && action === 'inspect')) {
         try { await refresh(node.id) }
         catch { store.update({ status: { ...store.get().status, refreshFailed: true } }) }
@@ -145,6 +173,8 @@ export function IndependentReview({ node, saved, nodes, openDetail, review, revi
         setOpenError(false)
         try { await openDetail(record) } catch { setOpenError(true) }
       } }, text(t, result ? 'review.result' : 'review.record')),
+      record && saved.lastReview?.childId === record.id && saved.lastReview.cwd === cwd &&
+        React.createElement(ReviewChanges, { key: record.id, receipt: saved.lastReview, facts, project, openComparison, t }),
       openError && React.createElement('p', { role: 'alert' }, text(t, 'detail.noAccess')),
       status.refreshFailed && React.createElement('p', { role: 'alert' }, text(t, 'tree.loadError')),
       !active && status.state !== 'pending' && React.createElement(React.Fragment, null,

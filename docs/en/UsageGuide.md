@@ -184,6 +184,8 @@ With teamwork enabled in the parent chat, open **Independent review**. The scope
 
 Once a subagent appears, the tree shows each agent’s status. Nodes show the current action or a problem with the last action when available. Hover over that line for usage. Otherwise the node shows usage and cache rate directly. Usage counts only calls made by that Agent; forked history is not charged again to the child or the tree total.
 
+The latest independent review in this tab retains the paths listed when it started. If the parent session changes any of those files again, expand the notice beside the review and choose **Diff** to see all current uncommitted changes. Only recorded successful file operations in the parent session count. Terminal commands, manual edits and other sessions may be missing. Listing a path does not confirm that the reviewer read it.
+
 - Drag empty space to pan; zoom with the wheel or buttons.
 - Click a node to open its details in a new sidebar tab. The main conversation stays put.
 - Details are shown as a chat: user task, Agent replies, expandable tool calls and results, including PTC sub-calls and terminal failures. Harness's Markdown and code components render lists, tables, and highlighted code, while tool arguments and output remain literal. The header shows status, tokens, and cache; open **Details** for more usage, task records, and memory activity.
@@ -195,6 +197,8 @@ Once a subagent appears, the tree shows each agent’s status. Nodes show the cu
 Screenshots show the current UI with sample data. Click an image to view it at full size.
 
 ### Memory library
+
+Open an entry and choose **Quote in parent chat** to append its title and body as reference material. Select a passage to quote only that text. Review the draft before sending. Quoting does not create an entry or change the rules included in future sessions. **Copy memory** is available instead when the draft has attachments, references or pending edits, or when viewing another session’s memory.
 
 Pick **This project** or **Global preferences**, then browse by topic or search (topic, summary, identifier). Click an entry for details and source. You can add, edit, and delete (with confirmation). Manually edited entries are marked as manual, with current content only and no version history.
 

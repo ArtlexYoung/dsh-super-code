@@ -933,7 +933,10 @@ body[data-ds-dark-theme] .sc-workbench:is([data-palette=idea],[data-palette=idea
 .sc-wb-git-review{display:flex;flex-wrap:wrap;align-items:center;gap:3px;padding:4px 7px;border-bottom:1px solid var(--wb-line)}
 .sc-wb-git-review>small{color:var(--wb-muted);margin-inline-end:auto;font-size:11px}
 .sc-workbench .sc-wb-git-review>button[aria-pressed=true]{background:var(--wb-selected);color:var(--wb-selected-text)}
-.sc-wb-git-source{padding:8px 10px;border-bottom:1px solid var(--wb-line)}
+.sc-wb-git-source{display:flex;align-items:center;gap:4px;padding:6px 8px;border-bottom:1px solid var(--wb-line)}
+.sc-wb-git-source .dsh-super-code-select{flex:1;min-width:0}
+.sc-wb-git-files .sc-wb-file-search input::-webkit-search-cancel-button{display:none}
+.sc-wb-git-commit>small{color:var(--wb-muted);line-height:1.4;overflow-wrap:anywhere}
 .sc-wb-git-source .dsh-super-code-select,.sc-wb-git-source .dsh-super-code-select-trigger{width:100%}
 .sc-wb-git-source .dsh-super-code-select-trigger{justify-content:space-between}
 .sc-wb-git-file-list{flex:1;min-height:80px;overflow:auto;padding:4px;overflow-anchor:none}

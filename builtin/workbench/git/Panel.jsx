@@ -10,6 +10,7 @@ import { Icon } from '../components/Icon.jsx';
 import { FileIcon } from '../components/FileIcon.jsx';
 import { isGitRead } from './changes.js';
 import { comparisonDigest, checkViewedFiles } from './review-files.js';
+import { matchFiles } from '../file-search.js';
 
 const DISK_ACTIONS = ['checkout', 'pull', 'merge', 'abortMerge'];
 export function GitPanel({ workbench, Button, Select, palette, t }) {
@@ -20,6 +21,15 @@ export function GitPanel({ workbench, Button, Select, palette, t }) {
   const [diff, setDiff] = usePanelState(workbench, 'gitDiff', null), [selected, setSelected] = usePanelState(workbench, 'gitSelected', '');
   const [conflict, setConflict] = usePanelState(workbench, 'gitConflictPath', '');
   const [source, setSource] = usePanelState(workbench, 'gitSource', 'all'), [confirmation, setConfirmation] = useState(null);
+  const [fileSearch, setFileSearch] = usePanelState(workbench, 'gitFileSearch', '');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const filters = useRef(null), searchInput = useRef(null);
+  const searching = searchOpen || !!fileSearch;
+  const closeSearch = () => {
+    setFileSearch('');
+    setSearchOpen(false);
+    filters.current?.querySelector('button[data-file-search]')?.focus();
+  };
   const [summary, setSummary] = usePanelState(workbench, 'gitSummary', ''), [name, setName] = usePanelState(workbench, 'gitName', state?.author.name || ''), [email, setEmail] = usePanelState(workbench, 'gitEmail', state?.author.email || '');
   const [commit, setCommit] = usePanelState(workbench, 'gitCommit', null);
   const [read, setRead] = usePanelState(workbench, 'gitRead', null);
@@ -90,7 +100,12 @@ export function GitPanel({ workbench, Button, Select, palette, t }) {
     return result;
   }, [sources]);
   const associated = file => sourcesByFile.get(file.path) || [];
-  const visible = file => source === 'all' || (source === 'unknown' ? !associated(file).length : associated(file).some(item => item.id === source));
+  const filtered = useMemo(() => {
+    const changes = state?.changes || [];
+    const matches = fileSearch.trim() ? new Set(matchFiles(changes.map(file => file.path), fileSearch)) : null;
+    return changes.filter(file => (!matches || matches.has(file.path)) && (source === 'all' ||
+      (source === 'unknown' ? !associated(file).length : associated(file).some(item => item.id === source))));
+  }, [state?.changes, source, sourcesByFile, fileSearch]);
   const confirm = input => setConfirmation({ ...input, ...(state?.exists ? { version: state.version } : {}) });
   const command = input => () => { void run(input); };
   const author = { name, email }, authorValid = !!name.trim() && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
@@ -103,10 +118,11 @@ export function GitPanel({ workbench, Button, Select, palette, t }) {
   };
   const staged = useMemo(() => state?.changes.filter(file => file.head !== file.stage && !file.conflict) || [], [state?.changes]);
   const rows = useMemo(() => ['worktree', 'staged'].flatMap(side => {
-    const files = state?.changes.filter(file => visible(file) && (side === 'staged' ? !file.conflict && file.head !== file.stage : file.conflict || file.worktree !== file.stage)) || [];
+    const files = filtered.filter(file => side === 'staged' ? !file.conflict && file.head !== file.stage : file.conflict || file.worktree !== file.stage);
     return [{ key: side, side, files }, ...files.map(file => ({ key: `${side}:${file.path}`, side, file }))];
-  }), [state?.changes, source, sourcesByFile]);
+  }), [filtered]);
   const reviewRows = useMemo(() => rows.filter(row => row.file), [rows]);
+  const hiddenStaged = staged.length - rows.find(row => row.key === 'staged').files.length;
   const markers = useMemo(() => (review?.viewed || []).map(entry =>
     typeof entry === 'string' ? { key: entry, version: review.version } : entry), [review]);
   const viewed = useMemo(() => new Set(markers.filter(entry => entry.version === state?.version).map(entry => entry.key)), [markers, state?.version]);
@@ -172,7 +188,22 @@ export function GitPanel({ workbench, Button, Select, palette, t }) {
     {state?.merging && <div className="sc-wb-git-merge"><span>{t('gitMerging')}</span><Button title={t('gitAbortMerge')} disabled={!canWrite} onClick={() => confirm({ action: 'abortMerge' })}>{t('gitAbortMerge')}</Button></div>}
     {state && !state.exists && <div className="sc-wb-git-empty"><strong>{t('gitNoRepository')}</strong><p>{t('gitInitHint')}</p><Button title={t('gitInit')} disabled={!canWrite} onClick={() => confirm({ action: 'init', branch: 'main' })}>{t('gitInit')}</Button></div>}
     {state?.exists && tab === 'changes' && <div className="sc-wb-git-split"><aside className="sc-wb-git-files">
-      <div className="sc-wb-git-source"><Select label={t('gitSource')} value={source} choices={[["all", t('gitAll')], ['unknown', t('gitUnknown')], ...sources.map(item => [item.id, `${item.parent ? 'Agent' : t('gitSession')} · ${item.name}`])]} onChange={setSource} /></div>
+      <div className="sc-wb-git-source" ref={filters}><Select label={t('gitSource')} value={source} choices={[["all", t('gitAll')], ['unknown', t('gitUnknown')], ...sources.map(item => [item.id, `${item.parent ? 'Agent' : t('gitSession')} · ${item.name}`])]} onChange={setSource} />
+        <Button data-file-search="" title={t('changesSearch')} aria-label={t('changesSearch')} aria-expanded={searching}
+          onClick={searching ? closeSearch : () => setSearchOpen(true)}><Icon name="find" /></Button>
+      </div>
+      {searching && <div className="sc-wb-file-search">
+        <input ref={searchInput} autoFocus type="search" aria-label={t('changesSearch')} placeholder={t('fileSearchPlaceholder')}
+          value={fileSearch} onChange={event => setFileSearch(event.target.value)}
+          onKeyDown={event => {
+            if (event.key !== 'Escape' || event.nativeEvent.isComposing) return;
+            event.preventDefault(); event.stopPropagation();
+            if (fileSearch) { setFileSearch(''); return; }
+            closeSearch();
+          }} />
+        {fileSearch && <Button title={t('clearFileSearch')} aria-label={t('clearFileSearch')}
+          onClick={() => { setFileSearch(''); searchInput.current?.focus(); }}><Icon name="close" /></Button>}
+      </div>}
       {!!reviewRows.length && <div className="sc-wb-git-review"><small role="status">{message(t, 'gitReviewed', { count: reviewRows.filter(row => viewed.has(row.key)).length, total: reviewRows.length })}</small>
         <Button title={t('gitPreviousFile')} aria-label={t('gitPreviousFile')} disabled={busy || rowIndex <= 0} onClick={() => chooseFile(reviewRows[rowIndex - 1])}><Icon name="up" /></Button>
         <Button title={t('gitNextFile')} aria-label={t('gitNextFile')} disabled={busy || rowIndex >= reviewRows.length - 1} onClick={() => chooseFile(reviewRows[rowIndex + 1])}><Icon name="down" /></Button>
@@ -189,9 +220,10 @@ export function GitPanel({ workbench, Button, Select, palette, t }) {
             <Button title={t(side === 'staged' ? 'gitUnstage' : 'gitStage')} aria-label={t(side === 'staged' ? 'gitUnstage' : 'gitStage')} disabled={!canWrite} onClick={command({ action, paths: [file.path] })}><Icon name={side === 'staged' ? 'minus' : 'plus'} /></Button>
           </div>;
       }}</FileList>
-      {!state.changes.length && <p className="sc-wb-git-source-hint">{t('gitClean')}</p>}
+      {!reviewRows.length && <p role="status" className="sc-wb-git-source-hint">{t(state.changes.length ? 'noResults' : 'gitClean')}</p>}
       <small className="sc-wb-git-source-hint">{t('gitSourceHint')}{sources.some(item => item.partial) && ` ${t('gitSourcePartial')}`}</small>
       <form className="sc-wb-git-commit" onSubmit={event => { event.preventDefault(); confirm({ action: 'commit', message: summary, author }); }}>
+        {hiddenStaged > 0 && <small role="status">{message(t, 'gitHiddenStaged', { count: hiddenStaged })}</small>}
         <textarea aria-label={t('gitCommitMessage')} placeholder={t('gitCommitMessage')} value={summary} onChange={event => setSummary(event.target.value)} disabled={busy} />
         <div className="sc-wb-git-author"><input aria-label={t('gitAuthor')} placeholder={t('gitAuthor')} value={name} onChange={event => setName(event.target.value)} autoComplete="off" disabled={busy} />
           <input type="email" aria-label={t('gitEmail')} placeholder={t('gitEmail')} value={email} onChange={event => setEmail(event.target.value)} autoComplete="off" disabled={busy} /></div>

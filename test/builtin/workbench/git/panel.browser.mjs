@@ -82,6 +82,31 @@ try {
       await page.evaluate(() => window.test.change("clean", []));
       await page.getByText("gitClean", { exact: true }).waitFor();
     });
+    await run("Git 文件列表按路径筛选并保留原顺序", async (page) => {
+      await page.evaluate(() => window.test.change("search", ["src/z.ts", "docs/readme.md", "src/a.ts"]));
+      const toggle = page.getByRole("button", { name: "changesSearch" });
+      const search = page.getByRole("searchbox", { name: "changesSearch" });
+      assert.equal(await search.count(), 0);
+      await toggle.click();
+      await search.fill("src");
+      assert.deepEqual(await page.locator('.sc-wb-git-file > button:first-child').evaluateAll(nodes => nodes.map(node => node.title)), ["src/z.ts", "src/a.ts"]);
+      await search.fill("readme");
+      assert.equal(await page.locator('button[title="docs/readme.md"]').count(), 1);
+      await search.fill("unmatched");
+      await page.getByText("noResults", { exact:true }).waitFor();
+      await search.press("Escape");
+      assert.equal(await search.inputValue(), "");
+      assert.deepEqual(await page.locator('.sc-wb-git-file > button:first-child').evaluateAll(nodes => nodes.map(node => node.title)), ["src/z.ts", "docs/readme.md", "src/a.ts"]);
+      await page.evaluate(() => window.test.change("mixed", ["src/z.ts","test/z.ts","src/a.ts"], [{id:"worker",name:"Worker",files:["src/a.ts","test/z.ts"]}]));
+      await page.getByRole("combobox", {name:"gitSource"}).selectOption("worker");
+      await search.fill("SRC\\ .ts");
+      assert.deepEqual(await page.locator('.sc-wb-git-file > button:first-child').evaluateAll(nodes => nodes.map(node => node.title)), ["src/a.ts"]);
+      await page.getByRole("button", {name:"clearFileSearch"}).click();
+      assert.equal(await page.locator('.sc-wb-git-file').count(),2);
+      await search.press("Escape");
+      assert.equal(await search.count(),0);
+      assert.ok(await toggle.evaluate(node=>node===document.activeElement));
+    });
     await run("删除原会话后自动退出已失效的来源筛选", async (page) => {
       await page.evaluate(() => window.test.change("source", ["main.ts"], [{ id: "old", name: "Old conversation", files: ["main.ts"] }]));
       await page.getByRole("combobox", { name: "gitSource" }).selectOption("old");

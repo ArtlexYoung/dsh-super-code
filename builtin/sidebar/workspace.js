@@ -38,10 +38,12 @@ function SuperCodeWorkspace(props) {
   const [active, setActive] = useState(saved.active)
   const [taskShare, setTaskShare] = useState(saved.taskShare ?? .65)
   const [fileChanges, setFileChanges] = useState(saved.fileChanges)
-  const showChanges = active === 'tasks' && Boolean(workbench && props.workbenchRemote && props.sessionId)
+  const canCompare = Boolean(workbench && props.workbenchRemote && props.sessionId)
+  const showChanges = active === 'tasks' && canCompare
   const expanded = showChanges && fileChanges?.sessionId === props.sessionId && fileChanges.expanded
   const [comparison, setComparison] = useState(null)
   const openComparison = path => {
+    toggle('tasks')
     saved.fileChanges = { sessionId: props.sessionId, expanded: true }
     setFileChanges(saved.fileChanges)
     setComparison({ path, sessionId: props.sessionId })
@@ -91,7 +93,7 @@ function SuperCodeWorkspace(props) {
             'aria-label': text(props.t, 'memory.loadedCount', { count: memoryCount }),
           }, memoryCount)))),
       React.createElement('div', { className: 'dsh-super-code-workspace-content' }, featureView(active === 'tasks' ? TaskFeedback : active === 'tree' ? AgentTree : MemoryLibrary, {
-        ...props, key: active, openComparison: showChanges ? openComparison : undefined,
+        ...props, key: active, openComparison: canCompare ? openComparison : undefined,
         openSource: preference?.enabled === false ? undefined : workbench?.ui?.openSource, reviewFiles: workbench?.ui?.reviewFiles,
       })),
       expanded && React.createElement('div', { className: 'dsh-super-code-feedback-divider', role: 'separator', tabIndex: 0, 'aria-orientation': 'horizontal',

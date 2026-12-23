@@ -4,6 +4,7 @@ import { localeCode, text, zh } from '../ui/locale.js'
 import { ActionButton, Glyph, IconRefreshOutline16, SelectControl } from '../ui/controls.js'
 import { WorkspaceSectionToggle } from './controls.js'
 import { previewProjectRules, suggestedRule } from './rule-preview.js'
+import { appendQuote, draftLocked, selectedQuoteText } from '../ui/quote.js'
 
 function MemoryActivity({ usage, openMemory, sessionId, t, heading, summaryRef, contextNote, notices }) {
   const rows = [...(usage?.rows || [])].reverse()
@@ -301,7 +302,33 @@ function MemoryEvidence({ useSessions, sessionId, scope, entry, projectRule, ope
     error && React.createElement('p', { role: 'alert' }, text(t, 'detail.noAccess')))
 }
 
-function MemoryLibrary({ openDetail, useTabInfo, useSessions, sessionId: scopeSessionId, api, memoryStates, onToggle, t = key => zh[key] || key }) {
+function MemoryQuote({ content, entry, useInput = () => undefined, inputActions, t }) {
+  const input = useInput(value => value)
+  const [notice, setNotice] = useState('')
+  const writable = typeof input?.draft === 'string' && typeof inputActions?.setDraft === 'function' && !draftLocked(input)
+  const quote = async () => {
+    const original = entry.summary === entry.detail ? entry.summary : entry.summary + '\n' + entry.detail
+    const value = selectedQuoteText(content.current, original)
+    if (!value) { setNotice('memory.quoteEmpty'); return }
+    if (!writable) {
+      try { await navigator.clipboard.writeText(value); setNotice('failure.copied') }
+      catch { setNotice('memory.copyFailed') }
+      return
+    }
+    const draft = appendQuote(input.draft, text(t, 'memory.quoteSource'), value)
+    if (!draft) { setNotice('memory.quoteTooLong'); return }
+    try { inputActions.setDraft(draft); setNotice('review.quoted') }
+    catch { setNotice('review.quoteError') }
+  }
+  return React.createElement(React.Fragment, null,
+    React.createElement(ActionButton, { type: 'button', className: 'dsh-super-code-view-button',
+      title: text(t, writable ? 'memory.quoteHint' : 'memory.copyHintOnly'),
+      onPointerDown: event => event.preventDefault(), onClick: quote,
+    }, text(t, writable ? 'review.quote' : 'memory.copy')),
+    notice && React.createElement('p', { role: 'status', className: 'sc-action-result' }, text(t, notice)))
+}
+
+function MemoryLibrary({ openDetail, useTabInfo, useSessions, sessionId: scopeSessionId, api, memoryStates, onToggle, useInput, inputActions, t = key => zh[key] || key }) {
   const { tab } = useTabInfo(), current = useSessions(state => scopeSessionId || state.current)
   const address = typeof tab.navigation?.params?.memory === 'string' ? tab.navigation.params.memory : tab.contentId
   const target = memoryLibraryTarget(address, current)
@@ -325,6 +352,7 @@ function MemoryLibrary({ openDetail, useTabInfo, useSessions, sessionId: scopeSe
   // Keep only the last successful detail. A list revision is required for reuse.
   const recent = useRef(null)
   const [viewport, setViewport] = useState({ top: saved.top || 0, height: 600 })
+  const content = useRef(null)
   const list = useRef(null), detailBody = useRef(null), sessionId = editing.draft?.sessionId || editing.confirmation?.sessionId || target.sessionId
   const activitySummary = useRef(null), searchInput = useRef(null), backButton = useRef(null), returnFocus = useRef(null), handledWrite = useRef(editing.refresh)
   const key = `${sessionId}/${scope}`, selectionKey = selected ? `${key}/${selected.topic}/${selected.id}` : ''
@@ -523,7 +551,11 @@ function MemoryLibrary({ openDetail, useTabInfo, useSessions, sessionId: scopeSe
             React.createElement('span', null, React.createElement(Glyph, { type: 'folder' }), entry.topic),
             React.createElement('span', null, text(t, projectRule ? 'memory.rule' : `memory.${entry.kind}`))),
           projectRule && React.createElement('p', { className: 'dsh-super-code-memory-rule-hint' }, text(t, 'memory.ruleHint')),
-          React.createElement('h3', null, entry.summary), React.createElement('p', { className: 'dsh-super-code-memory-detail' }, entry.detail),
+          React.createElement('div', { ref: content },
+            React.createElement('h3', null, entry.summary),
+            React.createElement('p', { className: 'dsh-super-code-memory-detail' }, entry.detail)),
+          React.createElement(MemoryQuote, { key: 'quote/' + selectionKey, content, entry, t, useInput,
+            inputActions: sessionId === current && !editing.confirmation && !editing.busy ? inputActions : undefined }),
           scope === 'project' && !projectRule && React.createElement(ActionButton, {
             type: 'button', className: 'dsh-super-code-view-button', onClick: () => editor.update({ error: '', notice: '', draft: {
               sessionId, scope, projectRule: true, copy: true, topic: entry.topic, id: window.crypto.randomUUID(), expected: '',

@@ -154,6 +154,10 @@ window.holdMemory=()=>{let release;memoryGate=new Promise(resolve=>{release=reso
 const memoryReadGates = new Map();
 window.memoryReads = [];
 window.memoryTargets = [];
+window.openMemoryFor = (session,id) => {
+  tab.navigation={revision:(tab.navigation?.revision||0)+1,params:{memory:'dsh-resource://super-code-memory/'+session+'?topic=开发&id='+id}};
+  window.updateDraft(value=>({...value}));
+};
 window.memorySaves = [];
 window.holdMemoryRead = key => {
   let release;
@@ -180,8 +184,9 @@ const memoryApi = {
   async read(session, scope, topic, id) {
     window.memoryTargets.push([session,scope,topic,id]);
     if (await finishMemoryRead(id)) return { ok: false };
+    if (id==='removed') return ok({kind:'missing'});
     if (location.search === '?evidence' && id === 'old1') return ok({kind:'found',entry:{topic,id,summary:'提交前运行类型检查',detail:'运行 npm run typecheck 后再提交。',revision:2}});
-    if (location.search === '?evidence') return ok({kind:'found',entry:{...memories[0],revision:4,detail:'通过后再提交。',source:{kind:'user',sessionId:'demo',eventSeq:6},token:'entry-4'}});
+    if (location.search === '?evidence') return ok({kind:'found',entry:{...memories[0],revision:4,detail:window.memoryBody||'通过后再提交。',source:{kind:'user',sessionId:'demo',eventSeq:6},token:'entry-4'}});
     return ok({kind:'found',entry:{detail:'通过后再提交。',source:{kind:'user',sessionId:session},...memories.find(item=>item.id===id),token:'memory-version'}});
   },
   async saveEntry(sessionId,scope,topic,id,value) {
@@ -240,7 +245,7 @@ const delegationProps = location.search === '?reviewAndRules' ? {
   review: async (id, action, content) => {
     window.reviewActions.push([id, action, content]);
     if (action === 'inspect') return {state:'ready'};
-    if (action === 'start') return {state:'started',childId:'review-1'};
+    if (action === 'start') return window.reviewResponse || {state:'started',childId:'review-1',created:true};
     return {state:'cancelled'};
   },
 } : location.search !== '?delegate' ? {} : {
@@ -463,6 +468,77 @@ try {
       await panel.getByText('复制诊断摘要').first().waitFor();
       await page.waitForFunction(()=>document.activeElement.dataset.activityState==='failed');
     } finally { await page.close(); }
+  });
+  await test('单次引用只追加记忆选段或标题和正文，草稿锁定时可复制，编辑时隐藏入口',async()=>{
+    const page=await browser.newPage({viewport:{width:360,height:920}});
+    page.setDefaultTimeout(4000);
+    try {
+      await page.goto('http://127.0.0.1:'+server.address().port+'/?evidence');
+      const panel=page.locator('main>aside');
+      await panel.locator('[data-workspace-section=memory]').click();
+      await panel.locator('[data-entry-id=build]').click();
+      const quote=panel.getByRole('button',{name:'引用到主对话'});
+      const detail=panel.locator('.dsh-super-code-memory-detail');
+      const draft=()=>page.evaluate(()=>window.readDraft().draft);
+      await quote.click();
+      const full='原有草稿\n\n记忆库摘录（仅供参考）\n> 提交之前先运行类型检查，并保留测试报告方便复查\n> 通过后再提交。\n\n';
+      assert.equal(await draft(),full);
+      await detail.evaluate(node=>window.getSelection().setBaseAndExtent(node.firstChild,0,node.firstChild,3));
+      await quote.click();
+      const expected=full+'\n\n记忆库摘录（仅供参考）\n> 通过后\n\n';
+      assert.equal(await draft(),expected);
+      await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:{writeText:async value=>{window.copied=value}}}));
+      for (const locked of [{phase:'editing'},{attachmentIds:['image']},{occurrences:[{}]}]) {
+        await page.evaluate(locked=>window.updateDraft(prev=>({phase:'plain',draft:prev.draft,...locked})),locked);
+        const copy=panel.getByRole('button',{name:'复制记忆'});
+        await copy.waitFor();
+        assert.equal(await quote.count(),0);
+        await detail.evaluate(node=>window.getSelection().setBaseAndExtent(node.firstChild,4,node.firstChild,6));
+        await copy.click();
+        assert.equal(await page.evaluate(()=>window.copied),'提交');
+        assert.equal(await draft(),expected);
+      }
+      await panel.getByRole('button',{name:'编辑',exact:true}).click();
+      assert.equal(await panel.getByRole('button',{name:/复制记忆|引用到主对话/}).count(),0);
+      assert.deepEqual(await page.evaluate(()=>[window.memoryReads,window.memorySaves]),[['list','build'],[]]);
+    } finally {await page.close()}
+  });
+  await test('查看其他会话或已经移除的记忆时不向当前会话写入',async()=>{
+    const page=await browser.newPage();
+    page.setDefaultTimeout(3500);
+    try {
+      await page.goto('http://127.0.0.1:'+server.address().port+'/?evidence');
+      const panel=page.locator('main>aside');
+      await panel.locator('[data-workspace-section=memory]').click();
+      await panel.locator('[data-entry-id=build]').click();
+      const quote=panel.getByRole('button',{name:'引用到主对话'});
+      await quote.waitFor();
+      await page.evaluate(()=>window.openMemoryFor('another','build'));
+      await panel.getByRole('button',{name:'复制记忆'}).waitFor();
+      assert.equal(await quote.count(),0);
+      await page.evaluate(()=>window.openMemoryFor('demo','removed'));
+      await panel.getByText('这条记忆已删除或更新，请刷新列表。').waitFor();
+      assert.equal(await panel.getByRole('button',{name:/复制记忆|引用到主对话/}).count(),0);
+      assert.equal(await page.evaluate(()=>window.readDraft().draft),'原有草稿');
+    } finally {await page.close()}
+  });
+  await test('超长记忆保留原草稿，可改为引用英文界面下的选段',async()=>{
+    const page=await browser.newPage();
+    page.setDefaultTimeout(4000);
+    try {
+      await page.goto('http://127.0.0.1:'+server.address().port+'/?evidence');
+      await page.evaluate(()=>{window.test.locale('en');window.test.theme(true);window.memoryBody='reference '.repeat(1250)});
+      const panel=page.locator('main>aside');
+      await panel.locator('[data-workspace-section=memory]').click();
+      await panel.locator('[data-entry-id=build]').click();
+      const quote=panel.getByRole('button',{name:'Quote in parent chat'});
+      await quote.click();
+      await panel.getByText('Select a shorter passage to quote.').waitFor();
+      assert.equal(await page.evaluate(()=>window.readDraft().draft),'原有草稿');
+      await panel.locator('.dsh-super-code-memory-detail').evaluate(node=>window.getSelection().setBaseAndExtent(node.firstChild,0,node.firstChild,9));
+      await quote.click();
+      assert.equal(await page.evaluate(()=>window.readDraft().draft),'原有草稿\n\nMemory excerpt (for reference)\n> reference\n\n');
+    } finally {await page.close()}
   });
   await test('记忆详情查看来源，重复查看同一版本只读一次，提示相似标题并保留草稿', async () => {
     const page = await browser.newPage();
@@ -896,6 +972,8 @@ try {
       assert.deepEqual(await page.evaluate(() => window.reviewActions.filter(([,action])=>action!=='inspect')), [
         ['demo','start','只读检查 src/index.ts'],['demo','cancel','review-1'],
       ]);
+      await page.evaluate(()=>window.setFeedbackPatch({files:[{seq:30,path:'/project/src/index.ts',operation:'edit',tool:'edit'}]}));
+      assert.equal(await panel.locator('.sc-review-stale').count(),0);
       await panel.locator('[data-workspace-section=memory]').click();
       await panel.getByRole('button',{name:'记为项目约定'}).click();
       await panel.getByText(/原约定1.*不再自动带入/).waitFor();
@@ -911,6 +989,50 @@ try {
       await panel.locator('form button[type=submit]').click();
       assert.equal(await page.evaluate(() => window.memorySaves[0].topic),'project-rules');
     } finally { await page.close(); }
+  });
+  await test('复查只提示开始后改动的已列出文件，可跨回合查看差异，启动失败不丢失旧结果',async()=>{
+    const page=await browser.newPage({viewport:{width:360,height:920}});
+    page.setDefaultTimeout(4000);
+    try {
+      await page.goto('http://127.0.0.1:'+server.address().port+'/?reviewAndRules');
+      const panel=page.locator('main>aside');
+      const review=panel.locator('.sc-independent-review');
+      const toggle=review.getByRole('button',{name:'独立复查',exact:true});
+      await panel.locator('[data-workspace-section=tree]').click();
+      await toggle.click();
+      await review.locator('textarea').fill('参考 manual.ts 和 src/manual.ts\nsrc/index.ts\n./src/agent.ts');
+      await review.getByText('确认并开始复查').click();
+      await page.evaluate(()=>window.setAgentCatalog({state:'ready',entries:[{id:'review-1',label:'Review',activity:'inactive',mode:'continuable'}]}));
+      await review.getByText('查看复查记录').waitFor();
+      await toggle.click(); await toggle.click();
+      await review.getByText('查看复查结果').waitFor();
+      assert.equal(await review.locator('.sc-review-stale').count(),0);
+      await page.evaluate(()=>{
+        window.setReviewTurn(8);
+        window.setFeedbackPatch({files:['src/index.ts','src/manual.ts','/project/src/agent.ts','other/src/agent.ts'].map((path,i)=>({
+          path,seq:i===0?5:10+i,tool:'edit',operation:'edit'}))});
+      });
+      await toggle.click();
+      await review.locator('textarea').fill('更换范围\nsrc/manual.ts');
+      await page.evaluate(()=>window.reviewResponse={state:'failed'});
+      await review.getByText('确认并开始复查').click();
+      await review.getByText('查看复查结果').waitFor();
+      const notice=review.locator('.sc-review-stale');
+      await notice.getByText('复查开始后又修改了 1 个文件').click();
+      assert.doesNotMatch(await notice.innerText(),/index|manual|other/);
+      assert.deepEqual(await page.evaluate(()=>window.diffReads),[]);
+      await notice.getByRole('button',{name:'查看工作区差异 src/agent.ts'}).click();
+      await page.locator('.sc-wb-git-diff header strong[title="src/agent.ts"]').waitFor();
+      assert.equal(await page.evaluate(()=>window.diffReads.length),1);
+      await page.locator('.sc-wb-window-close').click();
+      await panel.locator('[data-workspace-section=tree]').click();
+      await toggle.click();
+      await notice.waitFor();
+      await page.evaluate(()=>window.reviewResponse={state:'started',childId:'another-review'});
+      await review.getByText('确认并开始复查').click();
+      await review.getByText('停止此次复查').waitFor();
+      assert.equal(await notice.count(),0);
+    } finally {await page.close()}
   });
   await test('复查按回合保留草稿，按子会话定位结果，只向原主对话追加所选内容',async()=>{
     const page=await browser.newPage({viewport:{width:1180,height:920}});

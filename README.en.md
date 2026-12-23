@@ -105,6 +105,8 @@ Enable the corresponding workflow under **Settings → Super Code → Preset Ski
 
 # 2 Recent releases
 
+**Development build (unreleased)** Independent reviews flag listed files modified after the review began. You can quote a memory in a single draft. The Git workbench filters by file name or path and warns about staged files hidden by the filter before you commit.
+
 **0.5.8** adds support for DSH `0.3.0-rc.5`.
 
 - **Git review** uses the same selected block for comments and staging. Comments link back to their original block, and diffs link to source lines. Long diffs fold unchanged sections, narrow windows stack the panes, and Next File follows the filtered list order.

@@ -264,6 +264,52 @@ try {
         }
       });
       await page.evaluate(() => window.test.controller.panel({ kind: 'git', title: 'Git' }));
+      await t.test('按路径筛选后只暂存列表内文件，提交确认仍列出隐藏的已暂存文件', async () => {
+        const panel = page.locator('.sc-wb-git-files');
+        const search = panel.getByRole('searchbox', { name: '搜索修改文件' });
+        const paths = ['a.ts', 'other.txt'];
+        const head = (await project.state()).head;
+        try {
+          await writeFile(join(project.root, 'a.ts'), changed);
+          await writeFile(join(project.root, 'other.txt'), 'edit\n');
+          await refresh();
+          await panel.getByRole('button', { name: '搜索修改文件' }).click();
+          await search.fill('a.ts');
+          const stage = panel.getByRole('button', { name: '暂存列表中的全部文件', exact: true });
+          await stage.click();
+          await page.waitForFunction(()=>document.querySelector('.sc-wb-git')?.getAttribute('aria-busy')==='false');
+          const staged = async () => (await project.state()).changes.filter(file => file.stage !== file.head).map(file => file.path);
+          assert.deepEqual(await staged(), ['a.ts']);
+          await writeFile(join(project.root, 'a.ts'), changed+'// later\n');
+          await refresh();
+          assert.equal(await panel.locator('button[title="a.ts"]').count(),2);
+          await search.fill('other');
+          await panel.getByText('提交还会包含筛选隐藏的 1 个已暂存文件。').waitFor();
+          await stage.click();
+          await panel.getByRole('button',{name:'取消暂存列表中的全部文件'}).waitFor();
+          await page.waitForFunction(()=>document.querySelector('.sc-wb-git')?.getAttribute('aria-busy')==='false');
+          assert.deepEqual((await staged()).sort(),paths);
+          await panel.locator('textarea').fill('test confirmation');
+          await panel.getByLabel('作者姓名').fill('Demo');
+          await panel.getByLabel('作者邮箱').fill('demo@example.invalid');
+          await panel.locator('button[type=submit]').click();
+          const dialog = page.getByRole('alertdialog');
+          await dialog.getByRole('listitem').first().waitFor();
+          assert.deepEqual((await dialog.getByRole('listitem').allTextContents()).sort(),paths);
+          await dialog.getByText('取消',{exact:true}).click();
+          await panel.getByRole('button',{name:'取消暂存列表中的全部文件'}).click();
+          await page.waitForFunction(()=>document.querySelector('.sc-wb-git')?.getAttribute('aria-busy')==='false');
+          assert.deepEqual(await staged(),['a.ts']);
+          assert.equal((await project.state()).head,head);
+        } finally {
+          await page.evaluate(()=>window.test.controller.panel(null));
+          await project.act({action:'unstage',paths});
+          await writeFile(join(project.root,'a.ts'),base);
+          await writeFile(join(project.root,'other.txt'),'current\n');
+          await refresh();
+          await page.evaluate(()=>window.test.controller.panel({kind:'git',title:'Git'}));
+        }
+      });
       await t.test('工作区恢复干净后仍能找回完整批注，只能复制或移除', async () => {
         const file = join(project.root, 'a.ts'), value = '核对导出\n' + '内容'.repeat(480) + '最后一句';
         const pending = page.getByRole('button', { name: '待处理批注 (1)' });
@@ -283,7 +329,9 @@ try {
           await saved.focus();
           assert.equal(await saved.evaluate(node => node.value.slice(node.selectionStart, node.selectionEnd)), value);
           assert.equal(await notes.getByRole('button', { name: /加入对话草稿|移到本段/ }).count(), 0);
-          await writeFile(file, Buffer.from([0, 1, 2, 3])); await refresh();
+          await writeFile(file, Buffer.from([0, 1, 2, 3]));
+          // A background read from reopening the panel may predate this write.
+          await page.locator('.sc-wb-git-toolbar').getByRole('button', { name: '刷新文件与索引' }).click();
           await page.locator('.sc-wb-git-file>button[title="a.ts"]').click();
           await page.locator('.sc-wb-git-diff').getByText(/二进制/).waitFor();
           await pending.click();
@@ -427,6 +475,21 @@ try {
         assert.ok(saved.every(row => /^[a-f0-9]{64}$/.test(row.digest)));
         assert.doesNotMatch(JSON.stringify(saved), /third edit|updated edit/);
         assert.equal(await status.textContent(), '已查看 3 / 3');
+        const list = page.locator('.sc-wb-git-files');
+        await list.getByRole('button', { name: '搜索修改文件' }).click();
+        const filter = list.getByRole('searchbox');
+        await filter.fill('.txt');
+        assert.equal(await status.textContent(), '已查看 2 / 2');
+        await selectFile(second);
+        await next.click();
+        await diff.locator('header > strong[title="third.txt"]').waitFor();
+        assert.equal(await next.isDisabled(), true);
+        await filter.fill('missing');
+        await list.getByText('没有找到结果').waitFor();
+        await filter.press('Escape');
+        assert.equal(await list.locator('button[title="third.txt"]').getAttribute('aria-pressed'),'true');
+        assert.equal(await status.textContent(), '已查看 3 / 3');
+        await filter.press('Escape');
         await selectFile('a.ts');
         await next.click();
         await diff.locator('header > strong[title="review.txt"]').waitFor();

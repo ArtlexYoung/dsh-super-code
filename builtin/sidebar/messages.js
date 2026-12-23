@@ -1,3 +1,4 @@
+import { selectedQuoteText } from '../ui/quote.js'
 import { isToolCancellation } from '../../src/task-feedback-outcome.ts'
 import { localeCode, text, zh } from '../ui/locale.js'
 import React, { useState, useMemo } from '../ui/react.js'
@@ -23,7 +24,7 @@ function AgentMessage({ record, saved, t, source, toolName, hit, compact = false
       onPointerDown: event => event.preventDefault(),
       onClick: event => {
         const content = event.currentTarget.closest('.dsh-super-code-detail-message').querySelector('.dsh-super-code-detail-content')
-        const selected = selectedReplyText(content, item.text)
+        const selected = selectedQuoteText(content, item.text)
         setEmptySelection(!selected)
         if (selected) action.run({ seq: item.seq, text: selected })
       },
@@ -52,26 +53,6 @@ function messageContent({ item, kind, compact, saved, label, body, t, setReveale
           React.createElement('span', { className: 'sc-wb-question-expand' }, text(t, 'workbench.expandQuestion')),
           React.createElement('span', { className: 'sc-wb-question-collapse' }, text(t, 'workbench.collapseQuestion')))),
       React.createElement(Glyph, { type: 'chevron' })), body)
-}
-
-function selectedReplyText(content, original) {
-  const selection = content.ownerDocument.getSelection()
-  if (!selection?.rangeCount || selection.isCollapsed) return original
-  const range = selection.getRangeAt(0)
-  if (!range.intersectsNode(content)) return original
-  // Clip a copy so quoting never changes the user's selection or includes another message.
-  const clipped = range.cloneRange()
-  if (!content.contains(range.startContainer)) clipped.setStart(content, 0)
-  if (!content.contains(range.endContainer)) clipped.setEnd(content, content.childNodes.length)
-  const controls = 'button,[role="button"],[aria-hidden="true"]'
-  if (clipped.commonAncestorContainer.parentElement?.closest(controls)) return
-  if (content.contains(range.startContainer) && content.contains(range.endContainer)
-    && !content.querySelector(controls)) return selection.toString().trim() ? selection.toString() : undefined
-  const fragment = clipped.cloneContents()
-  for (const node of fragment.querySelectorAll(controls)) node.remove()
-  for (const node of fragment.querySelectorAll('br,p,pre,li,tr,div,h1,h2,h3,h4,h5,h6')) node.after('\n')
-  const value = fragment.textContent.replace(/\n+$/, '')
-  if (value.trim()) return value
 }
 
 function contentText(blocks, t) {

@@ -101,7 +101,11 @@ function ToolSettings({ api, editor, t, active }) {
         if (current()) { needsConfiguration = true; setConfigurationError(true) }
       }
     }
+    let polling = false
+    const page = globalThis.document
     const poll = async () => {
+      if (disposed || polling || page?.hidden) return
+      polling = true
       const request = generation
       const current = () => !disposed && request === generation
       if (!reloading) {
@@ -110,11 +114,22 @@ function ToolSettings({ api, editor, t, active }) {
           try {
             const result = await api.status()
             if (!result.ok) throw new Error('Remote unavailable')
-            if (current()) { setSessions(result.value); setStatusError(false) }
+            if (current()) {
+              setSessions(previous => previous.length === result.value.length && previous.every((row, i) => {
+                const next = result.value[i]
+                return row.sessionId === next.sessionId && row.state === next.state && row.reason === next.reason && row.error === next.error
+              }) ? previous : result.value)
+              setStatusError(false)
+            }
           } catch { if (current()) setStatusError(true) }
         }
       }
-      if (!disposed) timer = setTimeout(poll, 2000)
+      polling = false
+      if (!disposed && !page?.hidden) timer = setTimeout(poll, 2000)
+    }
+    const visibilityChanged = () => {
+      clearTimeout(timer)
+      if (!page.hidden) void poll()
     }
     reloadConfiguration.current = async () => {
       if (reloading) return
@@ -123,8 +138,10 @@ function ToolSettings({ api, editor, t, active }) {
       try { await read(current, true) }
       finally { reloading = false; if (current()) setBusy(false) }
     }
+    page?.addEventListener('visibilitychange', visibilityChanged)
     void poll()
     return () => {
+      page?.removeEventListener('visibilitychange', visibilityChanged)
       disposed = true; clearTimeout(timer); reloadConfiguration.current = null
       if (reloading) setBusy(false)
     }
@@ -163,8 +180,13 @@ function ToolSettings({ api, editor, t, active }) {
   }
   const pending = sessions.filter(session => session.state === 'pending' || session.state === 'applying').length
   const failed = sessions.filter(session => session.state === 'error')
+  const saveState = autosaveState(editing)
   const expanded = !builtin || showTools
-  const groups = expanded ? [...new Set(snapshot.catalog.map(tool => tool.group))] : []
+  const groups = new Map()
+  if (expanded) for (const tool of snapshot.catalog) {
+    if (!groups.has(tool.group)) groups.set(tool.group, [])
+    groups.get(tool.group).push(tool)
+  }
   return React.createElement('div', { className: 'dsh-super-code-stack dsh-super-code-tools' },
     React.createElement(SettingsSection, { id: 'super-code-tools', title: t('tools.title'), description: t('tools.description'),
       actions: React.createElement('span', null, text(t, 'tools.count', { count: profiles.length })) },
@@ -181,7 +203,12 @@ function ToolSettings({ api, editor, t, active }) {
       builtin ? React.createElement('div', { className: 'dsh-super-code-tools-notice' }, React.createElement(Callout, {}, text(t, 'tools.builtin', { count: 30 - snapshot.builtins.length })))
         : React.createElement(SettingRow, { id: 'super-code-tools-name', label: t('tools.name') },
           React.createElement('input', { id: 'super-code-tools-name', maxLength: 60, value: profile.name, disabled: !editable, onChange: event => edit({ name: event.target.value }) })),
-      builtin && React.createElement(ActionButton, { type: 'button', 'aria-expanded': expanded, onClick: () => setShowTools(!showTools) },
+      builtin && React.createElement(ActionButton, { type: 'button', 'aria-expanded': expanded, onClick: () => setShowTools(!showTools),
+        onKeyDown: event => {
+          if (event.key !== 'Escape' || !expanded || event.nativeEvent.isComposing) return
+          event.stopPropagation()
+          setShowTools(false)
+        } },
         t(expanded ? 'tools.less' : 'tools.details')),
       ...(expanded ? ['execution', 'shell'] : []).map(field => React.createElement(SettingRow, { key: field, id: `super-code-tools-${field}`, label: t(`tools.${field}`) },
         React.createElement(SelectControl, { id: `super-code-tools-${field}`, label: t(`tools.${field}`), value: profile[field], disabled: !editable,
@@ -193,15 +220,15 @@ function ToolSettings({ api, editor, t, active }) {
           React.createElement('code', null, session.sessionId), ' ', t(`tools.reason.${session.reason}`))),
         failed.length > 0 && React.createElement(Callout, { tone: 'error' }, text(t, 'tools.failed', { count: failed.length }),
           ...failed.map(session => React.createElement('p', { key: session.sessionId }, React.createElement('code', null, session.sessionId), ' ', session.error))),
-        React.createElement(SaveIndicator, { state: autosaveState(editing), t }),
+        (saveState !== 'idle' || !builtin) && React.createElement(SaveIndicator, { state: saveState, t }),
         !snapshot.writable && React.createElement(Callout, {}, t('tools.readonly')),
         readError && !error && !editing.error && React.createElement(Callout, { tone: 'error' }, t(readError)),
         (error || editing.error) && React.createElement(Callout, { tone: 'error',
           action: React.createElement(ActionButton, { disabled: busy, onClick: error === 'connection' || editing.error === 'conflict'
             ? () => setConfirmation('reload') : () => editor.retry() }, t(error === 'connection' || editing.error === 'conflict' ? 'budget.reload' : 'save.retry')) },
         t(`tools.error.${error || editing.error}`)))),
-    ...groups.map(group => React.createElement(SettingsSection, { key: group, id: `super-code-tools-${group}`, title: t(`tools.group.${group}`) },
-      ...snapshot.catalog.filter(tool => tool.group === group).map(tool => React.createElement(SettingRow, {
+    ...[...groups].map(([group, tools]) => React.createElement(SettingsSection, { key: group, id: `super-code-tools-${group}`, title: t(`tools.group.${group}`) },
+      ...tools.map(tool => React.createElement(SettingRow, {
         key: tool.name, id: `super-code-tool-${tool.name}`, label: tool.name,
         hint: React.createElement(React.Fragment, null,
           React.createElement('span', { className: 'dsh-super-code-tool-summary' }, toolSummary(tool, t)),

@@ -1,7 +1,7 @@
 const zh = {
   'tools.details': '查看执行方式和工具清单', 'tools.less': '收起工具详情',
   'settings.toolsTab': '工具', 'tools.title': '工具集',
-  'tools.description': '选择预置方案，或复制后调整工具。每个会话在自己的当前轮结束后生效，尚未回答的问题会保留。',
+  'tools.description': '每个会话在当前轮结束后应用更改，尚未回答的问题会保留。',
   'tools.count': '{count} / 30 套', 'tools.profile': '查看方案', 'tools.current': '当前使用：{name}',
   'tools.diffAdded': '将启用 {tools}（共 {count} 项）', 'tools.diffRemoved': '将停用 {tools}（共 {count} 项）', 'tools.diffNoChange': '工具和执行方式与当前方案相同。',
   'tools.use': '使用此方案', 'tools.active': '正在使用', 'tools.copy': '复制并编辑', 'tools.new': '新增空方案', 'tools.delete': '删除方案',
@@ -30,7 +30,7 @@ const zh = {
 const en = {
   'tools.details': 'Show execution mode and tools', 'tools.less': 'Hide tool details',
   'settings.toolsTab': 'Tools', 'tools.title': 'Tool profiles',
-  'tools.description': 'Choose a preset or copy it to customize tools. Each conversation applies changes after its own current turn ends; pending questions remain available.',
+  'tools.description': 'Each conversation applies changes after its current turn. Pending questions stay available.',
   'tools.count': '{count} / 30 profiles', 'tools.profile': 'Preview profile', 'tools.current': 'Currently using: {name}',
   'tools.diffAdded': 'Enables {tools} ({count} total)', 'tools.diffRemoved': 'Disables {tools} ({count} total)', 'tools.diffNoChange': 'Tools and execution settings match the current profile.',
   'tools.use': 'Use this profile', 'tools.active': 'In use', 'tools.copy': 'Copy and edit', 'tools.new': 'New empty profile', 'tools.delete': 'Delete profile',

@@ -238,6 +238,20 @@ try {
       await page.waitForFunction(() => window.probe.scans === 1)
       assert.equal(await page.evaluate(() => window.probe.roots), 2)
     }),
+    run('hidden tool settings pause status reads and resume immediately', 'tools', async page => {
+      await page.getByText('tools.mode.standard', { exact: true }).first().waitFor()
+      await page.evaluate(() => {
+        Object.defineProperty(document, 'hidden', { configurable: true, value: true })
+        document.dispatchEvent(new Event('visibilitychange'))
+      })
+      await page.waitForTimeout(2100)
+      assert.equal(await page.evaluate(() => window.probe.polls), 0)
+      await page.evaluate(() => {
+        delete document.hidden
+        document.dispatchEvent(new Event('visibilitychange'))
+      })
+      await page.waitForFunction(() => window.probe.polls === 1, null, { timeout: 1000 })
+    }),
     run('a successful status poll clears the tool status error', 'tools#status', async page => {
       const error = page.getByText('tools.error.readStatus', { exact: true })
       await error.waitFor()

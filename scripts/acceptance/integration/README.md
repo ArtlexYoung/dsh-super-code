@@ -91,7 +91,7 @@ node scripts/acceptance/integration/support-scope.mjs --root /外层/source/unif
 
 补丁使用零行上下文，并由逐文件前摘要保护；应用时需要 `--unidiff-zero`。前摘要不匹配时必须合并，不能靠减少上下文绕过文件身份校验。
 
-登记 0.3.0 时，同时传入 `--dsh030-macos`、`--dsh030-linux`、`--dsh030-windows`，各自指向存放版本子目录的预装根目录。脚本按版本号拼接目录，为 alpha.1 和 rc.1 至 rc.4 添加三平台 Web 用例，并沿用已有的 Node 运行时配置。先核对路径和变更清单，再加 `--apply`。登记完成后，通过统一入口准备宿主。
+登记新版时，同时传入 `--dsh030-macos`、`--dsh030-linux`、`--dsh030-windows`，各自指向存放版本子目录的预装根目录。脚本按版本号拼接目录，为 `0.3.0-alpha.1`、`0.3.0-rc.1` 至 `rc.5` 和 `0.4.0-alpha.1` 添加三平台 Web 用例，并沿用已有的 Node 运行时配置。先核对路径和变更清单，再加 `--apply`。登记完成后，通过统一入口准备宿主。
 
 Windows 来宾控制程序需要更久才能注册时，可在验收命令上设置 `DSH_ACCEPTANCE_WINDOWS_REGISTRATION_SECONDS`。默认等待 420 秒。`Boot-timing.json` 分别记录等待上限与实际耗时。Windows 来宾核对官方桌面应用内置的 Harness 时，每个应用的启动探测最多等待 90 秒，以容纳 ARM64 虚拟机运行 x64 桌面应用的冷启动。
 

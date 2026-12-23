@@ -10,10 +10,12 @@ import { ConnectionStore } from '../connection/store.js'
 import { ConnectionHost } from './connection-host.js'
 import type { ConnectionHostServices } from './connection-host.js'
 import { applyConnectionApproval } from './connection-approval.js'
+import { workspaceDirectory } from './adapters/workspace-directory.js'
+import type { WorkspaceDirectoryRegistry, WorkspaceLocation } from './adapters/workspace-directory.js'
 
 interface DirectoryListing { path: string; home: string; crumbs: { name: string; path: string; hidden: boolean }[]; entries: { name: string; path: string; hidden: boolean }[]; truncated: boolean }
 interface SettingsEnvironment {
-  workspaces: false | { list(): { path: string; title: string }[] }
+  workspaces: false | (WorkspaceDirectoryRegistry & { list(): readonly (WorkspaceLocation & { title: string })[] })
   picker: false | { capability(): { kind: string; pick?(signal: AbortSignal): Promise<string | null>; list?(path?: string, signal?: AbortSignal): Promise<DirectoryListing> } }
 }
 
@@ -61,12 +63,16 @@ export class SuperCodeConnection extends TypertRemoteService {
   resolveDirectory(id: string, decision: string): ReturnType<ConnectionService['resolveDirectory']> { return this.service().resolveDirectory(id, decision) }
   @Remote
   async directories(): Promise<{ items: { path: string; title: string; available: boolean; workspace: boolean }[]; picker: string; available: boolean }> {
-    const workspaces = this.environment.workspaces ? this.environment.workspaces.list() : []
+    const registry = this.environment.workspaces
     const config = this.current() ? this.service().read().configuration : defaultConnectionConfig
     const configured = new Set([...config.knownDirectories, ...config.allowedDirectories])
     // Registry entities expose these fields through prototype getters.
     // Bound automatic discovery while preserving saved workspace metadata and availability.
-    const rows = [...workspaces.filter((row, index) => index < 500 || configured.has(row.path)).map(row => ({ path: row.path, title: row.title, workspace: true })),
+    const workspaces = registry ? registry.list().flatMap((record, index) => {
+      const path = workspaceDirectory(registry, record)
+      return path && (index < 500 || configured.has(path)) ? [{ path, title: record.title, workspace: true }] : []
+    }) : []
+    const rows = [...workspaces,
       ...[...configured].map(path => ({ path, title: '', workspace: false }))]
     const items = await Promise.all(rows.map(async row => {
       try { const path = await realpath(row.path); return { path, title: row.title, workspace: row.workspace, available: (await stat(path)).isDirectory() } }

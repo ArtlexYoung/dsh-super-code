@@ -6,7 +6,7 @@ import { createScope } from '@deepseek-ai/dsh-scope'
 import type { CompactionResult, CompactionTrigger } from '@deepseek-ai/dsh-compaction'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { CONTEXT_WINDOW_EXCEEDED_CODE } from '@deepseek-ai/dsh-llm'
-import type { LlmCallConfig, LlmFailure } from '@deepseek-ai/dsh-llm'
+import type { FinishReason, LlmCallConfig, LlmFailure } from '@deepseek-ai/dsh-llm'
 import type { Session, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { TokenMeasurement } from '@deepseek-ai/dsh-token-meter'
 import type { CommandId } from '@deepseek-ai/dsh-commands/brand'
@@ -44,7 +44,7 @@ export class BudgetCompactionEngine extends BasicCompactionEngine {
       compactionRetries: budgets.compactionRetries,
       maxOverflowRetries: budgets.maxOverflowRetries,
     })
-    if (budgets.pressureBasis === 'window') ctx.on('agent/request-error', withWindowOverflow, true)
+    if (budgets.pressureBasis === 'window') onCompactionRequest(ctx, (_agent, proceed) => proceed(true))
   }
 
   override async compactIfNeeded(agent: Agent, trigger: CompactionTrigger, signal: AbortSignal): Promise<CompactionResult | null> {
@@ -53,16 +53,46 @@ export class BudgetCompactionEngine extends BasicCompactionEngine {
   }
 }
 
+type RequestAction = { kind: 'retry'; beforeResend?: () => Promise<void> } | undefined
+type RequestFinish = { agent: Agent; reason: FinishReason; signal: AbortSignal }
+type Proceed = (normalizeOverflow: boolean) => Promise<RequestAction>
+
+export function onCompactionRequest(ctx: Context, withPolicy: (agent: Agent, proceed: Proceed) => Promise<RequestAction>): void {
+  const options = { prepend: true }
+  ctx.on('agent/request-error', (payload, next) => withPolicy(payload.agent, normalize => normalize
+    ? withWindowOverflow(payload, payload.signal, next) : next()), options)
+
+  // DSH 0.4 emits request-finish instead of request-error. Older hosts never dispatch it.
+  const finishEvents = ctx as unknown as { on(name: 'agent/request-finish',
+    listener: (payload: RequestFinish, next: () => Promise<RequestAction>) => Promise<RequestAction>, options: { prepend: boolean }): void }
+  finishEvents.on('agent/request-finish', (payload, next) => withPolicy(payload.agent, async normalize => {
+    const { reason, signal } = payload
+    if (!normalize || reason.kind !== 'error') return next()
+    const overflow = windowOverflowFailure(reason.failure, signal)
+    if (!overflow) return next()
+    // The host shares the frozen reason with the durable attempt record.
+    payload.reason = { ...reason, failure: overflow }
+    try { return await next() }
+    finally { payload.reason = reason }
+  }), options)
+}
+
 // Some gateways report a numeric context overflow as a generic HTTP 400.
 // Let the host own recovery, including its progress check and per-Agent retry limit.
-export async function withWindowOverflow<T>(payload: { failure: LlmFailure; signal: AbortSignal }, next: () => Promise<T>): Promise<T> {
-  const { failure, signal } = payload
-  if (signal.aborted || failure.code !== 'INVALID_REQUEST' || (failure.status !== undefined && failure.status !== 400)) return next()
-  const match = /\bInput too long:\s*model limit (\d+) tokens, requested (\d+) tokens\b/i.exec(failure.message)
-  if (!match || Number(match[1]) <= 0 || Number(match[2]) <= Number(match[1])) return next()
-  payload.failure = { ...failure, code: CONTEXT_WINDOW_EXCEEDED_CODE }
+async function withWindowOverflow<T>(payload: { failure: LlmFailure }, signal: AbortSignal, next: () => Promise<T>): Promise<T> {
+  const { failure } = payload
+  const overflow = windowOverflowFailure(failure, signal)
+  if (!overflow) return next()
+  payload.failure = overflow
   try { return await next() }
   finally { payload.failure = failure }
+}
+
+function windowOverflowFailure(failure: LlmFailure, signal: AbortSignal): LlmFailure | undefined {
+  if (signal.aborted || failure.code !== 'INVALID_REQUEST' || (failure.status !== undefined && failure.status !== 400)) return
+  const match = /\bInput too long:\s*model limit (\d+) tokens, requested (\d+) tokens\b/i.exec(failure.message)
+  if (!match || Number(match[1]) <= 0 || Number(match[2]) <= Number(match[1])) return
+  return { ...failure, code: CONTEXT_WINDOW_EXCEEDED_CODE }
 }
 
 // The oldest supported compaction engines predate the headroom setting.

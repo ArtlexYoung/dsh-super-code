@@ -2,6 +2,10 @@
 
 中文 · [English](en/Compatibility.md)
 
+## DSH 0.4.0-alpha.1（开发版）
+
+18 项可选 DSH 依赖已加入 `0.4.0-alpha.1`。CLI 要求 Node.js `^24.22.3 || >=26.13.1`。常规验收清单覆盖 16 个版本，新增 macOS、Linux 和 Windows 的 Web 用例。此次官方预发布未附带桌面安装包。
+
 ## Super Code 0.5.8
 
 DSH `0.3.0-rc.5` 于 2026 年 12 月 23 日通过 npm 的 `next` 标签发布，`latest` 仍指向 `0.3.0-rc.4`。CLI 要求 Node.js `^24.22.3 || >=26.13.1`。0.5.8 的 18 项可选 DSH 依赖均接受 `0.3.0-rc.5`。

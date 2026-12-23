@@ -56,7 +56,7 @@ export async function applyDeletionProtection(ctx: Context): Promise<void> {
         text,
       }] })
       return { ...result, messages: [...result.messages, notice] }
-    }, true)
+    }, { prepend: true })
     owner.on('tools/execute', async (exec, next) => {
       if (!active || !['bash', 'pwsh'].includes(exec.name) || modeFor(exec.agent) !== 'strict') return next()
       const args = exec.arguments as { command?: unknown; workdir?: unknown } | null

@@ -195,7 +195,7 @@ export function installRecovery(ctx: Context, state: RecoveryState, config: Reco
     // Disabling a bundle leaves its package on disk but removes its policy owner.
     if (!ctx.get('superCodeConfiguration')) { signal.throwIfAborted(); revokeDeletionNotices(agent.session, host.message) }
     return next()
-  }, true)
+  }, { prepend: true })
   const known = (id: string): boolean => Object.values(state.value.sessions).some(row => row.preset === id)
   const documentHash = async (id: string): Promise<string> => {
     const content = await compositionContent(ctx, id)
@@ -392,7 +392,7 @@ export function apply(ctx: Context, config: RecoveryConfig): void {
         catch { owner.logger.warn('Super Code session recovery record could not be saved.') }
       }
       owner.on('agent/created', async ({ agent }) => { await remember(agent) })
-      owner.on('agent/pre-step', async ({ agent }, next) => { await remember(agent); return next() }, true)
+      owner.on('agent/pre-step', async ({ agent }, next) => { await remember(agent); return next() }, { prepend: true })
     } catch {
       redundant = true
       owner.logger.warn('Super Code continuation recovery could not be loaded; check the local recovery record and restart DSH.')

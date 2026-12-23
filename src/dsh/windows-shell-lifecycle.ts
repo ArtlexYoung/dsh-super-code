@@ -1,6 +1,8 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { win32 } from 'node:path'
+import { workspaceDirectory } from './adapters/workspace-directory.js'
+import type { WorkspaceDirectoryRegistry, WorkspaceLocation } from './adapters/workspace-directory.js'
 
 declare module '@deepseek-ai/cordis' {
   interface Events {
@@ -79,8 +81,10 @@ function hasPublishedWorkspace(ctx: Context, agent: Agent): boolean {
   if (!tools || !('setExecutor' in tools || 'setRoot' in tools)) return false
   const cwd = agent.session?.header.cwd
   if (!cwd || !win32.isAbsolute(cwd)) return false
-  const workspaceRegistry = ctx.get('workspaceRegistry') as { list(): readonly { path: string }[] } | undefined
-  return workspaceRegistry?.list().some(({ path }) => {
+  const registry = ctx.get('workspaceRegistry') as (WorkspaceDirectoryRegistry & { list(): readonly WorkspaceLocation[] }) | undefined
+  return registry?.list().some(workspace => {
+    const path = workspaceDirectory(registry, workspace)
+    if (!path) return false
     const relative = win32.relative(path, cwd)
     return relative !== '..' && !relative.startsWith('..\\') && !win32.isAbsolute(relative)
   }) ?? false
@@ -129,7 +133,7 @@ export function applyShellLifecycle(
   })
   ctx.on('agent/disposed', ({ agent }) => { pending.delete(agent) })
   // 已排队的输入可在维护任务完成时立刻启动，早于 whenIdle 回调和首步工具解析。
-  ctx.on('agent/status', ({ agent, status }) => { if (status === 'running') prepareAfterPublication(agent) }, true)
+  ctx.on('agent/status', ({ agent, status }) => { if (status === 'running') prepareAfterPublication(agent) }, { prepend: true })
   // 新版宿主在发布子任务时已登记归属；首步工具解析早于 agent/pre-step。
   ;(ctx as unknown as SubagentLifecycle).on('subagent/start', ({ id, local }) => {
     if (!local) return
@@ -139,6 +143,6 @@ export function applyShellLifecycle(
   ctx.on('agent/pre-step', async ({ agent }, next) => {
     await prepare(agent)
     return next()
-  }, prepend)
+  }, { prepend })
   return prepare
 }

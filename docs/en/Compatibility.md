@@ -2,6 +2,10 @@
 
 [中文](../Compatibility.md) · English
 
+## DSH 0.4.0-alpha.1 (Development Build)
+
+All 18 optional DSH peers accept `0.4.0-alpha.1`. The CLI requires Node.js `^24.22.3 || >=26.13.1`. The routine matrix covers 16 versions and adds Web cases for macOS, Linux, and Windows. The official prerelease did not include Desktop installers.
+
 ## Super Code 0.5.8
 
 DSH `0.3.0-rc.5` was released under npm’s `next` tag on December 23, 2026. The `latest` tag still points to `0.3.0-rc.4`. The CLI requires Node.js `^24.22.3 || >=26.13.1`. All 18 optional DSH peers in 0.5.8 accept `0.3.0-rc.5`.

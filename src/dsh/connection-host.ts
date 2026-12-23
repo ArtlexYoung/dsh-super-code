@@ -6,6 +6,8 @@ import { ConnectionError } from '../connection/types.js'
 import type { DelegationHost, HostObservation, ModelSelection, ObservationDetails, HistoryCursor, HistoryPage } from '../connection/types.js'
 import type { PresetInstallationStatus } from './preset-installation.js'
 import { connectionHistoryPage, publicMessageText } from './connection-history.js'
+import { workspaceDirectory } from './adapters/workspace-directory.js'
+import type { WorkspaceDirectoryRegistry, WorkspaceLocation } from './adapters/workspace-directory.js'
 
 interface HostAgent { status: string; cancel(cause: { kind: 'user' }, options: { keepInbox: boolean }): void }
 interface SessionCut extends Disposable { events: readonly SessionEvent[]; inheritedEventCount: number }
@@ -19,9 +21,9 @@ export interface ConnectionHostServices {
     modelCatalog?(): Promise<unknown>
     selectModel?(request: { sessionId: string; provider: string; model: string; reasoningEffort?: string }): Promise<{ selected: ModelSelection }>
   }
-  workspaceRegistry?: {
-    list(): readonly { id: string; path: string; title: string }[]
-    create?(path: string, title?: string): Promise<{ id: string; path: string; title: string }>
+  workspaceRegistry?: WorkspaceDirectoryRegistry & {
+    list(): readonly (WorkspaceLocation & { id: string })[]
+    create?(path: string, title?: string): Promise<WorkspaceLocation & { id: string }>
   }
   agents: { get(id: string): HostAgent | undefined }
   query: { observeSession(id: string, options: { projectionMode: 'none'; signal: AbortSignal }): Promise<SessionCut> }
@@ -94,18 +96,20 @@ export class ConnectionHost implements DelegationHost {
     return preset.id
   }
   async create(sessionId: string, cwd: string, preset: string, title = `[MCP] ${basename(cwd) || 'conversation'}`): Promise<void> {
-    const rows = this.services.workspaceRegistry?.list() ?? []
-    let workspace: (typeof rows)[number] | undefined
-    for (const row of rows) {
-      try {
-        if (await realpath(row.path) === cwd) { workspace = row; break }
-      } catch { /* An unavailable workspace cannot own a new session. */ }
+    const registry = this.services.workspaceRegistry
+    let workspaceId: string | undefined
+    if (registry) {
+      for (const workspace of registry.list()) {
+        const path = workspaceDirectory(registry, workspace)
+        if (!path) continue
+        if (await realpath(path).catch(() => undefined) !== cwd) continue
+        workspaceId = workspace.id
+        break
+      }
+      workspaceId ??= (await registry.create?.(cwd))?.id
     }
-    if (!workspace && this.services.workspaceRegistry?.create) {
-      workspace = await this.services.workspaceRegistry.create(cwd)
-    }
-    const request = workspace
-      ? { sessionId, workspaceId: workspace.id, agentPreset: preset }
+    const request = workspaceId !== undefined
+      ? { sessionId, workspaceId, agentPreset: preset }
       : { sessionId, cwd, agentPreset: preset }
     const created = await this.services.controller.create(request)
     if (created.sessionId !== sessionId || created.agentPreset !== undefined && created.agentPreset !== preset) throw new ConnectionError('session-identity-mismatch')

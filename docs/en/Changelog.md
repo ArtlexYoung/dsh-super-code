@@ -6,6 +6,7 @@ Versions are `major.performance.maintenance`. The second number changes when cod
 
 ## Unreleased
 
+- **Compatibility** adds DSH `0.4.0-alpha.1` support for request completion events and listener order. The host’s retired `workflow` tool is reported separately from the availability of subagent tools.
 - **Windows** prevents extra startup attempts when a bundled Bash file is busy and the remaining time is shorter than the retry interval.
 - **Independent review** can append files from Git changes to an existing review draft. Files with both staged and unstaged edits are flagged.
 - **Diagnostics** link to the previous result when the same command fails again or is interrupted.

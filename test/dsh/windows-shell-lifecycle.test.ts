@@ -15,9 +15,10 @@ test('已登记的 Windows 工作区等待串行创建通知完成后再准备 S
   // Shell 插件的隔离代理没有执行器方法，Agent 仍可访问宿主工具服务。
   ctx.provide('tools', { setExecutor() {} } as never)
   scope.provide('tools', {} as never)
-  ctx.provide('workspaceRegistry', { list: () => [
-    { path: 'd:/projects/remote' }, { path: 'D:/projects/local' },
-  ] } as never)
+  ctx.provide('workspaceRegistry', {
+    list: () => [{ defaultEnvironmentId: 'remote' }, { defaultEnvironmentId: 'local' }],
+    environments: { mainDirectory: (id: string) => `D:/projects/${id}` },
+  } as never)
   const publications = [Promise.withResolvers<void>(), Promise.withResolvers<void>(), Promise.withResolvers<void>()]
   const remote = makeAgent(ctx, 'D:\\projects\\remote\\nested', publications[0]!.promise)
   const local = makeAgent(ctx, 'D:\\projects\\local', publications[1]!.promise)

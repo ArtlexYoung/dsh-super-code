@@ -136,6 +136,8 @@ Super Code `0.5.8` 适配以下 19 个 DeepSeek Harness 版本。如果你使用
 
 0.5.8 的常规验收覆盖其中 15 个版本。`0.2.3-alpha.1` 至 `0.2.3-alpha.4` 的测试结果可查阅[兼容性记录](docs/Compatibility.md)。
 
+开发版已加入 DSH `0.4.0-alpha.1`，常规验收清单新增 macOS、Linux 和 Windows Web 用例。各平台结果见[兼容性记录](docs/Compatibility.md#dsh-040-alpha1开发版)。
+
 > 在 macOS 上，官方 DSH `0.2.3-alpha.1` Web 版可能在加载插件前就启动失败。如果需要使用 0.2.3 系列，建议选用 `0.2.3-alpha.4`。
 
 ## 3.1 桌面版

@@ -11,7 +11,7 @@ export const retiredVersions = [
   '0.1.7-alpha.1', '0.2.1-rc.1', '0.2.1-rc.2', '0.2.1-rc.3', '0.2.1-rc.4', '0.2.2-alpha.2', '0.2.2-alpha.3',
   '0.2.3-alpha.1', '0.2.3-alpha.2', '0.2.3-alpha.3', '0.2.3-alpha.4',
 ];
-export const dsh030Versions = ['0.3.0-alpha.1', '0.3.0-rc.1', '0.3.0-rc.2', '0.3.0-rc.3', '0.3.0-rc.4', '0.3.0-rc.5'];
+export const recentWebVersions = ['0.3.0-alpha.1', '0.3.0-rc.1', '0.3.0-rc.2', '0.3.0-rc.3', '0.3.0-rc.4', '0.3.0-rc.5', '0.4.0-alpha.1'];
 
 const hostPlatforms = { 'Mac-hosts.json': 'darwin', 'Linux-hosts.json': 'linux', 'Windows-hosts.json': 'win32' };
 
@@ -20,7 +20,7 @@ export async function updateSupportScope(root, apply = false, hostRoots) {
   const changes = [];
   const files = ['Suite.json', 'Resources.json', ...Object.keys(hostPlatforms)];
   if (hostRoots) {
-    for (const platform of Object.values(hostPlatforms)) assert(hostRoots[platform], `Missing 0.3.0 host root for ${platform}`);
+    for (const platform of Object.values(hostPlatforms)) assert(hostRoots[platform], `Missing recent DSH host root for ${platform}`);
   }
   for (const name of files) {
     const path = join(root, name), before = await readFile(path, 'utf8');
@@ -35,7 +35,7 @@ export async function updateSupportScope(root, apply = false, hostRoots) {
         .map(row => row.id);
       data.excludedCaseIds = [...new Set([...(data.excludedCaseIds ?? []), ...excludedCaseIds, ...historicalAlphas])];
       data.retiredVersions = [...new Set([...(data.retiredVersions ?? []), ...retiredVersions])];
-      const additions = hostRoots ? dsh030Versions : [];
+      const additions = hostRoots ? recentWebVersions : [];
       for (const version of additions) {
         if (!data.versions.includes(version)) data.versions.push(version);
         for (const platform of Object.values(hostPlatforms)) {
@@ -52,7 +52,7 @@ export async function updateSupportScope(root, apply = false, hostRoots) {
         if (hostRoots) {
           assert(runtimes, `Missing Node runtime configuration for ${platform}`);
           const runtime = runtimes['0.3.0-alpha.1'] ?? runtimes['0.2.3-alpha.4'] ?? runtimes['0.2.3-alpha.3'];
-          for (const version of dsh030Versions) {
+          for (const version of recentWebVersions) {
             assert(runtimes[version] ?? runtime, `Missing Node runtime for ${platform} ${version}`);
             runtimes[version] ??= runtime;
           }
@@ -61,7 +61,7 @@ export async function updateSupportScope(root, apply = false, hostRoots) {
       }
     } else {
       for (const version of retiredVersions) delete data[version];
-      if (hostRoots) for (const version of dsh030Versions) {
+      if (hostRoots) for (const version of recentWebVersions) {
         const target = hostRoots[hostPlatforms[name]].replace(/[\\/]+$/, '') + '/' + version;
         assert(!data[version] || data[version] === target, `Preserve the existing ${version} installation in ${name}`);
         data[version] = target;

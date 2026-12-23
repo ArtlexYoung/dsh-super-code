@@ -6,7 +6,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { BasicCompactionEngine } from '@deepseek-ai/dsh-compaction-basic'
 import { configurationOf } from './budgets.js'
 import type { Budgets } from './budgets.js'
-import { compactByWindow, withWindowOverflow } from './compaction.js'
+import { compactByWindow, onCompactionRequest } from './compaction.js'
 import { applyPtcBudget } from './ptc-budget.js'
 
 interface Registry {
@@ -115,13 +115,13 @@ export function applyOfficialBudgets(ctx: Context): void {
     }
     owner.on('agent/created', ({ agent }) => { install(agent) })
     // Also covers changing the preset of a blank conversation before its first step.
-    owner.on('agent/pre-step', ({ agent }, next) => { install(agent); return next() }, true)
+    owner.on('agent/pre-step', ({ agent }, next) => { install(agent); return next() }, { prepend: true })
     // Overflow retry limits are read by the host listener before compactIfNeeded.
-    owner.on('agent/request-error', (payload, next) => {
-      const run = install(payload.agent)
-      if (!run) return current.run(false, next)
-      return run(payload.agent, budgets => budgets && budgets.pressureBasis === 'window' ? withWindowOverflow(payload, next) : next())
-    }, true)
+    onCompactionRequest(owner, (agent, proceed) => {
+      const run = install(agent)
+      if (!run) return current.run(false, () => proceed(false))
+      return run(agent, budgets => proceed(!!budgets && budgets.pressureBasis === 'window'))
+    })
     applyPtcBudget(owner, agent => select(agent) || {})
   })
 }

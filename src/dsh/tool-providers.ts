@@ -144,14 +144,14 @@ export async function mountToolProviders(ctx: Context, runtime: ToolRuntime): Pr
     ctx.on('agent/created', ({ agent }) => restore(agent), { global: true })
     for (const agent of ctx.agents.list()) restore(agent)
   } catch (error) { reasons.set('document', error instanceof Error ? error.message : String(error)) }
-  for (const [moduleName, config] of [
-    ['dsh-tool-subagent', { provider: 'spawn', toolName: 'subagent', modelSelection: true, modelDiscovery: true, maxDepth: 1 }],
-    ['dsh-tool-subagent', { provider: 'fork', toolName: 'subagent_fork' }],
-    ['dsh-workflow-ptc', { provider: 'spawn' }],
-    ['dsh-tool-workflow', {}],
+  for (const [tool, moduleName, config] of [
+    ['subagent', 'dsh-tool-subagent', { provider: 'spawn', toolName: 'subagent', modelSelection: true, modelDiscovery: true, maxDepth: 1 }],
+    ['subagent_fork', 'dsh-tool-subagent', { provider: 'fork', toolName: 'subagent_fork' }],
+    ['workflow', 'dsh-workflow-ptc', { provider: 'spawn' }],
+    ['workflow', 'dsh-tool-workflow', {}],
   ] as const) {
     try { await mount(delegation, moduleName, config) }
-    catch (error) { reasons.set('subagent', error instanceof Error ? error.message : String(error)) }
+    catch (error) { reasons.set(tool, error instanceof Error ? error.message : String(error)) }
   }
   // New hosts offer exit_plan_mode per agent after entering plan mode.
   const available = (name: string): boolean => name === 'exit_plan_mode' && !!planContext?.get('planMode')
@@ -162,7 +162,7 @@ export async function mountToolProviders(ctx: Context, runtime: ToolRuntime): Pr
     available: available(name) || group.id === 'document' && documentProvider?.state === 2
       || group.id === 'super-code' && !!registeredTool(ctx, name, scopeOf(ctx)),
     ...(available(name) || group.id === 'document' && documentProvider?.state === 2 ? {} :
-      { reason: reasons.get(group.id) ?? 'The host did not register this tool or its required service is unavailable.' }),
+      { reason: reasons.get(name) ?? reasons.get(group.id) ?? 'The host did not register this tool or its required service is unavailable.' }),
   }))), ...registeredToolSchemas(ctx, scopeOf(ctx)).filter(tool => tool.name !== 'run_code' && !isManagedTool(tool.name))
       .map(tool => ({ name: tool.name, group: 'external', available: true, description: tool.description }))] }
 }

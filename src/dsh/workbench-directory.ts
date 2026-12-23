@@ -8,6 +8,8 @@ import type {} from '@deepseek-ai/dsh-agent-presets'
 import { z } from 'zod'
 import { setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
 import type { WorkbenchModel } from '../workbench/assistant.js'
+import { workspaceDirectory } from './adapters/workspace-directory.js'
+import type { WorkspaceDirectoryRegistry, WorkspaceLocation } from './adapters/workspace-directory.js'
 
 interface Observation extends Disposable {
   header: SessionHeader
@@ -16,7 +18,9 @@ interface Observation extends Disposable {
 }
 interface Query { observeSession(id: string, options: { projectionMode: 'all'; signal: AbortSignal }): Promise<Observation> }
 interface Controller { selectModel(request: WorkbenchModel & { sessionId: string }): Promise<unknown> }
-interface Registry { list(): readonly { path: string; attachSession(id: SessionHeader['id']): Promise<void> }[] }
+interface Registry extends WorkspaceDirectoryRegistry {
+  list(): readonly (WorkspaceLocation & { attachSession(id: SessionHeader['id']): Promise<void> })[]
+}
 interface Subagents { listDescendants(id: string, signal: AbortSignal): Promise<{ id: string; kind: string }[]> }
 export interface DirectoryState { state: 'available' | 'missing' | 'unset'; cwd: string; sequence: number }
 const request = z.object({ path: z.string().min(1).max(4096).refine(path => !path.includes('\0')), sequence: z.number().int().nonnegative() }).strict()
@@ -111,7 +115,8 @@ export class WorkbenchDirectory {
         signal.throwIfAborted()
         const registry = this.ctx.get('workspaceRegistry') as Registry | undefined
         if (registry) for (const workspace of registry.list()) {
-          if (this.ctx.fs.processPath(await this.ctx.fs.resolve(workspace.path, { signal })) !== cwd) continue
+          const path = workspaceDirectory(registry, workspace)
+          if (!path || this.ctx.fs.processPath(await this.ctx.fs.resolve(path, { signal })) !== cwd) continue
           await workspace.attachSession(sessionId); break
         }
         signal.throwIfAborted()

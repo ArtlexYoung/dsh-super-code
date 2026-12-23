@@ -37,12 +37,12 @@ test('headless peer inspection distinguishes shared, missing, duplicate and unsu
   const writeVersion = (version: string) => writeFile(join(root, 'shared', tools, 'package.json'),
     JSON.stringify({ name: tools, version, main: 'index.js' }))
   for (const version of ['0.2.3-alpha.1', '0.2.3-alpha.4', '0.2.3-rc.1', '0.2.3', '0.3.0-alpha.1',
-    '0.3.0-alpha.2', '0.3.0-rc.1', '0.3.0-rc.2', '0.3.0-rc.3', '0.3.0-rc.4', '0.3.0-rc.5']) {
+    '0.3.0-alpha.2', '0.3.0-rc.1', '0.3.0-rc.2', '0.3.0-rc.3', '0.3.0-rc.4', '0.3.0-rc.5', '0.4.0-alpha.1']) {
     await writeVersion(version)
     assert.equal(inspect().find(row => row.name === tools)?.state, 'shared', version)
   }
   for (const version of ['0.2.1-rc.1', '0.2.1-rc.2', '0.2.1-rc.3', '0.2.1-rc.4', '0.2.4', '0.3.0-alpha.0',
-    '0.3.0-beta.1', '0.3.0-rc.6', '0.3.0']) {
+    '0.3.0-beta.1', '0.3.0-rc.6', '0.3.0', '0.4.0-alpha.2']) {
     await writeVersion(version)
     assert.equal(inspect().find(row => row.name === tools)?.state, 'version-mismatch', version)
   }

@@ -648,6 +648,35 @@ for (const mode of ['pressure', 'region', 'manual'] as const) test(`retired offi
 const gatewayOverflow = Object.freeze({ code: 'INVALID_REQUEST', status: 400,
   message: '400 invalid_request_error\nInput too long: model limit 1048576 tokens, requested 1127722 tokens' })
 
+test('DSH 0.4 request-finish normalizes gateway overflows only during the host retry decision', async t => {
+  const fixture = await officialFixture(t)
+  const agent = fixture.agent('standard', { applyToOfficialPresets: true, budgets: { pressureBasis: 'window', maxOverflowRetries: 1 } })
+  type Reason = { kind: 'stop' | 'max-tokens' } | { kind: 'error'; failure: typeof gatewayOverflow }
+  const events = fixture.ctx as unknown as { waterfall(target: ReturnType<typeof scopeTarget>, name: 'agent/request-finish',
+    payload: { agent: Agent; reason: Reason; signal: AbortSignal }, next: () => Promise<{ kind: 'retry' } | undefined>): Promise<unknown> }
+  const dispatch = async (reason: Reason, signal = new AbortController().signal) => {
+    const payload = { agent, reason, signal }
+    const result = await events.waterfall(scopeTarget({}, agent), 'agent/request-finish', payload, async () => {
+      assert.equal(fixture.engine.config.maxOverflowRetries, 1)
+      if (payload.reason.kind === 'error' && !signal.aborted) {
+        assert.equal(payload.reason.failure.code, CONTEXT_WINDOW_EXCEEDED_CODE)
+        return { kind: 'retry' }
+      }
+      assert.equal(payload.reason, reason)
+      return undefined
+    })
+    assert.equal(payload.reason, reason)
+    return result
+  }
+  assert.equal(await dispatch({ kind: 'stop' }), undefined)
+  assert.equal(await dispatch({ kind: 'max-tokens' }), undefined)
+  const rejected = Object.freeze({ kind: 'error', failure: gatewayOverflow } as const)
+  assert.equal(await dispatch(rejected, AbortSignal.abort()), undefined)
+  assert.deepEqual(await dispatch(rejected), { kind: 'retry' })
+  assert.equal(rejected.failure, gatewayOverflow)
+  assert.deepEqual(fixture.engine.config, fixture.nativeConfig)
+})
+
 for (const preset of ['super-code', 'standard']) test(`issue #7: ${preset} shares the host retry limit for gateway overflows`, async t => {
   const budgets = { pressureBasis: 'window' as const, maxOverflowRetries: 1, summaryMaxTokens: 2048 }
   const { ctx, adapter, agent } = await presetFixture(t, preset, budgets)

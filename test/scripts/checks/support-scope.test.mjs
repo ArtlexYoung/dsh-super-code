@@ -3,9 +3,9 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { dsh030Versions, updateSupportScope } from '../../../scripts/acceptance/integration/support-scope.mjs';
+import { recentWebVersions, updateSupportScope } from '../../../scripts/acceptance/integration/support-scope.mjs';
 
-test('register current 0.3.0 hosts and remove retired hosts from future acceptance', async t => {
+test('register recent Web hosts and remove retired hosts from future acceptance', async t => {
   const root = await mkdtemp(join(tmpdir(), 'super-code-scope-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const write = (name, data) => writeFile(join(root, name), JSON.stringify(data));
@@ -32,18 +32,19 @@ test('register current 0.3.0 hosts and remove retired hosts from future acceptan
   assert.equal((await run(true)).status, 'applied');
   assert.equal((await run(true)).status, 'already-applied');
   const suite = await read('Suite.json');
+  assert(suite.versions.includes('0.4.0-alpha.1'));
   assert.deepEqual(suite.historicalCases, historicalCases);
   assert(suite.excludedCaseIds.includes(alphaHistory.id));
   assert(alphas.every(version => suite.retiredVersions.includes(version)));
-  assert.deepEqual(suite.versions, ['0.2.1-rc.5', ...dsh030Versions]);
+  assert.deepEqual(suite.versions, ['0.2.1-rc.5', ...recentWebVersions]);
   assert.equal(suite.cases.length, suite.versions.length * Object.keys(platforms).length);
   for (const [platform, name] of Object.entries(platforms)) {
     const hosts = await read(name + '-hosts.json');
     assert.deepEqual(Object.keys(hosts), suite.versions);
     assert.deepEqual(suite.cases.filter(c => c.platform === platform).map(c => c.version), suite.versions);
     const runtimes = (await read('Resources.json')).webNodeOverrides[platform];
-    assert.deepEqual(Object.keys(runtimes), dsh030Versions);
-    for (const v of dsh030Versions) {
+    assert.deepEqual(Object.keys(runtimes), recentWebVersions);
+    for (const v of recentWebVersions) {
       assert.equal(hosts[v], roots[platform].replace(/\/$/, '') + '/' + v);
       assert.equal(runtimes[v], 'node24');
     }

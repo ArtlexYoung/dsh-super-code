@@ -56,6 +56,8 @@
 .sc-flow-skill-notes ul{max-height:200px;overflow:auto;padding-left:18px}
 .sc-flows .sc-flow-back{border:0;font-size:12px;color:var(--flow-muted);margin-top:8px;padding-left:0}
 .sc-flow-note{font-size:12px;line-height:1.8;color:var(--flow-muted);margin-top:8px!important}
+.sc-flow-replace{flex:1 0 100%;min-width:0;font-size:12px;white-space:normal;overflow-wrap:anywhere}
+.sc-flow-replace p{margin:0 0 6px}
 .sc-flow-alert{padding:10px 14px;background:var(--flow-surface);border:1px solid var(--flow-warn);border-radius:6px;margin-bottom:14px!important;font-size:13px}
 .sc-flow-execution{min-width:0;padding:18px 20px;background:var(--flow-surface);border:1px solid var(--flow-line);border-radius:4px}
 .sc-flow-execution>header{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:7px}

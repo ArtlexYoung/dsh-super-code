@@ -24,12 +24,19 @@ export function commandDraft(skill, draft, context = '') {
   // Keep paragraphs inside notes from being mistaken for that boundary.
   context = context.replace(/\n\s*\n/g, '\n');
   const command = `/${skill.name}`;
-  const boundary = draft.indexOf('\n\n');
-  if (boundary !== -1 && generatedInstruction(draft.slice(0, boundary))) {
-    return `${command} ${context ? context + '\n\n' : ''}${draft.slice(boundary + 2)}`;
+  const header = instructionHeader(draft);
+  if (header) {
+    return `${command} ${context ? context + '\n\n' : ''}${draft.slice(header.length + 2)}`;
   }
   if (draft === command || draft.startsWith(command + ' ')) return draft;
   return `${command} ${context ? context + '\n\n' : ''}${draft}`;
+}
+
+export function instructionHeader(draft) {
+  const boundary = draft.indexOf('\n\n');
+  if (boundary < 0) return;
+  const header = draft.slice(0, boundary);
+  if (generatedInstruction(header)) return header;
 }
 
 function generatedInstruction(header) {

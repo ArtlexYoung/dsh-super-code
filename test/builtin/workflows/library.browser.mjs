@@ -1263,6 +1263,63 @@ try {
     } finally { await page.close(); }
   });
 
+  await test('工作流保留用户修改的说明，确认只对当前草稿生效，改正文仍可直接切换', async () => {
+    const page = await browser.newPage({viewport:{width:1120,height:850}});
+    page.setDefaultTimeout(5000);
+    try {
+      await page.goto('http://127.0.0.1:' + server.address().port);
+      await page.evaluate(() => window.fixture.inline(true));
+      const cards = page.locator('.sc-flow-task-card');
+      const prepare = index => cards.nth(index).getByRole('button',{name:'处理这张任务',exact:true}).click();
+      const input = page.getByLabel('本页对话输入');
+      const replace = page.getByRole('button',{name:'替换说明',exact:true});
+      await prepare(0);
+      const initial = await input.inputValue();
+      const changed = initial.replace('\n\n','，禁止修改数据库\n\n');
+      assert.notEqual(changed, initial);
+      await input.fill(changed);
+      await prepare(1);
+      await replace.waitFor();
+      assert.equal(await input.inputValue(),changed);
+      await page.getByRole('button',{name:'保留原稿',exact:true}).click();
+      assert.equal(await input.inputValue(),changed);
+      await prepare(1);
+      await replace.waitFor();
+      await page.evaluate(()=>window.fixture.hold());
+      await replace.click();
+      await page.waitForFunction(()=>window.fixture.pending());
+      await input.fill(changed + '，新的正文');
+      await page.evaluate(()=>window.fixture.release());
+      await cards.nth(1).locator('.sc-flow-card-action[aria-busy=false]').waitFor();
+      assert.equal(await input.inputValue(),changed + '，新的正文');
+      await replace.waitFor({state:'detached'});
+      await prepare(1);
+      await replace.click();
+      await page.waitForFunction(() => !window.fixture.draft().draft.includes('禁止修改数据库'));
+      assert.ok((await input.inputValue()).endsWith('\n\n修复订单金额，新的正文'));
+      await input.fill((await input.inputValue()) + '，禁止修改数据库');
+      await prepare(0);
+      assert.equal(await input.inputValue(), initial + '，新的正文，禁止修改数据库');
+      const before = await input.inputValue();
+      await page.evaluate(() => window.fixture.session('different'));
+      await prepare(1);
+      await replace.waitFor();
+      assert.equal(await page.evaluate(()=>window.fixture.draft().draft),before);
+      await page.reload();
+      await page.evaluate(value=>{window.fixture.input({draft:value});window.fixture.inline(true)},before);
+      await prepare(0);
+      await replace.waitFor();
+      assert.equal(await page.evaluate(()=>window.fixture.draft().draft),before);
+      const edited = '/tdd Workflow step: Verify\nDo not change the schema\n\nSave this.';
+      await page.evaluate(draft=>{window.fixture.input({draft});window.fixture.locale('en')},edited);
+      await cards.first().getByRole('button',{name:'Work on this task',exact:true}).click();
+      await page.getByRole('button',{name:'Keep draft',exact:true}).waitFor();
+      assert.equal(await page.evaluate(()=>window.fixture.draft().draft),edited);
+      await page.getByRole('button',{name:'Replace instruction',exact:true}).click();
+      await page.waitForFunction(()=>window.fixture.draft().draft.startsWith('/grill-with-docs Workflow step: '));
+      assert.ok(await page.evaluate(()=>window.fixture.draft().draft.endsWith('\n\nSave this.')));
+    } finally { await page.close(); }
+  });
   await test('workflow pages prepare and send through the same draft without navigating away', async () => {
     const page = await browser.newPage({viewport:{width:1440,height:1000}});
     page.setDefaultTimeout(7000);
@@ -1400,7 +1457,32 @@ try {
         assert.equal(await input.inputValue(),before+'\n\n引用来源：方案设计 [designer #17]\n> '+excerpt+'\n\n');
       }
       await agents.getByRole('button',{name:/方案设计/}).click();
-      await page.locator('[data-message-seq="17"] .dsh-super-code-detail-content').evaluate(node=>{
+      const firstReply = page.locator('[data-message-seq="17"] .dsh-super-code-detail-content');
+      const stable = await page.evaluate(()=>window.fixture.draft().draft);
+      await firstReply.evaluate(node=>{
+        const text=node.querySelector('p').firstChild;
+        window.getSelection().setBaseAndExtent(text,2,text,3);
+      });
+      await quote.click();
+      await page.getByText('请重新选择回复中的文字。',{exact:true}).waitFor();
+      assert.equal(await page.evaluate(()=>window.fixture.draft().draft),stable);
+      await firstReply.evaluate(node=>{
+        const first=node.querySelector('p').firstChild;
+        const last=document.querySelector('[data-message-seq="18"] .dsh-super-code-detail-content p').firstChild;
+        window.getSelection().setBaseAndExtent(first,first.length-4,last,3);
+      });
+      await quote.click();
+      assert.equal(await page.getByLabel('本页对话输入').inputValue(),stable+'\n\n引用来源：方案设计 [designer #17]\n> 值排序。\n\n');
+      await page.getByRole('button',{name:'返回原文',exact:true}).click();
+      await firstReply.evaluate(node=>{
+        const first=node.querySelector('p').firstChild;
+        const last=document.querySelector('[data-message-seq="18"] .dsh-super-code-detail-content p').firstChild;
+        window.getSelection().setBaseAndExtent(last,3,first,first.length-4);
+      });
+      await page.getByRole('button',{name:'引用到当前对话',exact:true}).nth(1).click();
+      assert.ok((await page.getByLabel('本页对话输入').inputValue()).endsWith('引用来源：方案设计 [designer #18]\n> 另外一\n\n'));
+      await page.getByRole('button',{name:'返回原文',exact:true}).click();
+      await firstReply.evaluate(node=>{
         const range=document.createRange();range.selectNodeContents(node);window.getSelection().removeAllRanges();window.getSelection().addRange(range);
       });
       await page.getByRole('button',{name:'引用到当前对话',exact:true}).nth(1).click();
@@ -1496,12 +1578,14 @@ try {
         await topics.nth(1).click();await field.fill('另一个目标。');
         const second=await page.locator(matt?'.sc-flow-detail>h2':'.sc-pstack-note>h3').innerText();
         assert.notEqual(second,target);
-        await pane.locator('[data-message-seq="17"] .dsh-super-code-detail-content').evaluate(node=>{
-          const text=node.querySelector('p').firstChild,range=document.createRange();range.setStart(text,0);range.setEnd(text,6);
-          window.getSelection().removeAllRanges();window.getSelection().addRange(range);
-        });
+        await pane.locator('[data-message-seq="17"] .dsh-super-code-detail-content').evaluate((node,single)=>{
+          const text=node.querySelector('p').firstChild;
+          const last=document.querySelector('[data-message-seq="18"] .dsh-super-code-detail-content p').firstChild;
+          if (single) return window.getSelection().setBaseAndExtent(text,0,text,6);
+          window.getSelection().setBaseAndExtent(last,3,text,text.length-6);
+        },matt);
         await pane.getByRole('button',{name:`摘录到「${second}」`,exact:true}).first().click();
-        assert.equal(await field.inputValue(),'另一个目标。\n\n摘录来源：方案设计 [designer #17]\n> 编号 007\n\n');
+        assert.equal(await field.inputValue(),'另一个目标。\n\n摘录来源：方案设计 [designer #17]\n> '+(matt?'编号 007':'按数值排序。')+'\n\n');
         await topics.first().click();assert.equal(await field.inputValue(),appended);
         await page.evaluate(()=>window.fixture.failWrites(true));
         await page.getByRole('button',{name:matt?'保存记录':'保存笔记',exact:true}).click();

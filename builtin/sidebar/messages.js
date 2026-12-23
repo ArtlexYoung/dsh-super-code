@@ -6,6 +6,7 @@ import { ActionButton, Glyph, icons } from '../ui/controls.js'
 const normalizedRecords = new WeakMap()
 
 function AgentMessage({ record, saved, t, source, toolName, compact = false, fileMentions, replyActions = [] }) {
+  const [emptySelection, setEmptySelection] = useState(false)
   const [revealed, setRevealed] = useState(() => saved.open.has(record.seq))
   const item = useMemo(() => record.entry ? presentDetail(normalizedRecords.get(record) || normalizeDetail(record.entry), t) : record, [record, t])
   const eventType = record.entry?.event?.type
@@ -22,9 +23,12 @@ function AgentMessage({ record, saved, t, source, toolName, compact = false, fil
       onPointerDown: event => event.preventDefault(),
       onClick: event => {
         const content = event.currentTarget.closest('.dsh-super-code-detail-message').querySelector('.dsh-super-code-detail-content')
-        action.run({ seq: item.seq, text: selectedReplyText(content, item.text) })
+        const selected = selectedReplyText(content, item.text)
+        setEmptySelection(!selected)
+        if (selected) action.run({ seq: item.seq, text: selected })
       },
-    }, action.label))))
+    }, action.label))),
+    emptySelection && React.createElement('small', { role: 'alert' }, text(t, 'detail.selectText')))
   return React.createElement('article', { className: 'dsh-super-code-detail-entry ' + kind, 'data-event-type': eventType, 'data-message-seq': item.seq, tabIndex: -1 },
     React.createElement('span', { className: 'dsh-super-code-detail-avatar', 'aria-hidden': true }, React.createElement(Glyph, { type: kind })),
     React.createElement('div', { className: 'dsh-super-code-detail-message' },
@@ -53,8 +57,20 @@ function selectedReplyText(content, original) {
   const selection = content.ownerDocument.getSelection()
   if (!selection?.rangeCount || selection.isCollapsed) return original
   const range = selection.getRangeAt(0)
-  if (!content.contains(range.startContainer) || !content.contains(range.endContainer)) return original
-  return selection.toString().trim() ? selection.toString() : original
+  if (!range.intersectsNode(content)) return original
+  // Clip a copy so quoting never changes the user's selection or includes another message.
+  const clipped = range.cloneRange()
+  if (!content.contains(range.startContainer)) clipped.setStart(content, 0)
+  if (!content.contains(range.endContainer)) clipped.setEnd(content, content.childNodes.length)
+  const controls = 'button,[role="button"],[aria-hidden="true"]'
+  if (clipped.commonAncestorContainer.parentElement?.closest(controls)) return
+  if (content.contains(range.startContainer) && content.contains(range.endContainer)
+    && !content.querySelector(controls)) return selection.toString().trim() ? selection.toString() : undefined
+  const fragment = clipped.cloneContents()
+  for (const node of fragment.querySelectorAll(controls)) node.remove()
+  for (const node of fragment.querySelectorAll('br,p,pre,li,tr,div,h1,h2,h3,h4,h5,h6')) node.after('\n')
+  const value = fragment.textContent.replace(/\n+$/, '')
+  if (value.trim()) return value
 }
 
 function contentText(blocks, t) {

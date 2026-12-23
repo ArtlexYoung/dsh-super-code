@@ -47,7 +47,7 @@
 .sc-flow-card-files{font-size:11px;color:#315e48}
 .sc-flow-card-blocker{color:#963628;font-size:12px;overflow-wrap:anywhere}
 .sc-flow-card-dependencies{font-size:10px;color:var(--card-muted)}
-.sc-flow-task-card footer{display:flex;gap:8px;padding:9px 12px;border-top:1px solid #7c806c55}
+.sc-flow-task-card footer{display:flex;flex-wrap:wrap;gap:8px;padding:9px 12px;border-top:1px solid #7c806c55}
 .sc-flow-task-card footer button{color:var(--card-ink);border-color:#7d866c;border-radius:0;font-size:12px;padding:5px 8px}
 .sc-flow-task-card footer .sc-flow-card-action{flex:1;text-align:left;border-color:transparent}
 .sc-flow-task-card[data-state=active] .sc-flow-card-action{background:#1d7854;color:#fff;border-color:#1d7854}

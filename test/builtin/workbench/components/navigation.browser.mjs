@@ -731,7 +731,10 @@ try {
         await text.hover(); await page.mouse.wheel(0, 140);
         await page.waitForFunction(() => document.querySelector('.sc-wb-large-file textarea')?.value.startsWith('block 65536'));
         assert.equal(await text.evaluate(node => node === window.largeFixture.originalTextarea), true, '切换到已预读区块时保持同一个编辑框');
-        await text.hover(); await page.mouse.wheel(0, -140);
+        // The previous native wheel event can still move the new block by a few pixels.
+        await text.hover();
+        await text.evaluate(node => { node.scrollTop = 0; });
+        await page.mouse.wheel(0, -140);
         await page.waitForFunction(() => document.querySelector('.sc-wb-large-file textarea')?.value.startsWith('block 0'));
         assert.deepEqual(await page.evaluate(() => window.largeFixture.largeReads), [0, 65536]);
         await capture('large-file-prefetch');

@@ -105,15 +105,15 @@ Enable the corresponding workflow under **Settings → Super Code → Preset Ski
 
 # 2 Recent releases
 
-**0.5.8** improves Git review, task feedback, workflow drafts, and quick conversations, and adds support for DSH `0.3.0-rc.5`.
+**0.5.8** adds support for DSH `0.3.0-rc.5`.
 
-- **Review Git changes a block at a time.** Click a changed line on either side to use the same block for comments and staging. Click an existing comment to return to its file and block, or open the source line from the diff. Large unchanged sections collapse in long diffs, and narrow windows stack the two sides. Next File follows the order of the filtered list.
-- **Batch review comments and confirm file deletion.** Add comments from multiple files to a chat draft. If they exceed the batch size, Super Code adds whole comments to the draft and keeps the remaining comments in place. Git comments and browser notes wait when the draft has attachments or references, or the input is busy. Reverting an untracked file asks before deleting it from disk.
-- **Follow task results back to changes and checks.** The task sidebar prioritizes running actions, recent problems, and files changed in the main conversation during the current turn. Open Diff to review the file’s current uncommitted changes. For a failed check, expand the error excerpt, open the source when a project location is available, or add the diagnostic summary to a draft. An earlier failure appears as historical once a later check with the same name passes.
-- **Check review coverage and memory.** After editing an independent review draft, expand the omitted paths to see which files are still missing. Teamwork shows delegation status and each agent’s latest action. Memory shows the summaries included in the current turn and their sources, including earlier titles after renames. You can also read similar project rules while editing a rule.
-- **Keep your edits when preparing a workflow.** Switching steps can replace unchanged generated instructions directly. If you edit the instructions, choose Keep Draft or confirm Replace Instruction. When a selection spans replies, a quote or excerpt includes only the selected text from the reply you clicked.
-- **Find a quick conversation.** Click the count beside Quick Conversations, or focus the list and press `Ctrl/⌘+F` to find a file path or question summary. Closing the search restores the scroll position. The list marks changed source selections, and the original conversation remains available.
-- **Keep settings and tool output easier to scan.** Built-in profiles collapse execution mode, shell, and tool lists by default. Status polling pauses while tool settings are hidden, and collapsed tool output renders when expanded.
+- **Git review** uses the same selected block for comments and staging. Comments link back to their original block, and diffs link to source lines. Long diffs fold unchanged sections, narrow windows stack the panes, and Next File follows the filtered list order.
+- **Comments and revert.** Cross-file comments are batched without splitting individual comments. Git comments and browser notes wait when a draft has attachments or references or the input is busy. Reverting an untracked file now requires confirmation before deletion.
+- **Tasks and checks** prioritize running actions, recent problems, and files changed in the main conversation during the current turn. The sidebar adds uncommitted diffs, failure excerpts, source links, and diagnostic drafts. Earlier failures are marked as historical after a check with the same name passes.
+- **Review, teamwork, and memory** show files omitted from independent review drafts, delegation status, and each agent’s latest action. Memory details show summaries used in the current turn, their sources, and previous titles. The project rule editor shows similar rules.
+- **Workflow drafts and quotes.** Replacing edited workflow instructions now requires confirmation. Quotes and excerpts from a selection spanning replies are limited to the chosen reply.
+- **Quick conversations.** Search covers file paths and question summaries and restores the list’s scroll position when closed. The list flags changed source selections and keeps the original conversation available.
+- **Tool settings and responsiveness** collapse execution mode, shell, and tool lists in built-in profiles by default. Status polling pauses while tool settings are hidden, and collapsed tool output renders on expansion.
 
 **0.5.7** lets you link each requirement to a changed file and a check, and confirm an independent read-only review. Git keeps viewed markers for unchanged diffs, and tool profiles show what will change before you apply them.
 

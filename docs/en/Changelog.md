@@ -4,6 +4,12 @@
 
 Versions are `major.performance.maintenance`. The second number changes when coding results or efficiency improve; the third covers fixes, UI, and compatibility. See [Compatibility](Compatibility.md) for what each release was tested on.
 
+## Unreleased
+
+- **Checks** identify reruns by command and execution parameters. Different commands with the same title, different working directories and overlapping runs no longer cause earlier failures to be marked as historical.
+- **Git review** keeps unsent comments available to read, copy and remove even when the working copy is clean or there is no text change to review.
+- **Execution log** search includes collapsed tool output and long logs in loaded records. A matching excerpt appears above the selected record.
+
 ## 0.5.8
 
 - **Compatibility** adds DSH `0.3.0-rc.5` support. Routine acceptance covers 15 active Harness versions.

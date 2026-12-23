@@ -998,6 +998,7 @@ body[data-ds-dark-theme] .sc-workbench:is([data-palette=idea],[data-palette=idea
 .sc-wb-conflict>footer{border-bottom:0;border-top:1px solid var(--wb-line);flex-wrap:wrap}.sc-wb-conflict>footer>small{color:var(--wb-muted)}
 .sc-wb-git-removed{background:color-mix(in srgb,#d85656 13%,transparent)}.sc-wb-git-added{background:color-mix(in srgb,#3aab6a 13%,transparent)}
 .sc-wb-git-gap{background:repeating-linear-gradient(135deg,transparent,transparent 4px,color-mix(in srgb,var(--wb-line) 38%,transparent) 4px,color-mix(in srgb,var(--wb-line) 38%,transparent) 5px)}
+.sc-wb-git-placeholder{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;overflow:auto}
 .sc-wb-git-empty{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:10px;flex:1;padding:28px;color:var(--wb-muted);text-align:center;min-width:0}
 .sc-wb-git-empty strong{font-size:14px;font-weight:500}.sc-wb-git-empty-icon{font:32px var(--wb-mono);color:var(--wb-line)}
 .sc-wb-git-empty-icon>.sc-wb-icon{width:40px;height:40px;stroke-width:1}

@@ -278,6 +278,8 @@ Under **Comment on change**, select a comment on another change to return to its
 
 Click a changed line on either side to select the same block for comments and staging. If you click unchanged code or select across several blocks, select a single change before commenting or staging. Choose **Comment on change**. The main workbench saves comments locally for this conversation and project. If saving fails, copy them before closing. Choose **Add N comments to draft** to append comments with file paths and line numbers. Review and send the draft yourself. If the comments are too long, the button shows how many fit in the first batch. Remaining comments stay in place. If the write fails, all comments are kept. For Git comments and browser notes, handle attachments, references or a busy input in the full conversation before trying again.
 
+When the working copy is clean, no file is selected or the current file has no text changes to comment on, **Pending comments** keeps unsent notes available to read, copy or remove. The original locations are for reference only.
+
 After a repository change, reopen a diff and expand **Comment on change**. Comments remain ready to use when the path, comparison, both file versions and change locations still match. For changed or unverified comments, select the right block and move the comment there or remove it.
 
 In **Unstaged**, select a block and choose **Stage change N** to add it to the index while keeping the working file and other changes intact. Block staging supports regular UTF-8 text files. Use whole-file staging for mode-only changes or when Git reports a content conversion it cannot apply to a block.

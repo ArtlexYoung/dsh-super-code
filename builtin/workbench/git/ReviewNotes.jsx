@@ -27,6 +27,24 @@ function commentBatch(notes, intro) {
   return { content, count };
 }
 
+export function PendingReviewNotes({ workbench, Button, t }) {
+  const store = reviewFor(workbench);
+  const notes = useSyncExternalStore(store.subscribe, store.snapshot);
+  const [expanded, setExpanded] = useState(false);
+  if (!notes.length) return null;
+  return <div className="sc-wb-review-notes">
+    <Button aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{t('gitPendingNotes')} ({notes.length})</Button>
+    {expanded && <div className="sc-wb-review-editor">
+      {notes.map(item => <div key={item.id}>
+        <label>{item.location}<textarea rows={3} readOnly value={item.value} onFocus={event => event.target.select()} /></label>
+        <Button aria-label={t('gitRemoveNote') + ' ' + item.location}
+          onClick={() => store.update(notes.filter(other => other !== item))}>{t('gitRemoveNote')}</Button>
+      </div>)}
+      {store.failed() && <p role="alert">{t('gitNotesUnsaved')}</p>}
+    </div>}
+  </div>;
+}
+
 export function ReviewNotes({ review, diff, block, Button, t, jump, focused }) {
   const path = diff.path;
   const { workbench, version, side } = review;

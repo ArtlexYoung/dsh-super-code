@@ -388,6 +388,46 @@ await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const browser = await chromium.launch({ headless: true, ...(process.env.SC_TEST_EXECUTABLE ? { executablePath: process.env.SC_TEST_EXECUTABLE } : {}) });
 const capture = async (page, name, region = page) => { if (process.env.SC_TEST_ARTIFACTS) { await mkdir(process.env.SC_TEST_ARTIFACTS, {recursive:true}); await page.mouse.move(0,0); await region.screenshot({path:join(process.env.SC_TEST_ARTIFACTS,name+'.png'),animations:'disabled'}); } };
 try {
+  await test('执行记录查找可定位折叠输出和长日志末尾，保留阅读位置且不读取历史', async () => {
+    const page = await browser.newPage({ viewport: { width: 360, height: 900 } });
+    page.setDefaultTimeout(3000);
+    try {
+      await page.goto('http://127.0.0.1:' + server.address().port + '/?failureJump');
+      const panel = page.locator('main>aside'), log = panel.locator('.dsh-super-code-detail-log');
+      await page.waitForFunction(() => window.openInspector);
+      await page.evaluate(() => window.openInspector('dsh-resource://super-agent/demo'));
+      await panel.locator('[data-message-seq="9"]').waitFor();
+      await log.focus(); await page.keyboard.press('Control+f');
+      const search = panel.getByRole('searchbox'), mark = panel.locator('mark');
+      await search.fill('fail');
+      assert.equal(await panel.locator('[data-message-seq="8"] mark').textContent(), 'FAIL');
+      await panel.getByText('1 / 2', { exact: true }).waitFor();
+      await search.dispatchEvent('keydown', { key: 'Enter', isComposing: true });
+      assert.equal(await panel.locator('[data-message-seq="8"] mark').textContent(), 'FAIL');
+      await search.press('Enter'); await panel.locator('[data-message-seq="9"] mark').waitFor();
+      await search.press('Shift+Enter'); await panel.locator('[data-message-seq="8"] mark').waitFor();
+      await search.fill('(/project/src/export.ts:320:8)');
+      assert.equal(await mark.textContent(), '(/project/src/export.ts:320:8)');
+      assert.equal(await log.locator('details[open]').count(), 0);
+      assert.ok(await search.evaluate(node => node === document.activeElement && node.parentElement.scrollWidth <= node.parentElement.clientWidth));
+      await search.fill('.*'); await panel.getByText('0 / 0', { exact: true }).waitFor();
+      await search.press('Escape'); await search.waitFor({ state: 'detached' });
+      await page.goto('http://127.0.0.1:' + server.address().port + '/?fileJump');
+      await page.waitForFunction(() => window.openInspector);
+      await page.evaluate(() => window.openInspector('dsh-resource://super-agent/demo'));
+      await panel.locator('[data-message-seq="92"]').waitFor();
+      const top = await log.evaluate(node => node.scrollTop = 310);
+      await panel.getByRole('button', { name: '查找执行记录' }).click();
+      await search.fill('file-53'); await mark.waitFor();
+      assert.ok(await log.evaluate(node => node.scrollTop) < top);
+      await page.evaluate(() => window.test.locale('en'));
+      await panel.getByText('Loaded records only').waitFor();
+      await panel.getByRole('button', { name: 'Close search' }).click();
+      await search.waitFor({ state: 'detached' });
+      assert.equal(await log.evaluate(node => node.scrollTop), top);
+      assert.equal(await page.evaluate(() => window.historyRequests), undefined);
+    } finally { await page.close(); }
+  });
   await test('失败检查打开结果，长输出提供项目内源码位置，折叠的其他输出不预渲染', async () => {
     const page = await browser.newPage();
     page.setDefaultTimeout(3500);
@@ -581,7 +621,7 @@ try {
       assert.equal(await files.count(),4);
     } finally {await page.close()}
   });
-  await test('检查预览保留异常，按各类检查结束时间提示后续改动，同名检查关联到原记录', async () => {
+  await test('检查预览按执行参数区分重跑，保留异常和检查后的文件改动', async () => {
     const page = await browser.newPage({viewport:{width:1180,height:1000}});
     page.setDefaultTimeout(4000);
     try {
@@ -613,19 +653,27 @@ try {
       await records.first().getByText('#16 · 运行测试',{exact:true}).waitFor();
       assert.equal(await picker.inputValue(),'4');
       assert.equal(await picker.locator('option[value="4"]').innerText(),'#4 · 运行测试 · 退出码 1');
-      const named = {description:'验证导出',described:true};
+      const named = {description:'验证导出',described:true,checkGroup:4};
       await change({activities:[{...activities[0],...named},{...retry,...named}],files:[{...files[0],seq:20}]});
       await records.first().getByText(/建议重新检查/).waitFor();
-      await records.last().getByText(/之后的同名检查已通过/).waitFor();
+      await records.last().getByText(/相同命令随后以退出码 0 结束/).waitFor();
       assert.equal(await records.last().locator('[data-activity-state]').getAttribute('data-activity-state'),'history');
-      await change({activities:[{...activities[0],...named},{...retry,...named,description:'其他项目'}],files});
+      await change({activities:[{...activities[0],...named},{...retry,...named,description:'再次验证导出'}],files});
+      await records.first().getByText(/再次验证导出/).waitFor();
+      assert.equal(await records.last().locator('[data-activity-state]').getAttribute('data-activity-state'),'history');
+      await change({activities:[{...activities[0],...named},{...retry,...named,checkGroup:16}],files});
       await page.waitForFunction(()=>!document.querySelector('[data-activity-state=history]'));
+      await records.first().getByText('退出码 1',{exact:true}).waitFor();
+      for (const patch of [{checkGroup:undefined},{counts:{failed:1,passed:3}},{counts:{failed:0,passed:0}},{seq:5}]) {
+        await change({activities:[{...activities[0],...named},{...retry,...named,...patch}],files});
+        assert.equal(await records.locator('[data-activity-state=history]').count(),0);
+      }
       const running = activities.slice(1).map(action => ({...action,status:'running',checkedAt:undefined}));
       await change({activities:[activities[0],...running],files});
       await panel.getByRole('button',{name:/其余 1 次检查，含 1 次失败或中断/}).click();
       await records.last().getByText('退出码 1',{exact:true}).waitFor();
       await change({activities:[{...activities[0],...named},{...retry,...named},...running],files});
-      await panel.getByRole('button',{name:/其余 2 次检查，其中 1 次为历史异常，后续同名检查已通过/}).waitFor();
+      await panel.getByRole('button',{name:/其余 2 次检查，其中 1 次为历史异常，相同命令随后以退出码 0 结束/}).waitFor();
       await change({activities:running,files});
       await panel.locator('[data-verdict=missing]').waitFor();
     } finally { await page.close(); }

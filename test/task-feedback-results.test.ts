@@ -10,6 +10,31 @@ const header = { cwd: '/project' } as SessionHeader
 const initial = () => projection.init(header, 0 as SessionLogOffset)
 const event = (seq: number, type: string, data: object) => ({ seq, time: seq, type, data }) as SessionEvent
 const layouts = ['native', 'legacy', 'ptc', 'ptc-without-start'] as const
+test('checking the same invocation ignores titles and argument order but isolates commands, directories, shells and turns', () => {
+  const start = event(0, 'turn/start', { turn: 1 })
+  const command = 'npm test -- export.test.ts'
+  const args = { command, workdir: 'frontend', description: 'Run tests' }
+  const call = (seq: number, input: object, name = 'bash') => event(seq, 'tool/call', {
+    turn: 1, step: seq, callId: 'cmd-' + seq, name, arguments: JSON.stringify(input),
+  })
+  const state = [
+    start, call(1, args), call(2, { ...args, command: 'npm test -- import.test.ts' }),
+    call(3, { ...args, workdir: 'backend' }), call(4, args, 'pwsh'),
+    call(5, { workdir: 'frontend', command, description: 'Check again' }),
+    event(6, 'tool/ptc-dispatch', { parentCallId: 'outer', subCallId: 'child', name: 'bash',
+      arguments: { command, workdir: 'frontend' }, isError: false, meta: { exitCode: 0 } }),
+    event(7, 'turn/start', { turn: 2 }), call(8, args),
+  ].reduce(fold, initial())
+  const view = projection.wire.view(state)
+  assert.deepEqual(view.activities.map(row => row.checkGroup), [1, 2, 3, 4, 1, 1, 8])
+  assert.doesNotMatch(JSON.stringify(view), /checkGroups|digest|frontend|backend|npm test|\.test\.ts/)
+  let many = state
+  for (let seq = 9; seq < 120; seq++) many = fold(many, call(seq, { command: 'npm test -- file-' + seq }))
+  assert.equal(many.checkGroups.length, 80)
+  assert.ok(projection.stateSchema.safeParse(many).success)
+  assert.ok(many.checkGroups.every(group => many.activities.some(row => row.checkGroup === group.seq)))
+})
+
 test('events preserve only known diagnostic codes and the end sequence of recognized checks', () => {
   const call = event(3, 'tool/call', { turn: 1, step: 1, name: 'bash', callId: 'check', arguments: '{"command":"npm run check:fast"}' })
   for (const code of ['UNKNOWN_TOOL', 'private/path', 'secret']) {

@@ -1,4 +1,5 @@
 /** UI-only facts from the existing journal. Never emits messages or changes execution. */
+import { createHash } from 'node:crypto'
 import { posix, win32 } from 'node:path'
 import { z } from 'zod'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
@@ -12,6 +13,7 @@ const fileSchema = z.object({ path: z.string(), operation: z.enum(['write', 'edi
   seq: z.number(), tool: z.string(), callId: z.string() }).strict()
 const activitySchema = z.object({
   check: z.enum(['tests', 'types', 'lint', 'build', 'combined']).optional(),
+  checkGroup: z.int().nonnegative().optional(),
   checkedAt: z.int().nonnegative().optional(),
   errorCode: z.string().optional(),
   counts: z.object({ passed: z.int().nonnegative(), failed: z.int().nonnegative() }).strict().optional(),
@@ -35,12 +37,14 @@ const viewSchema = z.object({ result: z.string().optional(), progress: progressS
   history: z.array(historySchema).max(LIMIT.history), omittedRequests: z.number(),
 }).strict()
 const stateSchema = viewSchema.extend({ inherited: z.number(), cursor: z.number(), cwd: z.string(),
+  checkGroups: z.array(z.object({ digest: z.string(), seq: z.int().nonnegative() }).strict()).max(LIMIT.activities),
   pending: z.array(pendingSchema).max(LIMIT.pending), approvals: z.array(z.string()).max(LIMIT.pending),
   finalReply: z.string().optional(), requestSeq: z.number(), lastTodos: z.array(todoSchema).max(LIMIT.todos), lastOmittedTodos: z.number(),
 }).strict()
 interface FileFact { path: string; operation: 'write' | 'edit' | 'create' | 'patch'; seq: number; tool: string; callId: string }
 interface Activity {
   check?: ReturnType<typeof checkKind>; counts?: ReturnType<typeof testCounts>; checkedAt?: number; errorCode?: string
+  checkGroup?: number
   turn?: number; step?: number; callId: string; tool: string; description: string; described?: true; seq: number;
   status: 'running' | ToolOutcome['status']; exitCode?: number; parent: string }
 interface TaskProgress { turn: number; seq: number; startedAt: number; updatedAt: number; message: { seq: number; text: string } | null }
@@ -56,6 +60,7 @@ export interface TaskFeedbackView {
 }
 export interface TaskFeedbackState extends TaskFeedbackView {
   inherited: number; cursor: number; cwd: string; approvals: string[]
+  checkGroups: { digest: string; seq: number }[]
   finalReply?: string
   requestSeq: number; lastTodos: TaskFeedbackView['todos']; lastOmittedTodos: number
   pending: { parent?: string; callId: string; tool: string; turn: number; step: number; seq: number; files: { path: string; operation: FileFact['operation'] }[] }[]
@@ -127,6 +132,13 @@ function activityLabel(name: string, args: Record<string, unknown>): Pick<Activi
   }
   return { description: description || text(args.file_path ?? args.path, 240) || text(args.query, 240) || text(args.action, 240) }
 }
+// Match the recorded invocation, including workdir and flags. Only its first event number goes to the UI.
+function checkDigest(tool: string, args: Record<string, unknown>): string | undefined {
+  const options = Object.keys(args).filter(key => key !== 'description').sort()
+  if (options.some(key => !['string', 'boolean', 'number'].includes(typeof args[key]))) return
+  return createHash('sha256').update(JSON.stringify([tool, options.map(key => [key, args[key]])])).digest('hex')
+}
+
 function begin(state: TaskFeedbackState, data: Record<string, any>, seq: number, nested: boolean): TaskFeedbackState {
   const callId = text(nested ? data.subCallId : data.callId, 512), name = text(data.name, 120)
   const turn = data.turn ?? -1, step = data.step ?? -1
@@ -138,7 +150,14 @@ function begin(state: TaskFeedbackState, data: Record<string, any>, seq: number,
     && row.callId === callId && row.parent === parent)) return state
   const args = parse(data.arguments)
   const activity: Activity = { callId, tool: name, ...activityLabel(name, args), seq, status: 'running', parent: parent ?? '', ...(nested ? {} : { turn, step }) }
-  return { ...state, activities: [...state.activities, activity],
+  let checkGroups = state.checkGroups
+  const digest = activity.check && checkDigest(name, args)
+  if (digest) {
+    const group = checkGroups.find(item => item.digest === digest)
+    activity.checkGroup = group?.seq ?? seq
+    if (!group) checkGroups = [...checkGroups, { digest, seq }]
+  }
+  return { ...state, checkGroups, activities: [...state.activities, activity],
     pending: [...state.pending, { callId, tool: name, turn, step, seq, ...(nested ? { parent } : {}),
       files: fileCandidates(name, args, state.cwd) }] }
 }
@@ -157,7 +176,10 @@ function limitCalls(state: TaskFeedbackState): TaskFeedbackState {
   if (index < 0) index = activities.findIndex(row => row.status !== 'running')
   const [removed] = activities.splice(Math.max(0, index), 1)
   const omitted = start === undefined || removed!.seq >= start
-  return { ...state, activities, omittedActivities: state.omittedActivities + Number(omitted) }
+  const group = removed!.checkGroup
+  const checkGroups = group !== undefined && !activities.some(row => row.checkGroup === group)
+    ? state.checkGroups.filter(item => item.seq !== group) : state.checkGroups
+  return { ...state, checkGroups, activities, omittedActivities: state.omittedActivities + Number(omitted) }
 }
 /** New tools can expose applied diffs through the existing presentation metadata. */
 function metadataFiles(meta: unknown, cwd: string, nativeHunks: boolean): TaskFeedbackState['pending'][number]['files'] {
@@ -293,7 +315,7 @@ export function foldTaskFeedback(state: TaskFeedbackState, event: SessionEvent):
   }
   if (type === 'turn/start') {
     next = { ...next, progress: { turn: data.turn, seq: event.seq, startedAt: event.time, updatedAt: event.time, message: null }, phase: 'running', todos: [], omittedTodos: 0, omittedActivities: 0, approvals: [],
-      pending: [], activities: state.activities.map(row => row.status === 'running' ? { ...row, status: 'interrupted' } : row) }
+      pending: [], checkGroups: [], activities: state.activities.map(row => row.status === 'running' ? { ...row, status: 'interrupted' } : row) }
     delete next.result
     delete next.finalReply
   }
@@ -331,14 +353,14 @@ export function foldTaskFeedback(state: TaskFeedbackState, event: SessionEvent):
 export const taskFeedbackProjection: ProjectionDefinition<'superCodeFeedback', TaskFeedbackState> & {
   wire: NonNullable<ProjectionDefinition<'superCodeFeedback', TaskFeedbackState>['wire']>
 } = {
-  // Rebuild check labels and test summaries from the original events.
-  key: 'superCodeFeedback', stateVersion: 16, stateSchema,
+  // Rebuild command groups from journal events when loading older checkpoints.
+  key: 'superCodeFeedback', stateVersion: 17, stateSchema,
   init: (header, inherited) => ({ progress: null, request: '', latestRequest: '', goal: { kind: 'none' }, phase: 'idle', todos: [], activities: [], files: [],
     omittedActivities: 0, omittedFiles: 0, omittedTodos: 0, pending: [], approvals: [], history: [], omittedRequests: 0,
-    requestSeq: -1, lastTodos: [], lastOmittedTodos: 0, inherited, cursor: -1, cwd: header.cwd ?? '' }),
+    requestSeq: -1, lastTodos: [], lastOmittedTodos: 0, checkGroups: [], inherited, cursor: -1, cwd: header.cwd ?? '' }),
   apply: foldTaskFeedback,
   wire: { viewSchema, view: state => {
-    const { inherited: _inherited, cursor: _cursor, cwd: _cwd, pending: _pending, approvals: _approvals,
+    const { inherited: _inherited, cursor: _cursor, cwd: _cwd, pending: _pending, approvals: _approvals, checkGroups: _checkGroups,
       finalReply: _finalReply, requestSeq: _requestSeq, lastTodos: _lastTodos, lastOmittedTodos: _lastOmittedTodos, ...view } = state
     return view
   } },

@@ -7,7 +7,7 @@ import { search, searchKeymap } from '@codemirror/search';
 import { editorTheme } from '../editor/theme.js';
 import { loadLanguage } from '../editor/languages.js';
 import { GitConfirmation } from './Controls.jsx';
-import { ReviewNotes } from './ReviewNotes.jsx';
+import { PendingReviewNotes, ReviewNotes } from './ReviewNotes.jsx';
 import { Icon } from '../components/Icon.jsx';
 import { message } from '../locales.js';
 import { diffBlocks } from '../../../src/workbench/git/text-diff.ts';
@@ -179,7 +179,10 @@ export function GitDiff({ diff, target = diff?.target, review, palette, t, Butto
   useEffect(() => {
     if (target && review && review.version === review.current && target.path === path && target.side === review.side) jump(target);
   }, [blocks, target?.before, target?.after]);
-  if (!diff) return <div className="sc-wb-git-empty" role={loading ? 'status' : undefined}><span className="sc-wb-git-empty-icon"><Icon name="diff" /></span><strong>{loading ? t('loading') : emptyLabel}</strong></div>;
+  const pending = review && !loading && <PendingReviewNotes workbench={review.workbench} Button={Button} t={t} />;
+  if (!diff) return <div className="sc-wb-git-placeholder">{pending}
+    <div className="sc-wb-git-empty" role={loading ? 'status' : undefined}><span className="sc-wb-git-empty-icon"><Icon name="diff" /></span><strong>{loading ? t('loading') : emptyLabel}</strong></div>
+  </div>;
   const deletesFile = review?.missingBase && review.side !== 'staged' && blocks.length === 1 && !before && !!after;
   const restoreLabel = t(deletesFile ? 'gitDeleteNewFile' : review?.side === 'staged' ? 'gitRestoreIndex'
     : review?.side === 'total' ? 'gitRestoreHead' : 'gitRestoreHunk');
@@ -187,8 +190,9 @@ export function GitDiff({ diff, target = diff?.target, review, palette, t, Butto
     <Button title={t('gitPrevious')} aria-label={t('gitPrevious')} disabled={!blocks.length} onClick={() => move(-1)}><Icon name="up" /></Button><Button title={t('gitNext')} aria-label={t('gitNext')} disabled={!blocks.length} onClick={() => move(1)}><Icon name="down" /></Button>
     {stage && !!blocks.length && <Button disabled={restoring || at < 0} onClick={() => stage(at)}>{at < 0 ? t('gitStageHunk') : message(t, 'gitStageNumberedHunk', { number: at + 1 })}</Button>}
     {open && <Button title={t('gitOpenFile')} onClick={openSource}>{t('gitOpenFile')}</Button>}</span></header>
-    {review?.workbench.browser?.appendDraft && review.version && blocks.length > 0 && !diff.binary &&
-      <ReviewNotes review={review} jump={jump} focused={!!target} diff={diff} block={blocks[selected ? at : 0]} Button={Button} t={t} />}
+    {review?.workbench.browser?.appendDraft && review.version && blocks.length > 0 && !diff.binary
+      ? <ReviewNotes review={review} jump={jump} focused={!!target} diff={diff} block={blocks[selected ? at : 0]} Button={Button} t={t} />
+      : pending}
     {diff.binary ? <p className="sc-wb-git-muted">{t('gitBinary')}</p> : <div className="sc-wb-git-compare"><section><label>{labels?.[0] || t('gitBefore')}</label><div ref={left} /></section><section><label>{labels?.[1] || t('gitAfter')}</label><div ref={right} /></section></div>}
     {arrows.map(({ node, index }) => createPortal(<Button className="sc-wb-hunk-restore" title={restoreLabel} aria-label={`${restoreLabel} ${index + 1}`} disabled={restoring}
       onClick={() => deletesFile ? setDeletion({ blocks, version: review.version }) : restore?.(index)}><Icon name="arrowRight" /></Button>, node, index))}

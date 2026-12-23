@@ -781,6 +781,12 @@ body[data-ds-dark-theme] .dsh-super-code-node-status[data-tone=unavailable]{colo
 .dsh-super-code-detail-info{padding-top:8px;padding-bottom:2px}
 .dsh-super-code-detail-info .dsh-super-code-memory-activity{margin-top:10px;font-size:12px}
 .dsh-super-code-detail-info .dsh-super-code-task-memory{margin-top:10px;font-size:12px}
+.sc-detail-search{display:flex;align-items:center;flex-wrap:wrap;gap:4px;padding:6px 12px;border-bottom:1px solid var(--sc-line);font-size:12px}
+.sc-detail-search input{flex:1;min-width:0;width:0;background:var(--sc-bg);color:var(--sc-text);font:inherit;padding:5px 6px;border:1px solid var(--sc-line);border-radius:6px}
+.sc-detail-search .dsh-super-code-icon-button{width:26px;height:26px;font-size:16px;border-radius:6px}
+.sc-detail-search small{width:100%;color:var(--sc-muted);font-size:11px}
+.sc-detail-match{padding:6px 8px;margin-bottom:6px;background:var(--sc-selected);border-radius:6px;font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+.sc-detail-match mark{background:var(--sc-accent);color:var(--sc-on-accent)}
 .dsh-super-code-detail-log{flex:1;min-height:0;overflow:auto;padding:14px 14px 24px;background:var(--sc-bg)}
 .dsh-super-code-detail-log>button,.dsh-super-code-detail-entry button:where(:not(.dsh-super-code-detail-content *)){border:1px solid var(--sc-line);border-radius:8px;background:var(--sc-bg);padding:5px 8px;margin:0 8px 10px 0;font-size:12px}
 .dsh-super-code-detail-read-state{color:var(--sc-muted);font-size:13px;line-height:1.6}

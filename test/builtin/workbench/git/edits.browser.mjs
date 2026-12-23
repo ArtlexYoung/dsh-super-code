@@ -210,6 +210,38 @@ try {
         }
       });
       await page.evaluate(() => window.test.controller.panel({ kind: 'git', title: 'Git' }));
+      await t.test('工作区恢复干净后仍能找回完整批注，只能复制或移除', async () => {
+        const file = join(project.root, 'a.ts'), value = '核对导出\n' + '内容'.repeat(480) + '最后一句';
+        const pending = page.getByRole('button', { name: '待处理批注 (1)' });
+        try {
+          await writeFile(file, changed); await refresh();
+          await page.locator('.sc-wb-git-file>button[title="a.ts"]').click();
+          await page.getByRole('button', { name: '本段批注', exact: true }).click();
+          await page.locator('.sc-wb-review-editor textarea').fill(value);
+          await writeFile(file, base); await refresh();
+          await pending.waitFor({ timeout: 1500 });
+          await page.evaluate(() => window.test.controller.panel(null));
+          await page.evaluate(() => window.test.controller.panel({ kind: 'git', title: 'Git' }));
+          await pending.click();
+          const notes = page.locator('.sc-wb-review-editor'), saved = notes.getByRole('textbox');
+          assert.equal(await saved.isEditable(), false);
+          assert.equal(await saved.inputValue(), value);
+          await saved.focus();
+          assert.equal(await saved.evaluate(node => node.value.slice(node.selectionStart, node.selectionEnd)), value);
+          assert.equal(await notes.getByRole('button', { name: /加入对话草稿|移到本段/ }).count(), 0);
+          await writeFile(file, Buffer.from([0, 1, 2, 3])); await refresh();
+          await page.locator('.sc-wb-git-file>button[title="a.ts"]').click();
+          await page.locator('.sc-wb-git-diff').getByText(/二进制/).waitFor();
+          await pending.click();
+          assert.equal(await saved.inputValue(), value);
+          await notes.getByRole('button', { name: /^移除批注 a\.ts:/ }).click();
+          await pending.waitFor({ state: 'detached' });
+          assert.equal(await page.evaluate(() => localStorage.getItem(window.test.controller.reviewKey())), null);
+          assert.equal(await page.evaluate(() => window.draft), '原有草稿  \n');
+        } finally {
+          await writeFile(file, base); await refresh();
+        }
+      });
       await t.test('切换分支已写入后关闭Git面板，编辑器仍同步实际文件', async () => {
         await refresh();
         assert.deepEqual((await project.state()).changes, []);

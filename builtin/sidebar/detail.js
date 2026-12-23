@@ -4,6 +4,7 @@ import { toolOutcome } from '../../src/task-feedback-outcome.ts'
 import { featureView } from '../ui/boundary.js'
 import { localeCode, text, zh } from '../ui/locale.js'
 import { AgentMessage, detailRecord } from './messages.js'
+import { useDetailSearch } from './detail-search.js'
 import React, { useMemo, useRef, useState, useSyncExternalStore, useLayoutEffect, useEffect } from '../ui/react.js'
 import { TaskMemoryPanel, agentExecutionStatus, agentSessionState, buildAgentView } from './agents.js'
 import { ActionButton, Glyph, IconRefreshOutline16 } from '../ui/controls.js'
@@ -267,12 +268,15 @@ function AgentDetail({ workbenchState, useInput = () => undefined, inputActions,
   const openSource = workbench?.ui?.openSource
   const source = useMemo(() => node?.cwd && openSource
     ? { cwd: node.cwd, open: target => openSource(id, target) } : undefined, [id, node?.cwd, openSource])
+  const search = useDetailSearch(snapshot.items, log, saved, t)
   const toolNames = new Map()
   const renderMessage = record => {
     const data = record.entry?.event?.data
     const key = JSON.stringify([data?.turn, data?.step, record.parentCallId, record.callId])
     if (record.toolName && record.callId) toolNames.set(key, record.toolName)
-    return React.createElement(AgentMessage, { key: record.seq, record, saved, t, compact, source, replyActions: !compact && quote && record.entry?.event?.type === 'assistant/message' ? [quote] : replyActions, fileMentions: fileMentions?.get(record.seq), toolName: toolNames.get(key) })
+    return React.createElement(AgentMessage, { key: record.seq, record, saved, t, compact, source,
+      hit: search.hit?.seq === record.seq ? search.hit : undefined,
+      replyActions: !compact && quote && record.entry?.event?.type === 'assistant/message' ? [quote] : replyActions, fileMentions: fileMentions?.get(record.seq), toolName: toolNames.get(key) })
   }
   const task = tasks?.current?.kind === 'task' ? tasks.current : undefined
   const title = node?.title || node?.displayTitle || text(t, 'detail.title')
@@ -280,7 +284,7 @@ function AgentDetail({ workbenchState, useInput = () => undefined, inputActions,
     [text(t, 'detail.input'), totals ? input : undefined], [text(t, 'detail.output'), totals?.outputTokens],
     [text(t, 'detail.cacheRead'), totals?.cacheReadTokens], [text(t, 'detail.cacheWrite'), totals?.cacheWriteTokens],
   ]
-  return React.createElement('section', { className: 'dsh-super-code-detail', 'data-agent-detail': id },
+  return React.createElement('section', { className: 'dsh-super-code-detail', 'data-agent-detail': id, onKeyDown: compact ? undefined : search.onKeyDown },
     quoteNotice && React.createElement('div', { role: 'status', className: 'sc-action-result' }, text(t, quoteNotice)),
     React.createElement('header', { className: 'dsh-super-code-detail-header' },
       path.length > 1 && React.createElement('nav', { 'aria-label': text(t, 'detail.path'), title: path.map(part => part.title).join(' / ') },
@@ -288,6 +292,7 @@ function AgentDetail({ workbenchState, useInput = () => undefined, inputActions,
       React.createElement('div', { className: 'dsh-super-code-detail-heading' },
         React.createElement('h2', { title }, title),
         React.createElement('span', { className: 'dsh-super-code-detail-status', 'data-tone': agentExecutionStatus(node, id === view.root, t).tone }, agentExecutionStatus(node, id === view.root, t).label),
+        !compact && search.trigger,
         React.createElement(ActionButton, { type: 'button', className: 'dsh-super-code-icon-button', title: text(t, 'detail.refresh'), 'aria-label': text(t, 'detail.refresh'), 'aria-busy': loading, 'aria-disabled': loading, 'data-action-refresh': '', onClick: refreshConversation }, React.createElement(IconRefreshOutline16))),
       React.createElement('details', { className: 'dsh-super-code-usage-details', open: saved.open.has('usage'), onToggle: event => {
         if (event.target !== event.currentTarget) return
@@ -303,6 +308,7 @@ function AgentDetail({ workbenchState, useInput = () => undefined, inputActions,
           id !== view.root && task?.goal && task.goal !== title && React.createElement('p', { className: 'dsh-super-code-detail-task' }, task.goal),
           id === view.root && React.createElement(TaskMemoryPanel, { state: tasks, t }),
           featureView(MemoryActivity, { usage: projections.superCodeMemoryUsage, sessionId: id, openMemory, t })))),
+    !compact && search.bar,
     compact && React.createElement(QuestionNavigation, { questions, selected: question, jump, t, target: historyTarget,
       label: historyTarget ? text(t, 'workbench.conversationHistory') : undefined }),
     React.createElement('div', { ref: log, className: 'dsh-super-code-detail-log', 'aria-label': text(t, 'tree.title'), tabIndex: -1, onScroll: handleScroll },

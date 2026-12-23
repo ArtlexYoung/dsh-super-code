@@ -28,33 +28,34 @@ export function hasDiagnostic(activity) {
   return ['failed', 'nonzero', 'interrupted'].includes(activity.status) || activity.counts?.failed > 0
 }
 
-// Prefer the latest attempt of each kind. Older failures remain visible in history.
+// Prefer unresolved checks. An older host may only supply a category and a display title.
 export function orderedChecks(row) {
-  const latestNamed = new Map()
-  const checks = [], seen = new Set(), completed = new Map(), names = new Set(), repeats = new Set()
+  const latestAttempts = new Map()
+  const checks = [], completed = new Map(), names = new Set(), repeats = new Set()
   const numbered = !row.timeline && !row.total && !row.facts?.omittedActivities
   for (let index = row.activities.length - 1; index >= 0; index--) {
     const activity = row.activities[index]
     const { check, status, checkedAt } = activity
     if (!check) continue
     const running = status === 'running'
-    const latest = !seen.has(check)
-    seen.add(check)
+    const grouped = Number.isSafeInteger(activity.checkGroup)
+    const group = grouped ? activity.checkGroup : check
+    const retry = latestAttempts.get(group)
+    const latest = !retry
+    if (latest) latestAttempts.set(group, activity)
     const name = JSON.stringify([check, activity.description || ''])
     if (names.has(name)) repeats.add(name)
     names.add(name)
     const item = { activity, index, name, ordinal: numbered ? index + 1 : undefined,
       priority: running ? 0 : latest && hasDiagnostic(activity) ? 1 : latest ? 2 : hasDiagnostic(activity) ? 3 : 4 }
-    // A check category alone does not identify a rerun. Only compare explicit matching titles.
-    const retry = latestNamed.get(name)
-    if (activity.description && hasDiagnostic(activity) && retry?.status === 'succeeded' && !hasDiagnostic(retry)
-      && retry.tool === activity.tool && Number.isSafeInteger(checkedAt) && retry.seq > checkedAt) {
+    if (grouped && hasDiagnostic(activity) && retry?.status === 'succeeded' && retry.exitCode === 0
+      && retry.tool === activity.tool && retry.check === check && (!retry.counts || retry.counts.passed > 0 && !retry.counts.failed)
+      && Number.isSafeInteger(checkedAt) && retry.seq > checkedAt && Number.isSafeInteger(retry.checkedAt)) {
       item.laterSuccess = true
       item.priority = 5
     }
-    if (!retry) latestNamed.set(name, activity)
     checks.push(item)
-    if (!running && Number.isSafeInteger(checkedAt) && checkedAt > (completed.get(check)?.activity.checkedAt ?? -1)) completed.set(check, item)
+    if (!running && Number.isSafeInteger(checkedAt) && checkedAt > (completed.get(group)?.activity.checkedAt ?? -1)) completed.set(group, item)
   }
   for (const item of completed.values()) {
     const files = [...new Map(row.facts?.files?.filter(file => file.seq > item.activity.checkedAt).map(file => [file.path, file])).values()]

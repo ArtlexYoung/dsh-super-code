@@ -139,8 +139,8 @@ export function GitPanel({ workbench, Button, Select, palette, t }) {
     }).catch(() => { /* Without a digest the marker only applies to this version. */ });
   };
   const commitFiles = useMemo(() => commit?.files.map(path => ({ key: path, path })) || [], [commit]);
-  const comparison = (history = false) => <GitDiff diff={diff} loading={busy && !!selected} palette={palette} t={t} Button={Button}
-    review={!history && diff?.side ? { workbench, side: diff.side, version: diff.version, current: state?.version,
+  const comparison = (history = false) => <GitDiff diff={history || change ? diff : null} loading={busy && !!selected} palette={palette} t={t} Button={Button}
+    review={!history ? { workbench, side: diff?.side, version: diff?.version, current: state?.version,
       missingBase: change?.stage === 0,
       jump: target => {
         if (!reviewRows.some(row => row.key === target.side + ':' + target.path && !row.file.conflict)) return false;

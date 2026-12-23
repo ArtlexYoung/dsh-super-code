@@ -1,6 +1,7 @@
 export const zh = {
   gitExpandContext: '展开 {count} 行未修改的代码', gitNoteUnavailable: '请在对应的差异列表和筛选范围内查看这条批注。',
   gitNotes: '本段批注',
+  gitPendingNotes: '待处理批注',
   gitNotesHint: '写下这处改动需要调整的地方',
   gitRemoveNote: '移除批注',
   gitNotesAppend: '将 {count} 条批注加入对话草稿',
@@ -65,6 +66,7 @@ export const zh = {
 export const en = {
   gitExpandContext: 'Show {count} unchanged lines', gitNoteUnavailable: 'Open the matching diff list and source filter to view this comment.',
   gitNotes: 'Comment on change',
+  gitPendingNotes: 'Pending comments',
   gitNotesHint: 'Describe what should change here',
   gitRemoveNote: 'Remove comment',
   gitNotesAppend: 'Add {count} comments to draft',

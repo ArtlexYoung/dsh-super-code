@@ -5,7 +5,7 @@ import { ActionButton, Glyph, icons } from '../ui/controls.js'
 
 const normalizedRecords = new WeakMap()
 
-function AgentMessage({ record, saved, t, source, toolName, compact = false, fileMentions, replyActions = [] }) {
+function AgentMessage({ record, saved, t, source, toolName, hit, compact = false, fileMentions, replyActions = [] }) {
   const [emptySelection, setEmptySelection] = useState(false)
   const [revealed, setRevealed] = useState(() => saved.open.has(record.seq))
   const item = useMemo(() => record.entry ? presentDetail(normalizedRecords.get(record) || normalizeDetail(record.entry), t) : record, [record, t])
@@ -32,6 +32,7 @@ function AgentMessage({ record, saved, t, source, toolName, compact = false, fil
   return React.createElement('article', { className: 'dsh-super-code-detail-entry ' + kind, 'data-event-type': eventType, 'data-message-seq': item.seq, tabIndex: -1 },
     React.createElement('span', { className: 'dsh-super-code-detail-avatar', 'aria-hidden': true }, React.createElement(Glyph, { type: kind })),
     React.createElement('div', { className: 'dsh-super-code-detail-message' },
+      hit && React.createElement('div', { className: 'sc-detail-match' }, hit.before, React.createElement('mark', null, hit.match), hit.after),
       messageContent({ item, kind, compact, saved, label, body, t, setRevealed })))
 }
 

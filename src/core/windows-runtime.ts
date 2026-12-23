@@ -119,6 +119,7 @@ export async function prepareWindowsRuntime(options: { cacheRoot?: string; arch?
 }
 
 const startupBudgetMs = 1000
+const startupRetryMs = 75
 const sharingViolation = 0xc0000043
 
 type StartupProbe = (file: string, args: string[], options: { cwd: string; env: NodeJS.ProcessEnv; timeout: number }) => Promise<void>
@@ -162,7 +163,12 @@ export async function waitForBundledBashStartup(runtime: WindowsRuntime,
         sharingError = error
       }
       const retryWindow = deadline - performance.now()
-      if (retryWindow > 0) await delay(Math.min(75, retryWindow))
+      // A timer can wake just before the deadline. The final partial wait cannot fund another probe.
+      if (retryWindow <= startupRetryMs) {
+        if (retryWindow > 0) await delay(Math.ceil(retryWindow))
+        break
+      }
+      await delay(startupRetryMs)
     }
     throw new Error(`Bundled Bash startup check timed out while ${name} was in use. The command was not executed. Retry after the file is available.`, { cause: sharingError })
   }))

@@ -282,6 +282,20 @@ test('Bundled Bash startup bounds sharing conflicts and does not retry other err
       attempts++
       throw Object.assign(new Error(code), { code })
     } }), code === 'EBUSY' ? /timed out while bash.exe was in use.*not executed/ : /failed to run bash.exe.*not executed/)
-    assert.ok(code === 'EBUSY' ? attempts >= 1 && attempts <= 3 : attempts === 1)
+    assert.ok(code === 'EBUSY' ? attempts >= 1 && attempts <= 2 : attempts === 1, code + ': ' + attempts)
   }
+})
+
+test('Bundled Bash never launches another probe during the final partial retry interval', async t => {
+  const f = await fixture(t), runtime = await prepareWindowsRuntime(f.options)
+  let elapsed = 0, attempts = 0
+  t.mock.method(performance, 'now', () => elapsed)
+  await assert.rejects(waitForBundledBashStartup(runtime, { budgetMs: 110, async launch(file) {
+    if (file !== runtime.bash) return
+    attempts++
+    // Leave a fraction of a millisecond, even if the timer returns before the deadline.
+    elapsed = attempts === 1 ? 109.5 : 110
+    throw Object.assign(new Error('busy'), { code: 'EBUSY' })
+  } }), /timed out while bash.exe was in use/)
+  assert.equal(attempts, 1)
 })

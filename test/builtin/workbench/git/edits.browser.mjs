@@ -253,6 +253,12 @@ try {
         assert.ok(saved.every(row => /^[a-f0-9]{64}$/.test(row.digest)));
         assert.doesNotMatch(JSON.stringify(saved), /third edit|updated edit/);
         assert.equal(await status.textContent(), '已查看 3 / 3');
+        await selectFile('a.ts');
+        await next.click();
+        await diff.locator('header > strong[title="review.txt"]').waitFor();
+        await next.click();
+        await diff.locator('header > strong[title="third.txt"]').waitFor();
+        assert.equal(await next.isDisabled(), true);
         await writeFile(join(project.root, second), 'new edit\n');
         await refresh();
         await status.filter({ hasText: '已查看 2 / 3' }).waitFor();

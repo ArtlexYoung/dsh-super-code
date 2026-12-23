@@ -14,7 +14,6 @@ Versions are `major.performance.maintenance`. The second number changes when cod
 
 ## Next release
 
-- The Git workbench's **Next file** action now prefers files that have not been reviewed, making a multi-file review continuous.
 - The Super Code sidebar shows the number of memory records for the current turn on the Memory tab, so memory use is visible without opening the library.
 
 ## 0.5.6 · 2026-12-20

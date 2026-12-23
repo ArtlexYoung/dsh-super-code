@@ -22,26 +22,42 @@ function reviewState(saved, facts) {
 
 const scopeLimit = 2000
 
-function reviewScope(request, files, draft) {
-  if (draft) {
-    const listed = new Set(draft.scope.split(/\r?\n/))
-    const missing = files.filter(path => !listed.has(path))
-    const added = missing.filter(path => !draft.paths.has(path))
-    return { scope: draft.scope, omitted: draft.scope.trim() ? missing.filter(path => draft.paths.has(path)) : [], added }
+// Compare complete lines only. Keep the user's spelling in the draft.
+function reviewPaths(cwd) {
+  const windows = /^(?:[a-z]:[\\/]|\\\\|\/\/)/i.test(cwd || '')
+  const normalize = path => windows ? path.replaceAll('\\', '/').toLowerCase() : path
+  const root = windows ? cwd.replaceAll('\\', '/') : cwd
+  const prefix = root ? root.replace(/\/$/, '') + '/' : ''
+  const base = normalize(prefix)
+  const key = path => {
+    const value = normalize(path)
+    if (base && value.startsWith(base)) return value.slice(base.length)
+    return value.replace(/^\.\//, '')
   }
-  let scope = request
-  const omitted = []
-  const listed = new Set(request.split(/\r?\n/))
+  return { prefix, key, listed: scope => new Set(scope.split(/\r?\n/).map(key)) }
+}
+
+function reviewScope(request, files, draft, project) {
+  let scope = draft?.scope ?? request
+  const omitted = [], added = []
+  const listed = project.listed(scope)
   for (const path of files) {
-    if (listed.has(path)) continue
+    const key = project.key(path)
+    if (listed.has(key)) continue
+    listed.add(key)
+    if (draft) {
+      if (!draft.paths.has(key)) { added.push(path); continue }
+      if (scope.trim()) omitted.push(path)
+      continue
+    }
     const line = scope ? '\n' + path : path
     if (scope.length + line.length > scopeLimit) { omitted.push(path); continue }
     scope += line
   }
-  return { scope, omitted, added: [] }
+  return { scope, omitted, added }
 }
 
-function ReviewFiles({ node, reviewFiles, remote, scope, edit, t }) {
+function ReviewFiles({ node, reviewFiles, remote, scope, edit, t, project }) {
   const [open, setOpen] = useState(false), [paths, setPaths] = useState(null)
   const [filter, setFilter] = useState('')
   useEffect(() => {
@@ -53,10 +69,7 @@ function ReviewFiles({ node, reviewFiles, remote, scope, edit, t }) {
     }).catch(() => { if (!signal.aborted) setPaths(false) })
     return () => controller.abort()
   }, [open, node.id, reviewFiles, remote])
-  const cwd = node.cwd?.replaceAll('\\', '/').replace(/\/$/, '')
-  const windows = /^[a-z]:|^\/\//i.test(cwd || '')
-  const normalize = path => windows ? path.replaceAll('\\', '/').toLowerCase() : path
-  const listed = new Set(scope.split(/\r?\n/).map(line => normalize(line).replace(/^\.\//, '')))
+  const listed = project.listed(scope)
   const query = filter.trim().toLowerCase()
   const matches = useMemo(() => query && paths ? paths.filter(item => item.path.toLowerCase().includes(query)) : paths, [paths, query])
   return React.createElement('details', { className: 'sc-review-files', onToggle: event => {
@@ -71,12 +84,13 @@ function ReviewFiles({ node, reviewFiles, remote, scope, edit, t }) {
       paths.length > 12 && React.createElement('input', { type: 'search', value: filter, 'aria-label': text(t, 'review.gitFilter'),
         placeholder: text(t, 'review.gitFilter'), onChange: event => setFilter(event.target.value) }),
       matches.slice(0, 12).map(({ path, mixed, selected }) => {
-        const full = cwd === undefined ? path : cwd + '/' + path
-        const included = listed.has(normalize(path)) || listed.has(normalize(full))
+        const full = project.prefix + path
+        const included = listed.has(project.key(path))
         const next = scope + (scope && !scope.endsWith('\n') ? '\n' : '') + full
-        const hint = included ? 'review.gitListed' : next.length > scopeLimit ? 'review.gitFull' : mixed ? 'review.gitMixed' : selected ? 'review.gitSelected' : ''
+        const hint = included ? 'review.gitListed' : next.length > scopeLimit ? 'review.gitFull' : selected && !mixed ? 'review.gitSelected' : ''
+        const hints = [hint, mixed && 'review.gitMixed'].filter(Boolean).map(key => text(t, key))
         return React.createElement(ActionButton, { key: path, type: 'button', disabled: Boolean(included) || next.length > scopeLimit,
-          onClick: () => edit(next) }, path, hint && React.createElement('small', null, text(t, hint)))
+          onClick: () => edit(next) }, path, hints.length > 0 && React.createElement('small', null, hints.join(' · ')))
       }),
       matches.length > 12 && React.createElement('p', null, text(t, 'review.gitMore', { count: matches.length - 12 })),
       paths.length > 0 && !matches.length && React.createElement('p', null, text(t, 'review.gitNoMatch'))))
@@ -88,9 +102,10 @@ export function IndependentReview({ node, saved, nodes, openDetail, review, revi
   const store = reviewState(saved, facts)
   const { draft, status, childId, pending } = useSyncExternalStore(store.subscribe, store.get, store.get)
   const files = (facts?.files || []).filter(file => file.seq >= store.seq).map(file => file.path).reverse()
-  const { scope, omitted, added } = reviewScope(store.request, files, draft)
+  const project = reviewPaths(node.cwd)
+  const { scope, omitted, added } = reviewScope(store.request, files, draft, project)
   const tooLong = scope.length > scopeLimit
-  const edit = scope => store.update({ draft: { scope, paths: draft?.paths ?? new Set(files) } })
+  const edit = scope => store.update({ draft: { scope, paths: draft?.paths ?? new Set(files.map(project.key)) } })
   const [expanded, setExpanded] = useState(false)
   const [openError, setOpenError] = useState(false)
   const active = status.state === 'started' || status.state === 'starting'
@@ -138,7 +153,7 @@ export function IndependentReview({ node, saved, nodes, openDetail, review, revi
           placeholder: text(t, 'review.scope'),
           onChange: event => edit(event.target.value),
         }),
-        reviewFiles && workbenchRemote && React.createElement(ReviewFiles, { node, reviewFiles, remote: workbenchRemote, scope, edit, t }),
+        reviewFiles && workbenchRemote && React.createElement(ReviewFiles, { node, reviewFiles, remote: workbenchRemote, scope, edit, t, project }),
         tooLong && React.createElement('p', { role: 'alert' }, text(t, 'review.tooLong', { limit: scopeLimit })),
         [omitted, added].map((paths, index) => paths.length > 0 && React.createElement('details', { key: index },
           React.createElement('summary', null, text(t, index ? 'review.added' : 'review.omitted', { count: paths.length })),

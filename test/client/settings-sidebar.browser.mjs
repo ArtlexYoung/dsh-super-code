@@ -296,6 +296,7 @@ window.setReviewTurn=setTurn;
 window.updateDraft=setDraft;
 window.readDraft=()=>draft;
 if (location.search === '?reviewAndRules') {
+  if (window.reviewCwd) catalog.byId.demo.cwd = window.reviewCwd;
   catalog.byId['review-1']={id:'review-1',projectionValues:{superCodeFeedback:{phase:'idle', result:'建议补充测试。导出路径有误。'}}};
   catalog.byId.demo.projectionValues = {
     agentTeam: {enabled:true,tasks:[]},
@@ -749,16 +750,60 @@ try {
       await list.getByRole('button',{name:/mixed.ts/}).click();
       assert.equal(await scope.inputValue(),'自定义范围\nsrc/index.ts\n/project/mixed.ts');
       assert.equal(await list.getByRole('button',{name:/mixed.ts/}).isDisabled(),true);
+      assert.match(await list.getByRole('button',{name:/mixed.ts/}).innerText(),/含未暂存改动/);
       await list.getByRole('searchbox').fill('FEATURE 13');
       await list.getByRole('button',{name:/feature 13/}).click();
       assert.equal(await scope.inputValue(),'自定义范围\nsrc/index.ts\n/project/mixed.ts\n/project/feature 13.ts');
-      await scope.fill('长'.repeat(1999));
+      await list.getByRole('searchbox').fill('mixed.ts');
+      await page.evaluate(()=>{window.test.theme(true);window.test.locale('en')});
+      await list.getByText(/Already listed .*Includes unstaged changes/).waitFor();
+      await list.getByRole('searchbox').fill('FEATURE 13');
+      await panel.getByRole('textbox',{name:'Review instructions and file paths'}).fill('长'.repeat(1999));
       assert.equal(await list.getByRole('button',{name:/feature 13/}).isDisabled(),true);
       assert.deepEqual(await page.evaluate(()=>window.reviewActions.map(item=>item[1])),['inspect']);
-      await page.evaluate(()=>window.test.locale('en'));
       await panel.getByText('Add files from Git changes').waitFor();
       await list.getByText('Exceeds length limit').waitFor();
     } finally {await page.close()}
+  });
+  await test('独立复查草稿和 Git 列表对同一项目路径给出一致提示', async () => {
+    for (const [cwd, absolute, relative] of [
+      ['/project', '/project/src/index.ts', './src/index.ts'],
+      ['C:\\Project', 'C:\\Project\\src\\index.ts', '.\\src\\index.ts'],
+      ['\\\\host\\repo', '\\\\host\\repo\\src\\index.ts', './src/index.ts'],
+    ]) {
+      const page = await browser.newPage({viewport:{width:360,height:920}});
+      page.setDefaultTimeout(3500);
+      try {
+        await page.addInitScript(value=>{window.reviewCwd=value},cwd);
+        await page.goto('http://127.0.0.1:' + server.address().port + '/?reviewAndRules');
+        const panel = page.locator('main>aside');
+        await panel.locator('[data-workspace-section=tree]').click();
+        const request = '只复查入口\n'+relative;
+        await page.evaluate(({absolute,request})=>{
+          window.reviewChanges=[{path:'src/index.ts',head:1,stage:1,worktree:2}];
+          window.setFeedbackPatch({latestRequest:request,files:[{seq:5,path:absolute,tool:'edit',operation:'edit'}]});
+        },{absolute,request});
+        await panel.getByRole('button',{name:'独立复查',exact:true}).click();
+        const scope = panel.getByRole('textbox',{name:'填写复查要求和文件路径'});
+        assert.equal(await scope.inputValue(),request);
+        await panel.getByText('从 Git 变更添加文件',{exact:true}).click();
+        const file = panel.locator('.sc-review-files button');
+        assert.ok(await file.isDisabled());
+        const missing = panel.getByText(/还有 .* 个文件未列出/);
+        for (const other of ['other/index.ts','/project2/src/index.ts','请检查 src/index.ts',...(cwd==='/project'?['SRC/index.ts']:[])]) {
+          await scope.fill(other);
+          assert.equal(await missing.count(),1);
+          assert.ok(await file.isEnabled());
+        }
+        await file.click();
+        assert.equal(await missing.count(),0);
+        assert.ok(await file.isDisabled());
+        await scope.fill(cwd==='/project'?'src/index.ts':absolute.toUpperCase());
+        assert.equal(await missing.count(),0);
+        assert.ok(await file.isDisabled());
+        assert.deepEqual(await page.evaluate(()=>window.reviewActions.map(item=>item[1])),['inspect']);
+      } finally {await page.close()}
+    }
   });
   await test('独立复查保留完整要求和最近路径，手动清空后不覆盖，超长内容必须先缩短', async () => {
     const page = await browser.newPage({viewport:{width:1180,height:920}});

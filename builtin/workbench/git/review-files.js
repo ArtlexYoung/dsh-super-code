@@ -31,8 +31,7 @@ export async function checkViewedFiles(markers, workbench, state, signal) {
   return kept;
 }
 
-function coordinates(note) {
-  if (!note.digest) return;
+export function coordinates(note) {
   let data;
   try { data = JSON.parse(note.id); } catch { return; }
   if (!Array.isArray(data) || data.length !== 5) return;
@@ -49,7 +48,7 @@ export async function checkReviewFiles(store, workbench, state, signal) {
   for (const note of store.snapshot()) {
     if (note.version === state.version) continue;
     const at = coordinates(note);
-    if (!at || !files.has(at.path)) continue;
+    if (!note.digest || !at || !files.has(at.path)) continue;
     const key = JSON.stringify([at.path, at.side]);
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push({ note, ...at });

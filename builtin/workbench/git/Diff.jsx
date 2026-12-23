@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { EditorState, RangeSet, StateEffect } from '@codemirror/state';
 import { EditorView, Decoration, GutterMarker, gutter, WidgetType, lineNumbers, keymap, drawSelection } from '@codemirror/view';
+import { codeFolding, foldEffect, foldedRanges, unfoldEffect } from '@codemirror/language';
 import { search, searchKeymap } from '@codemirror/search';
 import { editorTheme } from '../editor/theme.js';
 import { loadLanguage } from '../editor/languages.js';
@@ -25,8 +26,29 @@ class RestoreMarker extends GutterMarker {
   destroy(node) { this.mount(node, this.index, true); }
 }
 
-export function GitDiff({ diff, review, palette, t, Button, labels, open, loading, emptyLabel = t('gitChooseFile'), restore, stage, restoring = false }) {
+// Leave three context lines on each side. All operations still use the original hunk indices.
+function contextRanges(doc, blocks, side, lines) {
+  if (!blocks.length) return [];
+  const ranges = [];
+  let start = 1;
+  function add(end) {
+    if (end - start < 20) return;
+    ranges.push({ index: ranges.length, from: doc.line(start).from, to: doc.line(end).to });
+  }
+  for (const block of blocks) {
+    const line = side ? block.after : block.before;
+    add(line - 4);
+    start = line + (side ? block.added : block.removed) + 3;
+  }
+  // A final newline adds an empty editor line that has no corresponding diff row.
+  const last = lines.at(-1);
+  if (last?.kind === 'context') add(side ? last.after : last.before);
+  return ranges;
+}
+
+export function GitDiff({ diff, target = diff?.target, review, palette, t, Button, labels, open, loading, emptyLabel = t('gitChooseFile'), restore, stage, restoring = false }) {
   const left = useRef(null), right = useRef(null), views = useRef([]), [selection, setSelection] = useState(null);
+  const sourceLine = useRef(null);
   const [arrows, setArrows] = useState([]);
   const { path, binary, before, after, beforeStart, afterStart } = diff || {};
   const beforeLabel = t('gitBefore'), afterLabel = t('gitAfter');
@@ -35,13 +57,51 @@ export function GitDiff({ diff, review, palette, t, Button, labels, open, loadin
   const at = selection?.blocks === blocks && selection.version === diff?.version ? selection.index : -1;
   useEffect(() => {
     if (!diff || diff.binary || !left.current) return;
+    sourceLine.current = null;
     let disposed = false;
+    const paired = [];
+    const reveal = index => {
+      if (disposed) return;
+      views.current.forEach((view, side) => {
+        const range = paired[side][index];
+        if (range) view.dispatch({ effects: unfoldEffect.of(range) });
+      });
+    };
     views.current = [left, right].map((parent, side) => {
       const state = EditorState.create({ doc: side ? diff.after : diff.before, extensions: [
+        codeFolding({
+          preparePlaceholder(state, range) {
+            return { index: range.index,
+              count: state.doc.lineAt(range.to).number - state.doc.lineAt(range.from).number + 1 };
+          },
+          placeholderDOM(view, click, { index, count }) {
+            const button = document.createElement('button');
+            button.type = 'button'; button.className = 'sc-wb-unfold';
+            button.textContent = message(t, 'gitExpandContext', { count });
+            button.onclick = () => { reveal(index); view.focus(); };
+            return button;
+          },
+        }),
+        EditorView.updateListener.of(update => {
+          if (side && update.selectionSet) sourceLine.current = update.state.doc.lineAt(update.state.selection.main.head).number;
+          if (!update.selectionSet || foldedRanges(update.state).size === foldedRanges(update.startState).size) return;
+          // Searching inside a folded range opens it in both panes.
+          const pos = update.state.selection.main.head;
+          const index = paired[side].findIndex(range => pos >= range.from && pos <= range.to);
+          if (index >= 0) queueMicrotask(() => reveal(index));
+        }),
+        EditorView.domEventHandlers({
+          click(event, view) {
+            if (!side || !event.target.closest('.cm-line') || event.target.closest('button')) return;
+            const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
+            if (pos !== null) sourceLine.current = view.state.doc.lineAt(pos).number;
+          },
+        }),
         EditorState.readOnly.of(true), EditorView.editable.of(false), editorTheme(palette), lineNumbers({ formatNumber: number => String(number + (side ? diff.afterStart || 1 : diff.beforeStart || 1) - 1) }), drawSelection(), search(), keymap.of(searchKeymap),
         EditorView.theme({ '.cm-scroller': { lineHeight: `${LINE_HEIGHT}px` }, '.cm-line': { padding: '0 8px' } }),
-        EditorView.contentAttributes.of({ 'aria-label': `${side ? afterLabel : beforeLabel} ${diff.path}` }),
+        EditorView.contentAttributes.of({ tabindex: '0', 'aria-label': `${side ? afterLabel : beforeLabel} ${diff.path}` }),
       ] });
+      paired.push(diff.lines.length >= 200 ? contextRanges(state.doc, blocks, side, diff.lines) : []);
       const marks = [];
       for (const block of blocks) {
         const line = side ? block.after : block.before, count = side ? block.added : block.removed, other = side ? block.removed : block.added;
@@ -57,7 +117,7 @@ export function GitDiff({ diff, review, palette, t, Button, labels, open, loadin
         const markers = RangeSet.of(blocks.map((block, index) => new RestoreMarker(index, mount).range(state.doc.line(Math.min(state.doc.lines, block.before)).from)), true);
         extensions.push(gutter({ class: 'sc-wb-hunk-gutter', side: 'after', markers: () => markers }));
       }
-      const view = new EditorView({ parent: parent.current, state: state.update({ effects: StateEffect.appendConfig.of(extensions) }).state });
+      const view = new EditorView({ parent: parent.current, state: state.update({ effects: [StateEffect.appendConfig.of(extensions), ...paired[side].map(range => foldEffect.of(range))] }).state });
       // CodeMirror 默认隐藏整条边栏；右侧边栏包含可操作按钮，需要可访问。
       if (!side && restore) view.dom.querySelector('.cm-gutters-after')?.removeAttribute('aria-hidden');
       return view;
@@ -72,18 +132,33 @@ export function GitDiff({ diff, review, palette, t, Button, labels, open, loadin
     void loadLanguage(diff.path).then(language => { if (!disposed) pair.forEach(view => view.dispatch({ effects: StateEffect.appendConfig.of(language) })); });
     return () => { disposed = true; pair.forEach((view, index) => { view.scrollDOM.removeEventListener('scroll', handlers[index]); view.destroy(); }); views.current = []; };
   }, [blocks, palette, t, beforeLabel, afterLabel, !!restore]);
-  const move = direction => {
-    const next = at < 0 ? (direction > 0 ? 0 : blocks.length - 1) : (at + direction + blocks.length) % blocks.length;
+  const move = direction => select(at < 0 ? (direction > 0 ? 0 : blocks.length - 1) : (at + direction + blocks.length) % blocks.length);
+  const select = next => {
+    sourceLine.current = null;
     setSelection({ blocks, version: diff.version, index: next });
     views.current.forEach((view, side) => { const block = blocks[next], line = Math.min(view.state.doc.lines, side ? block.after : block.before); view.dispatch({ effects: EditorView.scrollIntoView(view.state.doc.line(line).from, { y: 'center' }) }); });
   };
+  const openSource = () => {
+    const line = sourceLine.current ?? blocks[at]?.after;
+    open(line === undefined ? undefined : Math.min(line, views.current[1].state.doc.lines) + (afterStart || 1) - 2);
+  };
+  const jump = position => {
+    if (position.path !== path || position.side !== review.side) return review.jump?.(position);
+    const index = blocks.findIndex(block => block.before === position.before && block.after === position.after);
+    if (index < 0) return false;
+    select(index);
+    return true;
+  };
+  useEffect(() => {
+    if (target && review && review.version === review.current && target.path === path && target.side === review.side) jump(target);
+  }, [blocks, target?.before, target?.after]);
   if (!diff) return <div className="sc-wb-git-empty" role={loading ? 'status' : undefined}><span className="sc-wb-git-empty-icon"><Icon name="diff" /></span><strong>{loading ? t('loading') : emptyLabel}</strong></div>;
   return <div className="sc-wb-git-diff"><header><strong title={diff.path}>{diff.path}</strong><span className="sc-wb-git-diff-tools"><small role="status">{at >= 0 ? `${at + 1} / ` : ''}{blocks.length} {t('gitHunks')}</small>
     <Button title={t('gitPrevious')} aria-label={t('gitPrevious')} disabled={!blocks.length} onClick={() => move(-1)}><Icon name="up" /></Button><Button title={t('gitNext')} aria-label={t('gitNext')} disabled={!blocks.length} onClick={() => move(1)}><Icon name="down" /></Button>
     {stage && !!blocks.length && <Button disabled={restoring || at < 0} onClick={() => stage(at)}>{at < 0 ? t('gitStageHunk') : message(t, 'gitStageNumberedHunk', { number: at + 1 })}</Button>}
-    {open && <Button title={t('gitOpenFile')} onClick={open}>{t('gitOpenFile')}</Button>}</span></header>
+    {open && <Button title={t('gitOpenFile')} onClick={openSource}>{t('gitOpenFile')}</Button>}</span></header>
     {review?.workbench.browser?.appendDraft && review.version && blocks.length > 0 && !diff.binary &&
-      <ReviewNotes review={review} diff={diff} block={blocks[at < 0 ? 0 : at]} Button={Button} t={t} />}
+      <ReviewNotes review={review} jump={jump} focused={!!target} diff={diff} block={blocks[at < 0 ? 0 : at]} Button={Button} t={t} />}
     {diff.binary ? <p className="sc-wb-git-muted">{t('gitBinary')}</p> : <div className="sc-wb-git-compare"><section><label>{labels?.[0] || t('gitBefore')}</label><div ref={left} /></section><section><label>{labels?.[1] || t('gitAfter')}</label><div ref={right} /></section></div>}
     {arrows.map(({ node, index }) => createPortal(<Button className="sc-wb-hunk-restore" title={t('gitRestoreHunk')} aria-label={`${t('gitRestoreHunk')} ${index + 1}`} disabled={restoring} onClick={() => restore?.(index)}><Icon name="arrowRight" /></Button>, node, index))}
   </div>;

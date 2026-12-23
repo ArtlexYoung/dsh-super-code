@@ -48,12 +48,18 @@ export function Comparison({ comparison, workbench, Button, t, palette }) {
   const snapshot = useSyncExternalStore(workbench.changes.subscribe, workbench.changes.snapshot);
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), request = useRef(null);
   useEffect(() => () => request.current?.abort(), [comparison.id]);
+  useEffect(() => {
+    if (!comparison.target || comparison.diff || comparison.error || comparison.clean || comparison.conflict) return;
+    const abort = new AbortController();
+    void readComparison(workbench, comparison, abort.signal, t);
+    return () => abort.abort();
+  }, [comparison.id]);
   async function retry(trigger) {
     const active = workbench.snapshot().panel;
     if (request.current || active?.id !== comparison.id || !active.error) return;
     const abort = new AbortController(); request.current = abort;
     trigger.closest('[data-workbench-dialog]')?.focus({ preventScroll: true });
-    workbench.panel({ ...active, error: '' });
+    workbench.panel({ ...active, target: undefined, error: '' });
     try { await readComparison(workbench, active, abort.signal, t, true); }
     finally { if (request.current === abort) request.current = null; }
   }
@@ -64,15 +70,22 @@ export function Comparison({ comparison, workbench, Button, t, palette }) {
       const result = await workbench.git({ action: 'restoreHunk', path: comparison.path, side: 'total', hunk, version: comparison.version }, abort.signal);
       if (!result.state.changes.some(file => file.path === comparison.path)) { if (!abort.signal.aborted) workbench.panel(null); return; }
       const next = await workbench.git({ action: 'diff', path: comparison.path, side: 'total', version: result.state.version }, abort.signal);
-      update({ diff: next.diff, version: result.state.version, exists: result.state.changes.some(file => file.path === comparison.path && file.worktree !== 0) });
+      update({ diff: next.diff, target: undefined, version: result.state.version, exists: result.state.changes.some(file => file.path === comparison.path && file.worktree !== 0) });
     } catch (failure) { if (!abort.signal.aborted) setError(errorText(failure, t)); }
     finally { if (request.current === abort) { request.current = null; setBusy(false); } }
   }
   if (comparison.conflict) return <Conflict workbench={workbench} path={comparison.path} Button={Button} t={t} palette={palette} close={() => workbench.panel(null)} />;
   return comparison.diff ? <>{error && <p role="alert" className="sc-wb-error">{error}</p>}<GitDiff diff={comparison.diff} labels={[t('gitHead'), t('gitDisk')]} palette={palette} t={t} Button={Button}
-    review={{ workbench, side: 'total', version: comparison.version, current: snapshot.state?.version }}
+    review={{ workbench, side: 'total', version: comparison.version, current: snapshot.state?.version,
+      jump: target => {
+        const file = snapshot.state?.changes.find(item => item.path === target.path);
+        if (target.side !== 'total' || !file || file.conflict || busy) return false;
+        const panel = { kind: 'diff', id: uniqueId(), origin: comparison.origin, path: file.path, exists: file.worktree !== 0, version: comparison.version, target };
+        workbench.panel(panel);
+        return true;
+      } }} target={comparison.target}
     restore={comparison.version ? restore : undefined} restoring={busy || !snapshot.state?.writable || comparison.version !== snapshot.state?.version}
-    open={workbench.view() && comparison.exists ? () => { workbench.panel(null); void workbench.visit({ file: comparison.path }).catch(workbench.fail); } : undefined} /></>
+    open={workbench.view() && comparison.exists ? line => { workbench.panel(null); void workbench.visit({ file: comparison.path, line: comparison.version === snapshot.state?.version ? line : undefined }).catch(workbench.fail); } : undefined} /></>
     : <div className="sc-wb-git-empty">{comparison.error ? <><span role="alert">{comparison.error}</span>
       <Button className="sc-wb-primary" onClick={event => { void retry(event.currentTarget); }}>{t('retryOperation')}</Button></>
       : <span role="status" className={comparison.clean ? undefined : 'sc-action-wait'}>{comparison.clean ? t('gitComparisonClean') : message(t, 'gitComparisonLoading', { path: comparison.path })}</span>}</div>;

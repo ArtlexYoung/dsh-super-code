@@ -26,7 +26,7 @@ export function GitPanel({ workbench, Button, Select, palette, t }) {
   const [review, setReview] = usePanelState(workbench, 'gitReview', null);
   const active = useRef(null), mounted = useRef(false);
 
-  async function run(input) {
+  async function run(input, target) {
     const reading = ['diff', 'commitFiles', 'historyDiff'].includes(input.action);
     const selection = input.action === 'commitFiles' ? `commit:${input.oid}` : `${input.side || input.oid}:${input.path}`;
     const id = uniqueId();
@@ -44,7 +44,7 @@ export function GitPanel({ workbench, Button, Select, palette, t }) {
       if (input.action === 'commit') setSummary(previous => previous === input.message ? '' : previous);
       if (DISK_ACTIONS.includes(input.action)) await workbench.refresh();
       if (abort.signal.aborted || !currentRead()) return;
-      if (result.kind === 'diff') { setDiff({ ...result.diff, version, side: input.side }); setConflict(''); }
+      if (result.kind === 'diff') { setDiff({ ...result.diff, version, side: input.side, target }); setConflict(''); }
       else if (result.kind === 'commitFiles') { setCommit(result); setDiff(null); setSelected(''); }
       else if (['restoreHunk', 'stageHunk'].includes(input.action)) {
         const side = input.side || 'worktree', file = result.state.changes.find(file => file.path === input.path);
@@ -94,7 +94,12 @@ export function GitPanel({ workbench, Button, Select, palette, t }) {
   const confirm = input => setConfirmation({ ...input, ...(state?.exists ? { version: state.version } : {}) });
   const command = input => () => { void run(input); };
   const author = { name, email }, authorValid = !!name.trim() && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
-  const openFile = () => { const file = diff.path; workbench.panel(null); void workbench.visit({ file }).catch(workbench.fail); };
+  const openFile = line => {
+    const file = diff.path, change = state?.changes.find(item => item.path === file);
+    const aligned = change && diff.version === state.version && (diff.side === 'worktree' || change.stage === change.worktree);
+    workbench.panel(null);
+    void workbench.visit(aligned && line !== undefined ? { file, line } : { file }).catch(workbench.fail);
+  };
   const staged = useMemo(() => state?.changes.filter(file => file.head !== file.stage && !file.conflict) || [], [state?.changes]);
   const rows = useMemo(() => ['worktree', 'staged'].flatMap(side => {
     const files = state?.changes.filter(file => visible(file) && (side === 'staged' ? !file.conflict && file.head !== file.stage : file.conflict || file.worktree !== file.stage)) || [];
@@ -134,7 +139,12 @@ export function GitPanel({ workbench, Button, Select, palette, t }) {
   };
   const commitFiles = useMemo(() => commit?.files.map(path => ({ key: path, path })) || [], [commit]);
   const comparison = (history = false) => <GitDiff diff={diff} loading={busy && !!selected} palette={palette} t={t} Button={Button}
-    review={!history && diff?.side ? { workbench, side: diff.side, version: diff.version, current: state?.version } : undefined}
+    review={!history && diff?.side ? { workbench, side: diff.side, version: diff.version, current: state?.version,
+      jump: target => {
+        if (!reviewRows.some(row => row.key === target.side + ':' + target.path && !row.file.conflict)) return false;
+        void run({ action: 'diff', path: target.path, side: target.side }, target);
+        return true;
+      } } : undefined}
     labels={history ? undefined : selected.startsWith('staged:') ? [t('gitHead'), t('gitIndex')] : [t(state?.changes.find(file => file.path === diff?.path)?.conflict ? 'gitHead' : 'gitIndex'), t('gitDisk')]}
     restore={!history && diff?.side && !state?.changes.find(file => file.path === diff.path)?.conflict ? hunk => { void run({ action: 'restoreHunk', path: diff.path, side: diff.side, hunk, version: diff.version }); } : undefined}
     stage={!history && diff?.side === 'worktree' && state?.writable ? hunk => { void run({ action: 'stageHunk', path: diff.path, hunk, version: diff.version }); } : undefined}

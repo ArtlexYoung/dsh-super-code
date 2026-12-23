@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { message } from '../locales.js';
-import { checkReviewFiles, comparisonDigest } from './review-files.js';
+import { checkReviewFiles, comparisonDigest, coordinates } from './review-files.js';
 import { createReviewStore } from './review-store.js';
 
 // Keep in-progress comments while the diff is unmounted between file selections.
@@ -15,12 +15,12 @@ function reviewFor(workbench) {
   return store;
 }
 
-export function ReviewNotes({ review, diff, block, Button, t }) {
+export function ReviewNotes({ review, diff, block, Button, t, jump, focused }) {
   const path = diff.path;
   const { workbench, version, side } = review;
   const store = reviewFor(workbench);
   const notes = useSyncExternalStore(store.subscribe, store.snapshot);
-  const [expanded, setExpanded] = useState(false), [error, setError] = useState('');
+  const [expanded, setExpanded] = useState(focused), [error, setError] = useState('');
   const [verified, setVerified] = useState(null);
   const checking = expanded && version === review.current && (verified?.diff !== diff || verified.side !== side || verified.version !== version);
   const [pending, setPending] = useState(false), sending = useRef(null);
@@ -83,7 +83,11 @@ export function ReviewNotes({ review, diff, block, Button, t }) {
       <label>{location}<textarea aria-label={t('gitNotes')} rows={2} maxLength={3000} placeholder={t('gitNotesHint')}
         disabled={checking || pending || version !== review.current} value={note?.value || ''} onChange={event => edit(event.target.value)} /></label>
       {notes.map(item => <div className="sc-wb-review-row" key={item.id}>
-        <span title={item.value}>{item.version !== review.current && t('gitNotesOld') + ' · '}{item.location} · {item.value}</span>
+        {item.version === review.current && version === review.current && item.id !== id && coordinates(item)
+          ? <Button className="sc-wb-review-jump" title={item.value} disabled={checking || pending} onClick={() => {
+            if (!jump(coordinates(item))) setError(t('gitNoteUnavailable'));
+          }}>{item.location} · {item.value}</Button>
+          : <span title={item.value}>{item.version !== review.current && t('gitNotesOld') + ' · '}{item.location} · {item.value}</span>}
         {item.version !== review.current && version === review.current && !note &&
           <Button disabled={checking || pending} onClick={() => {
             store.update(notes.map(other => other === item ? createNote(item.value) : other));

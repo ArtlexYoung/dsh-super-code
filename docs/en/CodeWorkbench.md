@@ -270,6 +270,10 @@ Right-click a file and choose **Compare** to search for another project file or 
 
 **Previous file** and **Next file** follow the order of the filtered list, including files already marked as viewed. **Next file** is disabled at the end of the list. **Previous change** and **Next change** select a block in the diff. **Mark as viewed** records review progress for each entry in the Unstaged and Staged lists. When the repository changes, markers stay on files with the same path, comparison side and diff. Review a file again if it has a conflict or the workbench cannot verify the diff.
 
+Narrow windows stack the two versions vertically. Large diffs fold long stretches of unchanged code. Expand a stretch on either side to reveal it in both panes. Select a change or click a line in the new version, then choose **Open file** to go to that line. If the staged text differs from the file on disk or the repository version has changed, the workbench opens the file without jumping to a line.
+
+Under **Comment on change**, select a comment on another change to return to its file and code block. If the current filter excludes the file or the comment belongs to a different comparison, switch to the matching list and filter first.
+
 Select a change and choose **Comment on change**. The main workbench saves comments locally for this conversation and project. If saving fails, copy them before closing. Choose **Add N comments to draft** to append comments with file paths and line numbers. Review and send the draft yourself.
 
 After a repository change, reopen a diff and expand **Comment on change**. Comments remain ready to use when the path, comparison, both file versions and change locations still match. For changed or unverified comments, select the right block and move the comment there or remove it.

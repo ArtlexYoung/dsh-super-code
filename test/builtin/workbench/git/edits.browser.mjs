@@ -22,6 +22,7 @@ await mkdir(validation, { recursive: true });
 const directory = await mkdtemp(join(validation, 'git-edits-browser-')), projects = new Map();
 const author = { name: 'Demo Developer', email: 'demo@example.invalid' }, signal = new AbortController().signal;
 const base = 'export const first = 1;\n\nexport function sum(value: number) {\n  return value + 1;\n}\n\nexport const last = 1;\n';
+const longFile = Array.from({ length: 400 }, (_, index) => 'original ' + index).join('\n');
 const changed = base.replace('first = 1', 'first = 2').replace('last = 1', 'last = 2');
 for (const backend of ['native', 'builtin']) {
   const root = join(directory, backend); await mkdir(root);
@@ -32,6 +33,7 @@ for (const backend of ['native', 'builtin']) {
   await git.execute({ action: 'init', branch: 'main' }, undefined, signal);
   await library.git.setConfig({ fs: await import('node:fs/promises'), dir: root, path: 'user.name', value: author.name });
   await library.git.setConfig({ fs: await import('node:fs/promises'), dir: root, path: 'user.email', value: author.email });
+  await writeFile(join(root, 'large.txt'), longFile);
   await writeFile(join(root, 'a.ts'), base); await writeFile(join(root, 'conflict.txt'), 'base\n'); await writeFile(join(root, 'other.txt'), 'base\n'); await commit('base');
   await act({ action: 'branch', branch: 'feature' }); await act({ action: 'checkout', branch: 'feature' });
   await writeFile(join(root, 'conflict.txt'), 'incoming\n'); await writeFile(join(root, 'other.txt'), 'incoming\n'); await commit('incoming');
@@ -142,6 +144,41 @@ try {
           await page.evaluate(() => window.test.controller.panel(null));
           await page.locator('.sc-wb-side-rail').getByRole('button', { name: '修改文件', exact: true }).click();
           await writeFile(edited, base);
+          await refresh();
+        }
+      });
+      await t.test('总差异批注跳回另一文件的原段，点击修改后正文可打开指定行', async () => {
+        const edited = join(project.root, 'a.ts'), other = join(project.root, 'large.txt');
+        await writeFile(edited, changed);
+        await writeFile(other, longFile.replace('original 319', 'updated 319'));
+        const toggle = page.locator('.sc-wb-side-rail').getByRole('button', { name: '修改文件', exact: true });
+        await toggle.click();
+        try {
+          await refresh();
+          const diff = page.locator('.sc-wb-git-diff');
+          const notes = diff.locator('.sc-wb-review-notes');
+          await page.locator('.sc-wb-changes-list button').filter({ hasText: 'a.ts' }).click();
+          await diff.getByRole('button', { name: '上一处差异' }).click();
+          await notes.getByRole('button', { name: /^本段批注/ }).click();
+          await notes.getByRole('textbox').fill('末段意见');
+          await page.locator('.sc-wb-window-close').click();
+          await page.locator('.sc-wb-changes-list button').filter({ hasText: 'large.txt' }).click();
+          await notes.getByRole('button', { name: /^本段批注/ }).click();
+          await notes.locator('.sc-wb-review-jump').filter({ hasText: '末段意见' }).click();
+          await diff.locator('header > strong[title="a.ts"]').waitFor();
+          await diff.getByRole('status').filter({ hasText: '2 / 2' }).waitFor();
+          assert.equal(await notes.getByRole('textbox').inputValue(), '末段意见');
+          await notes.getByRole('textbox').fill('');
+          await diff.locator('.sc-wb-git-compare>section').last().locator('.cm-line').filter({ hasText: 'function sum' }).click();
+          await diff.getByRole('button', { name: '打开文件' }).click();
+          await page.waitForFunction(() => {
+            const state = window.test.controller.view().state;
+            return state.doc.lineAt(state.selection.main.head).number === 3;
+          });
+        } finally {
+          await page.evaluate(() => window.test.controller.panel(null));
+          await toggle.click();
+          await writeFile(edited, base); await writeFile(other, longFile);
           await refresh();
         }
       });
@@ -257,6 +294,9 @@ try {
             assert.equal(await mark.getAttribute('aria-pressed'), 'true');
           }
         }
+        await notes.locator('.sc-wb-review-jump').filter({ hasText: '意见 a.ts' }).click();
+        await diff.locator('header > strong[title="a.ts"]').waitFor();
+        assert.equal(await notes.getByRole('textbox').inputValue(), '意见 a.ts');
         const saved = await page.evaluate(() => JSON.parse(localStorage.getItem(window.test.controller.reviewKey())));
         assert.ok(saved.every(row => /^[a-f0-9]{64}$/.test(row.digest)));
         assert.doesNotMatch(JSON.stringify(saved), /third edit|updated edit/);
@@ -286,6 +326,48 @@ try {
         assert.equal(await notes.getByRole('textbox').inputValue(),'意见 review.txt');
         await notes.locator('.sc-wb-review-row button').click();
         await rm(join(project.root, third)); await rm(join(project.root, second)); await refresh();
+      });
+      await t.test('长差异折叠原文，窄窗上下对比，打开文件定位修改行', async () => {
+        const file = join(project.root, 'large.txt');
+        await writeFile(file, longFile.replace('original 319', 'updated 319'));
+        try {
+          await refresh();
+          await page.locator('.sc-wb-git-file>button[title="large.txt"]').click();
+          const diff = page.locator('.sc-wb-git-diff');
+          await diff.locator('.sc-wb-git-added').filter({ hasText: 'updated 319' }).waitFor();
+          assert.equal(await diff.locator('.sc-wb-unfold').count(), 4);
+          await diff.evaluate(node => { node.style.cssText = 'max-width:480px'; });
+          const panes = diff.locator('.sc-wb-git-compare>section');
+          await page.waitForFunction(() => {
+            const [left, right] = document.querySelectorAll('.sc-wb-git-compare>section');
+            return right.getBoundingClientRect().top >= left.getBoundingClientRect().bottom - 1;
+          });
+          await panes.first().locator('.sc-wb-unfold').first().click();
+          // The other placeholder can leave CodeMirror's viewport once the first range expands.
+          await page.waitForFunction(() => [...document.querySelectorAll('.sc-wb-git-compare .cm-scroller')].every(view => view.scrollHeight > 5000));
+          await panes.last().locator('.cm-content').focus();
+          await page.keyboard.press('ControlOrMeta+f');
+          const query = panes.last().locator('.cm-search input[name=search]');
+          await query.fill('');
+          await query.pressSequentially('original 370');
+          await query.press('Enter');
+          await page.waitForFunction(() => [...document.querySelectorAll('.sc-wb-git-compare .cm-content')]
+            .every(view => view.innerText.includes('original 370')));
+          await query.press('Escape');
+          await diff.getByRole('button', { name: '下一处差异' }).click();
+          await diff.getByRole('button', { name: '打开文件' }).click();
+          await page.waitForFunction(() => {
+            const state = window.test.controller.view().state;
+            return state.doc.lineAt(state.selection.main.head).number === 320;
+          });
+        } finally {
+          await writeFile(file, longFile);
+          await page.evaluate(async () => {
+            await window.test.controller.visit({ file: 'a.ts' });
+            window.test.controller.panel({ kind: 'git', title: 'Git' });
+          });
+          await refresh();
+        }
       });
       await t.test('点击右箭头只还原选中段，编辑器共享文本立即同步', async () => {
         await page.locator('.sc-wb-git-file>button[title="a.ts"]').click();

@@ -4,21 +4,19 @@
 
 Versions are `major.performance.maintenance`. The second number changes when coding results or efficiency improve; the third covers fixes, UI, and compatibility. See [Compatibility](Compatibility.md) for what each release was tested on.
 
-## Unreleased
+## 0.5.9
 
-- **Review results** flag listed files changed again by the parent session after review began. Open the current working tree diff from the list. Editing the draft leaves the previous review scope intact.
-- **Memory** lets you quote a selection or an entire entry in the current draft. Copy remains available when the draft is locked. Automatically included rules stay unchanged.
-- **Git workbench** supports file name, path and keyword filters. Bulk staging and unstaging apply only to listed files. A warning identifies how many hidden staged files the commit will include.
+- **Independent review** can add files from Git changes. It flags unsaved edits before a disk review and lists files the parent session modified again after review started. Staged reviews use only the displayed request and diff, including staged deletions.
+- **Tasks and teamwork** can carry a requirement, its file and its check into later turns. Unfinished work can be collected in an editable handoff. Shared tasks show observed changes in ownership, and files edited by multiple agents link to each agent’s recorded edits for the turn.
+- **Checks and diagnostics** identify reruns by command and arguments so a similarly named check cannot hide a failure. A single run can link to several errors, the previous result and suggested rerun arguments for recognized pytest and Jest cases. Execution log search now finds individual occurrences and can continue into earlier records.
+- **Project memory** lets you pause or resume individual rules and limit a rule to a Git branch. Quote a whole memory or a selection in the current draft for one-time use.
+- **Search and replace** can limit searches to files with Git changes. Multiple hits can be added to a draft with overlapping lines merged. Project replacement lets you skip individual matches within a file.
+- **Navigation and recovery** add source bookmarks and optional local save history. Restore individual changes into the editor. JS and TS files support direct call navigation and a preview of relative import changes before a move or rename.
+- **Git review** filters files by name or path. Bulk staging respects the filter, and a warning identifies hidden staged files before a commit. Compare cumulative changes against a local branch, keep branch comments separate and find older commits by ID, author, message or path.
+- **Diffs and conflicts** add side-by-side image comparisons, optional folding of trailing whitespace changes in code and a common ancestor view for merge conflicts. Unsent comments remain accessible after the working tree is clean.
+- **Browser and terminal.** A selected browser region can be previewed and copied as a PNG. The bundled Bash startup check on Windows no longer retries a busy file when too little time remains.
 
-- **Compatibility** adds DSH `0.4.0-alpha.1` support for request completion events and listener order. The host’s retired `workflow` tool is reported separately from the availability of subagent tools.
-- **Windows** prevents extra startup attempts when a bundled Bash file is busy and the remaining time is shorter than the retry interval.
-- **Independent review** can append files from Git changes to an existing draft. Project-relative and absolute paths to the same file count once, preventing duplicate entries and incorrect missing-file warnings. Files with both staged and unstaged edits stay flagged after you add them.
-- **Diagnostics** link to the previous result when the same command fails again or is interrupted.
-- **Source navigation** opens project files from task records and locates uniquely matching edits. Unsaved edits and cursor moves during loading are preserved.
-
-- **Checks** identify reruns by command and execution parameters. Different commands with the same title, different working directories and overlapping runs no longer cause earlier failures to be marked as historical.
-- **Git review** keeps unsent comments available to read, copy and remove even when the working copy is clean or there is no text change to review.
-- **Execution log** search includes collapsed tool output and long logs in loaded records. A matching excerpt appears above the selected record.
+DSH 0.4.0-alpha.1 changes request completion events and listener order. Super Code now handles both changes, reports the retired `workflow` tool as unavailable and shows each subagent’s actual tool availability.
 
 ## 0.5.8
 

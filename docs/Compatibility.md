@@ -2,7 +2,7 @@
 
 中文 · [English](en/Compatibility.md)
 
-## DSH 0.4.0-alpha.1（开发版）
+## Super Code 0.5.9
 
 18 项可选 DSH 依赖已加入 `0.4.0-alpha.1`。CLI 要求 Node.js `^24.22.3 || >=26.13.1`。常规验收清单覆盖 16 个版本，新增 macOS、Linux 和 Windows 的 Web 用例。此次官方预发布未附带桌面安装包。
 

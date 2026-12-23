@@ -105,7 +105,17 @@ Enable the corresponding workflow under **Settings → Super Code → Preset Ski
 
 # 2 Recent releases
 
-**Development build (unreleased)** Independent reviews flag listed files modified after the review began. You can quote a memory in a single draft. The Git workbench filters by file name or path and warns about staged files hidden by the filter before you commit.
+**0.5.9** adds support for DSH `0.4.0-alpha.1`.
+
+- **Independent review** can add files from Git changes. It flags unsaved edits before a disk review and lists files the parent session modified again after review started. Staged reviews use only the displayed request and diff, including staged deletions.
+- **Tasks and teamwork** can carry a requirement, its file and its check into later turns. Unfinished work can be collected in an editable handoff. Shared tasks show observed changes in ownership, and files edited by multiple agents link to each agent’s recorded edits for the turn.
+- **Checks and diagnostics** identify reruns by command and arguments so a similarly named check cannot hide a failure. A single run can link to several errors, the previous result and suggested rerun arguments for recognized pytest and Jest cases. Execution log search now finds individual occurrences and can continue into earlier records.
+- **Project memory** lets you pause or resume individual rules and limit a rule to a Git branch. Quote a whole memory or a selection in the current draft for one-time use.
+- **Search and replace** can limit searches to files with Git changes. Multiple hits can be added to a draft with overlapping lines merged. Project replacement lets you skip individual matches within a file.
+- **Navigation and recovery** add source bookmarks and optional local save history. Restore individual changes into the editor. JS and TS files support direct call navigation and a preview of relative import changes before a move or rename.
+- **Git review** filters files by name or path. Bulk staging respects the filter, and a warning identifies hidden staged files before a commit. Compare cumulative changes against a local branch, keep branch comments separate and find older commits by ID, author, message or path.
+- **Diffs and conflicts** add side-by-side image comparisons, optional folding of trailing whitespace changes in code and a common ancestor view for merge conflicts. Unsent comments remain accessible after the working tree is clean.
+- **Browser and terminal.** A selected browser region can be previewed and copied as a PNG. The bundled Bash startup check on Windows no longer retries a busy file when too little time remains.
 
 **0.5.8** adds support for DSH `0.3.0-rc.5`.
 
@@ -129,17 +139,16 @@ Versions follow `major.performance.maintenance`. The second number changes for c
 
 # 3 Install
 
-Super Code `0.5.8` supports the following 19 DeepSeek Harness versions. If you use `0.2.1-rc.1` through `rc.4`, upgrade to `0.2.1-rc.5` first.
+Super Code `0.5.9` supports the following 20 DeepSeek Harness versions. If you use `0.2.1-rc.1` through `rc.4`, upgrade to `0.2.1-rc.5` first.
 
 - `0.1.5-rc.3`, `0.1.7-rc.2`, and `0.2.0-rc.2`
 - `0.2.1-rc.5`
 - `0.2.2-rc.1` through `0.2.2-rc.5`
 - `0.2.3-alpha.1` through `0.2.3-alpha.4`
 - `0.3.0-alpha.1` and `0.3.0-rc.1` through `0.3.0-rc.5`
+- `0.4.0-alpha.1`
 
-Routine acceptance for 0.5.8 covers 15 of these versions. Results for `0.2.3-alpha.1` through `0.2.3-alpha.4` are available in the [compatibility record](docs/en/Compatibility.md).
-
-The development build adds DSH `0.4.0-alpha.1`, with Web cases in the routine acceptance matrix for macOS, Linux, and Windows. See the [compatibility record](docs/en/Compatibility.md#dsh-040-alpha1-development-build) for platform results.
+Routine acceptance for 0.5.9 covers 16 of these versions. Results for `0.2.3-alpha.1` through `0.2.3-alpha.4` are available in the [compatibility record](docs/en/Compatibility.md).
 
 > On macOS, the official Web build of DSH `0.2.3-alpha.1` can fail to start before loading plugins. We recommend `0.2.3-alpha.4` if you need the 0.2.3 series.
 
@@ -149,7 +158,7 @@ Open **Plugins → Add plugin** in the left sidebar, enter `dsh-super-code`, the
 
 ## 3.2 Web / CLI
 
-Harness `0.2.2-rc.1` through `0.2.3-alpha.1` requires Node.js `24.9.0` or later. For `0.2.3-alpha.2` through `0.2.3-alpha.4` and the 0.3.0 versions listed above, use `24.22.3` or later in the 24.x series, or `26.13.1` or later. The plugin itself supports Node.js `22.0.0`.
+Harness `0.2.2-rc.1` through `0.2.3-alpha.1` requires Node.js `24.9.0` or later. For `0.2.3-alpha.2` through `0.2.3-alpha.4` and the 0.3.0 and 0.4.0 versions listed above, use `24.22.3` or later in the 24.x series, or `26.13.1` or later. The plugin itself supports Node.js `22.0.0`.
 
 ```bash
 npm install -g @deepseek-ai/dsh            # skip if dsh is already installed
@@ -168,13 +177,13 @@ Desktop: enter the full path of the package in "Package name or address", then c
 Web: run the following command (use the actual file name):
 
 ```bash
-dsh plugin --profile web add ./dsh-super-code-0.5.8.tgz
+dsh plugin --profile web add ./dsh-super-code-0.5.9.tgz
 ```
 
 For offline installation, download the `.tgz` and install Harness in advance. For Web, add `--offline` to prevent the installer from making network requests.
 
 ```bash
-dsh plugin --profile web add ./dsh-super-code-0.5.8.tgz --offline
+dsh plugin --profile web add ./dsh-super-code-0.5.9.tgz --offline
 ```
 
 </details>

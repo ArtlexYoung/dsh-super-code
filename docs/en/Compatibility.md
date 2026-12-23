@@ -2,7 +2,7 @@
 
 [中文](../Compatibility.md) · English
 
-## DSH 0.4.0-alpha.1 (Development Build)
+## Super Code 0.5.9
 
 All 18 optional DSH peers accept `0.4.0-alpha.1`. The CLI requires Node.js `^24.22.3 || >=26.13.1`. The routine matrix covers 16 versions and adds Web cases for macOS, Linux, and Windows. The official prerelease did not include Desktop installers.
 

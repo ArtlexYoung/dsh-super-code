@@ -34,6 +34,7 @@ for (const backend of ['native', 'builtin']) {
   await library.git.setConfig({ fs: await import('node:fs/promises'), dir: root, path: 'user.name', value: author.name });
   await library.git.setConfig({ fs: await import('node:fs/promises'), dir: root, path: 'user.email', value: author.email });
   await writeFile(join(root, 'large.txt'), longFile);
+  await writeFile(join(root, 'empty.txt'), '');
   await writeFile(join(root, 'a.ts'), base); await writeFile(join(root, 'conflict.txt'), 'base\n'); await writeFile(join(root, 'other.txt'), 'base\n'); await commit('base');
   await act({ action: 'branch', branch: 'feature' }); await act({ action: 'checkout', branch: 'feature' });
   await writeFile(join(root, 'conflict.txt'), 'incoming\n'); await writeFile(join(root, 'other.txt'), 'incoming\n'); await commit('incoming');
@@ -147,6 +148,31 @@ try {
           await refresh();
         }
       });
+      await t.test('总差异区分已有空文件和工作区新文件，仅实际删除才确认', async () => {
+        const empty = join(project.root, 'empty.txt'), fresh = join(project.root, 'fresh.txt');
+        const toggle = page.locator('.sc-wb-side-rail').getByRole('button', { name: '修改文件', exact: true });
+        await writeFile(empty, 'modified\n'); await writeFile(fresh, 'new\n');
+        await toggle.click();
+        try {
+          await refresh();
+          const files = page.locator('.sc-wb-changes-list button');
+          await files.filter({ hasText: 'empty.txt' }).click();
+          await page.getByRole('button', { name: '按上次提交还原工作区 1' }).click();
+          await page.locator('.sc-wb-git-diff').waitFor({ state: 'detached' });
+          assert.equal(await readFile(empty, 'utf8'), '');
+          await files.filter({ hasText: 'fresh.txt' }).click();
+          await page.getByRole('button', { name: '删除工作区新文件 1' }).click();
+          await page.getByRole('alertdialog').getByRole('button', { name: '取消' }).click();
+          assert.equal(await readFile(fresh, 'utf8'), 'new\n');
+          await page.getByRole('button', { name: '删除工作区新文件 1' }).click();
+          await page.getByRole('alertdialog').getByRole('button', { name: '确认操作' }).click();
+          await page.locator('.sc-wb-git-diff').waitFor({ state: 'detached' });
+          await assert.rejects(readFile(fresh), { code: 'ENOENT' });
+        } finally {
+          await page.evaluate(() => window.test.controller.panel(null));
+          await toggle.click(); await rm(fresh, { force: true }); await writeFile(empty, ''); await refresh();
+        }
+      });
       await t.test('总差异批注跳回另一文件的原段，点击修改后正文可打开指定行', async () => {
         const edited = join(project.root, 'a.ts'), other = join(project.root, 'large.txt');
         await writeFile(edited, changed);
@@ -246,7 +272,16 @@ try {
         await diff.locator('header > strong[title="a.ts"]').waitFor();
         assert.equal(await mark.getAttribute('aria-pressed'), 'true');
         const nextChange = diff.getByRole('button', { name: '下一处差异', exact: true });
-        await nextChange.click(); await nextChange.click();
+        await nextChange.click();
+        await diff.locator('.sc-wb-git-added').last().click();
+        await comment('第二段意见');
+        assert.match(await notes.locator('label').innerText(), /a\.ts:7/);
+        await diff.locator('.sc-wb-git-compare>section').last().getByText('function sum', { exact: false }).click();
+        assert.equal(await diff.getByRole('button', { name: '暂存所选段' }).isDisabled(), true);
+        await notes.getByText('请先选择一处改动再写批注。').waitFor();
+        await diff.locator('.sc-wb-git-removed').last().click();
+        assert.equal(await notes.getByRole('textbox').inputValue(), '第二段意见');
+        await notes.getByRole('textbox').fill('');
         await capture('review-and-stage');
         await diff.getByRole('button', { name: '暂存第 2 段', exact: true }).click();
         await page.getByRole('status').filter({ hasText: '这段差异已暂存' }).waitFor();
@@ -327,6 +362,61 @@ try {
         await notes.locator('.sc-wb-review-row button').click();
         await rm(join(project.root, third)); await rm(join(project.root, second)); await refresh();
       });
+      await t.test('长批注按完整段落分批，写入失败保留全部，成功后只保留剩余批注', async () => {
+        const file = join(project.root, 'large.txt');
+        const updated = longFile.split('\n').map((line, i) => i < 16 && i % 2 === 0 ? 'edit ' + i : line);
+        await writeFile(file, updated.join('\n'));
+        try {
+          await refresh();
+          await page.locator('.sc-wb-git-file>button[title="large.txt"]').click();
+          const diff = page.locator('.sc-wb-git-diff'), notes = diff.locator('.sc-wb-review-notes');
+          await notes.getByRole('button', { name: /^本段批注/ }).click();
+          for (let i = 0; i < 8; i++) {
+            await diff.getByRole('button', { name: '下一处差异' }).click();
+            await notes.getByRole('textbox').fill(String(i).repeat(3000));
+          }
+          const batch = notes.getByRole('button', { name: '先加入前 7 条批注，保留其余 1 条' });
+          const before = await page.evaluate(() => {
+            const api = window.test.controller.browser;
+            const append = api.appendDraft;
+            api.appendDraft = () => { api.appendDraft = append; throw new Error('unavailable'); };
+            return window.draft;
+          });
+          await batch.click();
+          await notes.getByRole('alert').filter({ hasText: '批注已保留' }).waitFor();
+          assert.equal(await notes.locator('.sc-wb-review-row').count(), 8);
+          assert.equal(await page.evaluate(() => window.draft), before);
+          await batch.click();
+          const last = notes.getByRole('button', { name: '将 1 条批注加入对话草稿' });
+          await last.waitFor();
+          const added = (await page.evaluate(() => window.draft)).slice(before.length);
+          assert.ok(added.length <= 24002 && !added.includes('7'.repeat(3000)));
+          for (let i = 0; i < 7; i++) assert.ok(added.includes(String(i).repeat(3000)));
+          await last.click();
+          await page.waitForFunction(() => window.draft.endsWith('7'.repeat(3000)));
+          assert.equal(await page.evaluate(() => localStorage.getItem(window.test.controller.reviewKey())), null);
+        } finally { await writeFile(file, longFile); await refresh(); }
+      });
+      await t.test('还原新文件前提示磁盘删除，取消保留文件，确认才执行', async () => {
+        const path = join(project.root, 'untracked.txt');
+        await writeFile(path, 'local edit\n');
+        try {
+          await refresh();
+          await page.locator('.sc-wb-git-file>button[title="untracked.txt"]').click();
+          const remove = page.getByRole('button', { name: '删除工作区新文件 1' });
+          const dialog = page.getByRole('alertdialog');
+          await remove.click();
+          await dialog.getByText(/从磁盘删除这个新文件.*untracked.txt/).waitFor();
+          assert.ok(await dialog.getByRole('button', { name: '取消' }).evaluate(el => el.ownerDocument.activeElement === el));
+          await page.keyboard.press('Escape');
+          await dialog.waitFor({ state: 'detached' });
+          assert.equal(await readFile(path, 'utf8'), 'local edit\n');
+          await remove.click();
+          await dialog.getByRole('button', { name: '确认操作' }).click();
+          await page.locator('.sc-wb-git-file>button[title="untracked.txt"]').waitFor({ state: 'detached' });
+          await assert.rejects(readFile(path), { code: 'ENOENT' });
+        } finally { await rm(path, { force: true }); await refresh(); }
+      });
       await t.test('长差异折叠原文，窄窗上下对比，打开文件定位修改行', async () => {
         const file = join(project.root, 'large.txt');
         await writeFile(file, longFile.replace('original 319', 'updated 319'));
@@ -371,27 +461,27 @@ try {
       });
       await t.test('点击右箭头只还原选中段，编辑器共享文本立即同步', async () => {
         await page.locator('.sc-wb-git-file>button[title="a.ts"]').click();
-        try { await page.getByRole('button', { name: '还原这段变化 2', exact: true }).waitFor(); }
+        try { await page.getByRole('button', { name: '按暂存区还原工作区 2', exact: true }).waitFor(); }
         catch (failure) { await capture('failed-hunks'); throw new Error(JSON.stringify({ error: failure.message, body: await page.locator('.sc-wb-git').innerText(), errors })); }
         await capture('hunks');
-        await page.getByRole('button', { name: '还原这段变化 1', exact: true }).click();
+        await page.getByRole('button', { name: '按暂存区还原工作区 1', exact: true }).click();
         await page.waitForFunction(() => window.test.controller.view().state.doc.toString().includes('first = 1;'));
         assert.equal(await readFile(join(project.root, 'a.ts'), 'utf8'), base.replace('last = 1', 'last = 2'));
-        await page.getByRole('button', { name: '还原这段变化 1', exact: true }).click();
+        await page.getByRole('button', { name: '按暂存区还原工作区 1', exact: true }).click();
         await page.locator('.sc-wb-git-file>button[title="a.ts"]').waitFor({ state: 'detached' });
         assert.equal(await readFile(join(project.root, 'a.ts'), 'utf8'), base);
       });
       await t.test('已暂存的右箭头只修改索引，工作区文本保留', async () => {
         await writeFile(join(project.root, 'a.ts'), changed); await project.act({ action: 'stage', paths: ['a.ts'] }); await refresh();
         await page.locator('.sc-wb-git-file>button[title="a.ts"]').click();
-        await page.getByRole('button', { name: '还原这段变化 2', exact: true }).click();
+        await page.getByRole('button', { name: '只还原暂存区 2', exact: true }).click();
         await page.waitForFunction(() => document.querySelectorAll('.sc-wb-hunk-restore').length === 1);
         const options = { fs: await import('node:fs/promises'), dir: project.root };
         const [oid] = await library.git.walk({ ...options, trees: [library.git.STAGE()], map: async (path, [entry]) => path === 'a.ts' ? entry.oid() : undefined });
         const { blob } = await library.git.readBlob({ ...options, oid });
         assert.equal(Buffer.from(blob).toString(), changed.replace('last = 2', 'last = 1'));
         assert.equal(await readFile(join(project.root, 'a.ts'), 'utf8'), changed);
-        await page.getByRole('button', { name: '还原这段变化 1', exact: true }).click();
+        await page.getByRole('button', { name: '只还原暂存区 1', exact: true }).click();
         await page.waitForFunction(() => document.querySelector('.sc-wb-git').getAttribute('aria-busy') === 'false');
         await writeFile(join(project.root, 'a.ts'), base); await refresh();
       });

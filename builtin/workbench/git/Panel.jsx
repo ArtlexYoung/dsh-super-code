@@ -94,8 +94,9 @@ export function GitPanel({ workbench, Button, Select, palette, t }) {
   const confirm = input => setConfirmation({ ...input, ...(state?.exists ? { version: state.version } : {}) });
   const command = input => () => { void run(input); };
   const author = { name, email }, authorValid = !!name.trim() && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+  const change = useMemo(() => diff && state?.changes.find(item => item.path === diff.path), [state?.changes, diff?.path]);
   const openFile = line => {
-    const file = diff.path, change = state?.changes.find(item => item.path === file);
+    const file = diff.path;
     const aligned = change && diff.version === state.version && (diff.side === 'worktree' || change.stage === change.worktree);
     workbench.panel(null);
     void workbench.visit(aligned && line !== undefined ? { file, line } : { file }).catch(workbench.fail);
@@ -140,16 +141,17 @@ export function GitPanel({ workbench, Button, Select, palette, t }) {
   const commitFiles = useMemo(() => commit?.files.map(path => ({ key: path, path })) || [], [commit]);
   const comparison = (history = false) => <GitDiff diff={diff} loading={busy && !!selected} palette={palette} t={t} Button={Button}
     review={!history && diff?.side ? { workbench, side: diff.side, version: diff.version, current: state?.version,
+      missingBase: change?.stage === 0,
       jump: target => {
         if (!reviewRows.some(row => row.key === target.side + ':' + target.path && !row.file.conflict)) return false;
         void run({ action: 'diff', path: target.path, side: target.side }, target);
         return true;
       } } : undefined}
-    labels={history ? undefined : selected.startsWith('staged:') ? [t('gitHead'), t('gitIndex')] : [t(state?.changes.find(file => file.path === diff?.path)?.conflict ? 'gitHead' : 'gitIndex'), t('gitDisk')]}
-    restore={!history && diff?.side && !state?.changes.find(file => file.path === diff.path)?.conflict ? hunk => { void run({ action: 'restoreHunk', path: diff.path, side: diff.side, hunk, version: diff.version }); } : undefined}
+    labels={history ? undefined : selected.startsWith('staged:') ? [t('gitHead'), t('gitIndex')] : [t(change?.conflict ? 'gitHead' : 'gitIndex'), t('gitDisk')]}
+    restore={!history && diff?.side && change && !change.conflict ? hunk => { void run({ action: 'restoreHunk', path: diff.path, side: diff.side, hunk, version: diff.version }); } : undefined}
     stage={!history && diff?.side === 'worktree' && state?.writable ? hunk => { void run({ action: 'stageHunk', path: diff.path, hunk, version: diff.version }); } : undefined}
     restoring={!canWrite || diff?.version !== state?.version}
-    open={!history && diff && state?.changes.find(file => file.path === diff.path)?.worktree !== 0 ? openFile : undefined} />;
+    open={!history && change && change.worktree !== 0 ? openFile : undefined} />;
   const changeTab = value => { if (active.current?.reading) active.current.abort.abort(); setRead(null); setTab(value); setDiff(null); setSelected(''); setConflict(''); };
   const stop = () => {
     const request = active.current;

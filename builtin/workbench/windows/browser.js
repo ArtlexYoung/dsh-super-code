@@ -1,5 +1,7 @@
 import { uniqueId } from '../id.js';
 
+export const DRAFT_APPEND_LIMIT = 24000;
+
 /** 浏览器仍由原工作台持有；窗口只转发受限操作与最新画面。 */
 export function exposeBrowser(workbench, calls, cleanups) {
   const connections = new Map();
@@ -14,7 +16,7 @@ export function exposeBrowser(workbench, calls, cleanups) {
       return { ...await workbench.browser.availability(signal), enabled: workbench.browser.enabled };
     },
     'browser.appendDraft'([text]) {
-      if (typeof text !== 'string' || !text || text.length > 24000 || !workbench.browser?.appendDraft) throw new Error('WORKBENCH_BROWSER_DRAFT');
+      if (typeof text !== 'string' || !text || text.length > DRAFT_APPEND_LIMIT || !workbench.browser?.appendDraft) throw new Error('WORKBENCH_BROWSER_DRAFT');
       return workbench.browser.appendDraft(text);
     },
     async 'browser.connect'(_args, signal) {

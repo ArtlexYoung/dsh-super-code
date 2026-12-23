@@ -6,6 +6,7 @@ import { codeFolding, foldEffect, foldedRanges, unfoldEffect } from '@codemirror
 import { search, searchKeymap } from '@codemirror/search';
 import { editorTheme } from '../editor/theme.js';
 import { loadLanguage } from '../editor/languages.js';
+import { GitConfirmation } from './Controls.jsx';
 import { ReviewNotes } from './ReviewNotes.jsx';
 import { Icon } from '../components/Icon.jsx';
 import { message } from '../locales.js';
@@ -48,16 +49,37 @@ function contextRanges(doc, blocks, side, lines) {
 
 export function GitDiff({ diff, target = diff?.target, review, palette, t, Button, labels, open, loading, emptyLabel = t('gitChooseFile'), restore, stage, restoring = false }) {
   const left = useRef(null), right = useRef(null), views = useRef([]), [selection, setSelection] = useState(null);
-  const sourceLine = useRef(null);
+  const [deletion, setDeletion] = useState(null);
   const [arrows, setArrows] = useState([]);
   const { path, binary, before, after, beforeStart, afterStart } = diff || {};
   const beforeLabel = t('gitBefore'), afterLabel = t('gitAfter');
   // 外窗快照会复制对象；原文、路径和行号不变时保留搜索、选区与滚动位置。
   const blocks = useMemo(() => diff ? diffBlocks(diff.lines) : [], [path, binary, before, after, beforeStart, afterStart]);
-  const at = selection?.blocks === blocks && selection.version === diff?.version ? selection.index : -1;
+  const selected = selection?.blocks === blocks && selection.version === diff?.version ? selection : null;
+  const at = selected?.index ?? -1;
+  const version = diff?.version;
+  const interactive = !!open || !!review;
+  const selectLines = (side, first, last, head) => {
+    if (!interactive) return;
+    const index = blocks.findIndex(block => {
+      const start = side ? block.after : block.before;
+      return first >= start && last < start + (side ? block.added : block.removed);
+    });
+    let line = head;
+    if (!side) {
+      for (const block of blocks) {
+        if (block.before > head) break;
+        if (head < block.before + block.removed) {
+          line = block.after + Math.min(head - block.before, Math.max(0, block.added - 1));
+          break;
+        }
+        line += block.added - block.removed;
+      }
+    }
+    setSelection({ blocks, version, index, line });
+  };
   useEffect(() => {
     if (!diff || diff.binary || !left.current) return;
-    sourceLine.current = null;
     let disposed = false;
     const paired = [];
     const reveal = index => {
@@ -83,8 +105,12 @@ export function GitDiff({ diff, target = diff?.target, review, palette, t, Butto
           },
         }),
         EditorView.updateListener.of(update => {
-          if (side && update.selectionSet) sourceLine.current = update.state.doc.lineAt(update.state.selection.main.head).number;
-          if (!update.selectionSet || foldedRanges(update.state).size === foldedRanges(update.startState).size) return;
+          if (!update.selectionSet) return;
+          const { doc, selection } = update.state;
+          const { from, to, head } = selection.main;
+          const first = doc.lineAt(from).number, last = doc.lineAt(Math.max(from, to - 1)).number;
+          selectLines(side, first, last, head === to ? last : first);
+          if (foldedRanges(update.state).size === foldedRanges(update.startState).size) return;
           // Searching inside a folded range opens it in both panes.
           const pos = update.state.selection.main.head;
           const index = paired[side].findIndex(range => pos >= range.from && pos <= range.to);
@@ -92,9 +118,11 @@ export function GitDiff({ diff, target = diff?.target, review, palette, t, Butto
         }),
         EditorView.domEventHandlers({
           click(event, view) {
-            if (!side || !event.target.closest('.cm-line') || event.target.closest('button')) return;
+            if (!event.target.closest('.cm-line') || event.target.closest('button') || !view.dom.ownerDocument.getSelection()?.isCollapsed) return;
             const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
-            if (pos !== null) sourceLine.current = view.state.doc.lineAt(pos).number;
+            if (pos === null) return;
+            const line = view.state.doc.lineAt(pos).number;
+            selectLines(side, line, line, line);
           },
         }),
         EditorState.readOnly.of(true), EditorView.editable.of(false), editorTheme(palette), lineNumbers({ formatNumber: number => String(number + (side ? diff.afterStart || 1 : diff.beforeStart || 1) - 1) }), drawSelection(), search(), keymap.of(searchKeymap),
@@ -131,15 +159,14 @@ export function GitDiff({ diff, target = diff?.target, review, palette, t, Butto
     pair.forEach((view, index) => view.scrollDOM.addEventListener('scroll', handlers[index]));
     void loadLanguage(diff.path).then(language => { if (!disposed) pair.forEach(view => view.dispatch({ effects: StateEffect.appendConfig.of(language) })); });
     return () => { disposed = true; pair.forEach((view, index) => { view.scrollDOM.removeEventListener('scroll', handlers[index]); view.destroy(); }); views.current = []; };
-  }, [blocks, palette, t, beforeLabel, afterLabel, !!restore]);
+  }, [blocks, palette, t, beforeLabel, afterLabel, !!restore, interactive, version]);
   const move = direction => select(at < 0 ? (direction > 0 ? 0 : blocks.length - 1) : (at + direction + blocks.length) % blocks.length);
   const select = next => {
-    sourceLine.current = null;
-    setSelection({ blocks, version: diff.version, index: next });
+    setSelection({ blocks, version, index: next, line: blocks[next].after });
     views.current.forEach((view, side) => { const block = blocks[next], line = Math.min(view.state.doc.lines, side ? block.after : block.before); view.dispatch({ effects: EditorView.scrollIntoView(view.state.doc.line(line).from, { y: 'center' }) }); });
   };
   const openSource = () => {
-    const line = sourceLine.current ?? blocks[at]?.after;
+    const line = selected?.line;
     open(line === undefined ? undefined : Math.min(line, views.current[1].state.doc.lines) + (afterStart || 1) - 2);
   };
   const jump = position => {
@@ -153,13 +180,20 @@ export function GitDiff({ diff, target = diff?.target, review, palette, t, Butto
     if (target && review && review.version === review.current && target.path === path && target.side === review.side) jump(target);
   }, [blocks, target?.before, target?.after]);
   if (!diff) return <div className="sc-wb-git-empty" role={loading ? 'status' : undefined}><span className="sc-wb-git-empty-icon"><Icon name="diff" /></span><strong>{loading ? t('loading') : emptyLabel}</strong></div>;
+  const deletesFile = review?.missingBase && review.side !== 'staged' && blocks.length === 1 && !before && !!after;
+  const restoreLabel = t(deletesFile ? 'gitDeleteNewFile' : review?.side === 'staged' ? 'gitRestoreIndex'
+    : review?.side === 'total' ? 'gitRestoreHead' : 'gitRestoreHunk');
   return <div className="sc-wb-git-diff"><header><strong title={diff.path}>{diff.path}</strong><span className="sc-wb-git-diff-tools"><small role="status">{at >= 0 ? `${at + 1} / ` : ''}{blocks.length} {t('gitHunks')}</small>
     <Button title={t('gitPrevious')} aria-label={t('gitPrevious')} disabled={!blocks.length} onClick={() => move(-1)}><Icon name="up" /></Button><Button title={t('gitNext')} aria-label={t('gitNext')} disabled={!blocks.length} onClick={() => move(1)}><Icon name="down" /></Button>
     {stage && !!blocks.length && <Button disabled={restoring || at < 0} onClick={() => stage(at)}>{at < 0 ? t('gitStageHunk') : message(t, 'gitStageNumberedHunk', { number: at + 1 })}</Button>}
     {open && <Button title={t('gitOpenFile')} onClick={openSource}>{t('gitOpenFile')}</Button>}</span></header>
     {review?.workbench.browser?.appendDraft && review.version && blocks.length > 0 && !diff.binary &&
-      <ReviewNotes review={review} jump={jump} focused={!!target} diff={diff} block={blocks[at < 0 ? 0 : at]} Button={Button} t={t} />}
+      <ReviewNotes review={review} jump={jump} focused={!!target} diff={diff} block={blocks[selected ? at : 0]} Button={Button} t={t} />}
     {diff.binary ? <p className="sc-wb-git-muted">{t('gitBinary')}</p> : <div className="sc-wb-git-compare"><section><label>{labels?.[0] || t('gitBefore')}</label><div ref={left} /></section><section><label>{labels?.[1] || t('gitAfter')}</label><div ref={right} /></section></div>}
-    {arrows.map(({ node, index }) => createPortal(<Button className="sc-wb-hunk-restore" title={t('gitRestoreHunk')} aria-label={`${t('gitRestoreHunk')} ${index + 1}`} disabled={restoring} onClick={() => restore?.(index)}><Icon name="arrowRight" /></Button>, node, index))}
+    {arrows.map(({ node, index }) => createPortal(<Button className="sc-wb-hunk-restore" title={restoreLabel} aria-label={`${restoreLabel} ${index + 1}`} disabled={restoring}
+      onClick={() => deletesFile ? setDeletion({ blocks, version: review.version }) : restore?.(index)}><Icon name="arrowRight" /></Button>, node, index))}
+    {restore && deletion?.blocks === blocks && deletesFile && !restoring && deletion.version === review.version &&
+      <GitConfirmation input={{ action: 'deleteNewFile', path }} staged={[]} t={t} Button={Button}
+        cancel={() => setDeletion(null)} accept={() => { setDeletion(null); restore(0); }} />}
   </div>;
 }

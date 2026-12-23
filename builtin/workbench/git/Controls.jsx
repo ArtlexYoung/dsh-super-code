@@ -61,7 +61,7 @@ export function GitConfirmation({ input, state, staged, cancel, accept, t, Butto
         else if (!event.shiftKey && event.target === last) { event.preventDefault(); first.focus(); }
       }
     }}>
-    <strong>{t('gitConfirm')}</strong><p>{message(t, 'gitConfirmAction', { action: t(`gitAction_${input.action}`), target: input.branch || input.remote || state?.branch || 'main' })}</p>
+    <strong>{t('gitConfirm')}</strong><p>{message(t, 'gitConfirmAction', { action: t(`gitAction_${input.action}`), target: input.path || input.branch || input.remote || state?.branch || 'main' })}</p>
     {['pull', 'push'].includes(input.action) && <p><code>{state.branch}</code><br /><span>{remote?.url}</span></p>}
     {input.action === 'remote' && <p>{input.url}</p>}
     {input.action === 'merge' && <p><code>{input.branch}</code> → <code>{state.branch}</code></p>}

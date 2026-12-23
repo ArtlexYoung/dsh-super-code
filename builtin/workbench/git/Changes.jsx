@@ -74,9 +74,11 @@ export function Comparison({ comparison, workbench, Button, t, palette }) {
     } catch (failure) { if (!abort.signal.aborted) setError(errorText(failure, t)); }
     finally { if (request.current === abort) { request.current = null; setBusy(false); } }
   }
+  const change = snapshot.state?.changes.find(file => file.path === comparison.path);
   if (comparison.conflict) return <Conflict workbench={workbench} path={comparison.path} Button={Button} t={t} palette={palette} close={() => workbench.panel(null)} />;
   return comparison.diff ? <>{error && <p role="alert" className="sc-wb-error">{error}</p>}<GitDiff diff={comparison.diff} labels={[t('gitHead'), t('gitDisk')]} palette={palette} t={t} Button={Button}
     review={{ workbench, side: 'total', version: comparison.version, current: snapshot.state?.version,
+      missingBase: change?.head === 0,
       jump: target => {
         const file = snapshot.state?.changes.find(item => item.path === target.path);
         if (target.side !== 'total' || !file || file.conflict || busy) return false;
@@ -84,7 +86,7 @@ export function Comparison({ comparison, workbench, Button, t, palette }) {
         workbench.panel(panel);
         return true;
       } }} target={comparison.target}
-    restore={comparison.version ? restore : undefined} restoring={busy || !snapshot.state?.writable || comparison.version !== snapshot.state?.version}
+    restore={comparison.version && change && !change.conflict ? restore : undefined} restoring={busy || !snapshot.state?.writable || comparison.version !== snapshot.state?.version}
     open={workbench.view() && comparison.exists ? line => { workbench.panel(null); void workbench.visit({ file: comparison.path, line: comparison.version === snapshot.state?.version ? line : undefined }).catch(workbench.fail); } : undefined} /></>
     : <div className="sc-wb-git-empty">{comparison.error ? <><span role="alert">{comparison.error}</span>
       <Button className="sc-wb-primary" onClick={event => { void retry(event.currentTarget); }}>{t('retryOperation')}</Button></>

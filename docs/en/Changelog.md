@@ -12,6 +12,11 @@ Versions are `major.performance.maintenance`. The second number changes when cod
 - **Code Workbench → Git** supports adding comments from multiple files to the draft together. Viewed markers and verifiable comments stay attached to unchanged diffs after repository changes.
 - **Tool settings** previews changes in execution, shell and enabled tools before you apply a profile.
 
+## Next release
+
+- The Git workbench's **Next file** action now prefers files that have not been reviewed, making a multi-file review continuous.
+- The Super Code sidebar shows the number of memory records for the current turn on the Memory tab, so memory use is visible without opening the library.
+
 ## 0.5.6 · 2026-12-20
 
 - Fixed [#9](https://github.com/ArtlexYoung/dsh-super-code/issues/9). The Super Code preset could list `cua_run_code` and then return `UNKNOWN_TOOL` when the model called it. Super Code now keeps the original tool definition when DSH generates parameters dynamically. This works for direct calls and for calls through `run_code` in PTC mode. [Compatibility](Compatibility.md)

@@ -116,6 +116,14 @@ export function GitPanel({ workbench, Button, Select, palette, t }) {
   const currentRow = conflict ? `worktree:${conflict}` : selected;
   const rowIndex = reviewRows.findIndex(row => row.key === currentRow);
   const viewCurrent = diff?.side && diff.version === state?.version && rowIndex >= 0;
+  const nextUnviewed = useMemo(() => {
+    if (!reviewRows.length) return undefined;
+    for (let offset = 1; offset <= reviewRows.length; offset++) {
+      const row = reviewRows[(rowIndex + offset) % reviewRows.length];
+      if (!viewed.has(row.key)) return row;
+    }
+    return undefined;
+  }, [reviewRows, rowIndex, viewed]);
   const chooseFile = ({ file, side }) => {
     if (!file.conflict) { void run({ action: 'diff', path: file.path, side }); return; }
     if (active.current?.reading) active.current.abort.abort();
@@ -163,7 +171,7 @@ export function GitPanel({ workbench, Button, Select, palette, t }) {
       <div className="sc-wb-git-source"><Select label={t('gitSource')} value={source} choices={[["all", t('gitAll')], ['unknown', t('gitUnknown')], ...sources.map(item => [item.id, `${item.parent ? 'Agent' : t('gitSession')} · ${item.name}`])]} onChange={setSource} /></div>
       {!!reviewRows.length && <div className="sc-wb-git-review"><small role="status">{message(t, 'gitReviewed', { count: reviewRows.filter(row => viewed.has(row.key)).length, total: reviewRows.length })}</small>
         <Button title={t('gitPreviousFile')} aria-label={t('gitPreviousFile')} disabled={busy || rowIndex <= 0} onClick={() => chooseFile(reviewRows[rowIndex - 1])}><Icon name="up" /></Button>
-        <Button title={t('gitNextFile')} aria-label={t('gitNextFile')} disabled={busy || rowIndex >= reviewRows.length - 1} onClick={() => chooseFile(reviewRows[rowIndex + 1])}><Icon name="down" /></Button>
+        <Button title={t('gitNextFile')} aria-label={t('gitNextFile')} disabled={busy || !nextUnviewed} onClick={() => chooseFile(nextUnviewed)}><Icon name="down" /></Button>
         <Button disabled={busy || !viewCurrent} aria-pressed={!!viewCurrent && viewed.has(selected)} onClick={toggleViewed}>{t('gitMarkViewed')}</Button>
       </div>}
       <FileList items={rows} rowHeight={48} focusKey={currentRow}>{({ side, files, file, key }) => {

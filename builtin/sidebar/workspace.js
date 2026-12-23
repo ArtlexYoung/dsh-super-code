@@ -17,6 +17,8 @@ function SuperCodeWorkspace(props) {
   const address = typeof tab.navigation?.params?.memory === 'string' ? tab.navigation.params.memory : tab.contentId
   const navigationKey = `${address}/${tab.navigation?.revision || 0}`
   const memoryTarget = memoryLibraryTarget(address, '')
+  const memoryUsage = props.useSessions?.(state => state.byId?.[props.sessionId]?.projectionValues?.superCodeMemoryUsage)
+  const memoryCount = memoryUsage?.context?.rows?.length || memoryUsage?.rows?.length || 0
   const saved = useMemo(() => {
     const value = props.workspaceStates.get(tab.signal) || { active: 'tasks' }
     if (!sections.includes(value.active)) value.active = 'tasks'
@@ -71,7 +73,8 @@ function SuperCodeWorkspace(props) {
             event.preventDefault(); event.stopPropagation(); toggle(sections[next])
           } },
           React.createElement(Glyph, { type: section === 'tasks' ? 'context' : section === 'tree' ? 'branch' : 'memory' }),
-          React.createElement('span', null, text(props.t, section === 'tasks' ? 'feedback.title' : section === 'tree' ? 'workspace.execution' : 'memory.title'))))),
+          React.createElement('span', null, text(props.t, section === 'tasks' ? 'feedback.title' : section === 'tree' ? 'workspace.execution' : 'memory.title')),
+          section === 'memory' && memoryCount > 0 && React.createElement('small', { 'aria-label': `${memoryCount} memory records` }, memoryCount)))),
       React.createElement('div', { className: 'dsh-super-code-workspace-content' }, featureView(active === 'tasks' ? TaskFeedback : active === 'tree' ? AgentTree : MemoryLibrary, { ...props, key: active })),
       expanded && React.createElement('div', { className: 'dsh-super-code-feedback-divider', role: 'separator', tabIndex: 0, 'aria-orientation': 'horizontal',
         'aria-label': text(props.t, 'feedback.resize'), 'aria-valuemin': 20, 'aria-valuemax': 80, 'aria-valuenow': Math.round(taskShare * 100),

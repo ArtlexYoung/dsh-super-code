@@ -311,6 +311,10 @@ body[data-ds-dark-theme] .sc-workbench[data-palette=vscode]{
 .sc-wb-quick{display:flex;flex-direction:column;flex:0 0 35px;min-height:35px;max-height:35px;overflow:hidden;border-top:1px solid var(--wb-line)}
 .sc-wb-quick[data-open=true]{flex:1;min-height:0;max-height:none}
 .sc-wb-quick>.sc-wb-section{min-height:33px}
+.sc-workbench .sc-wb-quick-count{position:absolute;inset-inline-end:8px;top:calc(var(--wb-tab-height)/2);transform:translateY(-50%);min-width:24px;min-height:24px;padding:2px 5px;color:var(--wb-muted)}
+.sc-wb-right-pane:has(>.sc-wb-pane-expand) .sc-wb-quick-count{inset-inline-end:34px}
+.sc-wb-quick-count small{font-size:10px}
+.sc-wb-quick-count:not(:hover,:focus-visible) svg,.sc-wb-quick-count:is(:hover,:focus-visible) small{display:none}
 .sc-wb-quick-content{display:flex;flex-direction:column;flex:1;min-height:0;overflow:hidden}
 .sc-wb-quick-content>p{margin:10px 12px;color:var(--wb-muted);font-size:11px}
 .sc-wb-quick-state,.sc-wb-answer-state{display:flex;align-items:center;gap:6px;color:var(--wb-muted);font-size:10px;flex:none}

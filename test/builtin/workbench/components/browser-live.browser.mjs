@@ -35,7 +35,7 @@ const remote={
 };
 api.browser=workspaceApi(remote,'demo').browser;
 window.browserDraft='已有草稿';const browserDraftListeners=new Set();
-function useBrowserInput(select){const[draft,setDraft]=React.useState(window.browserDraft);React.useEffect(()=>{browserDraftListeners.add(setDraft);return()=>browserDraftListeners.delete(setDraft)},[]);return select({draft,phase:'plain'})}
+function useBrowserInput(select){const[draft,setDraft]=React.useState(window.browserDraft);React.useEffect(()=>{browserDraftListeners.add(setDraft);return()=>browserDraftListeners.delete(setDraft)},[]);const[extra,setExtra]=React.useState({});window.setExtra=setExtra;return select({draft,phase:'plain',...extra})}
 const browserInputActions={setDraft(value){if(window.failBrowserDraft)throw Error('draft unavailable');window.browserDraft=value;browserDraftListeners.forEach(listener=>listener(value))}};
 function BrowserTestConversation(){return <div className="sc-wb-conversation" style={{padding:18}}><p>选中网页元素，写下你希望修改的地方。</p><p style={{color:'var(--wb-muted)',lineHeight:1.8}}>说明会追加到当前对话草稿。检查后再发送，原有文字会保留。</p></div>}
 `;
@@ -122,7 +122,11 @@ try {
       await page.getByRole('textbox', { name: '我的说明', exact: true }).fill('把这个按钮改成蓝色，文字改为“开始使用”');
       assert.equal(await target.locator('#counter').innerText(), '1');
       await capture(page, 'browser-live-note');
-      await page.evaluate(() => { window.failBrowserDraft = true; });
+      await page.evaluate(() => window.setExtra({phase:'sending'}));
+      await page.getByRole('button', { name: '添加到对话草稿', exact: true }).click();
+      await page.getByRole('alert').filter({ hasText: '完整对话' }).waitFor();
+      assert.equal(await page.evaluate(() => window.browserDraft), '已有草稿');
+      await page.evaluate(() => { window.setExtra({}); window.failBrowserDraft = true; });
       await page.getByRole('button', { name: '添加到对话草稿', exact: true }).click();
       await page.getByRole('alert').filter({ hasText: '没能添加到草稿' }).waitFor();
       assert.equal(await page.getByRole('textbox', { name: '我的说明', exact: true }).inputValue(), '把这个按钮改成蓝色，文字改为“开始使用”');
@@ -208,7 +212,14 @@ try {
       assert.equal(await popup.locator('.sc-browser-note>code').innerText(), '#counter');
       assert.equal(await popup.locator('.sc-wb-dialog').count(), 0);
       await popup.getByRole('textbox', { name: '我的说明', exact: true }).fill('独立窗口补充说明');
-      await popup.getByRole('button', { name: '添加到对话草稿', exact: true }).click();
+      await page.evaluate(() => window.setExtra({occurrences:[{id:'ref'}]}));
+      const add = popup.getByRole('button', { name: '添加到对话草稿', exact: true });
+      await add.click();
+      await popup.getByRole('alert').filter({hasText:'完整对话'}).waitFor();
+      assert.equal(await popup.getByRole('textbox',{name:'我的说明'}).inputValue(),'独立窗口补充说明');
+      assert.equal(await page.evaluate(() => window.browserDraft.includes('独立窗口补充说明')),false);
+      await page.evaluate(() => window.setExtra({}));
+      await add.click();
       await page.waitForFunction(() => window.browserDraft.includes('独立窗口补充说明'));
       assert((await page.evaluate(() => window.browserDraft)).includes('开始使用'));
       await capture(popup, 'browser-tabs-window');

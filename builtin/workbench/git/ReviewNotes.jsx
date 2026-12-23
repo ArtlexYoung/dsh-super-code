@@ -84,8 +84,8 @@ export function ReviewNotes({ review, diff, block, Button, t, jump, focused }) {
       await workbench.browser.appendDraft(content);
       store.update(store.snapshot().filter(item => !batch.includes(item)));
       setExpanded(store.snapshot().length > 0);
-    } catch {
-      if (!controller.signal.aborted) setError(t('gitNotesError'));
+    } catch (error) {
+      if (!controller.signal.aborted) setError(t(error.message === 'WORKBENCH_DRAFT_LOCKED' ? 'draftLocked' : 'gitNotesError'));
     } finally {
       sending.current = null; setPending(false);
     }

@@ -53,8 +53,9 @@ if(query.has('dark'))document.body.setAttribute('data-ds-dark-theme','');
 async function call(method,input,signal){const response=await fetch('/rpc',{method:'POST',signal,body:JSON.stringify({backend:query.get('backend'),method,input})}),value=await response.json();if(value.error)throw new Error(value.error);return value.result}
 const api={browser:{},git:(input,signal)=>call('git',input,signal),list:(path,signal)=>call('list',path,signal),read:(path,signal)=>call('read',path,signal),project:signal=>call('project',null,signal),save:(input,signal)=>call('save',input,signal),fileOperation:async()=>({path:'/demo'}),models:async()=>[]};
 const controller=createWorkbench(api,t,{reviewSession:createWorkspaceSession(localStorage,'demo')}),root=createRoot(document.getElementById('root'));
-window.draft='原有草稿';
-const useInput=select=>select({phase:'plain',draft:window.draft}),inputActions={setDraft:value=>{window.draft=value}};
+window.draft='原有草稿  \\n';
+function useInput(select){const[state,update]=React.useState({});window.setInputState=update;return select({phase:'plain',draft:window.draft,...state})}
+const inputActions={setDraft:value=>{window.draft=value}};
 function Button({children,...props}){return <button type='button' {...props}>{children}</button>}
 function Select({label,value,choices,onChange}){return <select aria-label={label} value={value} onChange={event=>onChange(event.target.value)}>{choices.map(([v,label])=><option key={v} value={v}>{label}</option>)}</select>}
 function Conversation(){return <p>演示对话</p>}
@@ -267,6 +268,7 @@ try {
         await notes.getByRole('button', { name: '本段批注', exact: true }).waitFor();
         assert.equal(await page.evaluate(() => localStorage.getItem(window.test.controller.reviewKey())), null);
         const draft = await page.evaluate(() => window.draft);
+        assert.ok(draft.startsWith('原有草稿  \n\n请根据'));
         assert.match(draft, /^原有草稿.*a\.ts:\d+.*补充导出判断.*review\.txt:1.*核对文档/s);
         await page.getByRole('button', { name: '上一文件', exact: true }).click();
         await diff.locator('header > strong[title="a.ts"]').waitFor();
@@ -350,7 +352,23 @@ try {
           assert.equal(await mark.getAttribute('aria-pressed'), String(path !== second));
         }
         if (await expand.getAttribute('aria-expanded') === 'false') await expand.click();
-        await notes.getByRole('button', { name: '将 2 条批注加入对话草稿' }).click();
+        const addNotes = notes.getByRole('button', { name: '将 2 条批注加入对话草稿' });
+        await page.evaluate(() => {
+          const controller = window.test.controller, git = controller.git;
+          controller.git = async (...args) => {
+            controller.git = git;
+            const result = await git(...args);
+            window.setInputState({attachmentIds:['file']});
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            return result;
+          };
+        });
+        await addNotes.click();
+        await notes.getByRole('alert').filter({hasText:'完整对话'}).waitFor();
+        assert.equal(await page.evaluate(() => window.draft),draft);
+        assert.equal(await notes.locator('.sc-wb-review-row').count(),3);
+        await page.evaluate(() => window.setInputState({}));
+        await addNotes.click();
         await page.waitForFunction(() => window.draft.includes('意见 third.txt'));
         const added = (await page.evaluate(() => window.draft)).slice(draft.length);
         assert.match(added, /意见 a\.ts/);

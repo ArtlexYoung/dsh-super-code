@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { draftLocked } from '../../ui/quote.js';
 
 export function elementNote(element, note, t) {
   return `${t('browserNoteContext')}\n${element.url}\n${element.tag}${element.text ? ` · ${element.text}` : ''}\n${t('browserLocator')}: ${element.selector}\n\n${note.trim()}`;
@@ -11,8 +12,10 @@ export function BrowserDraftBridge({ api, useInput, inputActions, revealConversa
   current.current = input;
   useEffect(() => {
     const append = text => {
-      if (current.current.phase !== 'plain') throw new Error('WORKBENCH_BROWSER_DRAFT');
-      const draft = [current.current.draft.trimEnd(), text].filter(Boolean).join('\n\n');
+      if (draftLocked(current.current)) throw new Error('WORKBENCH_DRAFT_LOCKED');
+      const previous = current.current.draft;
+      const gap = !previous || /\r?\n\r?\n$/.test(previous) ? '' : previous.endsWith('\n') ? '\n' : '\n\n';
+      const draft = previous + gap + text;
       inputActions.setDraft(draft); current.current = { ...current.current, draft };
       reveal.current();
     };
@@ -28,7 +31,7 @@ export function BrowserNote({ api, element, close, added, Button, t }) {
     event.preventDefault(); if (!note.trim() || busy || !api.appendDraft) return;
     setBusy(true); setError('');
     void Promise.resolve().then(() => api.appendDraft(elementNote(element, note, t))).then(added)
-      .catch(() => setError(t('browserDraftFailed'))).finally(() => setBusy(false));
+      .catch(error => setError(t(error.message === 'WORKBENCH_DRAFT_LOCKED' ? 'draftLocked' : 'browserDraftFailed'))).finally(() => setBusy(false));
   }}><header><strong>{t('browserElement')}</strong><code>{element.tag}</code><span>{element.text}</span>
     <Button type="button" disabled={busy} onClick={close}>{t('close')}</Button></header><code title={element.selector}>{element.selector}</code>
     <textarea autoFocus maxLength={8000} aria-label={t('browserNote')} placeholder={t('browserNotePlaceholder')} value={note} onChange={event => setNote(event.target.value)} />

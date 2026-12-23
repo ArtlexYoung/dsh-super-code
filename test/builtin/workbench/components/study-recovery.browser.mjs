@@ -66,6 +66,59 @@ async function saved(page, kind, revision = 1) {
 }
 
 try {
+  await test('快速对话按需查找未渲染的记录，退出恢复列表位置，编辑器仍查找文件正文', async () => {
+    const page = await browser.newPage({viewport:{width:1180,height:770}});
+    page.setDefaultTimeout(5000);
+    try {
+      await ready(page, origin + '/?study=lookup');
+      await page.evaluate(async () => {
+        const pins = Array.from({length:100}, (_,i) => ({
+          id:'pin'+i, file:'src/test'+i+'.ts', kind:'code', line:i, character:0, from:0,to:1,original:'a',stale:false,
+          messages:[{role:'user',text:(i===98 || i===23 ? '核对金额 ' : '历史问题 ') + i},{role:'assistant',text:'不查回答'}],
+        }));
+        await window.studyTest.store('/demo','pins').save(JSON.stringify(pins),0);
+      });
+      await page.reload(); await ready(page);
+      await panel(page, '快速对话');
+      const quick = page.locator('.sc-wb-quick'), list = quick.locator('.sc-wb-git-file-list');
+      const search = quick.getByRole('searchbox',{name:'查找文件或问题摘要'});
+      const header = quick.locator('.sc-wb-section');
+      const count = quick.getByRole('button',{name:/查找文件或问题摘要.*100/});
+      await count.waitFor();
+      assert.equal(await search.count(),0);
+      await list.evaluate(node=>{node.scrollTop=2400});
+      await quick.getByText('历史问题 41',{exact:true}).waitFor();
+      assert.equal(await quick.getByText('核对金额 98',{exact:true}).count(),0);
+      await header.focus(); await page.keyboard.press('ControlOrMeta+f');
+      await search.fill('核对金额');
+      assert.deepEqual(await quick.locator('.sc-wb-quick-row button:first-child>span:first-child').allTextContents(),['核对金额 23','核对金额 98']);
+      await search.fill('不查回答');
+      await quick.getByText('无匹配').waitFor();
+      await page.keyboard.press('Escape');
+      await search.waitFor({state:'detached'});
+      await quick.getByText('历史问题 41',{exact:true}).waitFor();
+      assert.equal(await list.evaluate(node=>node.scrollTop),2400);
+      await count.click();
+      await search.fill(' SRC/TEST98.TS ');
+      await quick.getByText('核对金额 98',{exact:true}).waitFor();
+      assert.equal(await quick.locator('.sc-wb-quick-row').count(),1);
+      await quick.getByRole('button',{name:'关闭',exact:true}).click();
+      await page.evaluate(()=>window.test.controller.view().focus());
+      await page.keyboard.press('ControlOrMeta+f');
+      await page.locator('.cm-search').waitFor();
+      assert.equal(await search.count(),0);
+      await page.keyboard.press('Escape');
+      await page.evaluate(() => {
+        const c = window.test.controller, prefs = c.snapshot().preferences;
+        return c.settings({...prefs,shortcuts:{...prefs.shortcuts,find:'Ctrl-Shift-k'}});
+      });
+      await header.focus(); await page.keyboard.press('Control+Shift+k');
+      await search.fill('核对金额');
+      await search.press('Enter');
+      await page.waitForFunction(()=>window.test.controller.snapshot().assistant.thread?.id==='pin23');
+      assert.equal(await page.evaluate(()=>window.studyTest.requests),0);
+    } finally { await page.close(); }
+  });
   await test('恢复固定对话与学习进度（真实 IndexedDB）', { timeout: 60000 }, async t => {
     const context = await browser.newContext({ viewport: { width: 1380, height: 920 } });
     const page = await context.newPage(), errors = [];
@@ -177,6 +230,10 @@ try {
           await reading.getByText('入口为 add 函数。', { exact: true }).waitFor();
           await quick.getByText('需要保存的问题', { exact: true }).click();
           await dialog.getByText('原选区已变化，请重新选择代码', { exact: true }).waitFor();
+          const previous = quick.getByTitle(/打开文件，原位置为第 \d+ 行/);
+          await previous.getByText('原选区已变化', { exact: true }).waitFor();
+          assert.doesNotMatch(await previous.innerText(),/a\.ts:\d+/);
+          await quick.getByText('已完成', { exact: true }).waitFor();
           await dialog.getByText('选区返回加法的结果。', { exact: true }).waitFor();
           await dialog.getByRole('button', { name: '关闭', exact: true }).click();
           if (text) await page.evaluate(() => window.test.controller.view().dispatch({ changes: { from: 0, insert: ' ' } }));

@@ -1,22 +1,22 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="320" viewBox="0 0 960 320" role="img" aria-labelledby="title description">
 <title id="title">dsh-super-code npm downloads</title>
-<desc id="description">dsh-super-code · weekly · last 13 weeks. 2,374 last 7 days. Through 2026-12-21. Source: npm.</desc>
+<desc id="description">dsh-super-code · weekly · last 13 weeks. 2,418 last 7 days. Through 2026-12-22. Source: npm.</desc>
 <style>text{font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;font-size:12px;fill:#59636e;font-variant-numeric:tabular-nums}</style>
 <rect x=".5" y=".5" width="959" height="319" rx="12" fill="#ffffff" stroke="#d8dee4"/>
 <text x="28" y="35" style="font-size:19px;font-weight:600;fill:#1f2328">npm downloads</text>
 <text x="28" y="58">dsh-super-code · weekly · last 13 weeks</text>
-<text x="932" y="35" text-anchor="end" style="font-size:19px;font-weight:600;fill:#1f2328">2,374 last 7 days</text>
-<text x="932" y="58" text-anchor="end">Through 2026-12-21</text>
+<text x="932" y="35" text-anchor="end" style="font-size:19px;font-weight:600;fill:#1f2328">2,418 last 7 days</text>
+<text x="932" y="58" text-anchor="end">Through 2026-12-22</text>
 <path d="M68 260H926" stroke="#e8ecf0"/><text x="56" y="264" text-anchor="end">0</text>
 <path d="M68 201.67H926" stroke="#e8ecf0"/><text x="56" y="205.67" text-anchor="end">1,000</text>
 <path d="M68 143.33H926" stroke="#e8ecf0"/><text x="56" y="147.33" text-anchor="end">2,000</text>
 <path d="M68 85H926" stroke="#e8ecf0"/><text x="56" y="89" text-anchor="end">3,000</text>
-<polyline points="68,205.05 139.5,227.68 211,188.83 282.5,183.88 354,199.16 425.5,197.23 497,170.28 568.5,158.03 640,185.28 711.5,202.54 783,179.79 854.5,178.63 926,121.52" fill="none" stroke="#e05d58" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="926" cy="121.52" r="3.5" fill="#e05d58"/>
-<text x="68" y="285" text-anchor="middle">09/28</text>
-<text x="282.5" y="285" text-anchor="middle">10/19</text>
-<text x="497" y="285" text-anchor="middle">11/09</text>
-<text x="711.5" y="285" text-anchor="middle">11/30</text>
-<text x="926" y="285" text-anchor="middle">12/21</text>
+<polyline points="68,219.87 139.5,227.68 211,185.74 282.5,183.18 354,198.28 425.5,183.99 497,185.33 568.5,152.03 640,190.99 711.5,203.13 783,171.28 854.5,182.47 926,118.95" fill="none" stroke="#e05d58" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="926" cy="118.95" r="3.5" fill="#e05d58"/>
+<text x="68" y="285" text-anchor="middle">09/29</text>
+<text x="282.5" y="285" text-anchor="middle">10/20</text>
+<text x="497" y="285" text-anchor="middle">11/10</text>
+<text x="711.5" y="285" text-anchor="middle">12/01</text>
+<text x="926" y="285" text-anchor="middle">12/22</text>
 <text x="28" y="307">Source: npm</text>
 </svg>

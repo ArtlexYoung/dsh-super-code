@@ -139,16 +139,16 @@ Versions follow `major.performance.maintenance`. The second number changes for c
 
 # 3 Install
 
-Super Code `0.5.9` supports the following 20 DeepSeek Harness versions. If you use `0.2.1-rc.1` through `rc.4`, upgrade to `0.2.1-rc.5` first.
+The current development branch supports the following 23 DeepSeek Harness versions. See the [compatibility record](docs/en/Compatibility.md) for released builds. If you use `0.2.1-rc.1` through `rc.4`, upgrade to `0.2.1-rc.5` first.
 
 - `0.1.5-rc.3`, `0.1.7-rc.2`, and `0.2.0-rc.2`
 - `0.2.1-rc.5`
 - `0.2.2-rc.1` through `0.2.2-rc.5`
 - `0.2.3-alpha.1` through `0.2.3-alpha.4`
 - `0.3.0-alpha.1` and `0.3.0-rc.1` through `0.3.0-rc.5`
-- `0.4.0-alpha.1`
+- `0.4.0-alpha.1` through `0.4.0-alpha.3`, and `0.4.0-rc.1`
 
-Routine acceptance for 0.5.9 covers 16 of these versions. Results for `0.2.3-alpha.1` through `0.2.3-alpha.4` are available in the [compatibility record](docs/en/Compatibility.md).
+The routine acceptance matrix covers 19 of these versions. Results for `0.2.3-alpha.1` through `0.2.3-alpha.4` are available in the [compatibility record](docs/en/Compatibility.md).
 
 > On macOS, the official Web build of DSH `0.2.3-alpha.1` can fail to start before loading plugins. We recommend `0.2.3-alpha.4` if you need the 0.2.3 series.
 

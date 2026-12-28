@@ -32,7 +32,8 @@ test('register recent Web hosts and remove retired hosts from future acceptance'
   assert.equal((await run(true)).status, 'applied');
   assert.equal((await run(true)).status, 'already-applied');
   const suite = await read('Suite.json');
-  assert(suite.versions.includes('0.4.0-alpha.1'));
+  assert.deepEqual(suite.versions.filter(version => version.startsWith('0.4.0-')),
+    ['0.4.0-alpha.1', '0.4.0-alpha.2', '0.4.0-alpha.3', '0.4.0-rc.1']);
   assert.deepEqual(suite.historicalCases, historicalCases);
   assert(suite.excludedCaseIds.includes(alphaHistory.id));
   assert(alphas.every(version => suite.retiredVersions.includes(version)));

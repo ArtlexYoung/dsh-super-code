@@ -2,6 +2,10 @@
 
 [中文](../Compatibility.md) · English
 
+## Current development branch
+
+All 18 optional DSH peers now accept `0.4.0-alpha.2`, `0.4.0-alpha.3`, and `0.4.0-rc.1`. Each official npm CLI requires Node.js `^24.22.3 || >=26.13.1`. The routine matrix covers 19 versions and adds nine macOS, Linux, and Windows Web cases. The three GitHub releases have no desktop installers attached.
+
 ## Super Code 0.5.9
 
 All 18 optional DSH peers accept `0.4.0-alpha.1`. The CLI requires Node.js `^24.22.3 || >=26.13.1`. The routine matrix covers 16 versions and adds Web cases for macOS, Linux, and Windows. The official prerelease did not include Desktop installers.

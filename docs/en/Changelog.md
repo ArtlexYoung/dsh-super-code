@@ -4,6 +4,11 @@
 
 Versions are `major.performance.maintenance`. The second number changes when coding results or efficiency improve; the third covers fixes, UI, and compatibility. See [Compatibility](Compatibility.md) for what each release was tested on.
 
+## 0.5.10
+
+- Added support for DSH `0.4.0-alpha.2`, `0.4.0-alpha.3`, and `0.4.0-rc.1`. All 20 previously supported versions remain compatible.
+- Updated the optional peer dependency ranges for 18 DSH packages, Cordis 4.3.0, and Schemastery 3.21.0. The Web test matrix now includes all three new versions on macOS, Linux, and Windows.
+
 ## 0.5.9
 
 - **Independent review** can add files from Git changes. It flags unsaved edits before a disk review and lists files the parent session modified again after review started. Staged reviews use only the displayed request and diff, including staged deletions.

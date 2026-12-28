@@ -2,7 +2,7 @@
 
 中文 · [English](en/Compatibility.md)
 
-## 当前开发分支
+## Super Code 0.5.10
 
 18 项可选 DSH 依赖新增 `0.4.0-alpha.2`、`0.4.0-alpha.3` 和 `0.4.0-rc.1`。三版官方 npm CLI 均要求 Node.js `^24.22.3 || >=26.13.1`。常规验收覆盖 19 个版本，新增 9 项 macOS、Linux 和 Windows Web 用例。三版 GitHub Release 均未附带桌面安装包。
 

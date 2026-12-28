@@ -105,33 +105,11 @@ Enable the corresponding workflow under **Settings → Super Code → Preset Ski
 
 # 2 Recent releases
 
-**0.5.9** adds support for DSH `0.4.0-alpha.1`.
+**0.5.10** adds support for DSH `0.4.0-alpha.2`, `0.4.0-alpha.3`, and `0.4.0-rc.1`.
 
-- **Independent review** can add files from Git changes. It flags unsaved edits before a disk review and lists files the parent session modified again after review started. Staged reviews use only the displayed request and diff, including staged deletions.
-- **Tasks and teamwork** can carry a requirement, its file and its check into later turns. Unfinished work can be collected in an editable handoff. Shared tasks show observed changes in ownership, and files edited by multiple agents link to each agent’s recorded edits for the turn.
-- **Checks and diagnostics** identify reruns by command and arguments so a similarly named check cannot hide a failure. A single run can link to several errors, the previous result and suggested rerun arguments for recognized pytest and Jest cases. Execution log search now finds individual occurrences and can continue into earlier records.
-- **Project memory** lets you pause or resume individual rules and limit a rule to a Git branch. Quote a whole memory or a selection in the current draft for one-time use.
-- **Search and replace** can limit searches to files with Git changes. Multiple hits can be added to a draft with overlapping lines merged. Project replacement lets you skip individual matches within a file.
-- **Navigation and recovery** add source bookmarks and optional local save history. Restore individual changes into the editor. JS and TS files support direct call navigation and a preview of relative import changes before a move or rename.
-- **Git review** filters files by name or path. Bulk staging respects the filter, and a warning identifies hidden staged files before a commit. Compare cumulative changes against a local branch, keep branch comments separate and find older commits by ID, author, message or path.
-- **Diffs and conflicts** add side-by-side image comparisons, optional folding of trailing whitespace changes in code and a common ancestor view for merge conflicts. Unsent comments remain accessible after the working tree is clean.
-- **Browser and terminal.** A selected browser region can be previewed and copied as a PNG. The bundled Bash startup check on Windows no longer retries a busy file when too little time remains.
+**0.5.9** adds DSH `0.4.0-alpha.1` support and lets you start an independent review from Git changes.
 
-**0.5.8** adds support for DSH `0.3.0-rc.5`.
-
-- **Git review** uses the same selected block for comments and staging. Comments link back to their original block, and diffs link to source lines. Long diffs fold unchanged sections, narrow windows stack the panes, and Next File follows the filtered list order.
-- **Comments and revert.** Cross-file comments are batched without splitting individual comments. Git comments and browser notes wait when a draft has attachments or references or the input is busy. Reverting an untracked file now requires confirmation before deletion.
-- **Tasks and checks** prioritize running actions, recent problems, and files changed in the main conversation during the current turn. The sidebar adds uncommitted diffs, failure excerpts, source links, and diagnostic drafts. Earlier failures are marked as historical after a check with the same name passes.
-- **Review, teamwork, and memory** show files omitted from independent review drafts, delegation status, and each agent’s latest action. Memory details show summaries used in the current turn, their sources, and previous titles. The project rule editor shows similar rules.
-- **Workflow drafts and quotes.** Replacing edited workflow instructions now requires confirmation. Quotes and excerpts from a selection spanning replies are limited to the chosen reply.
-- **Quick conversations.** Search covers file paths and question summaries and restores the list’s scroll position when closed. The list flags changed source selections and keeps the original conversation available.
-- **Tool settings and responsiveness** collapse execution mode, shell, and tool lists in built-in profiles by default. Status polling pauses while tool settings are hidden, and collapsed tool output renders on expansion.
-
-**0.5.7** lets you link each requirement to a changed file and a check, and confirm an independent read-only review. Git keeps viewed markers for unchanged diffs, and tool profiles show what will change before you apply them.
-
-**0.5.6** fixes [an issue](https://github.com/ArtlexYoung/dsh-super-code/issues/9) where the Super Code preset listed the computer use tool `cua_run_code` but returned `UNKNOWN_TOOL` when the model called it.
-
-**0.5.5** adds support for DSH `0.3.0-rc.4`, verified on macOS, Linux, and Windows Web hosts.
+**0.5.8** adds DSH `0.3.0-rc.5` support and lets you jump from Git comments to the corresponding diff.
 
 [Full changelog](docs/en/Changelog.md)
 
@@ -139,7 +117,7 @@ Versions follow `major.performance.maintenance`. The second number changes for c
 
 # 3 Install
 
-The current development branch supports the following 23 DeepSeek Harness versions. See the [compatibility record](docs/en/Compatibility.md) for released builds. If you use `0.2.1-rc.1` through `rc.4`, upgrade to `0.2.1-rc.5` first.
+Super Code `0.5.10` supports the following 23 DeepSeek Harness versions. See the [compatibility record](docs/en/Compatibility.md) for released builds. If you use `0.2.1-rc.1` through `rc.4`, upgrade to `0.2.1-rc.5` first.
 
 - `0.1.5-rc.3`, `0.1.7-rc.2`, and `0.2.0-rc.2`
 - `0.2.1-rc.5`
@@ -177,13 +155,13 @@ Desktop: enter the full path of the package in "Package name or address", then c
 Web: run the following command (use the actual file name):
 
 ```bash
-dsh plugin --profile web add ./dsh-super-code-0.5.9.tgz
+dsh plugin --profile web add ./dsh-super-code-0.5.10.tgz
 ```
 
 For offline installation, download the `.tgz` and install Harness in advance. For Web, add `--offline` to prevent the installer from making network requests.
 
 ```bash
-dsh plugin --profile web add ./dsh-super-code-0.5.9.tgz --offline
+dsh plugin --profile web add ./dsh-super-code-0.5.10.tgz --offline
 ```
 
 </details>
